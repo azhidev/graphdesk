@@ -192,3 +192,30 @@ fn positive_validation_and_archival_protect_category_and_schedule() {
     assert!(validate_event(&positive, &EventInput { occurred_at: s.anchor - 1, ..event.clone() }, s.anchor).is_err());
     assert!(validate_event(&HabitDefinition { archived: true, ..positive }, &event, s.anchor).is_err());
 }
+#[test]
+fn first_party_civil_conversion_uses_recurrence_policy_and_preserves_instants() {
+    let resolve = |zone: &str, local: &str| convert_time(zone, TimeInput::Civil { local: local.into() }).unwrap();
+    let fold = resolve("America/New_York", "2024-11-03T01:30:17");
+    assert_eq!(fold.resolution, "fold");
+    assert_eq!(fold.instant, resolve("UTC", "2024-11-03T05:30:17").instant);
+    let later = convert_time("America/New_York", TimeInput::Instant { instant: fold.instant + 3600 }).unwrap();
+    assert_eq!(later.local, fold.local);
+    assert_eq!(later.instant, fold.instant + 3600);
+    assert_eq!(later.resolution, "exact");
+    for (zone, input, actual) in [
+        ("America/New_York", "2024-03-10T02:30:17", "2024-03-10T03:30:17"),
+        ("Australia/Lord_Howe", "2024-10-06T02:15:29", "2024-10-06T02:45:29"),
+        ("Pacific/Apia", "2011-12-30T12:00:33", "2011-12-31T12:00:33"),
+    ] {
+        let result = resolve(zone, input);
+        assert_eq!(result.resolution, "gap"); assert_eq!(result.local, actual);
+    }
+    assert_eq!(resolve("Asia/Tehran", "2026-01-01T09:00:23").instant, resolve("UTC", "2026-01-01T05:30:23").instant);
+    for local in ["2026-02-30T09:00:00", "2026-01-01T24:00:00", "2026-01-01T09:00:60", "0000-01-01T00:00:00", "2026-01-01T09:00:00Z"] {
+        assert!(convert_time("UTC", TimeInput::Civil { local: local.into() }).is_err());
+    }
+    for zone in ["", "bad/zone", "+03:30", "/etc/localtime"] {
+        assert!(convert_time(zone, TimeInput::Instant { instant: 0 }).is_err());
+    }
+    assert!(convert_time("UTC", TimeInput::Instant { instant: MAX_TIME + 1 }).is_err());
+}

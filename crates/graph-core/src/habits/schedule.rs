@@ -111,6 +111,34 @@ fn resolve_local(value: NaiveDateTime, zone: &TimeZone) -> Result<i64> {
     Ok(result)
 }
 
+/// Same Jiff compatible policy as recurrence. Instant input is never resolved
+/// again through civil time: this preserves seconds and the later fold side.
+pub fn convert_time(timezone: &str, input: TimeInput) -> Result<TimeConversion> {
+    let timezone = validate_timezone(timezone)?;
+    let tz = TimeZone::get(&timezone).map_err(|_| invalid("habit timezone database lookup failed"))?;
+    let (instant, resolution) = match input {
+        TimeInput::Instant { instant } => { validate_time(instant)?; (instant, "exact") },
+        TimeInput::Civil { local } => {
+            if local.len() != 19 { return Err(invalid("invalid habit local date/time")); }
+            let value = NaiveDateTime::parse_from_str(&local, "%Y-%m-%dT%H:%M:%S")
+                .map_err(|_| invalid("invalid habit local date/time"))?;
+            if value.format("%Y-%m-%dT%H:%M:%S").to_string() != local || value.nanosecond() != 0 {
+                return Err(invalid("invalid habit local date/time"));
+            }
+            let instant = resolve_local(value, &tz)?;
+            let resolution = if local_time(instant, &tz)? != value { "gap" } else {
+                let civil = civil::DateTime::new(value.year() as i16, value.month() as i8, value.day() as i8,
+                    value.hour() as i8, value.minute() as i8, value.second() as i8, 0)
+                    .map_err(|_| invalid("invalid habit local date/time"))?;
+                if tz.to_ambiguous_zoned(civil).is_ambiguous() { "fold" } else { "exact" }
+            };
+            (instant, resolution)
+        },
+    };
+    let local = local_time(instant, &tz)?.format("%Y-%m-%dT%H:%M:%S").to_string();
+    Ok(TimeConversion { instant, local, timezone, resolution })
+}
+
 /// Always start from the intended base wall time, not a prior DST-adjusted or
 /// clamped occurrence. This prevents both DST-gap and month-end drift.
 fn advance(base: i64, schedule: &Schedule, periods: u64) -> Result<i64> {

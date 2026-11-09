@@ -29,6 +29,7 @@ export interface HabitStatus {
   negative: { confirmation: HabitEvent | null; last_lapse: HabitEvent | null } | null;
 }
 export type HabitsRequest =
+  | { op: 'time'; timezone: string; input: { kind: 'civil'; local: string } | { kind: 'instant'; instant: number } }
   | { op: 'create'; input: HabitCreate }
   | { op: 'update'; id: string; expected_revision: number; definition: HabitDefinition }
   | { op: 'get'; id: string }
@@ -38,8 +39,10 @@ export type HabitsRequest =
   | { op: 'events'; habit_id: string; before: EventCursor | null; limit: number }
   | { op: 'status'; id: string; now: number };
 export type HabitsResponse =
+  | { type: 'time'; data: TimeConversion }
   | { type: 'habit'; data: Habit }
   | { type: 'habits'; data: Habit[] }
   | { type: 'event'; data: HabitEvent }
   | { type: 'events'; data: HabitEvent[] }
   | { type: 'status'; data: HabitStatus };
+export interface TimeConversion { instant: number; local: string; timezone: string; resolution: 'exact' | 'fold' | 'gap' }

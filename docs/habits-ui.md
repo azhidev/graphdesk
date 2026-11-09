@@ -16,23 +16,35 @@ analytics, editor-store access or new IPC commands are introduced.
   snapshot the adapter-resolved Settings/System IANA zone, and show interval/mode
   and first-occurrence previews before save. Negative definitions have no schedule,
   due status or reminders. Kind is immutable. Edit/Archive are in habit details.
-- Timestamp input deliberately requires a **Gregorian ISO timestamp with `Z` or
-  explicit offset**, e.g. `2026-11-09T09:00:00+03:30`. Unzoned civil times are not
-  accepted or interpreted in the machine zone. Previews use the selected display
-  calendar/language and named schedule zone. Monthly/yearly recurrence is explicitly
-  Gregorian, not Jalali. This minimal UI does not add a zoned civil-time picker.
-- Offset-bearing timestamps identify explicit instants: either fold side is
-  preserved, including the later side. An offset inconsistent with the IANA zone
-  can produce a different local clock in the preview: review it before saving.
-  No frontend gap/fold guessing is performed. Core recurrence still uses its
-  earlier-fold/exact-gap policy. Changing the zone preserves the UTC anchor;
-  change the timestamp too if a different local clock is intended. Existing zone
-  snapshots are unaffected by later Settings changes.
+- Date/time entry defaults to labeled **Year / Month / Day / Time** controls.
+  Gregorian/Jalali follows the display preference independently of language;
+  each field also permits a deliberate presentation-calendar override. Existing
+  calendar helpers handle date conversion and Persian/Arabic digits. Time is a
+  24-hour clock, with optional seconds. Seconds on existing values are retained.
+  Monthly/yearly recurrence remains Gregorian, not Jalali.
+- Rust/Jiff resolves civil input in the explicit IANA zone: folds choose the
+  earlier instant and gaps shift forward by their exact size. A localized notice
+  and actual resolved time explain ambiguity/adjustment. No machine-local JS
+  interpretation or frontend timezone-resolution algorithm is used. Invalid or
+  unavailable zones fail visibly; there is no UTC/System substitution.
+- **Advanced**, collapsed by default, accepts offset-bearing Gregorian ISO input,
+  e.g. `2026-11-09T09:00:00+03:30`. It preserves either fold side exactly. An offset
+  inconsistent with the named zone can produce a different local clock in the
+  preview: review it before saving. Opening/saving unchanged definitions and
+  switching calendar or Normal/Advanced preserve the instant, including seconds
+  and later-fold anchors. Changing only the schedule zone also preserves the
+  instant; deliberately edit date/time to request a different anchor. Unsupported
+  Jalali dates show a contextual message and remain accessible via Gregorian or
+  Advanced without rewriting the instant. No supported-year range is shown up front.
 - **Complete** records positive completions. **Record lapse** defaults to lapse;
   negative events can instead explicitly confirm a completed half-open period.
   Event time initially means now; past entries are deliberate, future entries fail.
-  Positive event previews/history use the schedule zone; negative events and
-  confirmation periods explicitly use UTC. Missing reports are unknown, not success.
+  **Now** explicitly resets event time once; it never ticks over edited input.
+  Positive entry defaults to the habit's zone. Negative entry/confirmation periods
+  default to the resolved user timezone. An explicit interpretation-zone override
+  is available for events; it changes entry/display only, not stored definitions
+  or historical event interpretation. History continues to use the positive
+  schedule zone or UTC for negative events. Missing reports are unknown, not success.
 - Details show 20 events per keyset page, with Latest/Older controls. **Void** and
   **Restore** change only correction state under the displayed revision. To correct
   time/kind, explicitly void the original and record a replacement; this is not an
@@ -41,13 +53,31 @@ analytics, editor-store access or new IPC commands are introduced.
 
 ## Boundaries and recovery
 
-`src/lib/habits/` owns the renderer, forms, offset adapter and controller. The
+`src/lib/habits/` owns the renderer, forms, calendar adapter and controllers. The
 bundled definition contributes only a bounded navigation/view marker through M9.
 The generic view contract has **not** become a form/list/plugin framework. The shell
 selects this renderer by the trusted bundled ID and gives it only the host's captured
 `habits.core` lease. It receives no raw invoke, SQL, filesystem or editor handles.
 The host and Rust retain session/enablement/capability protections. The only settings
-read in the host-owned create form is the existing resolved-timezone command.
+read in the host-owned forms is the existing resolved-timezone command.
+
+The existing scoped Habits API has one additive read-only `time` operation:
+`{op:'time',timezone,input:{kind:'civil',local:'YYYY-MM-DDTHH:mm:ss'}}` or
+`input:{kind:'instant',instant:UTC_seconds}`. It returns `{type:'time',data:{instant,
+local,timezone,resolution}}`, where resolution is exact/fold/gap. Instant input
+does not round-trip through civil disambiguation. This reuses the recurrence
+resolver and active graph/session/enablement/capability/window/origin protections;
+there is no new Tauri command, general privileged service or storage field.
+
+Conversions debounce finalized input for 200 ms, with one request in flight and
+one coalesced trailing request. Save is disabled (and checked again on submit)
+while conversion is pending, invalid, composing or stale. Generation/lifetime
+checks reject late replies, including after graph/form disposal. Ten-second
+conversion timeouts allow explicit retry; they are read-only, not uncertain
+mutations. Input is retained on failure, and ordinary successful conversion does
+not normalize digits or append seconds under the caret. Calendar changes during
+composition are deferred. Invalid drafts must be resolved before switching modes;
+this prevents silently replacing a draft with the previous accepted instant.
 
 One operation runs at a time; displayed mutations require acknowledgement. A ten
 second response timeout does not cancel a SQLite operation. Failed/uncertain
@@ -70,8 +100,9 @@ There is one 60-second refresh timer for at most 30 displayed positive statuses,
 paused for hidden documents/forms/disabled controls. No per-row polling, history
 scanning or definition refresh on keystrokes occurs. Disposal rejects late replies
 and clears graph-owned state; disable/re-enable receives a fresh lease/controller.
-Client Intl and backend timezone databases can differ; Rust remains authoritative
-for persisted recurrence. Native verification is still required.
+Historical list/history presentation still uses Intl, whose timezone database can
+differ from Rust/Jiff. Form conversion and its resolved preview are now entirely
+Rust-authoritative; native verification is still required.
 
 ## Evidence and disposable Fedora acceptance
 
@@ -87,9 +118,15 @@ On Fedora, use pinned prerequisites and a fresh disposable XDG profile/two graph
    then both locked workspace configurations (including `tauri/custom-protocol`)
    and rebuild Tauri. Do not install/repair tooling as part of this checklist.
 2. Enable Habits in A. Create Fixed and After Completion positives and a negative.
-   Check resolved zone, offset preview, past/future validation, Gregorian/Jalali,
+   Check resolved zone, ordinary date/time input, past/future validation, Gregorian/Jalali,
    monthly disclosure, Light/Dark, RTL, narrow layout and real keyboard/IME/focus.
-3. Complete a positive; record lapse/confirmation with UTC period boundaries.
+3. Exercise NY folds/gaps, Lord Howe's half-hour gap and seconds: save an unchanged
+   later-fold anchor, switch Normal/Advanced/calendars and change zone only, checking
+   exact UTC preservation. Deliberate civil edits choose the earlier fold or shift
+   gaps with a clear notice. Try an unsupported Jalali date and use Gregorian/Advanced.
+   Complete a positive; record lapse/confirmation in the resolved/overridden zone.
+   Use Now, edit the time and verify it stays edited. Test slow/failed conversion:
+   no stale Save or input replacement, explicit retry, no machine-zone fallback.
    Void/restore, then void-and-replace an incorrect event. Archive: no new events;
    unarchive: history retained. Browse more than 20 events/30 habits with cursors.
 4. Verify Fixed only exposes the current window after missed intervals; After

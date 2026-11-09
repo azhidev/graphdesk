@@ -3,6 +3,36 @@ use super::*;
 const ID: &str = "graphdesk.habits";
 
 #[test]
+fn civil_conversion_scoped_read_ipc_and_acl() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
+    let main = tauri::WebviewWindowBuilder::new(&app,"main",Default::default()).build().unwrap();
+    let opened = invoke(&main,"editor_open",json!({"path":dir.path().join("time.db"),"create":true})).unwrap();
+    let token = &opened["token"];
+    let civil = json!({"op":"time","timezone":"America/New_York","input":{"kind":"civil","local":"2024-03-10T02:30:17"}});
+    assert!(invoke(&main,"habits_request",args(token,civil.clone())).is_err());
+    invoke(&main,"extension_configure",json!({"session":token,"extensionId":ID,"enabled":true})).unwrap();
+    let result = invoke(&main,"habits_request",args(token,civil.clone())).unwrap();
+    assert_eq!(result["type"], "time"); assert_eq!(result["data"]["local"], "2024-03-10T03:30:17");
+    assert_eq!(result["data"]["resolution"], "gap");
+    assert_eq!(invoke(&main,"habits_request",args(token,json!({"op":"list","limit":10}))).unwrap()["data"], json!([]));
+    let later = json!({"op":"time","timezone":"America/New_York","input":{"kind":"instant","instant":1730615417_i64}});
+    assert_eq!(invoke(&main,"habits_request",args(token,later)).unwrap()["data"]["instant"], 1730615417_i64);
+    let untrusted = tauri::WebviewWindowBuilder::new(&app,"untrusted",Default::default()).build().unwrap();
+    for (window,url) in [(&untrusted,"tauri://localhost"),(&main,"https://example.invalid")] {
+        assert!(invoke_from(window,"habits_request",args(token,civil.clone()),url).is_err());
+    }
+    for (key,value) in [("extensionId",json!("graphdesk.tally")),("apiVersion",json!(2))] {
+        let mut a = args(token,civil.clone()); a[key] = value;
+        assert!(invoke(&main,"habits_request",a).is_err());
+    }
+    invoke(&main,"extension_configure",json!({"session":token,"extensionId":ID,"enabled":false})).unwrap();
+    assert!(invoke(&main,"habits_request",args(token,civil.clone())).is_err());
+    invoke(&main,"editor_open",json!({"path":dir.path().join("other-time.db"),"create":true})).unwrap();
+    assert_eq!(invoke(&main,"habits_request",args(token,civil)).unwrap_err()["code"], "stale_session");
+}
+
+#[test]
 fn timezone_defaults_retries_updates_and_graph_independence() {
     use tauri::Manager;
     let dir = tempfile::tempdir().unwrap();

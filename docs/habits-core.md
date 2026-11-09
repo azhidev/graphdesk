@@ -145,6 +145,7 @@ API version 1. Each request is a strict `op`-tagged union:
 
 | Operation | Payload | Result `type` |
 | --- | --- | --- |
+| `time` | `timezone,input:{kind:'civil',local:Gregorian YYYY-MM-DDTHH:mm:ss}` or `input:{kind:'instant',instant:UTC_seconds}` | `time` |
 | `create` | `input:{id,definition}` | `habit` |
 | `update` | `id,expected_revision,definition` | `habit` |
 | `get` | `id` | `habit` |
@@ -156,6 +157,13 @@ API version 1. Each request is a strict `op`-tagged union:
 
 Responses are `{type,data}`. Lists are keyset-paginated, not unbounded full-history
 loads. Definitions use name, kind, nullable schedule and optional archived=false.
+
+The M10.2 usability follow-up adds only the read-only `time` operation, gated like
+other Habits reads. Its data is `{instant,local,timezone,resolution}` with normalized
+Gregorian civil fields and exact/fold/gap resolution. Civil input reuses Jiff's
+recurrence policy (earlier fold, exact-gap forward shift); instant input preserves
+the supplied instant, including a later-fold side and seconds. Both local/UTC year
+boundaries are validated. No recurrence, persisted history, schema or ACL change.
 Schedules accept nullable `timezone` with the compatibility rules above. The
 local-main-window `habits_timezone` Settings command returns `{system,resolved}`,
 nullable when a named zone is unavailable. It neither mutates graphs nor exposes

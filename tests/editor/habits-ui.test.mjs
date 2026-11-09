@@ -18,7 +18,7 @@ test('both creation paths, immutable kind and snapshot/explicit zone editing', (
   const edited = definitionInput({ ...draft, kind: 'negative', zone: 'America/New_York' }, positive);
   assert.equal(edited.kind, 'positive'); assert.equal(edited.schedule.anchor, positive.definition.schedule.anchor);
   assert.equal(edited.schedule.timezone, 'America/New_York');
-  for (const bad of [{ name: '' }, { name: 'ع'.repeat(257) }, { every: 0 }, { every: 1.5 }, { every: 10001 }, { zone: '' }, { zone: 'bad/zone' }, { zone: '+03:30' }]) assert.throws(() => definitionInput({ ...draft, ...bad }, null));
+  for (const bad of [{ name: '' }, { name: 'ع'.repeat(257) }, { every: 0 }, { every: 1.5 }, { every: 10001 }, { zone: '' }, { zone: '../zone' }, { zone: '+03:30' }]) assert.throws(() => definitionInput({ ...draft, ...bad }, null));
 });
 
 test('offset-only adapter is independent of machine timezone, preserves both fold sides and explicit gap instants', () => {

@@ -8,6 +8,7 @@ use crate::{AppState, editor::{blocking, with_session, EditorError}, preferences
 #[derive(Debug, Deserialize)]
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 pub(crate) enum HabitsRequest {
+    Time { timezone: String, input: TimeInput },
     Create { input: HabitCreate },
     Update { id: Uuid, expected_revision: i64, definition: HabitDefinition },
     Get { id: Uuid },
@@ -19,7 +20,7 @@ pub(crate) enum HabitsRequest {
 }
 #[derive(Debug, Serialize)]
 #[serde(tag="type", content="data", rename_all="snake_case")]
-pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus) }
+pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
 
 #[tauri::command]
 pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, session: Uuid, extension_id: String, api_version: u32, request: HabitsRequest, state: State<'_, AppState>, preferences: State<'_, PreferencesState>) -> Result<HabitsResponse, EditorError> {
@@ -49,6 +50,7 @@ pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, 
         with_session(&state,session,|g| {
         check_protocol(&extension_id, api_version)?;
         Ok(match request {
+            HabitsRequest::Time { timezone, input } => HabitsResponse::Time(g.editor.graph().habit_time(&timezone, input)?),
             HabitsRequest::Create { input } => HabitsResponse::Habit(g.editor.habit_create(input)?),
             HabitsRequest::Update { id,expected_revision,mut definition } => {
                 if definition.schedule.as_ref().is_some_and(|s| s.timezone.is_none()) {
@@ -89,6 +91,10 @@ mod tests {
         assert!(serde_json::from_value::<HabitsRequest>(json!({"op":"list","limit":100})).is_ok());
         for value in [json!({"op":"list","limit":1,"sql":"SELECT 1"}),json!({"op":"list","limit":1.5}),json!({"op":"storage_read"}),json!({"op":"get","id":"not-uuid"}),json!({"op":"record","input":{},"recorded_at":0})] {
             assert!(serde_json::from_value::<HabitsRequest>(value).is_err());
+        }
+        assert!(serde_json::from_value::<HabitsRequest>(json!({"op":"time","timezone":"UTC","input":{"kind":"instant","instant":0}})).is_ok());
+        for input in [json!({"kind":"instant","instant":0.5}), json!({"kind":"civil","local":"2026-01-01T00:00:00","sql":"SELECT 1"}), json!({"kind":"local","local":"2026-01-01"})] {
+            assert!(serde_json::from_value::<HabitsRequest>(json!({"op":"time","timezone":"UTC","input":input})).is_err());
         }
     }
 }

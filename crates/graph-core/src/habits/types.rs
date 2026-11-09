@@ -1,6 +1,19 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Narrow read-only conversion for bundled first-party forms. Civil input is
+/// Gregorian, second precision, with no offset; the named zone is mandatory.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TimeInput { Civil { local: String }, Instant { instant: i64 } }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TimeConversion {
+    pub instant: i64, pub local: String, pub timezone: String,
+    /// exact, fold (earlier instant), or gap (shifted by the exact gap).
+    pub resolution: &'static str,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HabitKind { Positive, Negative }

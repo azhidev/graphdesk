@@ -11,7 +11,8 @@ export function definitionInput(d: DefinitionDraft, original: Habit | null): Hab
   if (kind === 'positive') {
     if (!Number.isInteger(d.every) || d.every < 1 || d.every > 10000) throw new Error('Interval must be between 1 and 10000.');
     if (!d.zone.trim() || d.zone.trim().length > 100 || !/^[A-Za-z0-9_+/-]+$/.test(d.zone.trim())) throw new Error('Choose an IANA timezone.');
-    try { new Intl.DateTimeFormat('en', { timeZone: d.zone.trim() }); } catch { throw new Error('Choose an IANA timezone.'); }
+    // Syntax only. The form's scoped Rust/Jiff conversion gate and core mutation
+    // validate availability; the WebView's older Intl tzdb is not an authority.
     schedule = { anchor: parseInstant(d.anchor), every: d.every, unit: d.unit, mode: d.mode, timezone: d.zone.trim() };
   }
   return { name: d.name.trim(), kind, schedule, archived: original?.definition.archived ?? false };

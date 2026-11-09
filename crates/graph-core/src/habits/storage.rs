@@ -56,6 +56,10 @@ fn latest(conn: &Connection, id: Uuid, kind: EventKind, now: i64, since: i64) ->
 }
 
 impl Graph {
+    pub fn habit_time(&self, timezone: &str, input: TimeInput) -> Result<TimeConversion> {
+        enabled(&self.conn)?;
+        convert_time(timezone, input)
+    }
     pub fn habit_create(&mut self, mut input: HabitCreate) -> Result<Habit> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         enabled(&tx)?;

@@ -125,7 +125,7 @@
     {#if snapshot.busy}<p role="status">{$tr('Saving…')}</p>{/if}
     {@render feedback()}
     {#if discard}<div class="uncertain discard-guard" role="alert"><p>{$tr('Discard this form? Unsaved input will be lost.')}</p><div class="actions"><button onclick={keepEditing}>{$tr('Keep editing')}</button><button onclick={closeForm}>{$tr('Discard form')}</button></div></div>{/if}
-    {#if form === 'habit'}<HabitForm habit={editing} disabled={blocked || discard} onSave={save} />{:else if editing}<EventForm habit={editing} disabled={blocked || discard} onSave={save} />{/if}
+    {#if form === 'habit'}<HabitForm habit={editing} {client} disabled={blocked || discard} onSave={save} />{:else if editing}<EventForm habit={editing} {client} disabled={blocked || discard} onSave={save} />{/if}
   {/if}
 </dialog>
 

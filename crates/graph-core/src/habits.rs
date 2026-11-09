@@ -4,4 +4,4 @@ mod types;
 mod schedule;
 mod storage;
 pub use types::*;
-pub use schedule::{due_state, materialize_timezone, system_timezone, validate_definition, validate_event, validate_time, validate_timezone};
+pub use schedule::{convert_time, due_state, materialize_timezone, system_timezone, validate_definition, validate_event, validate_time, validate_timezone};

@@ -4,6 +4,9 @@ M10.2 adds a bounded **host-rendered Habits interface**, described in
 [Habits UI](habits-ui.md). Its navigation marker uses M9; forms/lists are not new
 generic extension contracts. Only the trusted bundled Habits ID receives this
 renderer and its existing revocable `habits.core` client.
+The date/time usability follow-up adds a read-only `time` request inside that same
+capability/session boundary; it does not add a generic conversion service or Tauri
+permission. Rust validates the named zone and applies the existing Jiff policy.
 
 M10 phase 1 adds the separate headless `graphdesk.habits` definition and scoped
 `habits.core` API. Its dedicated schema-7 event tables do not use the generic JSON

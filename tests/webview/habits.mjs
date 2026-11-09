@@ -8,11 +8,28 @@ import '../../src/foundation.css';
 
 const graphs = new Map(['A', 'B'].map(id => [id, { enabled: false, habits: [], events: [] }]));
 let current = 'A', session, serial = 0, picked = 'B', hold = false, release, failRead = false, destroyed = false;
+let holdTime = false, releaseTime;
 let stored = { language: 'en', calendar: 'gregorian', search_mode: 'original', theme: 'light', habit_timezone: null };
 const page = () => ({ id: `page-${current}`, title: `Page ${current}`, journal_date: '2026-11-05' });
 const entry = () => ({ path: `/${current}.sqlite3`, graph_id: current });
 const registry = () => ({ remember: true, reopen: true, entries: [entry()], warning: false });
 const calls = [];
+// Synthetic conversion responses for wiring tests only. Rust/Jiff owns real
+// civil resolution; this fixture uses fixed Tehran and explicit NY test cases.
+function timeResponse(r) {
+  new Intl.DateTimeFormat('en', { timeZone: r.timezone });
+  let resolution = 'exact';
+  let instant;
+  if (r.input.kind === 'instant') instant = r.input.instant;
+  else if (r.timezone === 'America/New_York') {
+    if (r.input.local === '2024-03-10T02:30:17') { instant = Date.parse('2024-03-10T07:30:17Z') / 1000; resolution = 'gap'; }
+    else if (r.input.local === '2024-11-03T01:30:17') { instant = Date.parse('2024-11-03T05:30:17Z') / 1000; resolution = 'fold'; }
+    else throw new Error('unconfigured civil fixture');
+  } else instant = Date.parse(r.input.local + (r.timezone === 'Asia/Tehran' ? '+03:30' : 'Z')) / 1000;
+  const parts = new Intl.DateTimeFormat('en-CA-u-ca-gregory-nu-latn', { timeZone:r.timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23' }).formatToParts(instant * 1000);
+  const p = key => parts.find(p => p.type === key).value;
+  return { type:'time', data:{ instant,timezone:r.timezone,resolution,local:`${p('year')}-${p('month')}-${p('day')}T${p('hour')}:${p('minute')}:${p('second')}` } };
+}
 mockWindows('main'); window.isTauri = true;
 mockIPC((cmd, args) => {
   if (['extension_state', 'extension_configure', 'habits_request'].includes(cmd) && args.session !== session) throw new Error('stale session');
@@ -36,6 +53,10 @@ mockIPC((cmd, args) => {
     case 'habits_request': {
       const g = graphs.get(current), r = args.request; calls.push(structuredClone(r));
       if (!g.enabled || args.extensionId !== 'graphdesk.habits' || args.apiVersion !== 1) throw new Error('denied');
+      if (r.op === 'time') {
+        if (holdTime) return new Promise(resolve => releaseTime = () => resolve(timeResponse(r)));
+        return timeResponse(r);
+      }
       if (r.op === 'list') { if (failRead && r.limit === 30) throw new Error('fixture read failure'); return { type: 'habits', data: structuredClone(g.habits) }; }
       if (r.op === 'get') return { type: 'habit', data: structuredClone(g.habits.find(h => h.id === r.id)) };
       if (r.op === 'status') return { type: 'status', data: { habit_id: r.id, positive: { due: !g.events.some(e => e.habit_id === r.id && !e.voided), occurrence: 1700000000, next_occurrence: 1900000000 }, negative: null } };
@@ -79,7 +100,26 @@ const dialog = () => document.querySelector('.habits + dialog');
 const habitCheckbox = () => [...document.querySelectorAll('.extension-setting')].find(el => el.textContent.includes('Habits'))?.querySelector('input');
 const nav = () => document.querySelector('.extension-nav button');
 const field = label => [...dialog().querySelectorAll('label')].find(el => el.firstChild?.textContent?.trim() === label)?.querySelector('input, select');
-async function input(label, value) { const el = field(label); assert(el, `missing field ${label}`); el.value = value; el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); await settle(); }
+const timestamp = label => [...dialog().querySelectorAll('.timestamp')].find(el => el.querySelector('legend').textContent.trim() === label);
+async function input(label, value) {
+  const ts = timestamp(label);
+  let el;
+  if (ts) {
+    await until(() => !ts.querySelector('[role="status"]') || !!ts.querySelector('.preview'));
+    ts.querySelector('details').open = true; await until(() => !ts.querySelector('details input').disabled);
+    el = ts.querySelector('details input');
+  } else el = field(label);
+  assert(el, `missing field ${label}`); el.value = value; el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); await settle();
+  if (ts) await until(() => ![...ts.querySelectorAll('[role="status"]')].some(el => el.textContent.includes('Resolving')));
+}
+async function normalTime(label, fields, calendar = 'gregorian') {
+  const ts = timestamp(label);
+  const select = ts.querySelector('.calendar select'); select.value = calendar; select.dispatchEvent(new Event('change',{bubbles:true})); await settle();
+  const inputs = [...ts.querySelectorAll('.date-fields input'),ts.querySelector('.clock')];
+  for (const [i,key] of ['year','month','day','clock'].entries()) { inputs[i].value = fields[key]; inputs[i].dispatchEvent(new Event('input',{bubbles:true})); }
+  await settle();
+  await until(() => !ts.querySelector('[role="alert"]') && ts.querySelector('.preview') && ![...ts.querySelectorAll('[role="status"]')].some(el => el.textContent.includes('Resolving')));
+}
 async function switchTo(id) {
   picked = id; await settle();
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', code: 'KeyO', ctrlKey: true, bubbles: true, cancelable: true }));
@@ -100,7 +140,25 @@ try {
   assert(document.activeElement === field('Name'), 'initial focus');
   await until(() => field('Timezone')?.value === 'Asia/Tehran');
   assert(field('Mode').value === 'fixed', 'Fixed default');
-  await input('Name', 'Morning practice'); await input('First occurrence', '2026-01-01T09:00:00+03:30'); await input('Unit', 'months');
+  await input('Name', 'Morning practice');
+  await normalTime('First occurrence', { year:'2026',month:'1',day:'1',clock:'09:00:23' });
+  const anchor = calls.filter(r => r.op === 'time').at(-1);
+  assert(anchor.input.local === '2026-01-01T09:00:23' && anchor.timezone === 'Asia/Tehran', 'ordinary zone conversion');
+  const ts = timestamp('First occurrence');
+  assert(!ts.querySelector('details').open, 'Advanced should default collapsed');
+  holdTime = true; const clock = ts.querySelector('.clock'); clock.focus(); clock.value = '09:01:24'; clock.dispatchEvent(new Event('input',{bubbles:true}));
+  await until(() => releaseTime); assert(button('Save habit').disabled, 'pending conversion allowed save');
+  dialog().querySelector('form').requestSubmit(); await settle(); assert(!calls.some(r => r.op === 'create'), 'programmatic stale submit bypassed guard');
+  clock.value = '09:02:25'; clock.dispatchEvent(new Event('input',{bubbles:true})); holdTime = false; releaseTime(); releaseTime = null;
+  await until(() => ts.querySelector('.preview')?.textContent.includes('09:02:25'));
+  assert(clock.value === '09:02:25' && document.activeElement === clock, 'late conversion replaced draft/focus');
+  await normalTime('First occurrence', { year:'2026',month:'1',day:'1',clock:'09:00:23' });
+  const calendar = ts.querySelector('.calendar select'); calendar.value = 'jalali'; calendar.dispatchEvent(new Event('change',{bubbles:true})); await until(() => ts.querySelector('.date-fields input').value === '1404');
+  assert(calls.filter(r => r.op === 'time').at(-1).input.kind === 'instant', 'calendar switch re-resolved anchor');
+  const conversionsBeforeTheme = calls.filter(r => r.op === 'time').length;
+  preferences.set({ ...stored, theme:'dark' }); await settle();
+  assert(ts.querySelector('.calendar select').value === 'jalali' && calls.filter(r => r.op === 'time').length === conversionsBeforeTheme, 'unrelated preference reset calendar/input');
+  await input('Unit', 'months');
   assert(dialog().textContent.includes('not Jalali recurrence'), 'Gregorian disclosure');
   dialog().querySelector('form').dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); await settle();
   dialog().dispatchEvent(new Event('cancel', { cancelable: true })); await settle();
@@ -114,7 +172,7 @@ try {
   window.__stage = 'positive-event';
   await click('Complete'); await until(() => dialog().open);
   await input('Event time', '2099-01-01T00:00:00Z'); dialog().querySelector('form').requestSubmit(); await settle();
-  assert(dialog().textContent.includes('Future events are not allowed.') && field('Event time').value === '2099-01-01T00:00:00Z', 'invalid event lost input');
+  assert(dialog().textContent.includes('Future events are not allowed.') && timestamp('Event time').querySelector('details input').value === '2099-01-01T00:00:00Z', 'invalid event lost input');
   await input('Event time', '2026-05-01T00:00:00Z'); dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
   assert(graphs.get('A').events[0].kind === 'completion', 'positive completion kind');
   assert(!document.querySelector('.habits').textContent.includes('Morning practice'), 'completed habit still due');
@@ -126,14 +184,21 @@ try {
   window.__stage = 'events-history-correction';
   await click('Record lapse'); await until(() => dialog().open);
   assert(field('Event kind').value === 'lapse', 'default lapse');
-  await input('Event time', '2026-05-01T00:00:00Z'); dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
+  await until(() => field('Interpretation timezone').value === 'Asia/Tehran');
+  assert(button('Now', timestamp('Event time')), 'Now action missing');
+  await normalTime('Event time', { year:'۱۴۰۵',month:'۲',day:'۱۱',clock:'۰۳:۳۰:۱۷' }, 'jalali');
+  button('Now', timestamp('Event time')).click(); await settle();
+  await until(() => timestamp('Event time').querySelector('.preview'));
+  assert(calls.filter(r => r.op === 'time').at(-1).input.kind === 'instant', 'Now must request one explicit instant');
+  await normalTime('Event time', { year:'۱۴۰۵',month:'۲',day:'۱۱',clock:'۰۳:۳۰:۱۷' }, 'jalali');
+  dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
   await click('No smoking'); await until(() => document.querySelector('.detail'));
   assert(document.activeElement.id === 'habit-detail-heading', 'detail focus');
   const originalTime = graphs.get('A').events[0].occurred_at;
   await click('Void'); await until(() => graphs.get('A').events[0].voided); await click('Restore');
   assert(graphs.get('A').events[0].occurred_at === originalTime && !graphs.get('A').events[0].voided, 'payload rewritten');
   await click('Record lapse'); await input('Event kind', 'confirmation'); await input('Event time', '2026-05-02T00:00:00Z'); await input('Period start (inclusive)', '2026-05-01T00:00:00Z'); await input('Period end (exclusive)', '2026-05-02T00:00:00Z');
-  assert(dialog().textContent.includes('interpreted in UTC'), 'confirmation zone');
+  assert(dialog().textContent.includes('selected interpretation timezone') && field('Interpretation timezone').value === 'Asia/Tehran', 'confirmation zone');
   dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
   await click('Archive'); assert(button('Record lapse').disabled, 'archived event guard'); await click('Unarchive');
   await click('Edit habit'); assert(field('Kind').disabled, 'immutable kind');
@@ -144,6 +209,21 @@ try {
   dialog().dispatchEvent(new Event('cancel', { cancelable: true })); await settle(); assert(dialog().textContent.includes('Discard this form?'), 'Escape/cancel guard');
   await click('Keep editing', dialog()); assert(dialog().open, 'keep editing');
   await click('Cancel', dialog()); await click('Discard form', dialog());
+  window.__stage = 'unchanged-later-fold-edit';
+  const positive = graphs.get('A').habits.find(h => h.definition.kind === 'positive');
+  positive.definition.schedule.anchor = Date.parse('2024-11-03T06:30:17Z') / 1000;
+  positive.definition.schedule.timezone = 'America/New_York';
+  await click('Back to habits'); await click('First page / Refresh'); await click('All active'); await click('Morning practice'); await click('Edit habit');
+  await until(() => timestamp('First occurrence')?.querySelector('.preview'));
+  const foldField = timestamp('First occurrence');
+  assert(foldField.querySelector('.clock').value === '01:30:17', 'fold seconds lost on opening');
+  foldField.querySelector('summary').click(); await settle(); foldField.querySelector('summary').click(); await settle();
+  dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
+  assert(positive.definition.schedule.anchor === Date.parse('2024-11-03T06:30:17Z')/1000, 'unchanged later-fold anchor rewritten');
+  await click('Edit habit'); await until(() => timestamp('First occurrence')?.querySelector('.preview'));
+  await input('Timezone','Asia/Tehran'); await until(() => timestamp('First occurrence').querySelector('.preview')?.textContent.includes('10:00:17'));
+  dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
+  assert(positive.definition.schedule.anchor === Date.parse('2024-11-03T06:30:17Z')/1000, 'zone-only edit rewrote anchor');
   window.__stage = 'isolation-disable-reenable';
   await switchTo('B'); assert(!nav(), 'B inherited enablement'); await switchTo('A'); await until(nav); nav().click(); await until(() => document.querySelector('.habits'));
   assert(document.querySelector('.habits').textContent.includes('No smoking'), 'A data lost');
@@ -153,6 +233,15 @@ try {
   preferences.set({ ...stored, language: 'fa', calendar: 'jalali', theme: 'dark' }); await settle();
   assert(document.documentElement.dir === 'rtl' && document.querySelector('.habits').textContent.includes('عادت‌ها'), 'RTL localization');
   assert(document.documentElement.scrollWidth <= innerWidth + 1, 'horizontal overflow');
+  await click('عادت جدید'); await until(() => dialog().open && dialog().querySelector('.timestamp .preview'));
+  const rtlTime = dialog().querySelector('.timestamp');
+  assert(rtlTime.querySelector('.calendar select').value === 'jalali', 'calendar depends on language rather than preference');
+  assert(rtlTime.scrollWidth <= rtlTime.clientWidth + 1 && dialog().scrollWidth <= dialog().clientWidth + 1, 'date form horizontal overflow');
+  rtlTime.querySelector('.clock').focus(); assert(document.activeElement === rtlTime.querySelector('.clock'), 'time control focus');
+  await input('منطقهٔ زمانی','America/New_York');
+  await normalTime('نخستین نوبت',{year:'2024',month:'3',day:'10',clock:'02:30:17'});
+  assert(rtlTime.textContent.includes('وجود نداشت') && rtlTime.querySelector('.preview').textContent.includes('03:30:17'), 'localized gap notice or actual time missing');
+  dialog().dispatchEvent(new Event('cancel',{cancelable:true})); await settle(); await click('حذف فرم',dialog());
   await unmount(app);
   window.__result = { ok: true, suite: 'habits', width: innerWidth, checks: ['loading/error/empty', 'both forms', 'snapshot zone and summary', 'ack/duplicate suppression', 'event history/confirmation/void/restore/archive', 'composition/cancel/focus', 'dirty departure', 'A-B-A', 'disable/enable', 'RTL/dark/narrow'] };
 } catch (error) { window.__result = { error: String(error), stack: error.stack, stage: window.__stage }; }

@@ -1,6 +1,20 @@
 /** English source keys are centralized and checked at call sites. Notes are never translated. */
 export type Language = 'en' | 'fa';
 export const messages = {
+  '24-hour time (HH:mm or HH:mm:ss).': 'زمان ۲۴ ساعته (HH:mm یا HH:mm:ss).',
+  'Time': 'زمان', 'Now': 'اکنون', 'Advanced': 'پیشرفته',
+  'Gregorian ISO timestamp with explicit offset': 'زمان ISO میلادی با اختلاف صریح با UTC',
+  'Interpretation timezone': 'منطقهٔ زمانی ورود اطلاعات',
+  'This timezone is for entry only. Stored events remain UTC instants; historical events are not reinterpreted.': 'این منطقه فقط برای ورود اطلاعات است. رویدادها به‌صورت لحظهٔ UTC ذخیره می‌شوند؛ تفسیر تاریخچه تغییر نمی‌کند.',
+  'Confirmation reports a completed half-open period in the selected interpretation timezone. Missing reports remain unknown.': 'تأیید، دوره‌ای پایان‌یافته با آغاز شامل و پایان غیرشامل در منطقهٔ انتخابی را گزارش می‌کند. نبود گزارش همچنان نامشخص است.',
+  'Resolving date and time…': 'در حال تعیین تاریخ و زمان…',
+  'Enter a valid time.': 'زمان معتبری وارد کنید.',
+  'Retry conversion': 'تلاش دوباره برای تبدیل',
+  'Date/time conversion failed. Check the timezone and retry.': 'تبدیل تاریخ و زمان انجام نشد. منطقهٔ زمانی را بررسی کنید و دوباره تلاش کنید.',
+  'Resolve the date and time before switching input modes.': 'پیش از تغییر روش ورود، تاریخ و زمان معتبر را تعیین کنید.',
+  'Choose Gregorian or Advanced to keep this instant accessible.': 'برای دسترسی به همین لحظه، میلادی یا پیشرفته را انتخاب کنید.',
+  'This local time did not exist. It was shifted forward by the timezone gap; the resolved time is shown above.': 'این ساعت محلی وجود نداشت. به‌اندازهٔ پرش منطقهٔ زمانی جلو برده شد؛ زمان نهایی در بالا نمایش داده می‌شود.',
+  'This local time occurs twice. The earlier instant was selected; the resolved time is shown above.': 'این ساعت محلی دو بار رخ می‌دهد. لحظهٔ زودتر انتخاب شد؛ زمان نهایی در بالا نمایش داده می‌شود.',
   'Retry': 'تلاش دوباره',
   'Habits': 'عادت‌ها', 'New habit': 'عادت جدید', 'Edit habit': 'ویرایش عادت', 'Save habit': 'ذخیرهٔ عادت',
   'A small practice, one occurrence at a time.': 'تمرینی کوچک، هر بار یک نوبت.',

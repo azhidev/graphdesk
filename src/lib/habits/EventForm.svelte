@@ -1,38 +1,47 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { Habit, EventKind, HabitsRequest } from '../extensions/habits-contracts';
   import { tr } from '../preferences';
   import { eventInput } from './forms';
   import { instantInput } from './time';
   import TimestampField from './TimestampField.svelte';
-  let { habit, disabled, onSave }: { habit: Habit; disabled: boolean; onSave: (request: HabitsRequest) => Promise<void> } = $props();
+  import type { ExtensionAPI } from '../extensions/contracts';
+  import { preferencesApi } from '../api';
+  let { habit, disabled, onSave, client }: { habit: Habit; disabled: boolean; onSave: (request: HabitsRequest) => Promise<void>; client: ExtensionAPI['habits'] } = $props();
   const id = crypto.randomUUID();
   let kind = $state<EventKind>(untrack(() => habit.definition.kind === 'positive' ? 'completion' : 'lapse'));
   let time = $state(instantInput()), start = $state(''), end = $state(''), issue = $state('');
-  const zone = $derived(habit.definition.schedule?.timezone ?? 'UTC');
+  let zone = $state(untrack(() => habit.definition.schedule?.timezone ?? (habit.definition.kind === 'positive' ? 'UTC' : '')));
+  let timeReady = $state(false), startReady = $state(false), endReady = $state(false);
+  let timeField = $state<TimestampField>(), startField = $state<TimestampField>(), endField = $state<TimestampField>();
+  onMount(() => {
+    let live = true;
+    if (habit.definition.kind === 'negative') void preferencesApi.habitTimezone().then(r => { if (live && !zone) zone = r.resolved ?? ''; }).catch(() => { if (live) issue = 'System timezone unavailable. Choose an IANA timezone.'; });
+    return () => { live = false; };
+  });
   async function save(e: SubmitEvent) {
-    e.preventDefault(); if (disabled) return;
+    e.preventDefault(); if (disabled || !timeField?.isReady() || (kind === 'confirmation' && (!startField?.isReady() || !endField?.isReady()))) return;
     try { const input = eventInput(habit, id, kind, time, start, end); issue = ''; await onSave({ op: 'record', input }); }
     catch (e) { issue = e instanceof Error ? e.message : String(e); }
   }
 </script>
 <form onsubmit={save}>
   <p><bdi dir="auto">{habit.definition.name}</bdi></p>
-  <p class="hint">{$tr('Enter Gregorian timestamps with Z (UTC) or an explicit offset. The preview uses your display calendar and the schedule zone.')}</p>
-  <p class="hint">{$tr('Timezone')}: <bdi>{zone}</bdi></p>
+  <label>{$tr('Interpretation timezone')}<input dir="ltr" bind:value={zone} placeholder="Asia/Tehran" required {disabled} /></label>
+  <p class="hint">{$tr('This timezone is for entry only. Stored events remain UTC instants; historical events are not reinterpreted.')}</p>
   {#if habit.definition.kind === 'negative'}
     <label>{$tr('Event kind')}<select bind:value={kind} {disabled}><option value="lapse">{$tr('lapse')}</option><option value="confirmation">{$tr('confirmation')}</option></select></label>
     <p class="hint">{$tr('No schedule or reminders. Missing reports mean unknown, not success.')}</p>
   {/if}
-  <TimestampField label="Event time" bind:value={time} {zone} {disabled} />
+  <TimestampField label="Event time" bind:this={timeField} bind:value={time} bind:ready={timeReady} {zone} {client} {disabled} showNow />
   {#if kind === 'confirmation'}
-    <TimestampField label="Period start (inclusive)" bind:value={start} {zone} {disabled} />
-    <TimestampField label="Period end (exclusive)" bind:value={end} {zone} {disabled} />
-    <p class="hint">{$tr('Confirmation is an explicit report for this period, interpreted in UTC; it does not infer success for missing reports.')}</p>
+    <TimestampField label="Period start (inclusive)" bind:this={startField} bind:value={start} bind:ready={startReady} {zone} {client} {disabled} />
+    <TimestampField label="Period end (exclusive)" bind:this={endField} bind:value={end} bind:ready={endReady} {zone} {client} {disabled} />
+    <p class="hint">{$tr('Confirmation reports a completed half-open period in the selected interpretation timezone. Missing reports remain unknown.')}</p>
   {/if}
   {#if issue}<p role="alert">{$tr(issue as Parameters<typeof $tr>[0])}</p>{/if}
-  <button disabled={disabled}>{$tr('Save event')}</button>
+  <button disabled={disabled || !timeReady || (kind === 'confirmation' && (!startReady || !endReady))}>{$tr('Save event')}</button>
 </form>
 <style>
-  form, label { display: grid; gap: 8px; } form { gap: 16px; } p { margin: 0; } .hint { font-size: 12px; color: var(--muted); } select { padding: 8px; } button { padding: 9px; } [role='alert'] { color: var(--danger); }
+  form, label { display: grid; gap: 8px; } form { gap: 16px; } p { margin: 0; } .hint { font-size: 12px; color: var(--muted); } input, select { padding: 8px; width: 100%; } button { padding: 9px; } [role='alert'] { color: var(--danger); }
 </style>

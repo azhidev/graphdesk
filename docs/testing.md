@@ -2,6 +2,41 @@
 
 ## Automated checks
 
+### M10.2 calendar-aware entry follow-up — native acceptance pending
+
+Current Ubuntu results: `npm run check` **zero errors/warnings**, production build
+PASS, **109 Node tests** and **43 Python/SQLite tests PASS**, including **23 focused
+Habits tests** (nine new time-entry cases). Compiled synthetic-IPC Habits fixtures
+PASS at **1300px and 420px**; existing Tally and editor/control fixtures PASS at
+1300px. Expected Xvfb DRI/accessibility-bus warnings remain. No system limits were
+changed. `cargo test --locked -p graph-core habits` is blocked with
+`cargo: command not found`; desktop Habits and both locked workspace configurations
+(including `tauri/custom-protocol`) are also blocked/not run because Cargo is
+unavailable. New Rust conversion/IPC tests remain uncompiled and unexecuted here.
+
+Habits now defaults to ordinary Gregorian/Jalali date fields and a 24-hour clock,
+with Advanced offset entry and explicit Now. `TimestampController` tests cover
+calendar/digit validation, second/later-fold preservation, Normal/Advanced and
+calendar/zone-only round trips, invalid zones, stale/coalesced conversions,
+composition/disposal, unsupported Jalali dates and event/confirmation validation.
+Protocol fixtures are synthetic; they do not execute Jiff. New Rust core and
+desktop IPC tests cover real fold/gap/half-hour/skipped-date resolution, seconds,
+strict bounds and existing enablement/session/ID/API/window/origin guards.
+
+The compiled full-App fixture additionally exercises ordinary Gregorian/Jalali
+entry, Persian digits, pending Save suppression (including programmatic submit),
+late conversion replies retaining newer input/focus, unchanged later-fold edits,
+zone-only edits, Now, Advanced entry, localized gap notice/actual time and RTL/narrow
+form layout. An initial run exposed an effect-tracking loop: the configuration
+effect now tracks only zone/calendar and invokes the controller untracked. A later
+fixture assertion raced a pending DOM update; awaiting settlement fixed the test.
+No system settings, dependencies or migrations changed. Results below for the
+initial M10.2 interface are historical and do not validate this follow-up.
+
+Rust compilation/tests and native Fedora/Wayland/real-IME/restart acceptance still
+require the rebuilt revision on Fedora. See [Habits UI](habits-ui.md) for conversion
+boundaries, session-local form limitations and disposable acceptance steps.
+
 ### M10.2 Habits UI — native acceptance pending
 
 Implementation/limitations and disposable Fedora steps: [Habits UI](habits-ui.md).
