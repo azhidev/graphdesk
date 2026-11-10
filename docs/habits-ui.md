@@ -177,9 +177,10 @@ Native acceptance remains open until this rebuilt revision passes those steps.
 
 - Rebuild and run both locked Rust workspace configurations; use a fresh disposable
   profile and two graphs, not personal data. No tooling repair/install is implied.
-- Seed over 215 mixed definitions with due/negative/archived matches after the first
-  180 IDs. Check all three filters, zero-match Continue batches, exhaustion and no
-  duplicate/skipped matches without writes. Negatives never show deadlines.
+- Generate the three [real-core acceptance graphs](habits-acceptance.md) rather
+  than manually seeding hundreds of definitions. Check all three filters,
+  zero-match Continue batches, exhaustion and no duplicate/skipped matches without
+  writes. Negatives never show deadlines.
 - Cross a due boundary, then Refresh; complete/void/restore and archive/unarchive.
   Verify matching membership, retained details/history and unchanged calendar,
   timezone, Fixed and After Completion behavior.

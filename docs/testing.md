@@ -2,6 +2,21 @@
 
 ## Automated checks
 
+### Developer-only real Habits acceptance fixture
+
+See [generation, read-only verification and isolated desktop steps](habits-acceptance.md).
+The existing local Cargo 1.99.1 was found outside PATH; on this Ubuntu checkout,
+the fixture's three focused Rust/SQLite tests and all **24** Habits core tests
+passed. This supersedes the historical Cargo-unavailable statements below only
+for those focused checks. A complete three-graph generation and separate read-only
+baseline verification also passed (95/215/10 habits, zero events, integrity/FKs,
+exact memberships and cursor traces). An initial test exposed read-only WAL opens
+creating sidecars; immutable source inspection and private-copy core reads fixed
+it before these passing runs. Rustfmt is absent from the pinned toolchain; the
+formatting check is blocked and no component was installed. Desktop tests, both
+full workspace configurations and native Fedora/Wayland acceptance have not been
+run for this fixture task.
+
 ### Graph-wide Habits filtering follow-up — native acceptance pending
 
 Current Ubuntu checks: Svelte check **zero errors/warnings**, production build PASS,
