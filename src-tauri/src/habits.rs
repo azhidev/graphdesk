@@ -13,6 +13,7 @@ pub(crate) enum HabitsRequest {
     Update { id: Uuid, expected_revision: i64, definition: HabitDefinition },
     Get { id: Uuid },
     List { after: Option<Uuid>, limit: usize },
+    Query { filter: HabitFilter, after: Option<Uuid>, limit: usize, now: i64 },
     Record { input: EventInput },
     Correct { event_id: Uuid, expected_revision: i64, voided: bool },
     Events { habit_id: Uuid, before: Option<EventCursor>, limit: usize },
@@ -20,7 +21,7 @@ pub(crate) enum HabitsRequest {
 }
 #[derive(Debug, Serialize)]
 #[serde(tag="type", content="data", rename_all="snake_case")]
-pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
+pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Page(HabitPage), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
 
 #[tauri::command]
 pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, session: Uuid, extension_id: String, api_version: u32, request: HabitsRequest, state: State<'_, AppState>, preferences: State<'_, PreferencesState>) -> Result<HabitsResponse, EditorError> {
@@ -62,6 +63,7 @@ pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, 
             },
             HabitsRequest::Get { id } => HabitsResponse::Habit(g.editor.graph().habit_get(id)?),
             HabitsRequest::List { after,limit } => HabitsResponse::Habits(g.editor.graph().habit_list(after,limit)?),
+            HabitsRequest::Query { filter,after,limit,now } => HabitsResponse::Page(g.editor.graph().habit_query(filter,after,limit,now)?),
             HabitsRequest::Record { input } => {
                 let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::Invalid("system clock predates Unix epoch".into()))?.as_secs();
                 let recorded_at = i64::try_from(seconds).map_err(|_| Error::Invalid("system clock out of range".into()))?;
@@ -89,6 +91,10 @@ mod tests {
     fn strict_typed_protocol() {
         assert_eq!(serde_json::to_value(HabitsResponse::Habits(vec![])).unwrap(), json!({"type":"habits","data":[]}));
         assert!(serde_json::from_value::<HabitsRequest>(json!({"op":"list","limit":100})).is_ok());
+        assert!(serde_json::from_value::<HabitsRequest>(json!({"op":"query","filter":"due","after":null,"limit":30,"now":100})).is_ok());
+        for value in [json!({"op":"query","filter":"unknown","limit":30,"now":100}),json!({"op":"query","filter":"due","limit":30,"now":1.5}),json!({"op":"query","filter":"all","limit":30,"now":100,"budget":999999})] {
+            assert!(serde_json::from_value::<HabitsRequest>(value).is_err());
+        }
         for value in [json!({"op":"list","limit":1,"sql":"SELECT 1"}),json!({"op":"list","limit":1.5}),json!({"op":"storage_read"}),json!({"op":"get","id":"not-uuid"}),json!({"op":"record","input":{},"recorded_at":0})] {
             assert!(serde_json::from_value::<HabitsRequest>(value).is_err());
         }

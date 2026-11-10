@@ -58,6 +58,21 @@ mockIPC((cmd, args) => {
         return timeResponse(r);
       }
       if (r.op === 'list') { if (failRead && r.limit === 30) throw new Error('fixture read failure'); return { type: 'habits', data: structuredClone(g.habits) }; }
+      if (r.op === 'query') {
+        if (failRead) throw new Error('fixture read failure');
+        // Wiring fixture only: production membership/recurrence is Rust-owned.
+        const candidates = g.habits.filter(h => !r.after || h.id > r.after).sort((a,b) => a.id < b.id ? -1 : 1);
+        const statuses = [], matches = []; let examined = 0;
+        for (const h of candidates.slice(0,90)) {
+          examined++;
+          if (!!h.definition.archived !== (r.filter === 'archived')) continue;
+          const positive = h.definition.kind === 'positive' ? { due: h.definition.schedule.anchor <= r.now && !g.events.some(e => e.habit_id === h.id && !e.voided), occurrence:1700000000,next_occurrence:1900000000 } : null;
+          if (r.filter === 'due' && positive && !positive.due) continue;
+          matches.push(h); statuses.push({ habit_id:h.id,positive,negative:null });
+          if (matches.length === r.limit) break;
+        }
+        return { type:'page',data:structuredClone({ habits:matches,statuses,examined,after:candidates[examined-1]?.id ?? r.after,exhausted:examined === candidates.length }) };
+      }
       if (r.op === 'get') return { type: 'habit', data: structuredClone(g.habits.find(h => h.id === r.id)) };
       if (r.op === 'status') return { type: 'status', data: { habit_id: r.id, positive: { due: !g.events.some(e => e.habit_id === r.id && !e.voided), occurrence: 1700000000, next_occurrence: 1900000000 }, negative: null } };
       if (r.op === 'events') return { type: 'events', data: structuredClone(g.events.filter(e => e.habit_id === r.habit_id)) };
@@ -135,6 +150,26 @@ try {
   failRead = true; nav().click(); await until(() => document.querySelector('.habits [role="alert"]'));
   assert(document.querySelector('.habits').textContent.includes('fixture read failure'), 'read error missing');
   failRead = false; await click('Retry'); await until(() => document.querySelector('.empty'));
+  window.__stage = 'graph-wide-filter-batches';
+  const graph = graphs.get('A');
+  graph.habits = Array.from({length:215}, (_,i) => ({
+    id:`00000000-0000-0000-0000-${(i+1).toString(16).padStart(12,'0')}`,revision:0,
+    definition:{ name:`seed-${i+1}`,kind:i >= 180 && i % 3 === 0 ? 'negative' : 'positive',
+      archived:i >= 180 && i % 3 === 1,
+      schedule:i >= 180 && i % 3 === 0 ? null : { anchor:i < 180 ? 4000000000 : 0,every:1,unit:'days',mode:'fixed',timezone:'UTC' } },
+  }));
+  await click('First page / Refresh');
+  assert(button('Continue') && !document.querySelector('.empty'), 'empty scan misrepresented as exhausted');
+  await click('Continue'); assert(!document.querySelector('.habits .name'), 'sparse second scan returned a nonmatch');
+  await click('Continue');
+  assert(document.querySelector('.habits').textContent.includes('seed-181'), 'late negative missing');
+  assert(!document.querySelector('.habits').textContent.includes('seed-182'), 'archived included in due');
+  assert(document.querySelectorAll('.habits .name').length === 23, 'due/negative membership');
+  await click('All active'); assert(document.querySelectorAll('.habits .name').length === 30, 'all active limit');
+  await click('Archived'); assert(!document.querySelector('.empty') && button('Continue'), 'archived sparse progress');
+  await click('Continue'); await click('Continue');
+  assert(document.querySelectorAll('.habits .name').length === 12, 'archived membership beyond initial pages');
+  graph.habits = []; await click('Due and negative'); await until(() => document.querySelector('.empty'));
   window.__stage = 'positive-form';
   const newButton = button('New habit'); newButton.focus(); newButton.click(); await until(() => dialog().open && field('Name'));
   assert(document.activeElement === field('Name'), 'initial focus');

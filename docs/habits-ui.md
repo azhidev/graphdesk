@@ -3,15 +3,19 @@
 Enable **Habits** in Settings → Extensions for each graph. Navigation appears only
 after activation; disabling removes navigation, not definitions or history. Existing
 enablement choices are unchanged. No migrations, dependencies, reminders, services,
-analytics, editor-store access or new IPC commands are introduced.
+analytics, editor-store access or new IPC commands are introduced. The scoped
+protocol now additionally provides the read-only `query` operation below.
 
 ## Use
 
 - **Due and negative** shows due positive habits and active negative habits.
   **All active** includes future/satisfied positive habits; **Archived** retains
-  access to archived definitions/history. Lists use 30-row keyset pages; filters
-  apply to the displayed page, not a background scan of the graph. First page /
-  Refresh starts over. There are no accumulated missed-occurrence tasks.
+  access to archived definitions/history. Filters cover the graph, not just a
+  previously fetched page. Reads return at most 30 matches after examining at most
+  90 candidates. **Continue** advances even through empty batches; remaining
+  candidates are explicitly disclosed, never presented as final emptiness. Only
+  one result batch is retained. First page / Refresh starts over with a new
+  evaluation instant. There are no accumulated missed-occurrence tasks.
 - **New habit** chooses positive/negative. Positive schedules default to Fixed,
   snapshot the adapter-resolved Settings/System IANA zone, and show interval/mode
   and first-occurrence previews before save. Negative definitions have no schedule,
@@ -61,7 +65,7 @@ selects this renderer by the trusted bundled ID and gives it only the host's cap
 The host and Rust retain session/enablement/capability protections. The only settings
 read in the host-owned forms is the existing resolved-timezone command.
 
-The existing scoped Habits API has one additive read-only `time` operation:
+The existing scoped Habits API includes the read-only `time` operation:
 `{op:'time',timezone,input:{kind:'civil',local:'YYYY-MM-DDTHH:mm:ss'}}` or
 `input:{kind:'instant',instant:UTC_seconds}`. It returns `{type:'time',data:{instant,
 local,timezone,resolution}}`, where resolution is exact/fold/gap. Instant input
@@ -96,8 +100,32 @@ forced termination can lose unsaved form input and retained retry IDs. Do not fo
 quit to resolve an uncertain outcome. Existing editor departure/save guards remain
 in force; the main editor is not remounted for this feature.
 
-There is one 60-second refresh timer for at most 30 displayed positive statuses,
-paused for hidden documents/forms/disabled controls. No per-row polling, history
+Graph-wide `query` takes `{filter:'due'|'all'|'archived',after:UUID|null,limit,now}`.
+Rust returns `{type:'page',data:{habits,statuses,after,exhausted,examined}}`.
+UUID ascending is the unique deterministic key. A primary-key seek reads at most
+91 IDs (90 candidates plus existence lookahead); SQLite applies the stored archived
+predicate inside that key range before matching-result limits. Rust evaluates due
+positives with `due_state` and the existing indexed latest nonvoid completion,
+never event histories. Negative rows have no due state. No schema/index addition
+is required: even sparse archived predicates scan only the bounded ID window.
+The returned cursor is the last examined candidate, including nonmatches, not
+necessarily the last returned habit. `exhausted` is independent of match count.
+One read transaction keeps each response coherent; this is not a multi-request
+database snapshot. Concurrent external edits can change membership across pages;
+Refresh starts a new cycle. Unchanged datasets have no skipped/duplicate matches.
+
+The controller uses one explicit `now` throughout a cycle, coalesces rapid filter
+actions to one in-flight read plus one latest intent, and discards obsolete replies.
+Filter/lease changes reset pagination. Failed reads retain the acknowledged batch
+as stale (old-filter rows are not displayed under a new filter); Continue is blocked
+until refresh succeeds. Acknowledged mutations restart the filtered query, without
+splicing/sorting returned definitions into its cursor. Details/history stay usable
+when the selected habit leaves the list. A failed reconciliation read is a stale
+read error, not an uncertain mutation and never triggers replay.
+
+There is one 60-second refresh timer for one bounded first query, paused for hidden
+documents/forms/disabled controls. It discovers newly due habits outside the old
+result page; sparse scans may require Continue again. No per-row polling, history
 scanning or definition refresh on keystrokes occurs. Disposal rejects late replies
 and clears graph-owned state; disable/re-enable receives a fresh lease/controller.
 Historical list/history presentation still uses Intl, whose timezone database can
@@ -144,3 +172,17 @@ On Fedora, use pinned prerequisites and a fresh disposable XDG profile/two graph
 
 Record source/binary hashes, Fedora/WebKit/compositor details and pass/fail/not-tested.
 Native acceptance remains open until this rebuilt revision passes those steps.
+
+### Disposable Fedora filtering acceptance
+
+- Rebuild and run both locked Rust workspace configurations; use a fresh disposable
+  profile and two graphs, not personal data. No tooling repair/install is implied.
+- Seed over 215 mixed definitions with due/negative/archived matches after the first
+  180 IDs. Check all three filters, zero-match Continue batches, exhaustion and no
+  duplicate/skipped matches without writes. Negatives never show deadlines.
+- Cross a due boundary, then Refresh; complete/void/restore and archive/unarchive.
+  Verify matching membership, retained details/history and unchanged calendar,
+  timezone, Fixed and After Completion behavior.
+- Try rapid filter clicks, a disposable read-lock failure, graph switch and disable/
+  re-enable; check stale/error/loading labels, dirty forms, RTL and keyboard focus.
+  Confirm hidden/form pause and restart retention. Synthetic IPC is not native acceptance.

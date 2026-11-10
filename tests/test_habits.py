@@ -104,6 +104,34 @@ class HabitsSchemaTests(unittest.TestCase):
         second = self.db.execute(base+" AND (occurred_at,id)<(?,?) ORDER BY occurred_at DESC,id DESC LIMIT 2",(self.graph_id,self.habit,*first[-1])).fetchall()
         self.assertEqual(first+second,all_rows)
 
+    def test_bounded_candidate_window_filters_before_matching_limit(self):
+        self.db.execute('DELETE FROM habit_versions')
+        self.db.execute('DELETE FROM habits')
+        for i in range(1, 216):
+            identifier = f'00000000-0000-0000-0000-{i:012x}'
+            definition = json.dumps({'name':'test','kind':'negative','schedule':None,'archived':i > 180})
+            self.db.execute('INSERT INTO habits(graph_id,id,definition_json) VALUES(?,?,?)', (self.graph_id,identifier,definition))
+        cursor = ''
+        found = []
+        batches = []
+        while True:
+            ids = self.db.execute('SELECT id FROM habits WHERE graph_id=? AND id>? ORDER BY id LIMIT 91', (self.graph_id,cursor)).fetchall()
+            if not ids:
+                break
+            end = ids[min(len(ids),90)-1][0]
+            sql = "SELECT id FROM habits WHERE graph_id=? AND id>? AND id<=? AND COALESCE(json_extract(definition_json,'$.archived'),0)=? ORDER BY id LIMIT 30"
+            rows = self.db.execute(sql,(self.graph_id,cursor,end,True)).fetchall()
+            plan = ' '.join(str(row) for row in self.db.execute('EXPLAIN QUERY PLAN '+sql,(self.graph_id,cursor,end,True)))
+            self.assertIn('SEARCH habits',plan)
+            self.assertNotIn('TEMP B-TREE',plan)
+            batches.append(len(rows)); found.extend(row[0] for row in rows)
+            cursor = rows[-1][0] if len(rows) == 30 else end
+            if len(ids) <= 90 and cursor == end:
+                break
+        self.assertEqual(batches,[0,0,30,5])
+        self.assertEqual(len(found),35)
+        self.assertEqual(len(set(found)),35)
+
     def test_failed_transaction_has_no_partial_definition_or_event(self):
         self.db.execute("BEGIN IMMEDIATE")
         self.db.execute("UPDATE habits SET revision=1,definition_json='{}'")

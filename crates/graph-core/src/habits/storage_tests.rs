@@ -14,6 +14,83 @@ fn completion(habit_id:Uuid,at:i64) -> EventInput {
 }
 
 #[test]
+fn bounded_graph_filters_sparse_batches_and_cursors() {
+    let mut g = Graph::in_memory().unwrap();
+    g.extension_configure("graphdesk.habits",true).unwrap();
+    let mut active = vec![]; let mut archived = vec![]; let mut due = vec![];
+    for i in 1..=215u128 {
+        let id = Uuid::from_u128(i);
+        let mut d = definition();
+        d.schedule.as_mut().unwrap().anchor = 1000;
+        if i > 180 {
+            if i % 3 == 0 { d.archived = true; }
+            else if i % 3 == 1 { d.kind = HabitKind::Negative; d.schedule = None; }
+            else { d.schedule.as_mut().unwrap().anchor = 0; }
+        }
+        if d.archived { archived.push(id); } else {
+            active.push(id);
+            if i > 180 { due.push(id); }
+        }
+        g.habit_create(HabitCreate { id, definition:d }).unwrap();
+    }
+    let first = g.habit_query(HabitFilter::Due,None,30,10).unwrap();
+    assert!(first.habits.is_empty()); assert!(!first.exhausted);
+    assert_eq!(first.examined,90); assert_eq!(first.after,Some(Uuid::from_u128(90)));
+    let second = g.habit_query(HabitFilter::Due,first.after,30,10).unwrap();
+    assert!(second.habits.is_empty()); assert!(!second.exhausted);
+    assert_eq!(second.after,Some(Uuid::from_u128(180)));
+    let refreshed = g.habit_query(HabitFilter::Due,None,30,1000).unwrap();
+    assert_eq!(refreshed.habits.len(),30);
+    assert_eq!(refreshed.habits[0].id,Uuid::from_u128(1));
+    assert_eq!(refreshed.after,Some(Uuid::from_u128(30)));
+    for (filter,expected) in [(HabitFilter::All,active),(HabitFilter::Archived,archived),(HabitFilter::Due,due)] {
+        let mut cursor = None; let mut found = vec![];
+        loop {
+            let page = g.habit_query(filter,cursor,7,10).unwrap();
+            assert!(page.examined <= 90); assert!(page.habits.len() <= 7);
+            for (h,s) in page.habits.iter().zip(&page.statuses) {
+                if h.definition.kind == HabitKind::Negative { assert!(s.positive.is_none()); }
+            }
+            found.extend(page.habits.iter().map(|h|h.id));
+            if page.exhausted { break; }
+            assert!(page.after > cursor); cursor = page.after;
+        }
+        assert_eq!(found,expected);
+    }
+    for (cursor,limit,now) in [(None,0,10),(None,101,10),(Some(Uuid::nil()),30,10),(None,30,253402300800)] {
+        assert!(g.habit_query(HabitFilter::Due,cursor,limit,now).is_err());
+    }
+    g.extension_configure("graphdesk.habits",false).unwrap();
+    assert!(g.habit_query(HabitFilter::All,None,30,10).is_err());
+}
+
+#[test]
+fn query_reuses_status_recurrence_and_reconciles_membership() {
+    let (mut g,create) = setup();
+    for mode in [RecurrenceMode::Fixed,RecurrenceMode::AfterCompletion] {
+        let mut d = g.habit_get(create.id).unwrap();
+        d.definition.schedule.as_mut().unwrap().mode = mode;
+        d.definition.schedule.as_mut().unwrap().timezone = Some("America/New_York".into());
+        g.habit_update(create.id,d.revision,d.definition).unwrap();
+        let state = g.habit_status(create.id,100).unwrap();
+        let page = g.habit_query(HabitFilter::Due,None,30,100).unwrap();
+        assert_eq!(page.statuses,vec![state]);
+    }
+    let input = completion(create.id,100);
+    let event = g.habit_record(input,100).unwrap();
+    assert!(g.habit_query(HabitFilter::Due,None,30,100).unwrap().habits.is_empty());
+    let voided = g.habit_correct(event.id,0,true).unwrap();
+    assert_eq!(g.habit_query(HabitFilter::Due,None,30,100).unwrap().habits.len(),1);
+    g.habit_correct(event.id,voided.revision,false).unwrap();
+    assert!(g.habit_query(HabitFilter::Due,None,30,100).unwrap().habits.is_empty());
+    assert_eq!(g.habit_query(HabitFilter::Due,None,30,100000).unwrap().habits.len(),1);
+    let mut h = g.habit_get(create.id).unwrap(); h.definition.archived = true;
+    g.habit_update(h.id,h.revision,h.definition).unwrap();
+    assert!(g.habit_query(HabitFilter::All,None,30,100000).unwrap().habits.is_empty());
+    assert_eq!(g.habit_query(HabitFilter::Archived,None,30,100000).unwrap().habits.len(),1);
+}
+
+#[test]
 fn legacy_timezone_reads_and_retries_do_not_rewrite_history() {
     let (mut g, create) = setup();
     let mut legacy = serde_json::to_value(&create.definition).unwrap();

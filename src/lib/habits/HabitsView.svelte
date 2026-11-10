@@ -10,19 +10,19 @@
   import ErrorNotice from '../ErrorNotice.svelte';
   let { client, disabled, onGuard }: { client: ExtensionAPI['habits']; disabled: boolean; onGuard: (blocked: boolean) => void } = $props();
   let revision = $state(0);
+  const filters = ['due', 'all', 'archived'] as const;
   const model = new HabitsController(untrack(() => client), () => { revision++; });
-  const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, pending: model.pending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded }; });
-  let filter = $state<'due' | 'all' | 'archived'>('due');
+  const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, pending: model.pending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded, filter: model.filter, pageFilter: model.pageFilter, stale: model.stale }; });
   let dialog: HTMLDialogElement;
   let form = $state<'habit' | 'event' | null>(null), editing = $state<Habit | null>(null);
   let discard = $state(false), composing = $state(false);
   let returnFocus: HTMLElement | null = null;
   const blocked = $derived(disabled || snapshot.busy || !!snapshot.pending);
-  const rows = $derived(snapshot.habits.filter(h => filter === 'archived' ? h.definition.archived : !h.definition.archived && (filter === 'all' || h.definition.kind === 'negative' || snapshot.statuses.get(h.id)?.positive?.due)));
+  const rows = $derived(snapshot.pageFilter === snapshot.filter ? snapshot.habits : []);
   $effect(() => { onGuard(!!form || snapshot.busy || !!snapshot.pending || composing); });
   onMount(() => {
     void model.load();
-    // One timer for the bounded displayed page, paused while hidden or editing.
+    // One bounded first scan, paused while hidden or editing; never per-row polling.
     const timer = setInterval(() => { if (!document.hidden && !form && !disabled) void model.refresh(); }, 60000);
     return () => clearInterval(timer);
   });
@@ -107,15 +107,17 @@
       <div class="actions"><button disabled={blocked} onclick={() => model.details(habit)}>{$tr('Latest events')}</button>{#if snapshot.moreEvents}<button disabled={blocked} onclick={() => model.details(habit, true)}>{$tr('Older events')}</button>{/if}</div>
     </div>
   {:else}
-    <nav aria-label={$tr('Habit filters')} class="filters">{#each ['due', 'all', 'archived'] as tab}<button aria-pressed={filter === tab} onclick={() => filter = tab as typeof filter}>{$tr(tab === 'due' ? 'Due and negative' : tab === 'all' ? 'All active' : 'Archived')}</button>{/each}</nav>
-    {#if snapshot.loaded && !rows.length && !snapshot.busy}<div class="empty"><h3>{$tr('No habits here yet.')}</h3><p>{$tr('Create a habit, choose another filter, or browse the next page.')}</p><button disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></div>{/if}
+    <nav aria-label={$tr('Habit filters')} class="filters">{#each filters as tab}<button disabled={disabled || !!snapshot.pending} aria-pressed={snapshot.filter === tab} onclick={() => model.setFilter(tab)}>{$tr(tab === 'due' ? 'Due and negative' : tab === 'all' ? 'All active' : 'Archived')}</button>{/each}</nav>
+    {#if snapshot.stale}<p role="status">{$tr('Previous results are stale. Refresh to confirm this filter.')}</p>{/if}
+    {#if snapshot.loaded && !snapshot.stale && snapshot.more && !snapshot.busy}<p role="status">{$tr('More candidates remain. Continue to check for matching habits.')}</p>{/if}
+    {#if snapshot.loaded && !rows.length && !snapshot.busy && !snapshot.stale && !snapshot.more && !snapshot.error}<div class="empty"><h3>{$tr('No matching habits in this batch. Scan complete.')}</h3><p>{$tr('Create a habit, choose another filter, or browse the next page.')}</p><button disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></div>{/if}
     <ul>{#each rows as habit (habit.id)}<li>
       <div class="row-content"><button id={`habit-${habit.id}`} class="name" disabled={blocked} onclick={() => openDetails(habit)}><bdi dir="auto">{habit.definition.name}</bdi></button>
         <p class="hint">{#if habit.definition.kind === 'negative'}{$tr('Negative')} · {$tr('Unreported periods are unknown')}{:else if snapshot.statuses.get(habit.id)?.positive}{@const due = snapshot.statuses.get(habit.id)!.positive!}{$tr(due.due ? 'Due' : 'Next occurrence')}: <bdi>{date(due.due ? due.occurrence : due.next_occurrence, habit)}</bdi>{:else}{$tr('Positive')}{/if}</p>
       </div>
       {#if !habit.definition.archived}<button disabled={blocked} onclick={() => openForm('event', habit)}>{$tr(habit.definition.kind === 'positive' ? 'Complete' : 'Record lapse')}</button>{/if}
     </li>{/each}</ul>
-    <footer><p class="hint">{$tr('Up to 30 habits per page. Filters apply to this page.')}</p><div class="actions"><button disabled={blocked} onclick={() => model.load()}>{$tr('First page / Refresh')}</button>{#if snapshot.more}<button disabled={blocked} onclick={() => model.load(true)}>{$tr('Next page')}</button>{/if}</div></footer>
+    <footer><p class="hint">{$tr('Graph-wide filters. Up to 30 matches and 90 candidates per read.')}</p><div class="actions"><button disabled={blocked} onclick={() => model.load()}>{$tr('First page / Refresh')}</button>{#if snapshot.more}<button disabled={blocked || snapshot.stale} onclick={() => model.load(true)}>{$tr('Continue')}</button>{/if}</div></footer>
   {/if}
 </section>
 

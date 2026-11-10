@@ -56,6 +56,46 @@ fn latest(conn: &Connection, id: Uuid, kind: EventKind, now: i64, since: i64) ->
 }
 
 impl Graph {
+    /// Fixed-size raw key window bounds even sparse stored predicates without
+    /// a new expression index. Only matching definitions are decoded/evaluated.
+    pub fn habit_query(&self, filter: HabitFilter, after: Option<Uuid>, limit: usize, now: i64) -> Result<HabitPage> {
+        let tx = self.conn.unchecked_transaction()?;
+        enabled(&tx)?; limit_ok(limit)?; validate_time(now)?;
+        if let Some(id) = after { valid_id(id)?; }
+        let start = after.map(|id| id.to_string()).unwrap_or_default();
+        let ids = {
+            let mut stmt = tx.prepare(&format!("SELECT id FROM habits WHERE graph_id={SCOPE} AND id>?1 ORDER BY id LIMIT 91"))?;
+            let rows = stmt.query_map([&start], |r| r.get::<_, String>(0))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let window = ids.len().min(90);
+        let mut page = HabitPage { habits: vec![], statuses: vec![], after, exhausted: ids.len() <= 90, examined: window };
+        if window > 0 {
+            let mut stmt = tx.prepare(&format!("SELECT id FROM habits WHERE graph_id={SCOPE} AND id>?1 AND id<=?2 AND COALESCE(json_extract(definition_json,'$.archived'),0)=?3 ORDER BY id LIMIT 90"))?;
+            let rows = stmt.query_map(params![start, ids[window-1], filter == HabitFilter::Archived], |r| r.get::<_,String>(0))?;
+            page.after = Some(crate::parse_id(&ids[window-1])?);
+            for row in rows {
+                let id = crate::parse_id(&row?)?;
+                let habit = get(&tx, id)?;
+                let positive = if habit.definition.kind == HabitKind::Positive && !habit.definition.archived {
+                    let schedule = habit.definition.schedule.as_ref().ok_or_else(||Error::Invalid("positive habit requires schedule".into()))?;
+                    let completion = latest(&tx,id,EventKind::Completion,now,schedule.anchor)?.map(|e|e.occurred_at);
+                    Some(due_state(schedule,completion,now)?)
+                } else { None };
+                if filter == HabitFilter::Due && habit.definition.kind == HabitKind::Positive && !positive.as_ref().is_some_and(|s|s.due) { continue; }
+                page.statuses.push(HabitStatus { habit_id:id, positive, negative:None });
+                page.habits.push(habit);
+                if page.habits.len() == limit {
+                    page.after = Some(id);
+                    page.examined = ids.iter().position(|s| *s == id.to_string()).unwrap() + 1;
+                    page.exhausted = page.examined == ids.len();
+                    break;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(page)
+    }
     pub fn habit_time(&self, timezone: &str, input: TimeInput) -> Result<TimeConversion> {
         enabled(&self.conn)?;
         convert_time(timezone, input)

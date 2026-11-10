@@ -150,6 +150,7 @@ API version 1. Each request is a strict `op`-tagged union:
 | `update` | `id,expected_revision,definition` | `habit` |
 | `get` | `id` | `habit` |
 | `list` | `after: UUID|null,limit` | `habits` |
+| `query` | `filter:due/all/archived,after:UUID|null,limit,now` | `page` |
 | `record` | `input:{id,habit_id,kind?,occurred_at,period_start,period_end}` | `event` |
 | `correct` | `event_id,expected_revision,voided` | `event` |
 | `events` | `habit_id,before:{occurred_at,id}|null,limit` | `events` |
@@ -157,6 +158,14 @@ API version 1. Each request is a strict `op`-tagged union:
 
 Responses are `{type,data}`. Lists are keyset-paginated, not unbounded full-history
 loads. Definitions use name, kind, nullable schedule and optional archived=false.
+
+`list` remains the unfiltered compatibility read. The UI uses graph-wide `query`:
+at most 90 candidates and `limit` (1..100) matches per call, one authoritative
+evaluation instant, indexed latest-completion lookups, and `{habits,statuses,after,
+exhausted,examined}`. SQLite archived predicates precede the matching result limit
+inside a bounded primary-key range. Continuation advances past examined nonmatches;
+zero matches do not imply exhaustion. No cache, scheduler, index or migration was
+added. See [UI query/cursor/refresh details](habits-ui.md).
 
 The M10.2 usability follow-up adds only the read-only `time` operation, gated like
 other Habits reads. Its data is `{instant,local,timezone,resolution}` with normalized

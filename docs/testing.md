@@ -2,6 +2,32 @@
 
 ## Automated checks
 
+### Graph-wide Habits filtering follow-up — native acceptance pending
+
+Current Ubuntu checks: Svelte check **zero errors/warnings**, production build PASS,
+**113 Node tests PASS** (27 focused Habits cases), **44 Python/SQLite tests PASS**.
+Compiled synthetic-IPC Habits fixtures PASS at **1300px and 420px**, including 215
+mixed definitions, matches beyond the first 180 candidates, empty nonterminal scan
+batches, due/negative and archived membership, and existing calendar/RTL/focus/form
+recovery checks. Expected Xvfb DRI/accessibility warnings remain; no system repair.
+
+New Rust storage tests cover 215 ordered mixed definitions, sparse/terminal scans,
+cursor progression/no duplicates or skipped matches, query/status recurrence parity,
+completion/void/restore and archive membership. They remain **uncompiled/unexecuted**:
+Cargo is unavailable. Both `cargo test --locked --workspace` and
+`cargo test --locked --workspace --features tauri/custom-protocol` were attempted
+and returned `cargo: command not found`. Focused core/desktop Rust checks are also
+blocked, not validated by SQLite or synthetic IPC. No dependency installation,
+staging, commit or publishing occurred.
+
+The new query uses the existing primary key and latest-event index, no schema
+change. Reads retain one evaluation instant per cycle; Refresh/acknowledged writes
+restart a bounded scan, with explicit Continue for sparse batches. Tests cover
+coalesced rapid filter changes, stale replies/disposal, read errors retaining the
+acknowledged page and mutation acknowledgement followed by refresh failure.
+See [Habits UI](habits-ui.md) for design/limitations and disposable Fedora steps.
+Earlier evidence below is historical, not additional validation of this revision.
+
 ### M10.2 calendar-aware entry follow-up — native acceptance pending
 
 Current Ubuntu results: `npm run check` **zero errors/warnings**, production build

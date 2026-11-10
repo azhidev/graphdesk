@@ -60,6 +60,16 @@ pub struct Habit { pub id: Uuid, pub revision: i64, pub definition: HabitDefinit
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum HabitFilter { Due, All, Archived }
+
+#[derive(Debug, Serialize)]
+pub struct HabitPage {
+    pub habits: Vec<Habit>, pub statuses: Vec<HabitStatus>,
+    pub after: Option<Uuid>, pub exhausted: bool, pub examined: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EventKind { Completion, Lapse, Confirmation }
 impl Default for EventKind { fn default() -> Self { Self::Lapse } }
 

@@ -22,6 +22,8 @@ export interface HabitEvent {
   period_start: number | null; period_end: number | null; revision: number; voided: boolean;
 }
 export interface EventCursor { occurred_at: number; id: string }
+export type HabitFilter = 'due' | 'all' | 'archived';
+export interface HabitPage { habits: Habit[]; statuses: HabitStatus[]; after: string | null; exhausted: boolean; examined: number }
 export interface HabitStatus {
   habit_id: string;
   positive: { due: boolean; occurrence: number; next_occurrence: number } | null;
@@ -34,6 +36,7 @@ export type HabitsRequest =
   | { op: 'update'; id: string; expected_revision: number; definition: HabitDefinition }
   | { op: 'get'; id: string }
   | { op: 'list'; after: string | null; limit: number }
+  | { op: 'query'; filter: HabitFilter; after: string | null; limit: number; now: number }
   | { op: 'record'; input: HabitEventInput }
   | { op: 'correct'; event_id: string; expected_revision: number; voided: boolean }
   | { op: 'events'; habit_id: string; before: EventCursor | null; limit: number }
@@ -42,6 +45,7 @@ export type HabitsResponse =
   | { type: 'time'; data: TimeConversion }
   | { type: 'habit'; data: Habit }
   | { type: 'habits'; data: Habit[] }
+  | { type: 'page'; data: HabitPage }
   | { type: 'event'; data: HabitEvent }
   | { type: 'events'; data: HabitEvent[] }
   | { type: 'status'; data: HabitStatus };
