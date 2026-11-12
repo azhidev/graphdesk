@@ -1,6 +1,7 @@
 /** English source keys are centralized and checked at call sites. Notes are never translated. */
 export type Language = 'en' | 'fa';
 export const messages = {
+  'Expand entry': 'گسترش فرم',
   '24-hour time (HH:mm or HH:mm:ss).': 'زمان ۲۴ ساعته (HH:mm یا HH:mm:ss).',
   'Time': 'زمان', 'Now': 'اکنون', 'Advanced': 'پیشرفته',
   'Gregorian ISO timestamp with explicit offset': 'زمان ISO میلادی با اختلاف صریح با UTC',

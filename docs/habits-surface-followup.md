@@ -1,5 +1,16 @@
 # Limited event-surface correction and initial-scan diagnosis
 
+## Commit-organization dependency review (2026-11-12)
+
+The existing `Expand entry` translation remained outstanding after the surface
+implementation commit. An isolated scan-only staging snapshot exposed that missing
+prerequisite as a TypeScript translation-key error. It is recorded separately
+before scanning/presentation/workflow commits, without changing surface behavior
+or addressing initial load. Native acceptance and the diagnosis below remain open.
+Fresh isolated-index checks: frontend checking **0 errors / 0 warnings**, and
+`habits-position.test.mjs` **8 passed**. No Rust/native build or GUI run for this
+translation prerequisite.
+
 ## Implemented: presentation fit only
 
 WorkflowSurface measures the required body content plus header, not its
