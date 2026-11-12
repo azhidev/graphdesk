@@ -20,8 +20,8 @@
   });
 </script>
 
-<section class="tasks-workspace" aria-label={$tr('Tasks')}>
-  <h2 tabindex="-1" id="tasks-heading">{$tr('Tasks')}</h2>
+<section class="tasks-workspace workspace-page" aria-label={$tr('Tasks')}>
+  <h2 class="workspace-heading" tabindex="-1" id="tasks-heading">{$tr('Tasks')}</h2>
   <p class="description">{$tr('Tasks from this graph. Open a task to edit it on its original page.')}</p>
   <div class="task-filters">
   <label>{$tr('Status')} <select bind:value={status} disabled={disabled} onchange={e => { status = e.currentTarget.value as TaskFilter; onFilter(); }}>
@@ -49,13 +49,13 @@
 </section>
 
 <style>
-  .tasks-workspace { max-width: 812px; margin-inline: auto; padding: 52px 52px 88px; }
-  h2 { font-size: 28px; line-height: 1.25; letter-spacing: -.025em; font-weight: 650; margin: 0 0 12px; }
+  .tasks-workspace { min-width: 0; }
+  h2 { margin: 0 0 12px; }
   .description { color: var(--muted); font-size: 13px; margin: 0; }
-  .task-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding-block: 28px 22px; border-block-end: 1px solid var(--line); }
+  .task-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding-block: 20px 16px; border-block-end: 1px solid var(--line); }
   label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; }
   select { width: 100%; min-width: 145px; max-width: 235px; min-height: 36px; padding: 6px 10px; color: var(--ink); font-size: 13px; }
-  .refresh { min-height: 36px; padding: 6px 10px; font-size: 12px; color: var(--muted); }
+  .refresh { min-height: 36px; padding: 6px 10px; font-size: 12px; color: var(--ink); }
   .task-list { list-style: none; margin: 16px 0 0; padding: 0; }
   .task-list li + li { border-block-start: 1px solid var(--line); }
   .task-result { display: flex; align-items: flex-start; gap: 13px; width: 100%; min-width: 0; padding: 13px 11px; text-align: start; border: 0; background: transparent; overflow-wrap: anywhere; }
@@ -67,7 +67,5 @@
   .task-source bdi { overflow-wrap: anywhere; }
   .task-status { color: var(--accent-ink); font-weight: 650; }
   .empty-state { color: var(--muted); font-size: 13px; padding: 24px 11px; }
-  .load-more { margin-block-start: 16px; padding: 7px 12px; color: var(--muted); }
-  @media (max-width: 760px) { .tasks-workspace { padding: 40px 32px 70px; } }
-  @media (max-width: 540px) { .tasks-workspace { padding: 32px 20px 60px; } }
+  .load-more { margin-block-start: 16px; padding: 7px 12px; color: var(--ink); }
 </style>

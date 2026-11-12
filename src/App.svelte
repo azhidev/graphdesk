@@ -704,7 +704,7 @@
       {/if}
     </div>
     {#if session}<div class="header-end">
-      {#if selected}<span class:problem={saveView.error} class:pending={saveView.dirty} class="header-status" role="status"><span class="status-dot" aria-hidden="true"></span>{saveView.error ? $tr('Error — save failed') : statusText($preferences.language, saveView.status)}</span>{/if}
+      {#if selected}<span class:problem={saveView.error} class:pending={saveView.dirty} class="header-status" role="status"><span class="status-dot" aria-hidden="true"></span>{$tr('Editor: {status}', { status: saveView.error ? $tr('Error — save failed') : statusText($preferences.language, saveView.status) })}</span>{/if}
       <span class="header-divider" aria-hidden="true"></span>
       <nav class="history-nav" aria-label={$tr('Navigation history')}>
         <button class="icon-button" aria-label={$tr('Back')} disabled={!history.back} use:busyControl={locked} onclick={() => moveHistory(-1)} title="Alt+←"><svg class="icon direction-icon" aria-hidden="true"><use href="#shell-left" /></svg></button>
@@ -822,9 +822,9 @@
           onOpen={hit => selectHit({ id: hit.id, page_id: hit.page_id, kind: 'block', text: hit.content })} />
       {/if}
       <div hidden={view !== 'notes'} class="notes-view" aria-busy={locked}>
-      <section class="page-document" aria-label={$tr('Page content')}>
+      <section class="page-document workspace-page" aria-label={$tr('Page content')}>
         {#if selected || previewDate}
-          <h2 id="page-heading" tabindex="-1" dir="auto">{selected?.journal_date && selected.title === selected.journal_date ? headingDate(selected.journal_date) : selected ? pageLabel(selected) : headingDate(previewDate!)}</h2>
+          <h2 id="page-heading" class="workspace-heading" tabindex="-1" dir="auto">{selected?.journal_date && selected.title === selected.journal_date ? headingDate(selected.journal_date) : selected ? pageLabel(selected) : headingDate(previewDate!)}</h2>
           {#if selected?.journal_date || previewDate}
             {@const day = selected?.journal_date ?? previewDate!}
             <nav class="journal-nav" aria-label={$tr('Journal navigation')}>
@@ -883,10 +883,10 @@
   .graph-avatar { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 5px; background: var(--selected); color: var(--accent-ink); font-size: 11px; }
   .graph-name { max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chevron { width: 14px; height: 14px; color: var(--soft); }
-  .header-status { display: flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 12px; color: var(--muted); }
+  .header-status { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; color: var(--muted); }
   .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
   .header-status.pending .status-dot { background: var(--warning); }.header-status.problem { color: var(--danger); }.header-status.problem .status-dot { background: var(--danger); }
-  .page-jump { white-space: nowrap; padding: 6px 9px; color: var(--muted); font-size: 12px; }
+  .page-jump { white-space: nowrap; padding: 6px 9px; color: var(--ink); font-size: 12px; }
   kbd { font: 10px system-ui, sans-serif; color: var(--soft); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; margin-inline-start: 8px; }
   :global([dir='rtl']) .direction-icon { transform: scaleX(-1); }
   .graph-chooser-surface { width: min(36rem, calc(100% - 32px)); max-height: calc(100vh - 110px); overflow-y: auto; margin: auto; padding-block: 16px; flex: none; }
@@ -899,7 +899,7 @@
   .sidebar-top { flex: none; max-height: 65%; overflow-y: auto; padding: var(--space-6) var(--space-3) 0; }
   .sidebar-heading { margin: 0 var(--space-3) var(--space-3); color: var(--soft); font-size: 10px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
   .primary-nav { display: grid; gap: 2px; }
-  .primary-nav button, .page-list button, .sidebar-bottom button { display: flex; align-items: center; width: 100%; min-height: 34px; gap: 10px; text-align: start; padding: 6px 11px; background: transparent; border: 0; border-radius: var(--radius-control); color: var(--muted); font-size: 13px; }
+  .primary-nav button, .page-list button, .sidebar-bottom button { display: flex; align-items: center; width: 100%; min-height: 34px; gap: 10px; text-align: start; padding: 6px 11px; background: transparent; border: 0; border-radius: var(--radius-control); color: var(--ink); font-size: 13px; }
   .primary-nav button:hover:not(:disabled), .page-list button:hover:not(:disabled), .sidebar-bottom button:hover { background: var(--hover); }
   .primary-nav button[aria-current='page'], .page-list button[aria-current='page'] { background: var(--selected); color: var(--accent-ink); font-weight: 630; }
   .nav-hint { margin-inline-start: auto; color: var(--soft); font-size: 11px; font-weight: 450; white-space: nowrap; }
@@ -939,11 +939,11 @@
   .result-snippet { display: block; margin-block-start: 4px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; color: var(--ink); }
   .search-empty { padding: 12px 8px; color: var(--muted); font-size: 12px; }
   .content { min-width: 0; min-height: 0; overflow-y: auto; }
-  .notes-view { min-width: 0; }.page-document { max-width: 812px; margin-inline: auto; padding: 52px 52px 88px; }
-  #page-heading { font-size: 28px; line-height: 1.25; letter-spacing: -.025em; font-weight: 650; margin: 0 0 var(--space-4); }
-  .journal-nav { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding-block-end: 27px; margin-block-end: var(--space-6); border-block-end: 1px solid var(--line); }
-  .journal-nav button { border: 0; background: transparent; padding: 5px 8px; color: var(--muted); font-size: 12px; }.journal-nav button:hover:not(:disabled) { background: var(--hover); }
-  .page-document > details { margin-block: var(--space-4); color: var(--muted); font-size: 12px; }.page-document > details input { width: min(24rem, 100%); padding: 8px; margin: var(--space-2); }
+  .notes-view { min-width: 0; }
+  #page-heading { margin: 0 0 var(--space-3); }
+  .journal-nav { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding-block-end: 10px; margin-block-end: var(--space-3); border-block-end: 1px solid var(--line); }
+  .journal-nav button { border: 0; background: transparent; padding: 4px 8px; color: var(--ink); font-size: 12px; }.journal-nav button:hover:not(:disabled) { background: var(--hover); }
+  .page-document > details { margin-block: var(--space-2); color: var(--ink); font-size: 12px; }.page-document > details input { width: min(24rem, 100%); padding: 8px; margin: var(--space-2); }
   .backlinks { border-block-start: 1px solid var(--line); margin-block-start: var(--space-8); padding-block-start: var(--space-3); color: var(--muted); font-size: 13px; }
   .backlinks h3 { font-size: 13px; }.backlinks ul { padding: 0; list-style: none; }.backlinks button { text-align: start; max-width: 100%; overflow-wrap: anywhere; }
   .settings-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; padding: 24px; box-shadow: 0 18px 55px #101a1438; }
@@ -970,11 +970,10 @@
     .workspace .app-sidebar { display: none; }
     .workspace .sidebar-scrim { position: absolute; z-index: 3; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; background: #0c161391; }
     .workspace.sidebar-overlay .app-sidebar { display: flex; position: absolute; z-index: 4; inset-block: 0; inset-inline-start: 0; width: min(254px, 80vw); box-shadow: 0 8px 28px #14251b45; }
-    .page-document { padding: 38px 32px 60px; }.page-jump { display: none; }
+    .page-jump { display: none; }
   }
   @media (max-width: 540px) {
     .app-header { gap: 4px; padding-inline: 10px; }.header-start, .header-end { gap: 2px; }
     .brand, .header-divider { display: none; }.graph-name { max-width: 106px; }
-    .page-document { padding: 32px 20px 60px; } #page-heading { font-size: 24px; }
   }
 </style>

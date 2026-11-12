@@ -115,11 +115,11 @@
 {/if}
 
 <style>
-  #editor-toolbar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-block: 14px 20px; color: var(--muted); font-size: 12px; }
+  #editor-toolbar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-block: 8px 12px; color: var(--ink); font-size: 12px; }
   #editor-toolbar > button { border: 0; background: transparent; }
   #editor-toolbar > button:hover:not(:disabled) { background: var(--hover); }
   button { font: inherit; padding: 5px 8px; cursor: pointer; }
-  [role='status'] { margin-inline-start: auto; font-size: 12px; }
+  [role='status'] { margin-inline-start: auto; font-size: 12px; color: var(--muted); }
   .problem { color: var(--danger); }
   .more-actions { position: relative; }
   .more-actions > summary { list-style: none; padding: 5px 8px; cursor: pointer; border-radius: var(--radius-control); }

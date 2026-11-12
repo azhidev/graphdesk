@@ -81,8 +81,8 @@
   {#if snapshot.error}<ErrorNotice message={snapshot.error} />{#if !snapshot.pending}<button disabled={snapshot.busy || disabled} onclick={() => snapshot.selected ? model.details(snapshot.selected) : model.load()}>{$tr('Retry')}</button>{/if}{/if}
 {/snippet}
 
-<section class="habits" aria-busy={snapshot.busy}>
-  <header><div><h2 id="extension-heading" tabindex="-1">{$tr('Habits')}</h2><p>{$tr('A small practice, one occurrence at a time.')}</p></div><button class="primary" disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></header>
+<section class="habits workspace-page" aria-busy={snapshot.busy}>
+  <header><div><h2 class="workspace-heading" id="extension-heading" tabindex="-1">{$tr('Habits')}</h2><p>{$tr('A small practice, one occurrence at a time.')}</p></div><button class="primary ui-primary" disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></header>
   {#if !form}{@render feedback()}{/if}
   {#if snapshot.busy}<p role="status">{$tr(snapshot.scanning ? 'Searching for matching habits…' : snapshot.stopped ? 'Stopping search…' : 'Loading…')}</p>{/if}
   {#if snapshot.scanning}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
@@ -111,7 +111,7 @@
       <div class="actions"><button disabled={blocked} onclick={() => model.details(habit)}>{$tr('Latest events')}</button>{#if snapshot.moreEvents}<button disabled={blocked} onclick={() => model.details(habit, true)}>{$tr('Older events')}</button>{/if}</div>
     </div>
   {:else}
-    <nav aria-label={$tr('Habit filters')} class="filters">{#each filters as tab}<button disabled={disabled || !!snapshot.pending} aria-pressed={snapshot.filter === tab} onclick={() => model.setFilter(tab)}>{$tr(tab === 'due' ? 'Due and negative' : tab === 'all' ? 'All active' : 'Archived')}</button>{/each}</nav>
+    <nav aria-label={$tr('Habit filters')} class="filters">{#each filters as tab}<button class="ui-quiet" disabled={disabled || !!snapshot.pending} aria-pressed={snapshot.filter === tab} onclick={() => model.setFilter(tab)}>{$tr(tab === 'due' ? 'Due and negative' : tab === 'all' ? 'All active' : 'Archived')}</button>{/each}</nav>
     {#if snapshot.stale}<p role="status">{$tr('Previous results are stale. Refresh to confirm this filter.')}</p>{/if}
     {#if snapshot.loaded && !snapshot.stale && snapshot.more && !snapshot.busy && !snapshot.stopped}<p role="status">{$tr('Search incomplete. More candidates remain; Continue to check for matches.')}</p>{/if}
     {#if snapshot.loaded && !rows.length && !snapshot.busy && !snapshot.stale && !snapshot.more && !snapshot.error}<div class="empty"><h3>{$tr('No matching habits in this batch. Scan complete.')}</h3><p>{$tr('Create a habit, choose another filter, or browse the next page.')}</p><button disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></div>{/if}
@@ -137,5 +137,33 @@
 </dialog>
 
 <style>
-  .habits { max-width: 860px; margin-inline: auto; padding: 24px clamp(12px, 3vw, 32px); } header, .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; } h2 { font-size: 23px; margin: 0; letter-spacing: -.02em; } header p, .hint, footer { color: var(--muted); } header p { margin-block: 4px 20px; } h3 { font-size: 16px; } button { padding: 7px 12px; } .primary { color: var(--accent-ink); font-weight: 600; } ul { list-style: none; padding: 0; margin-block: 16px; } li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-block-end: 1px solid var(--line); padding-block: 16px; } .row-content { min-width: 0; } .name { border: 0; padding: 0; background: transparent; font-weight: 600; text-align: start; overflow-wrap: anywhere; } .hint { font-size: 12px; margin-block: 5px; } bdi { overflow-wrap: anywhere; } .actions, .filters { display: flex; flex-wrap: wrap; gap: 8px; } [aria-pressed='true'] { background: var(--selected); color: var(--accent-ink); } .empty { padding: 30px 16px; text-align: center; background: var(--sidebar); border-radius: var(--radius-panel); margin-block: 20px; } .empty p { color: var(--muted); } .uncertain { background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-control); padding: 12px; margin-block: 12px; } .voided { color: var(--muted); } dialog { width: 560px; padding: 24px; max-height: calc(100dvh - 32px); overflow-y: auto; } .dialog-header { margin-block-end: 20px; } .dialog-header h2 { font-size: 20px; } .detail { margin-block-start: 16px; } @media(max-width: 480px) { header { flex-wrap: wrap; } li { flex-wrap: wrap; } dialog { padding: 16px; } }
+  .habits { min-width: 0; }
+  header, .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  header { align-items: flex-start; }
+  h2 { margin: 0; }
+  header p, .hint, footer { color: var(--muted); }
+  header p { margin-block: 8px 24px; font-size: 13px; }
+  h3 { font-size: 16px; }
+  button { padding: 7px 12px; }
+  .primary { color: var(--accent-ink); font-weight: 600; }
+  ul { list-style: none; padding: 0; margin-block: 16px; }
+  li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-block-end: 1px solid var(--line); padding-block: 16px; }
+  .row-content { min-width: 0; }
+  .name { border: 0; padding: 0; background: transparent; font-weight: 600; text-align: start; overflow-wrap: anywhere; }
+  .hint { font-size: 12px; margin-block: 5px; }
+  bdi { overflow-wrap: anywhere; }
+  .actions, .filters { display: flex; flex-wrap: wrap; gap: 8px; }
+  .filters { padding-block-end: 16px; border-block-end: 1px solid var(--line); }
+  .filters button { font-size: 12px; padding: 6px 10px; }
+  [aria-pressed='true'] { background: var(--selected); color: var(--accent-ink); }
+  .empty { padding: 30px 16px; text-align: center; background: var(--sidebar); border-radius: var(--radius-panel); margin-block: 20px; }
+  .empty p { color: var(--muted); }
+  .uncertain { background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-control); padding: 12px; margin-block: 12px; }
+  .voided { color: var(--muted); }
+  .voided button, footer button { color: var(--ink); }
+  dialog { width: 560px; padding: 24px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+  .dialog-header { margin-block-end: 20px; }
+  .dialog-header h2 { font-size: 20px; }
+  .detail { margin-block-start: 16px; }
+  @media(max-width: 480px) { header { flex-wrap: wrap; } li { flex-wrap: wrap; } dialog { padding: 16px; } }
 </style>

@@ -2,6 +2,7 @@
 export type Language = 'en' | 'fa';
 export const messages = {
   'Expand entry': 'گسترش فرم',
+  'Editor: {status}': 'ویرایشگر: {status}',
   'Searching for matching habits…': 'در حال جست‌وجوی عادت‌های مطابق…',
   'Stopping search…': 'در حال توقف جست‌وجو…',
   'Stop search': 'توقف جست‌وجو',
