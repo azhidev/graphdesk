@@ -1,6 +1,6 @@
-"""Isolated no-Refresh initial-load diagnosis. No production file is instrumented
-on disk: this Vite-only pre-transform records lock/mount/enable/load transitions.
-Run using the existing xvfb-run setup. Not initial-load acceptance or Fedora.
+"""No-Refresh startup regression: compiled App/View + synthetic IPC.
+Vite-only trace instrumentation never writes production source. Existing no-watch
+WebKitGTK harness only; not native Fedora or persistence acceptance.
 """
 import json
 import os
@@ -18,8 +18,8 @@ PROBE = r"""{name:'initial-scan-trace',enforce:'pre',transform(code,id){
     replace("finally { busy = false; operation = '';", "finally { busy = false; globalThis.__scanProbe?.('app.unlock',{locked,busy,view}); operation = '';");
     replace("view = 'extension';", "view = 'extension'; globalThis.__scanProbe?.('app.destination',{locked,busy,view});");
   } else if(id.endsWith('/src/lib/habits/HabitsView.svelte')) {
-    replace('if (!disabled) void model.load();', "globalThis.__scanProbe?.('view.mount',{disabled}); if (!disabled) void model.load();");
-    replace('const enabled = !disabled; untrack', "const enabled = !disabled; globalThis.__scanProbe?.('view.disabled',{disabled}); untrack");
+    replace('onMount(() => {', "onMount(() => { globalThis.__scanProbe?.('view.mount',{disabled});");
+    replace('const enabled = !disabled;', "const enabled = !disabled; globalThis.__scanProbe?.('view.disabled',{disabled});");
     replace('const timer = setInterval', "globalThis.__scanProbe?.('view.timer-installed',{delayMs:60000}); const timer = setInterval");
   } else if(id.endsWith('/src/lib/habits/controller.ts')) {
     replace('setEnabled(enabled: boolean) {', "setEnabled(enabled: boolean) { globalThis.__scanProbe?.('controller.enabled',{enabled,loaded:this.loaded});");
@@ -43,13 +43,13 @@ with tempfile.TemporaryFile(mode='w+') as log:
         web=h.WebKit2.WebView.new_with_context(h.WebKit2.WebContext.new_ephemeral())
         window.add(web); window.show_all(); web.load_uri(url)
         outcome=h.wait(web,'window.__result')
-        print(json.dumps(outcome,indent=2))
-        if not outcome.get('ok'): raise RuntimeError('Initial-scan diagnostic failed')
         out=h.ROOT/'test-artifacts'/('habits-initial-scan-'+time.strftime('%Y%m%d-%H%M%S'))
         out.mkdir(exist_ok=False)
         outcome['evidence']='Synthetic compiled frontend / Ubuntu WebKitGTK — not native Fedora acceptance'
         (out/'trace.json').write_text(json.dumps(outcome,indent=2)+'\n')
-        print('Diagnostic trace:',out/'trace.json')
+        print(json.dumps({k:v for k,v in outcome.items() if k != 'trace'},indent=2))
+        print('Startup trace:',out/'trace.json')
+        if not outcome.get('ok'): raise RuntimeError('Initial-scan regression failed')
         window.destroy()
     finally:
         os.killpg(server.pid,signal.SIGTERM); server.wait(timeout=10)

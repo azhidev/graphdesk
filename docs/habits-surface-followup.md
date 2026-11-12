@@ -1,5 +1,83 @@
 # Limited event-surface correction and initial-scan diagnosis
 
+## Initial-scan lifecycle correction — 2026-11-12
+
+Starting tree: clean `b81de38`; inspected committed diagnosis `ffcfd98` and surface
+correction `2589a07`. The diagnosis still matched: normal App navigation mounts
+Habits while `run()` holds its lock. Mount skipped `load()`, then unlock only
+called `setEnabled(true)`. No request occurred until another explicit action or
+the existing periodic timer. The lock itself was correct and was not weakened.
+
+`HabitsView.svelte` now retains one **view-local** initial-load intent in its existing
+enabled effect. After `setEnabled(true)`, the effect consumes that intent before
+calling the existing `model.load()`. The separate mount load is removed. Destruction
+clears intent and disposes the same controller; replacement graph/lease views own
+fresh intent. The effect tracks only the disabled prop, not load results or busy
+notifications. Thus unlocked mount loads once, blocked mount waits for unlock,
+and errors, Stop, subsequent locks and reactive updates never renew startup.
+There is no added timer, global flag, second scanner or automatic write retry.
+
+Only production change: the view lifecycle above. Build-time YAML, limits,
+controller scan/cursor/time/serialization semantics, explicit Continue/Refresh/Stop,
+periodic refresh, host/session guards, navigation/draft/uncertainty guards, backend,
+IPC, schema, recurrence, dependencies and Batch A/B surfaces remain unchanged.
+
+### Before / after and focused checks actually run
+
+- The unchanged committed diagnostic reproduced the failure: disabled mount,
+  later enabled controller, **zero loads / queries**, no Refresh. Fresh trace:
+  `test-artifacts/habits-initial-scan-20261112-200154/trace.json`.
+- Converted the diagnostic into a positive no-Refresh regression. **Before the
+  production fix it failed**, timing out waiting for normal App initial state:
+  `test-artifacts/habits-initial-scan-20261112-200457/trace.json`.
+- **After the fix: 33 assertions PASS**, using actual App navigation/host A→B→A
+  plus compiled View lifecycle fixtures with deferred requests and controlled
+  mount/lock/unmount/replacement events. Covers unlocked/locked mount, no premature
+  request, single initialization, departure/disable before unlock, stale startup
+  replies, new sessions, Stop/disable during read, explicit Continue checkpoint/
+  evaluation time, error/Retry and configured empty nonexhausted scan budgets.
+  No Refresh/filter/timer acceleration substitutes for initial loading; no added
+  fixed sleep is used. Trace:
+  `test-artifacts/habits-initial-scan-20261112-200546/trace.json`.
+- `node --test tests/editor/{advanced-config,habits-scan,habits-ui,habits,habits-time,habits-position}.test.mjs`:
+  **79 PASS**. `npm run check`: **0 errors / 0 warnings**.
+  `npm run build -- --emptyOutDir false`: **PASS, 188 modules**, frontend only;
+  existing ignored output retained rather than cleaned.
+- Existing no-watch full-App `habits_regression.py`: **10 reported groups PASS**,
+  including initial read failure/Retry and A→B→A **without their prior Refresh
+  workarounds**. Deliberate sparse-membership/manual Refresh tests are retained,
+  as are mutation, dirty departure, composition and surface assertions.
+- JS/Python syntax and diff whitespace checks: **PASS**. No screenshots needed.
+  No Rust/native build, backend suite, installation, system changes or cleanup.
+
+Run with existing installed tooling:
+
+```sh
+xvfb-run -a -s '-screen 0 1400x1100x24 -nolisten tcp' /usr/bin/python3 -B tests/webview/habits_initial_scan.py
+xvfb-run -a -s '-screen 0 1400x1100x24 -nolisten tcp' /usr/bin/python3 -B tests/webview/habits_regression.py
+```
+
+**Evidence: synthetic compiled frontend / Ubuntu WebKitGTK-Xvfb with synthetic
+IPC, not native Fedora, real storage or persistence acceptance.** Listeners are
+loopback-only and stopped in `finally`; expected DRI/AT-SPI warnings were not
+bypassed. Earlier traces/captures remain unchanged. Guest free space is not
+evidence of host storage-pool headroom.
+
+### Focused Fedora retest still required
+
+On an identified rebuilt revision, using a disposable profile/two graphs:
+1. Enable Habits and enter normally; verify an initial result/empty/error state
+   appears without Refresh, including sparse matches beyond empty candidate reads.
+2. Leave/reenter and switch A→B→A; verify current graph data only. Disable/re-enable
+   and confirm each fresh view initializes, with no obsolete response leaking back.
+3. Stop a slow scan, exercise an unrelated lock/unlock, and verify it stays stopped
+   until deliberate Continue; verify the checkpoint/budget and explicit Retry.
+4. Confirm dirty forms and uncertain writes still block departure and retain their
+   input/request IDs. Native IPC, persistence, compositor, IME and assistive-tech
+   acceptance remain open; this correction does not close those gates.
+
+Historical diagnosis and surface evidence follow, preserved rather than re-counted.
+
 ## Commit-organization dependency review (2026-11-12)
 
 The existing `Expand entry` translation remained outstanding after the surface
@@ -76,7 +154,7 @@ Guest space was 4.0 GiB at entry; this does not establish host-pool headroom.
 No storage/write errors, installs, cleanup, native/Rust builds or Git state writes.
 Expected Xvfb DRI/accessibility warnings occurred without bypasses.
 
-## Diagnosed, NOT fixed: skipped initial scan
+## Historical diagnosis (before correction): skipped initial scan
 
 `habits_initial_scan.py` uses the same no-watch compiled-App harness and the
 existing synthetic IPC mocks. The `?initialScan=1` branch is separate from the
@@ -123,7 +201,7 @@ HEAD. There is no separate local commit/snapshot delimiting all pre-Batch-B
 uncommitted scanning work, so an introducing commit cannot honestly be named.
 The current external Git index is preserved, not used as an invented pre-B baseline.
 
-### Smallest proposed correction — approval required, NOT implemented
+### Historical proposal — not yet authorized at diagnosis time
 
 Move the one initial-load trigger from mount-only timing to the existing enabled
 effect: retain a view-local initial-load intent while disabled, and consume it

@@ -136,6 +136,15 @@ documents/forms/disabled controls. It discovers newly due habits outside the old
 result page; searches exceeding the empty-scan budget require Continue. No per-row polling, history
 scanning or definition refresh on keystrokes occurs. Disposal rejects late replies
 and clears graph-owned state; disable/re-enable receives a fresh lease/controller.
+Each mounted Habits view now owns one initial-scan intent. The existing enabled
+effect consumes it after the navigation/composition lock releases, then calls the
+same bounded controller load. Mount does not also load. Consumption occurs before
+the request: later unlocks cannot duplicate initialization, renew a scan budget,
+resume Stop or automatically retry an error. Destruction invalidates the intent
+and controller; a new graph/lease gets a new view. Existing explicit Retry,
+Continue/Refresh and periodic-refresh behavior are unchanged. This does not bypass
+dirty-form, uncertain-mutation or App departure guards. See the
+[startup correction and regression evidence](habits-surface-followup.md#initial-scan-lifecycle-correction--2026-11-12).
 Historical list/history presentation still uses Intl, whose timezone database can
 differ from Rust/Jiff. Form conversion and its resolved preview are now entirely
 Rust-authoritative; native verification is still required.

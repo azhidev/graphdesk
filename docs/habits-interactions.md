@@ -128,6 +128,13 @@ Batch A Settings evidence remains unchanged.
 
 ### Remaining limitation observed, not changed
 
+**Historical Batch B limitation, subsequently corrected:** the separately approved
+[initial-scan lifecycle correction](habits-surface-followup.md#initial-scan-lifecycle-correction--2026-11-12)
+retains startup intent until unlock. The current full-App regression no longer
+clicks Refresh to obtain initial results or A→B→A data. Intentional manual-refresh
+tests remain. Native acceptance is still open; the following describes Batch B
+before that correction.
+
 The pre-existing mount path can skip its initial scan when Habits mounts during
 the App's navigation lock (`onMount` checks disabled; re-enabling does not itself
 load). The full-App fixture explicitly uses First page / Refresh to test loading

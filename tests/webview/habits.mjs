@@ -59,6 +59,7 @@ mockIPC((cmd, args) => {
       }
       if (r.op === 'list') { if (failRead && r.limit === 30) throw new Error('fixture read failure'); return { type: 'habits', data: structuredClone(g.habits) }; }
       if (r.op === 'query') {
+        globalThis.__scanProbe?.('ipc.query', { graph: current, session });
         if (failRead) throw new Error('fixture read failure');
         // Wiring fixture only: production membership/recurrence is Rust-owned.
         const candidates = g.habits.filter(h => !r.after || h.id > r.after).sort((a,b) => a.id < b.id ? -1 : 1);
@@ -145,19 +146,16 @@ async function switchTo(id) {
 }
 
 if (new URLSearchParams(location.search).get('initialScan') === '1') {
-  // Separate no-Refresh reproduction, not the acceptance fixture below.
-  const { diagnose } = await import('./habits_initial_scan.mjs');
-  await diagnose({ mountApp: () => mount(App, { target: document.body }), calls, habitCheckbox, nav, click, until, settle });
+  const { verifyInitialScan } = await import('./habits_initial_scan.mjs');
+  await verifyInitialScan({ mountApp: () => mount(App, { target: document.body }), calls, graphs, switchTo, habitCheckbox, nav, click, until, settle });
 } else try {
   window.__stage = 'startup-enable';
   const app = mount(App, { target: document.body });
   await until(() => habitCheckbox() && !habitCheckbox().disabled);
   assert(!nav(), 'disabled navigation');
   await click('Settings'); habitCheckbox().click(); await until(nav); document.querySelector('.settings-header button').click(); await settle();
-  failRead = true; nav().click(); await until(() => document.querySelector('.habits') && !button('First page / Refresh').disabled);
-  // Exercise read-error handling explicitly even when App mounted the extension
-  // while its existing navigation lock temporarily disabled the initial scan.
-  await click('First page / Refresh'); await until(() => document.querySelector('.habits [role="alert"]'));
+  // Normal locked navigation must attempt the initial read without Refresh.
+  failRead = true; nav().click(); await until(() => document.querySelector('.habits [role="alert"]'));
   assert(document.querySelector('.habits').textContent.includes('fixture read failure'), 'read error missing');
   failRead = false; await click('Retry'); await until(() => document.querySelector('.empty'));
   window.__stage = 'graph-wide-filter-batches';
@@ -273,8 +271,7 @@ if (new URLSearchParams(location.search).get('initialScan') === '1') {
   dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
   assert(positive.definition.schedule.anchor === Date.parse('2024-11-03T06:30:17Z')/1000, 'zone-only edit rewrote anchor');
   window.__stage = 'isolation-disable-reenable';
-  await switchTo('B'); assert(!nav(), 'B inherited enablement'); await switchTo('A'); await until(nav); nav().click(); await until(() => document.querySelector('.habits'));
-  await click('First page / Refresh');
+  await switchTo('B'); assert(!nav(), 'B inherited enablement'); await switchTo('A'); await until(nav); nav().click(); await until(() => document.querySelector('.habits')?.textContent.includes('No smoking'));
   assert(document.querySelector('.habits').textContent.includes('No smoking'), 'A data lost');
   await click('Settings'); habitCheckbox().click(); await until(() => !nav()); assert(graphs.get('A').habits.length === 2, 'disable deleted data');
   habitCheckbox().click(); await until(nav); document.querySelector('.settings-header button').click(); await settle();

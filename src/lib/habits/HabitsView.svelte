@@ -21,20 +21,31 @@
   let discard = $state(false), reconcile = $state(false), composing = $state(false);
   let expanded = $state(false), largeEvent = $state(false);
   let alive = true, workflow = 0;
+  let initialLoadPending = true;
   let returnFocus = $state<HTMLElement | null>(null);
   let guardFocus: HTMLElement | null = null;
   let guardSelection: [number, number | null] | null = null;
   const blocked = $derived(disabled || snapshot.busy || !!snapshot.pending);
   const rows = $derived(snapshot.pageFilter === snapshot.filter ? snapshot.habits : []);
   $effect(() => { onGuard((!!form && form !== 'history') || snapshot.busy || !!snapshot.pending || composing); });
-  $effect(() => { const enabled = !disabled; untrack(() => model.setEnabled(enabled)); });
+  $effect(() => {
+    const enabled = !disabled;
+    untrack(() => {
+      model.setEnabled(enabled);
+      // One intent per mounted graph/lease, retained through the navigation lock.
+      // Consume before loading: failure, Stop and later unlocks never auto-retry.
+      if (alive && enabled && initialLoadPending) {
+        initialLoadPending = false;
+        void model.load();
+      }
+    });
+  });
   onMount(() => {
-    if (!disabled) void model.load();
     // One bounded search, paused while hidden or editing; never per-row polling.
     const timer = setInterval(() => { if (!document.hidden && (!form || form === 'history') && !disabled) void model.refresh(); }, 60000);
     return () => clearInterval(timer);
   });
-  onDestroy(() => { alive = false; workflow++; model.dispose(); onGuard(false); });
+  onDestroy(() => { alive = false; initialLoadPending = false; workflow++; model.dispose(); onGuard(false); });
   function date(time: number, habit: Habit) {
     try { return zonedLabel(time, habit.definition.schedule?.timezone ?? 'UTC', $preferences.calendar, $preferences.language); } catch { return String(time) + ' UTC'; }
   }
