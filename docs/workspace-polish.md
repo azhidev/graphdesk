@@ -104,6 +104,53 @@ All files are ignored artifacts, with actual viewports and assertion names in
 
 ## Remaining Fedora acceptance
 
+### Bounded Batch A reachability follow-up (2026-11-12)
+
+Commit-organization rerun: **19 assertions passed** against the isolated Batch A
+index snapshot, using real XTest input with synthetic IPC. New evidence:
+`test-artifacts/commit-review-presentation-20261112/test-artifacts/batch-a-reachability-20261112-152559/`.
+This runner targets the pre-Batch-B dialog selectors: run it on its introducing
+commit, not against migrated Habits panels. Batch B's interaction/surface harnesses
+supersede its Habits checks. No production correction or native acceptance follows
+from this historical-surface test; no original evidence was overwritten.
+
+**PASS** for Settings (1300×1000) and Persian/dark positive-habit creation
+(420×1000): real XTest wheel input reaches the final content; Tab scrolls the
+enabled Done/Save into view. Hit-tests within the painted button surface and
+real keyboard/pointer activation verify actual controls, not DOM existence.
+Done closes Settings; Save receives both activations (submission intercepted in
+the test fixture, before production handlers); Cancel receives keyboard activation
+and opens the unchanged discard guard. Shift+Tab also reveals Cancel at the top.
+No clipping, overlay or nested-scroll trap blocks access. Cancel remains a header
+action, so it is shown separately, not simultaneously with Save at the bottom.
+
+The original captures showed **partial scroll positions**, not a confirmed defect.
+No production code was changed; no Batch A correction was needed. No real graph
+or native IPC was used. This remains **synthetic compiled-frontend / Ubuntu
+WebKitGTK**, not native Fedora acceptance.
+
+Focused check: `tests/webview/dialog_reachability.py`, using the existing no-watch
+compiled-App harness and existing xdotool. Settings completed **7 assertions** in
+the first run; Habits completed **12 assertions** in the bounded `--habits-only`
+rerun. Two initial Habits checks falsely classified transparent rounded button
+corners as occlusion; inspecting the bottom capture identified the test issue.
+The hit-test now samples inside the painted corners. No application fix resulted.
+Expected Xvfb DRI/accessibility-bus warnings occurred; no storage/write errors.
+
+New, separately saved and visually inspected evidence (earlier captures preserved):
+
+- Settings bottom, Done fully visible:
+  `/home/worker1/projects/graphdesk/test-artifacts/batch-a-reachability-20261112-084521/01-settings-bottom-1300x1000.png`
+- Persian/dark Habits bottom, enabled Save fully visible:
+  `/home/worker1/projects/graphdesk/test-artifacts/batch-a-reachability-20261112-084647/02-habits-fa-dark-bottom-420x1000.png`
+- Supplemental header Cancel, keyboard-focused and fully visible:
+  `/home/worker1/projects/graphdesk/test-artifacts/batch-a-reachability-20261112-084647/03-habits-fa-dark-cancel-420x1000.png`
+
+Habits assertions and capture metadata are in the latter directory's
+`manifest.json`. Settings completed before the initial Habits test assertion
+stopped that run; it was not rerun unnecessarily. Only focused harness checks
+were run; no builds, installs or full suites. Batch B was not started.
+
 ### Still required on Fedora
 
 On a separately identified rebuilt Fedora revision, with existing tooling and a
