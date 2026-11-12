@@ -1,0 +1,116 @@
+{
+  "screenshots": [
+    {
+      "file": "01-journal-en-light.png",
+      "query": "view=journal",
+      "viewport": [
+        1300,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "02-habits-en-light.png",
+      "query": "view=habits",
+      "viewport": [
+        1300,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "03-journal-fa-dark-narrow.png",
+      "query": "view=journal&lang=fa&theme=dark&focus=editor",
+      "viewport": [
+        420,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "04-habits-fa-dark-popover.png",
+      "query": "view=habits&lang=fa&theme=dark&popover=actions",
+      "viewport": [
+        420,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "05-habit-panel-fa-jalali.png",
+      "query": "view=habits&lang=fa&panel=habit",
+      "viewport": [
+        1300,
+        1200
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "06-history-voided.png",
+      "query": "view=habits&panel=history",
+      "viewport": [
+        1300,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "07-state-sheet.png",
+      "query": "view=states",
+      "viewport": [
+        1300,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    }
+  ],
+  "checks_passed": [
+    "Three semantic habit examples; scoped editor status",
+    "Direct completion adds no surface or event",
+    "Keyboard-openable menu and initial focus",
+    "Menu arrow navigation, End, Escape and focus return",
+    "Dirty panel Cancel asks, Keep preserves input",
+    "Switching detail cannot replace a dirty panel or duplicate surfaces",
+    "Discard explicitly closes and returns focus",
+    "Edited timestamp never shows a valid resolved preview",
+    "Pending state blocks departure; uncertainty is explicit",
+    "Cancelled uncertain reload retains unresolved outcome",
+    "Explicit uncertain reload requires discard confirmation",
+    "Contextual event entry is an ordinary form, not menu/dialog",
+    "Outside click never silently loses event input",
+    "Popover Escape uses same discard guard",
+    "Searching and paused never render terminal emptiness",
+    "Exhausted empty has no next-page invitation; error retains rows",
+    "Preview runtime and CSP have no reported errors",
+    "Narrow event entry adapts to panel, not cramped popover",
+    "Narrow form footer remains visible; fields scroll independently",
+    "Confirmation preserves three timestamp groups and boundaries",
+    "Narrow panel has no horizontal inner overflow",
+    "01-journal-en-light: no horizontal document overflow",
+    "01-journal-en-light: no horizontal inner overflow",
+    "01-journal-en-light: no runtime/CSP errors",
+    "02-habits-en-light: no horizontal document overflow",
+    "02-habits-en-light: no horizontal inner overflow",
+    "02-habits-en-light: no runtime/CSP errors",
+    "03-journal-fa-dark-narrow: no horizontal document overflow",
+    "03-journal-fa-dark-narrow: no horizontal inner overflow",
+    "03-journal-fa-dark-narrow: no runtime/CSP errors",
+    "Editor keyboard-focus specimen uses the real focus-within outline",
+    "04-habits-fa-dark-popover: no horizontal document overflow",
+    "04-habits-fa-dark-popover: no horizontal inner overflow",
+    "04-habits-fa-dark-popover: no runtime/CSP errors",
+    "RTL popover stays inside viewport",
+    "Popover handles viewport resize and vertical collision",
+    "Popover repositions on scroll",
+    "05-habit-panel-fa-jalali: no horizontal document overflow",
+    "05-habit-panel-fa-jalali: no horizontal inner overflow",
+    "05-habit-panel-fa-jalali: no runtime/CSP errors",
+    "Desktop form footer stays visible",
+    "06-history-voided: no horizontal document overflow",
+    "06-history-voided: no horizontal inner overflow",
+    "06-history-voided: no runtime/CSP errors",
+    "07-state-sheet: no horizontal document overflow",
+    "07-state-sheet: no horizontal inner overflow",
+    "07-state-sheet: no runtime/CSP errors"
+  ]
+}

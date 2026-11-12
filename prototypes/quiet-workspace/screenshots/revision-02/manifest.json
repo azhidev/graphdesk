@@ -1,0 +1,151 @@
+{
+  "screenshots": [
+    {
+      "file": "01-journal-en-light.png",
+      "query": "view=journal",
+      "viewport": [
+        1300,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "02-habits-en-light.png",
+      "query": "view=habits",
+      "viewport": [
+        1300,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "03-journal-fa-dark-narrow.png",
+      "query": "view=journal&lang=fa&theme=dark&focus=editor",
+      "viewport": [
+        420,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "04-habits-fa-dark-popover.png",
+      "query": "view=habits&lang=fa&theme=dark&popover=actions",
+      "viewport": [
+        420,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "05-habit-panel-fa-jalali.png",
+      "query": "view=habits&lang=fa&panel=habit",
+      "viewport": [
+        1300,
+        1200
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "06-history-voided.png",
+      "query": "view=habits&panel=history",
+      "viewport": [
+        1300,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "07-state-sheet.png",
+      "query": "view=states",
+      "viewport": [
+        1300,
+        1000
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    },
+    {
+      "file": "08-habit-panel-fa-jalali-narrow.png",
+      "query": "view=habits&lang=fa&panel=habit",
+      "viewport": [
+        420,
+        1200
+      ],
+      "label": "Synthetic HTML preview — Ubuntu WebKitGTK/Xvfb, not native Fedora"
+    }
+  ],
+  "checks_passed": [
+    "light: enabled, selected and disabled controls remain distinct",
+    "light: keyboard focus is separate from selection",
+    "dark: enabled, selected and disabled controls remain distinct",
+    "dark: keyboard focus is separate from selection",
+    "Three semantic habit examples; scoped editor status",
+    "Direct completion adds no surface or event",
+    "Keyboard-openable menu and initial focus",
+    "Menu arrow navigation, End, Escape and focus return",
+    "Dirty panel Cancel asks, Keep preserves input",
+    "Switching detail cannot replace a dirty panel or duplicate surfaces",
+    "Discard explicitly closes and returns focus",
+    "Edited timestamp never shows a valid resolved preview",
+    "Pending state blocks departure; uncertainty is explicit",
+    "Cancelled uncertain reload retains unresolved outcome",
+    "Explicit uncertain reload requires discard confirmation",
+    "Contextual event entry is an ordinary form, not menu/dialog",
+    "Outside click never silently loses event input",
+    "Popover Escape uses same discard guard",
+    "Searching and paused never render terminal emptiness",
+    "Incomplete search explains remaining habits and offers Continue search",
+    "Exhausted empty has no next-page invitation; error retains rows",
+    "Preview runtime and CSP have no reported errors",
+    "Persian search and active-filter wording remain clear",
+    "Narrow event entry adapts to panel, not cramped popover",
+    "Narrow form footer remains visible; fields scroll independently",
+    "Confirmation preserves three timestamp groups and boundaries",
+    "Narrow panel has no horizontal inner overflow",
+    "01-journal-en-light: no horizontal document overflow",
+    "01-journal-en-light: no horizontal inner overflow",
+    "01-journal-en-light: no runtime/CSP errors",
+    "01-journal-en-light: supporting chrome is compact without compressing blocks",
+    "02-habits-en-light: no horizontal document overflow",
+    "02-habits-en-light: no horizontal inner overflow",
+    "02-habits-en-light: no runtime/CSP errors",
+    "03-journal-fa-dark-narrow: no horizontal document overflow",
+    "03-journal-fa-dark-narrow: no horizontal inner overflow",
+    "03-journal-fa-dark-narrow: no runtime/CSP errors",
+    "Editor keyboard-focus specimen uses the real focus-within outline",
+    "03-journal-fa-dark-narrow: supporting chrome is compact without compressing blocks",
+    "04-habits-fa-dark-popover: no horizontal document overflow",
+    "04-habits-fa-dark-popover: no horizontal inner overflow",
+    "04-habits-fa-dark-popover: no runtime/CSP errors",
+    "RTL popover stays inside viewport",
+    "Popover handles viewport resize and vertical collision",
+    "Popover repositions on scroll",
+    "05-habit-panel-fa-jalali: no horizontal document overflow",
+    "05-habit-panel-fa-jalali: no horizontal inner overflow",
+    "05-habit-panel-fa-jalali: no runtime/CSP errors",
+    "Desktop form footer stays visible",
+    "06-history-voided: no horizontal document overflow",
+    "06-history-voided: no horizontal inner overflow",
+    "06-history-voided: no runtime/CSP errors",
+    "Restore remains an enabled readable action beside a muted voided event",
+    "07-state-sheet: no horizontal document overflow",
+    "07-state-sheet: no horizontal inner overflow",
+    "07-state-sheet: no runtime/CSP errors",
+    "08-habit-panel-fa-jalali-narrow: no horizontal document overflow",
+    "08-habit-panel-fa-jalali-narrow: no horizontal inner overflow",
+    "08-habit-panel-fa-jalali-narrow: no runtime/CSP errors",
+    "Desktop form footer stays visible",
+    "Narrow Jalali main fields have usable widths",
+    "Narrow form body reaches every field without footer occlusion",
+    "Last focused field and Save/Cancel stay above viewport bottom",
+    "Final field is reachable at end of body scroll"
+  ],
+  "earlier_capture_sha256": {
+    "05-habit-panel-fa-jalali.png": "89749bbbad7cfb3b21d2a2b5eaccb79985ea2b8826742aa1ae996dd968f4b9c1",
+    "03-journal-fa-dark-narrow.png": "e231bcf76fab48c45444b21337b0fb797e9b222babd2e6586bccd34f4bb9d109",
+    "06-history-voided.png": "5514b9bc3da245d46f485442e228aa4ddf27a109708f96877888d50bbb15e1ba",
+    "04-habits-fa-dark-popover.png": "c6e67266976c454b57dbeea6071f40d55208c70e9a1699bdb47a7c08498b678c",
+    "07-state-sheet.png": "99cf346a48b46d0fc9db3259ff65093c19982c95333f2351b41e069cd0171826",
+    "02-habits-en-light.png": "c971465859210ced86dd25568d69f997717fd62bbe0080a2a64977556c8c5d77",
+    "01-journal-en-light.png": "eef579cb924e7202393c34ff2204946bb1a7328f50696dfbc5e15edd973f8efe"
+  }
+}
