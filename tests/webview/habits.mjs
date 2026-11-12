@@ -141,7 +141,11 @@ async function switchTo(id) {
   await until(() => current === id && document.querySelector('#page-heading')?.textContent === `Page ${id}`);
 }
 
-try {
+if (new URLSearchParams(location.search).get('initialScan') === '1') {
+  // Separate no-Refresh reproduction, not the acceptance fixture below.
+  const { diagnose } = await import('./habits_initial_scan.mjs');
+  await diagnose({ mountApp: () => mount(App, { target: document.body }), calls, habitCheckbox, nav, click, until, settle });
+} else try {
   window.__stage = 'startup-enable';
   const app = mount(App, { target: document.body });
   await until(() => habitCheckbox() && !habitCheckbox().disabled);

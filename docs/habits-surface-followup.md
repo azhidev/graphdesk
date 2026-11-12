@@ -1,4 +1,4 @@
-# Limited event-surface correction
+# Limited event-surface correction and initial-scan diagnosis
 
 ## Implemented: presentation fit only
 
@@ -64,6 +64,73 @@ screenshots. The same directory's manifest records the 53 assertions.
 Guest space was 4.0 GiB at entry; this does not establish host-pool headroom.
 No storage/write errors, installs, cleanup, native/Rust builds or Git state writes.
 Expected Xvfb DRI/accessibility warnings occurred without bypasses.
+
+## Diagnosed, NOT fixed: skipped initial scan
+
+`habits_initial_scan.py` uses the same no-watch compiled-App harness and the
+existing synthetic IPC mocks. The `?initialScan=1` branch is separate from the
+regression scenario and **never clicks Refresh, changes filters or accelerates
+timers**. A harness-only Vite pre-transform logs existing App/View/controller
+transitions; no instrumented production source is written to disk. The diagnostic
+passes only when it reproduces the known failure; this is **not initial-load
+acceptance**.
+
+Actual trace:
+
+1. Enable Habits through Settings; close Settings. No query has run.
+2. Click the Habits extension navigation button. Its handler calls App `run()`;
+   `busy=true`, hence `locked=true` (`busy || editor.working`).
+3. `navigate()` → `loadDestination()` awaits the editor flush, selects the extension
+   destination, then awaits `tick()` **before** `run()` releases its lock.
+4. The keyed HabitsView mounts with `disabled={locked || composing || !!firstNoteDate}`
+   true. Its effect calls `model.setEnabled(false)` (`loaded=false`).
+5. `onMount` sees disabled true, so `if (!disabled) void model.load()` is skipped.
+   It installs the existing 60,000ms periodic refresh timer.
+6. App `run()` reaches `finally`, setting busy/locked false. HabitsView's effect
+   calls `setEnabled(true)`; the controller only sets its enabled flag. Neither
+   this method nor the effect schedules the skipped initial load.
+7. After 500ms of real observation: **zero `load()` calls, zero queries before
+   and after navigation**. Controls are enabled, but no initial result/empty state.
+
+The already-installed periodic timer can eventually call refresh on its first
+60-second tick if visible, not editing and enabled. It is not an unlock-triggered
+retry. This bounded diagnostic did not wait for or claim that periodic acceptance.
+
+Exact captured trace:
+`/home/worker1/projects/graphdesk/test-artifacts/habits-initial-scan-20261112-105650/trace.json`.
+
+### Provenance and limits of local history
+
+Read-only `git log`, `git show HEAD:...` and working-tree diffs were inspected.
+Committed HEAD `9b4c1c9` (Habits filtering work at `567cf02`) unconditionally called
+`model.load()` on mount and had no `setEnabled` gate. The guarded mount and enabled
+controller were part of the existing **uncommitted automatic-scanning changes**
+already inspected before Batch B began. Batch B retained that guarded initial
+load/effect; its timer adjustment merely preserves refresh while viewing history.
+Thus this failure predates Batch B in the reviewed working tree, not in committed
+HEAD. There is no separate local commit/snapshot delimiting all pre-Batch-B
+uncommitted scanning work, so an introducing commit cannot honestly be named.
+The current external Git index is preserved, not used as an invented pre-B baseline.
+
+### Smallest proposed correction — approval required, NOT implemented
+
+Move the one initial-load trigger from mount-only timing to the existing enabled
+effect: retain a view-local initial-load intent while disabled, and consume it
+once on the first enabled transition, after `model.setEnabled(true)`. Keep one
+trigger owner (remove the separate mount load), existing request serialization,
+60-second timer, scan budgets, Stop/Continue and mutation guards. Do not simply
+refresh on every unlock or whenever `loaded` is false: that could retry failures
+or reset acknowledged cursors unexpectedly.
+
+Required regression: in the full App, enable Habits, enter through normal locked
+navigation, and assert **one** initial query after unlock, zero while disabled,
+and an acknowledged result/empty state without Refresh/filter input or a timer
+tick. Cover both initially-enabled mount and initially-disabled→enabled mount;
+repeated locks must not duplicate initialization. Failed initial reads must expose
+explicit Retry rather than loop. Dispose/change graph before the deferred intent
+runs must not issue an old-lease request or focus old UI. Disable during an initial
+read must retain existing invalidation/checkpoint semantics rather than restart a
+cycle implicitly. This needs separate approval; production scanning is unchanged.
 
 ## Native gates still open
 
