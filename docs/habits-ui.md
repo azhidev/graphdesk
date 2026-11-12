@@ -21,7 +21,13 @@ protocol now additionally provides the read-only `query` operation below.
 - **New habit** chooses positive/negative. Positive schedules default to Fixed,
   snapshot the adapter-resolved Settings/System IANA zone, and show interval/mode
   and first-occurrence previews before save. Negative definitions have no schedule,
-  due status or reminders. Kind is immutable. Edit/Archive are in habit details.
+  due status or reminders. Kind is immutable. Row action menus expose Edit,
+  History, Archive/Unarchive and explicit-time entry; the primary event action
+  stays visible. Creation/editing and history now use context-preserving desktop
+  side panels and modal full-width narrow sheets. Single-instant desktop entry
+  can use an anchored form, with **Expand entry** retaining the same mounted draft.
+  Confirmation boundaries always use the panel. See [Batch B](habits-interactions.md)
+  for ownership, keyboard behavior, limitations and current synthetic evidence.
 - Date/time entry defaults to labeled **Year / Month / Day / Time** controls.
   Gregorian/Jalali follows the display preference independently of language;
   each field also permits a deliberate presentation-calendar override. Existing
@@ -91,7 +97,7 @@ mutations retain the original copied request, IDs and expected revisions. **Retr
 same mutation** is explicit: create/record use existing identity checks; update and
 correction retries retain CAS guards and may conflict after a lost acknowledgement.
 There is no automatic replay or overwrite. **Stop retrying and reload (discard
-form)** explicitly abandons that retry/input and reads current definitions/history;
+form)** asks for confirmation, then explicitly abandons that retry/input and reads current definitions/history;
 it does not roll back a possibly committed operation. Review before another edit.
 
 Open forms, composition, in-flight work and uncertain mutations block normal

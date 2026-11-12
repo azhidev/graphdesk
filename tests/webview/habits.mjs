@@ -109,9 +109,12 @@ const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 async function settle() { await tick(); await frame(); await frame(); }
 async function until(check) { for (let i = 0; i < 250; i++) { if (check()) { await settle(); return; } await frame(); } throw new Error(`condition timed out: ${window.__stage}`); }
 function assert(v, m) { if (!v) throw new Error(m); }
-function button(text, root = document) { const b = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text); if (!b) throw new Error(`missing button ${text}`); return b; }
+function button(text, root = document.querySelector('.discard-guard[open]') ?? document.querySelector('.habit-surface[open]') ?? document) {
+  if (document.querySelector('.discard-guard[open]') && root === dialog()) root = document.querySelector('.discard-guard[open]');
+  const b = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text); if (!b) throw new Error(`missing button ${text}`); return b;
+}
 const click = async (text, root) => { button(text, root).click(); await settle(); };
-const dialog = () => document.querySelector('.habits + dialog');
+const dialog = () => document.querySelector('.habit-surface') ?? { open: false };
 const habitCheckbox = () => [...document.querySelectorAll('.extension-setting')].find(el => el.textContent.includes('Habits'))?.querySelector('input');
 const nav = () => document.querySelector('.extension-nav button');
 const field = label => [...dialog().querySelectorAll('label')].find(el => el.firstChild?.textContent?.trim() === label)?.querySelector('input, select');
@@ -151,7 +154,10 @@ if (new URLSearchParams(location.search).get('initialScan') === '1') {
   await until(() => habitCheckbox() && !habitCheckbox().disabled);
   assert(!nav(), 'disabled navigation');
   await click('Settings'); habitCheckbox().click(); await until(nav); document.querySelector('.settings-header button').click(); await settle();
-  failRead = true; nav().click(); await until(() => document.querySelector('.habits [role="alert"]'));
+  failRead = true; nav().click(); await until(() => document.querySelector('.habits') && !button('First page / Refresh').disabled);
+  // Exercise read-error handling explicitly even when App mounted the extension
+  // while its existing navigation lock temporarily disabled the initial scan.
+  await click('First page / Refresh'); await until(() => document.querySelector('.habits [role="alert"]'));
   assert(document.querySelector('.habits').textContent.includes('fixture read failure'), 'read error missing');
   failRead = false; await click('Retry'); await until(() => document.querySelector('.empty'));
   window.__stage = 'graph-wide-filter-batches';
@@ -238,32 +244,37 @@ if (new URLSearchParams(location.search).get('initialScan') === '1') {
   await click('Record lapse'); await input('Event kind', 'confirmation'); await input('Event time', '2026-05-02T00:00:00Z'); await input('Period start (inclusive)', '2026-05-01T00:00:00Z'); await input('Period end (exclusive)', '2026-05-02T00:00:00Z');
   assert(dialog().textContent.includes('selected interpretation timezone') && field('Interpretation timezone').value === 'Asia/Tehran', 'confirmation zone');
   dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
+  await click('No smoking'); await until(() => document.querySelector('.detail'));
   await click('Archive'); assert(button('Record lapse').disabled, 'archived event guard'); await click('Unarchive');
   await click('Edit habit'); assert(field('Kind').disabled, 'immutable kind');
+  assert(document.activeElement === field('Name'), 'history-to-edit initial focus');
   window.__stage = 'dirty-navigation-escape';
   // Programmatic click intentionally bypasses modal hit testing: shell guard must still hold.
   document.querySelector('.primary-nav button').click(); await settle(); assert(dialog().open && document.querySelector('.habits'), 'dirty navigation lost form');
+  picked = 'B'; window.dispatchEvent(new KeyboardEvent('keydown', { key:'o',code:'KeyO',ctrlKey:true,bubbles:true,cancelable:true })); await settle();
+  assert(current === 'A' && dialog().open, 'dirty graph switch lost form or identity');
   await emit('tauri://close-requested'); await settle(); assert(!destroyed && dialog().open, 'dirty mocked close was not blocked');
-  dialog().dispatchEvent(new Event('cancel', { cancelable: true })); await settle(); assert(dialog().textContent.includes('Discard this form?'), 'Escape/cancel guard');
+  dialog().dispatchEvent(new Event('cancel', { cancelable: true })); await settle(); assert(document.querySelector('.discard-guard').open, 'Escape/cancel guard');
   await click('Keep editing', dialog()); assert(dialog().open, 'keep editing');
   await click('Cancel', dialog()); await click('Discard form', dialog());
   window.__stage = 'unchanged-later-fold-edit';
   const positive = graphs.get('A').habits.find(h => h.definition.kind === 'positive');
   positive.definition.schedule.anchor = Date.parse('2024-11-03T06:30:17Z') / 1000;
   positive.definition.schedule.timezone = 'America/New_York';
-  await click('Back to habits'); await click('First page / Refresh'); await click('All active'); await click('Morning practice'); await click('Edit habit');
+  await click('First page / Refresh'); await click('All active'); await click('Morning practice'); await click('Edit habit');
   await until(() => timestamp('First occurrence')?.querySelector('.preview'));
   const foldField = timestamp('First occurrence');
   assert(foldField.querySelector('.clock').value === '01:30:17', 'fold seconds lost on opening');
   foldField.querySelector('summary').click(); await settle(); foldField.querySelector('summary').click(); await settle();
   dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
   assert(positive.definition.schedule.anchor === Date.parse('2024-11-03T06:30:17Z')/1000, 'unchanged later-fold anchor rewritten');
-  await click('Edit habit'); await until(() => timestamp('First occurrence')?.querySelector('.preview'));
+  await click('Morning practice'); await click('Edit habit'); await until(() => timestamp('First occurrence')?.querySelector('.preview'));
   await input('Timezone','Asia/Tehran'); await until(() => timestamp('First occurrence').querySelector('.preview')?.textContent.includes('10:00:17'));
   dialog().querySelector('form').requestSubmit(); await until(() => !dialog().open);
   assert(positive.definition.schedule.anchor === Date.parse('2024-11-03T06:30:17Z')/1000, 'zone-only edit rewrote anchor');
   window.__stage = 'isolation-disable-reenable';
   await switchTo('B'); assert(!nav(), 'B inherited enablement'); await switchTo('A'); await until(nav); nav().click(); await until(() => document.querySelector('.habits'));
+  await click('First page / Refresh');
   assert(document.querySelector('.habits').textContent.includes('No smoking'), 'A data lost');
   await click('Settings'); habitCheckbox().click(); await until(() => !nav()); assert(graphs.get('A').habits.length === 2, 'disable deleted data');
   habitCheckbox().click(); await until(nav); document.querySelector('.settings-header button').click(); await settle();

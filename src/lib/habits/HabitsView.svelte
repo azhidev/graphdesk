@@ -8,65 +8,122 @@
   import EventForm from './EventForm.svelte';
   import { zonedLabel } from './time';
   import ErrorNotice from '../ErrorNotice.svelte';
+  import WorkflowSurface from './WorkflowSurface.svelte';
+  import RowMenu from './RowMenu.svelte';
   import { queryConfig } from '#habits-query-config';
   let { client, disabled, onGuard }: { client: ExtensionAPI['habits']; disabled: boolean; onGuard: (blocked: boolean) => void } = $props();
   let revision = $state(0);
   const filters = ['due', 'all', 'archived'] as const;
   const model = new HabitsController(untrack(() => client), () => { revision++; });
   const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, scanning: model.scanning, stopped: model.stopped, pending: model.pending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded, filter: model.filter, pageFilter: model.pageFilter, stale: model.stale }; });
-  let dialog: HTMLDialogElement;
-  let form = $state<'habit' | 'event' | null>(null), editing = $state<Habit | null>(null);
-  let discard = $state(false), composing = $state(false);
-  let returnFocus: HTMLElement | null = null;
+  let guard: HTMLDialogElement;
+  let form = $state<'habit' | 'event' | 'history' | null>(null), editing = $state<Habit | null>(null);
+  let discard = $state(false), reconcile = $state(false), composing = $state(false);
+  let expanded = $state(false), largeEvent = $state(false);
+  let alive = true, workflow = 0;
+  let returnFocus = $state<HTMLElement | null>(null);
+  let guardFocus: HTMLElement | null = null;
+  let guardSelection: [number, number | null] | null = null;
   const blocked = $derived(disabled || snapshot.busy || !!snapshot.pending);
   const rows = $derived(snapshot.pageFilter === snapshot.filter ? snapshot.habits : []);
-  $effect(() => { onGuard(!!form || snapshot.busy || !!snapshot.pending || composing); });
+  $effect(() => { onGuard((!!form && form !== 'history') || snapshot.busy || !!snapshot.pending || composing); });
   $effect(() => { const enabled = !disabled; untrack(() => model.setEnabled(enabled)); });
   onMount(() => {
     if (!disabled) void model.load();
     // One bounded search, paused while hidden or editing; never per-row polling.
-    const timer = setInterval(() => { if (!document.hidden && !form && !disabled) void model.refresh(); }, 60000);
+    const timer = setInterval(() => { if (!document.hidden && (!form || form === 'history') && !disabled) void model.refresh(); }, 60000);
     return () => clearInterval(timer);
   });
-  onDestroy(() => { model.dispose(); onGuard(false); });
+  onDestroy(() => { alive = false; workflow++; model.dispose(); onGuard(false); });
   function date(time: number, habit: Habit) {
     try { return zonedLabel(time, habit.definition.schedule?.timezone ?? 'UTC', $preferences.calendar, $preferences.language); } catch { return String(time) + ' UTC'; }
   }
-  async function openForm(kind: 'habit' | 'event', habit: Habit | null = null) {
+  async function openForm(kind: 'habit' | 'event', habit: Habit | null = null, trigger?: HTMLElement, full = false) {
     if (blocked) return;
-    returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    editing = habit; form = kind; discard = false;
-    await tick(); dialog.showModal(); dialog.querySelector<HTMLInputElement>('input')?.focus();
+    if (form && form !== 'history') { await cancel(); return; }
+    const stamp = ++workflow;
+    returnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    editing = habit; form = kind; discard = false; expanded = full; largeEvent = false;
+    await tick();
+    if (alive && stamp === workflow && form === kind) document.querySelector<HTMLInputElement>('.habit-surface .surface-body input')?.focus();
   }
   async function closeForm() {
-    dialog.close(); form = null; discard = false; composing = false;
-    await tick(); if (returnFocus?.isConnected) returnFocus.focus(); else document.getElementById('extension-heading')?.focus();
+    const stamp = ++workflow, target = returnFocus;
+    guard?.close(); form = null; discard = false; reconcile = false; composing = false;
+    model.selected = null; model.events = []; revision++;
+    await tick(); if (!alive || stamp !== workflow) return;
+    if (target?.isConnected && !target.matches(':disabled')) target.focus(); else document.getElementById('extension-heading')?.focus();
+  }
+  function rememberGuardFocus() {
+    guardFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const input = guardFocus instanceof HTMLInputElement ? guardFocus : null;
+    guardSelection = input && typeof input.selectionStart === 'number' ? [input.selectionStart, input.selectionEnd] : null;
   }
   async function cancel() {
     if (snapshot.busy || snapshot.pending || composing) return;
-    discard = true; await tick(); dialog.querySelector<HTMLButtonElement>('.discard-guard button')?.focus();
+    if (form === 'history') { await closeForm(); return; }
+    if (discard) return;
+    rememberGuardFocus(); discard = true; await tick(); if (alive && discard) guard.showModal();
   }
-  async function keepEditing() { discard = false; await tick(); dialog.querySelector<HTMLInputElement>('input')?.focus(); }
+  async function keepEditing() {
+    const stamp = workflow, target = guardFocus, selection = guardSelection;
+    guard.close(); discard = false; reconcile = false; await tick();
+    if (!alive || stamp !== workflow || !form) return;
+    if (target?.isConnected && !target.matches(':disabled')) {
+      target.focus({ preventScroll: true });
+      if (selection && target instanceof HTMLInputElement) target.setSelectionRange(selection[0], selection[1]);
+    } else document.querySelector<HTMLInputElement>('.habit-surface .surface-body input')?.focus();
+  }
   async function save(request?: HabitsRequest) {
     if (disabled || composing) return;
+    const stamp = workflow, owner = form;
     const ok = await model.mutate(request);
-    if (ok && form) await closeForm();
+    if (alive && stamp === workflow && ok && owner && owner !== 'history') await closeForm();
   }
   async function abandon() {
     // This is an explicit acknowledgement that the original operation may have
     // committed; reload never replays it and fresh edits use fresh revisions.
-    await model.reconcile();
-    if (form) await closeForm();
+    if (snapshot.busy || disabled) return;
+    rememberGuardFocus(); reconcile = true; discard = true; await tick(); if (alive) guard.showModal();
   }
-  async function openDetails(habit: Habit) {
+  async function confirmDeparture() {
+    if (snapshot.busy || composing || (snapshot.pending && !reconcile)) return;
+    const stamp = workflow;
+    if (reconcile) {
+      // The explicit reconciliation operation alone may abandon retained payloads.
+      await model.reconcile();
+      if (!alive || stamp !== workflow || model.error) return;
+    }
+    await closeForm();
+  }
+  async function openDetails(habit: Habit, trigger?: HTMLElement) {
     if (blocked) return;
+    if (form && form !== 'history') { await cancel(); return; }
+    const stamp = ++workflow;
+    returnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    form = 'history'; editing = habit; expanded = true;
+    model.selected = null; model.events = []; model.moreEvents = false; revision++;
     await model.details(habit); await tick();
-    if (model.selected?.id === habit.id) document.getElementById('habit-detail-heading')?.focus();
+    if (alive && stamp === workflow && form === 'history' && snapshot.selected?.id === habit.id) document.getElementById('habit-detail-heading')?.focus();
   }
-  async function backToHabits() {
-    const id = model.selected?.id;
-    model.selected = null; model.events = []; revision++;
-    await tick(); (document.getElementById(`habit-${id}`) ?? document.getElementById('extension-heading'))?.focus();
+  async function rowAction(action: 'edit' | 'history' | 'archive' | 'event', habit: Habit, trigger: HTMLButtonElement) {
+    if (blocked) return;
+    if (form && form !== 'history') { await cancel(); return; }
+    if (action === 'edit') await openForm('habit', habit, trigger);
+    else if (action === 'event') await openForm('event', habit, trigger, true);
+    else if (action === 'history') await openDetails(habit, trigger);
+    else {
+      // A contextual archive does not open an unnecessary panel. Existing list
+      // feedback owns any retained uncertain request and the same departure guard.
+      // If history is already open, keep that one surface consistent with its row.
+      if (form === 'history') {
+        workflow++; editing = habit; returnFocus = trigger;
+        if (model.selected?.id !== habit.id) { model.events = []; model.moreEvents = false; }
+        model.selected = habit; revision++;
+      }
+      await save({ op: 'update', id: habit.id, expected_revision: habit.revision, definition: { ...habit.definition, archived: !habit.definition.archived } });
+      if (alive && form === 'history' && editing?.id === habit.id && !model.pending) await model.details(model.selected ?? habit);
+    }
   }
 </script>
 
@@ -78,19 +135,13 @@
       <div class="actions"><button disabled={snapshot.busy || disabled} onclick={() => save()}>{$tr('Retry same mutation')}</button><button disabled={snapshot.busy || disabled} onclick={abandon}>{$tr('Stop retrying and reload (discard form)')}</button></div>
     </div>
   {/if}
-  {#if snapshot.error}<ErrorNotice message={snapshot.error} />{#if !snapshot.pending}<button disabled={snapshot.busy || disabled} onclick={() => snapshot.selected ? model.details(snapshot.selected) : model.load()}>{$tr('Retry')}</button>{/if}{/if}
+  {#if snapshot.error}<ErrorNotice message={snapshot.error} />{#if !snapshot.pending}<button disabled={snapshot.busy || disabled} onclick={() => form === 'history' && editing ? model.details(editing) : snapshot.selected ? model.details(snapshot.selected) : model.load()}>{$tr('Retry')}</button>{/if}{/if}
 {/snippet}
 
-<section class="habits workspace-page" aria-busy={snapshot.busy}>
-  <header><div><h2 class="workspace-heading" id="extension-heading" tabindex="-1">{$tr('Habits')}</h2><p>{$tr('A small practice, one occurrence at a time.')}</p></div><button class="primary ui-primary" disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></header>
-  {#if !form}{@render feedback()}{/if}
-  {#if snapshot.busy}<p role="status">{$tr(snapshot.scanning ? 'Searching for matching habits…' : snapshot.stopped ? 'Stopping search…' : 'Loading…')}</p>{/if}
-  {#if snapshot.scanning}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
-  {#if snapshot.stopped && !snapshot.busy}<p role="status">{$tr('Search stopped. Continue to resume from the last checked candidate.')}</p>{/if}
+{#snippet history()}
   {#if snapshot.selected}
     {@const habit = snapshot.selected}
     <div class="detail">
-      <button disabled={blocked} onclick={backToHabits}>{$tr('Back to habits')}</button>
       <h3 id="habit-detail-heading" tabindex="-1" dir="auto">{habit.definition.name}</h3>
       <div class="actions">
         <button disabled={blocked} onclick={() => openForm('habit', habit)}>{$tr('Edit habit')}</button>
@@ -110,35 +161,50 @@
       </li>{/each}</ul>
       <div class="actions"><button disabled={blocked} onclick={() => model.details(habit)}>{$tr('Latest events')}</button>{#if snapshot.moreEvents}<button disabled={blocked} onclick={() => model.details(habit, true)}>{$tr('Older events')}</button>{/if}</div>
     </div>
-  {:else}
+  {/if}
+{/snippet}
+
+<section class="habits workspace-page" class:with-panel={!!form && (form !== 'event' || expanded || largeEvent || !!snapshot.pending)} aria-busy={snapshot.busy}>
+  <header><div><h2 class="workspace-heading" id="extension-heading" tabindex="-1">{$tr('Habits')}</h2><p>{$tr('A small practice, one occurrence at a time.')}</p></div><button class="primary ui-primary" disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></header>
+  {#if !form}{@render feedback()}{/if}
+  {#if snapshot.busy}<p role="status">{$tr(snapshot.scanning ? 'Searching for matching habits…' : snapshot.stopped ? 'Stopping search…' : 'Loading…')}</p>{/if}
+  {#if snapshot.scanning}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
+  {#if snapshot.stopped && !snapshot.busy}<p role="status">{$tr('Search stopped. Continue to resume from the last checked candidate.')}</p>{/if}
     <nav aria-label={$tr('Habit filters')} class="filters">{#each filters as tab}<button class="ui-quiet" disabled={disabled || !!snapshot.pending} aria-pressed={snapshot.filter === tab} onclick={() => model.setFilter(tab)}>{$tr(tab === 'due' ? 'Due and negative' : tab === 'all' ? 'All active' : 'Archived')}</button>{/each}</nav>
     {#if snapshot.stale}<p role="status">{$tr('Previous results are stale. Refresh to confirm this filter.')}</p>{/if}
     {#if snapshot.loaded && !snapshot.stale && snapshot.more && !snapshot.busy && !snapshot.stopped}<p role="status">{$tr('Search incomplete. More candidates remain; Continue to check for matches.')}</p>{/if}
     {#if snapshot.loaded && !rows.length && !snapshot.busy && !snapshot.stale && !snapshot.more && !snapshot.error}<div class="empty"><h3>{$tr('No matching habits in this batch. Scan complete.')}</h3><p>{$tr('Create a habit, choose another filter, or browse the next page.')}</p><button disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></div>{/if}
-    <ul>{#each rows as habit (habit.id)}<li>
+    <ul>{#each rows as habit (habit.id)}<li class:workflow-owner={editing?.id === habit.id && !!form}>
       <div class="row-content"><button id={`habit-${habit.id}`} class="name" disabled={blocked} onclick={() => openDetails(habit)}><bdi dir="auto">{habit.definition.name}</bdi></button>
         <p class="hint">{#if habit.definition.kind === 'negative'}{$tr('Negative')} · {$tr('Unreported periods are unknown')}{:else if snapshot.statuses.get(habit.id)?.positive}{@const due = snapshot.statuses.get(habit.id)!.positive!}{$tr(due.due ? 'Due' : 'Next occurrence')}: <bdi>{date(due.due ? due.occurrence : due.next_occurrence, habit)}</bdi>{:else}{$tr('Positive')}{/if}</p>
       </div>
-      {#if !habit.definition.archived}<button disabled={blocked} onclick={() => openForm('event', habit)}>{$tr(habit.definition.kind === 'positive' ? 'Complete' : 'Record lapse')}</button>{/if}
+      <div class="row-actions">{#if !habit.definition.archived}<button disabled={blocked} aria-haspopup="dialog" aria-controls="habit-workflow" aria-expanded={form === 'event' && editing?.id === habit.id} onclick={e => openForm('event', habit, e.currentTarget)}>{$tr(habit.definition.kind === 'positive' ? 'Complete' : 'Record lapse')}</button>{/if}
+      <RowMenu {habit} disabled={blocked} onAction={(action, trigger) => rowAction(action, habit, trigger)} /></div>
     </li>{/each}</ul>
     <footer><p class="hint">{$tr('Graph-wide filters. Matches / candidates per read:')} <bdi>{queryConfig.results_per_page} / {queryConfig.candidates_per_request}</bdi></p><div class="actions"><button disabled={blocked} onclick={() => model.load()}>{$tr('First page / Refresh')}</button>{#if snapshot.more}<button disabled={blocked || (snapshot.stale && !snapshot.stopped)} onclick={() => model.load(true)}>{$tr('Continue')}</button>{/if}</div></footer>
-  {/if}
 </section>
 
-<dialog bind:this={dialog} aria-labelledby="habit-form-heading" oncancel={e => { e.preventDefault(); cancel(); }} oncompositionstart={() => composing = true} oncompositionend={() => composing = false}>
-  {#if form}
-    <div class="dialog-header"><h2 id="habit-form-heading">{$tr(form === 'event' ? 'Record event' : editing ? 'Edit habit' : 'New habit')}</h2><button disabled={snapshot.busy || !!snapshot.pending || composing} onclick={cancel}>{$tr('Cancel')}</button></div>
+{#if form}
+  <WorkflowSurface title={$tr(form === 'history' ? 'History' : form === 'event' ? 'Record event' : editing ? 'Edit habit' : 'New habit')}
+    compact={form === 'event' && !expanded && !largeEvent && !snapshot.pending} guardOutside={form !== 'history'} cancelDisabled={snapshot.busy || !!snapshot.pending || composing} anchor={returnFocus} onCancel={cancel} onExpand={() => expanded = true}>
+  <div oncompositionstart={() => composing = true} oncompositionend={() => composing = false}>
     {#if snapshot.busy}<p role="status">{$tr(snapshot.scanning ? 'Searching for matching habits…' : snapshot.stopped ? 'Stopping search…' : 'Saving…')}</p>{/if}
     {#if snapshot.scanning}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
     {@render feedback()}
-    {#if discard}<div class="uncertain discard-guard" role="alert"><p>{$tr('Discard this form? Unsaved input will be lost.')}</p><div class="actions"><button onclick={keepEditing}>{$tr('Keep editing')}</button><button onclick={closeForm}>{$tr('Discard form')}</button></div></div>{/if}
-    {#if form === 'habit'}<HabitForm habit={editing} {client} disabled={blocked || discard} onSave={save} />{:else if editing}<EventForm habit={editing} {client} disabled={blocked || discard} onSave={save} />{/if}
-  {/if}
+    {#if form === 'habit'}<HabitForm habit={editing} {client} disabled={blocked || discard} onSave={save} onCancel={cancel} />{:else if form === 'event' && editing}<EventForm habit={editing} {client} disabled={blocked || discard} onSave={save} onCancel={cancel} onLarge={large => largeEvent = large} />{:else}{@render history()}{/if}
+  </div>
+  </WorkflowSurface>
+{/if}
+<dialog bind:this={guard} class="discard-guard" aria-label={$tr('Discard this form? Unsaved input will be lost.')} oncancel={e => { e.preventDefault(); if (!snapshot.busy) keepEditing(); }}>
+  <p>{$tr('Discard this form? Unsaved input will be lost.')}</p>
+  {#if reconcile}<p>{$tr('Mutation not acknowledged. It may already be saved, or its revision may conflict.')}</p>{/if}
+  {#if snapshot.error && reconcile}<ErrorNotice message={snapshot.error} />{/if}
+  <div class="actions"><button disabled={snapshot.busy} onclick={keepEditing}>{$tr('Keep editing')}</button><button disabled={snapshot.busy || disabled} onclick={confirmDeparture}>{$tr(reconcile ? 'Stop retrying and reload (discard form)' : 'Discard form')}</button></div>
 </dialog>
 
 <style>
   .habits { min-width: 0; }
-  header, .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   header { align-items: flex-start; }
   h2 { margin: 0; }
   header p, .hint, footer { color: var(--muted); }
@@ -161,9 +227,11 @@
   .uncertain { background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-control); padding: 12px; margin-block: 12px; }
   .voided { color: var(--muted); }
   .voided button, footer button { color: var(--ink); }
-  dialog { width: 560px; padding: 24px; max-height: calc(100dvh - 32px); overflow-y: auto; }
-  .dialog-header { margin-block-end: 20px; }
-  .dialog-header h2 { font-size: 20px; }
+  dialog { width: 440px; padding: 24px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+  .row-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+  .workflow-owner { box-shadow: inset 3px 0 var(--accent); }
+  :global([dir='rtl']) .workflow-owner { box-shadow: inset -3px 0 var(--accent); }
+  @media(min-width: 1100px) { .with-panel { margin-inline-end: min(520px, 48vw); padding-inline: 24px; } }
   .detail { margin-block-start: 16px; }
   @media(max-width: 480px) { header { flex-wrap: wrap; } li { flex-wrap: wrap; } dialog { padding: 16px; } }
 </style>

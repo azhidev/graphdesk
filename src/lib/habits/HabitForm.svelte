@@ -7,7 +7,7 @@
   import { instantInput } from './time';
   import TimestampField from './TimestampField.svelte';
   import type { ExtensionAPI } from '../extensions/contracts';
-  let { habit, disabled, onSave, client }: { habit: Habit | null; disabled: boolean; onSave: (request: HabitsRequest) => Promise<void>; client: ExtensionAPI['habits'] } = $props();
+  let { habit, disabled, onSave, client, onCancel }: { habit: Habit | null; disabled: boolean; onSave: (request: HabitsRequest) => Promise<void>; client: ExtensionAPI['habits']; onCancel?: () => void } = $props();
   const original = untrack(() => habit);
   const id = original?.id ?? crypto.randomUUID();
   const schedule = original?.definition.schedule;
@@ -43,8 +43,8 @@
     {#if original}<p class="hint">{$tr('Changing timezone preserves the anchor instant. Edit the timestamp too to change its local clock. Review the preview before saving.')}</p>{/if}
   {:else}<p class="hint">{$tr('No schedule or reminders. Missing reports mean unknown, not success.')}</p>{/if}
   {#if issue}<p role="alert">{$tr(issue as Parameters<typeof $tr>[0])}</p>{/if}
-  <button class="primary" disabled={disabled || (draft.kind === 'positive' && (zoneLoading || !anchorReady))}>{$tr('Save habit')}</button>
+  <div class="form-actions"><button class="primary" disabled={disabled || (draft.kind === 'positive' && (zoneLoading || !anchorReady))}>{$tr('Save habit')}</button>{#if onCancel}<button type="button" {disabled} onclick={onCancel}>{$tr('Cancel')}</button>{/if}</div>
 </form>
 <style>
-  form, label { display: grid; gap: 7px; } form { gap: 15px; } input, select { width: 100%; padding: 8px; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } p { margin: 0; } .hint { color: var(--muted); font-size: 12px; } .summary { padding: 12px; background: var(--hover); border-radius: var(--radius-control); } button { padding: 9px 14px; } [role='alert'] { color: var(--danger); }
+  form, label { display: grid; gap: 7px; } form { gap: 15px; } input, select { width: 100%; padding: 8px; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } p { margin: 0; } .hint { color: var(--muted); font-size: 12px; } .summary { padding: 12px; background: var(--hover); border-radius: var(--radius-control); } button { padding: 9px 14px; } [role='alert'] { color: var(--danger); } .form-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 </style>

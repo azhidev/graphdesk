@@ -57,6 +57,10 @@ test('habits host calls bind session/identity and revoke captured APIs and pendi
   await host.attach('B', 'B'); release({ type: 'habits', data: [] });
   await assert.rejects(pending, /revoked/);
   await assert.rejects(captured.habits.request({ op: 'list', after: null, limit: 1 }), /revoked/);
+  // Returning to the same graph must not revive its previous capability lease.
+  await host.attach('A', 'A');
+  await assert.rejects(captured.habits.request({ op:'events',habit_id:'old-draft',before:null,limit:20 }), /revoked/);
+  assert.notEqual(host.habitsClient(), captured.habits);
 });
 
 test('habits capability is explicit and cannot be acquired under another bundled identity', async () => {
