@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from '../extensions/contracts.ts';
 import type { Habit, HabitEvent, HabitStatus, HabitFilter, HabitsRequest, HabitsResponse } from '../extensions/habits-contracts.ts';
+import { queryConfig } from '#habits-query-config';
 
 /** One mounted graph/lease. No optimistic writes, automatic mutation replay or
  * unbounded scans. Failed mutation payloads (including UUIDs) survive retry. */
@@ -11,8 +12,11 @@ export class HabitsController {
   filter: HabitFilter = 'due'; pageFilter: HabitFilter = 'due'; stale = false;
   private generation = 0; private reading = false;
   private trailing = false;
+  scanning = false; stopped = false;
+  private cycleAcknowledged = false;
   private now = Math.floor(Date.now() / 1000);
   private live = true;
+  private enabled = true;
   private api: ExtensionAPI['habits'];
   private changed: () => void;
   constructor(api: ExtensionAPI['habits'], changed: () => void = () => {}) { this.api = api; this.changed = changed; }
@@ -37,26 +41,50 @@ export class HabitsController {
     this.filter = filter;
     await this.load();
   }
+  /** Invalidate, but keep the physical request serialized until it settles.
+   * Only acknowledged cursors advance; an ignored reply is safe to request again. */
+  stop() {
+    if (!this.reading || !this.scanning) return;
+    // A queued filter/refresh has no acknowledged cursor in its new cycle.
+    if (this.trailing) { this.after = null; this.now = Math.floor(Date.now() / 1000); this.cycleAcknowledged = false; }
+    this.generation++; this.trailing = false; this.scanning = false; this.stopped = true;
+    this.more = true; this.stale = this.loaded && !this.cycleAcknowledged; this.changed();
+  }
+  setEnabled(enabled: boolean) {
+    this.enabled = enabled;
+    if (!enabled) { this.stop(); this.generation++; this.trailing = false; }
+  }
   async load(append = false) {
-    if (!this.live || this.pending || (this.busy && !this.reading) || (append && (this.busy || this.stale || !this.more))) return;
+    if (!this.live || !this.enabled || this.pending || (this.busy && !this.reading) || (append && (this.busy || (this.stale && !this.stopped) || !this.more))) return;
     // Coalesce rapid filter/refresh actions: one request plus one latest intent.
     if (this.reading) { this.generation++; this.trailing = true; this.stale = this.loaded; this.changed(); return; }
     const generation = ++this.generation;
     const filter = this.filter;
-    if (!append) { this.after = null; this.now = Math.floor(Date.now() / 1000); }
-    this.busy = true; this.reading = true; this.error = ''; this.stale = this.loaded; this.changed();
+    if (!append) { this.after = null; this.now = Math.floor(Date.now() / 1000); this.cycleAcknowledged = false; }
+    this.busy = true; this.reading = true; this.scanning = true; this.stopped = false; this.error = ''; this.stale = this.loaded; this.changed();
     try {
-      const r = await this.request({ op: 'query', filter, after: append ? this.after : null, limit: 30, now: this.now });
-      if (!this.live || generation !== this.generation) return;
-      if (r.type !== 'page') throw new Error('Unexpected Habits response');
-      this.habits = r.data.habits; this.after = r.data.after; this.more = !r.data.exhausted;
-      this.statuses = new Map(r.data.statuses.map(s => [s.habit_id, s]));
-      this.loaded = true; this.stale = false; this.pageFilter = filter;
+      for (let scan = 0; scan < queryConfig.auto_scan_requests; scan++) {
+        const after = this.after;
+        const r = await this.request({ op: 'query', filter, after, limit: queryConfig.results_per_page, now: this.now });
+        if (!this.live || generation !== this.generation) return;
+        if (r.type !== 'page') throw new Error('Unexpected Habits response');
+        if (!r.data.exhausted && (!r.data.after || (after !== null && r.data.after <= after))) throw new Error('Habit search cursor did not advance. Refresh to retry.');
+        // Empty intermediate batches advance only the checkpoint, not an
+        // acknowledged nonempty page. A new cycle still replaces old results.
+        if (r.data.habits.length || r.data.exhausted || !this.cycleAcknowledged) {
+          this.habits = r.data.habits;
+          this.statuses = new Map(r.data.statuses.map(s => [s.habit_id, s]));
+        }
+        this.after = r.data.after; this.more = !r.data.exhausted;
+        this.loaded = true; this.stale = false; this.pageFilter = filter; this.cycleAcknowledged = true;
+        this.changed();
+        if (!this.live || generation !== this.generation || r.data.habits.length || r.data.exhausted) break;
+      }
     } catch (e) {
       if (this.live && generation === this.generation) { this.stale = this.loaded; this.error = e instanceof Error ? e.message : String(e); }
     } finally {
       if (this.live) {
-        this.busy = false; this.reading = false; this.changed();
+        this.busy = false; this.reading = false; this.scanning = false; this.changed();
         if (this.trailing) { this.trailing = false; await this.load(); }
       }
     }

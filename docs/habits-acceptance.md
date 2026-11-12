@@ -5,7 +5,34 @@ scans`, use the **already installed** pinned Rust toolchain and Fedora prerequis
 No source editing or manual seeding is needed. No dependencies, migrations, IPC,
 production controls, launcher or profile configuration are added by this tool.
 
-## Current validation record (2026-11-10, Ubuntu only)
+## Automatic continuation revision (2026-11-11)
+
+Historical native operator result (reported before this change): Dense All/Due
+pagination and Sparse Due **manual continuation** passed the earlier scoped Fedora
+checks. Those results remain valid for that implementation, not for the new
+automatic-scanning UX. **New native Fedora UX acceptance is pending.** The backend
+fixture query trace intentionally still records individual `0,0,30,5` batches.
+With default configuration, the GUI now combines the first three calls into one
+action. The generated fixture `MANUAL.md` retains its earlier manual-scan wording;
+use the updated step 2 below for current GUI acceptance. Fixture tooling and golden
+memberships are unchanged. Nondefault tuning changes batch boundaries; restore
+the documented defaults and rebuild both components for these golden checks.
+
+Historical Ubuntu checks: frontend check/build, 147 editor tests, 44 schema tests,
+both locked workspace configurations (100 core + 37 desktop each), three fixture
+example tests, and the fresh-copy nondefault/invalid configuration integration
+test passed. These are automated checks, not native UX acceptance. No GUI was
+launched and no system/toolchain installation was performed.
+
+Commit-organization review (2026-11-12): 59 focused configuration/scan/UI tests
+passed in an isolated index snapshot. After including the already-outstanding
+surface translation prerequisite, frontend checking reported zero errors/warnings
+and the frontend-only Vite build passed (183 modules). Native/Rust builds,
+Rust parser-corpus execution and the Cargo-building incremental integration test
+were deliberately not rerun under this review's resource limit. The historical
+results above are not new native acceptance or initial-auto-load acceptance.
+
+## Earlier validation record (2026-11-10, Ubuntu only)
 
 Checkout: `/home/worker1/projects/graphdesk`, branch `main`, HEAD
 `567cf02b083e88fb261f139a21234009a5a3f224`, with the existing uncommitted
@@ -281,8 +308,13 @@ step with `Step | PASS/FAIL/BLOCKED | actual observation`.
    no cursor loop. The UI retains one batch, not 95 accumulated rows: tally labels.
 2. **Sparse215:** select Due and negative and traverse to exhaustion. Backend
    trace has two nonterminal 90-candidate scans with zero IDs, then 30 and 5
-   matches: S181–S215 exactly once. Observe how the UI labels each bounded empty
-   batch: Continue must remain possible, not a final “no habits” state. Backend
+   matches: S181–S215 exactly once. **No clicks through the two empty batches:**
+   initial load automatically shows S181–S210, then one Continue shows S211–S215.
+   Observe searching feedback and keyboard-accessible Stop, never an intermediate
+   final “no habits” state. For a graph with more than three empty scans, verify a
+   clear incomplete-search status and manual Continue with a fresh budget. Stop
+   during scanning, then Continue: no skipped/duplicate rows or changed evaluation
+   instant. Rapid filter changes/graph departure must ignore old replies. Backend
    `query-trace.jsonl` is evidence of core batches, **not proof of GUI behavior**.
    All active has 215; Archived has none. The 60-second refresh may reset a cycle;
    finish a traversal promptly or restart it, rather than counting refresh repeats.

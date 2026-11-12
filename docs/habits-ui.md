@@ -12,7 +12,9 @@ protocol now additionally provides the read-only `query` operation below.
   **All active** includes future/satisfied positive habits; **Archived** retains
   access to archived definitions/history. Filters cover the graph, not just a
   previously fetched page. Reads return at most 30 matches after examining at most
-  90 candidates. **Continue** advances even through empty batches; remaining
+  90 candidates by default. Each action automatically follows empty batches for
+  up to three sequential calls, stopping at the first matches, exhaustion or error.
+  **Continue** grants a fresh bounded budget when the search is incomplete; remaining
   candidates are explicitly disclosed, never presented as final emptiness. Only
   one result batch is retained. First page / Refresh starts over with a new
   evaluation instant. There are no accumulated missed-occurrence tasks.
@@ -123,14 +125,66 @@ splicing/sorting returned definitions into its cursor. Details/history stay usab
 when the selected habit leaves the list. A failed reconciliation read is a stale
 read error, not an uncertain mutation and never triggers replay.
 
-There is one 60-second refresh timer for one bounded first query, paused for hidden
+There is one 60-second refresh timer for one bounded search, paused for hidden
 documents/forms/disabled controls. It discovers newly due habits outside the old
-result page; sparse scans may require Continue again. No per-row polling, history
+result page; searches exceeding the empty-scan budget require Continue. No per-row polling, history
 scanning or definition refresh on keystrokes occurs. Disposal rejects late replies
 and clears graph-owned state; disable/re-enable receives a fresh lease/controller.
 Historical list/history presentation still uses Intl, whose timezone database can
 differ from Rust/Jiff. Form conversion and its resolved preview are now entirely
 Rust-authoritative; native verification is still required.
+
+### Developer query configuration
+
+`config/advanced.yml` is the single source for Habits query tuning. Rebuild **both
+Rust and frontend** after edits (restart a running Vite process). No settings UI,
+runtime reads/watchers, environment overrides or per-user configuration exist.
+Standalone Cargo builds/tests/examples generate constants into Cargo's `OUT_DIR`;
+Vite embeds a frozen numeric module. Frontend checks and Node tests resolve the
+same repository configuration directly; no generated source needs to exist first.
+No dependencies were added. Two small restricted-YAML readers (Rust/Node) share
+an acceptance corpus; this is not a generic configuration system.
+
+Configuration/controller regressions run with `npm run test:editor`; the Rust
+corpus runs with `cargo test --locked -p graph-core advanced_config_tests`.
+Run `node --test tests/advanced-integration.test.mjs` with the pinned Cargo on PATH
+for disposable same-copy incremental Rust query, Vite/controller and production
+bundle checks (defaults → nondefault → invalid → defaults, without cleaning).
+It includes invalid-build failures and uses project dependencies
+and ignored build artifacts, installs nothing, and never launches a GUI.
+
+Required structure is exactly `habits:`, then two-space `query:`, then four-space
+integer leaves, in any leaf order. Blank lines and `#` comments are supported;
+comments after values require ASCII spaces/tabs. Only ASCII spaces/tabs are
+trimmed at line ends; tabs cannot replace required indentation or the single
+space after a leaf's colon. LF and CRLF are supported. BOM/NEL within or following
+integer scalars (including before comments) are rejected, not silently stripped.
+Only unsigned decimal integer scalars
+are accepted: no quoted values, tags, anchors, aliases, flow syntax or documents.
+Missing, duplicate and unknown keys or invalid values fail builds clearly, without
+fallbacks. Bounds are conservative and deliberately preserve the old native work
+ceiling:
+
+| Key under `habits.query` | Default | Allowed |
+| --- | --- | --- |
+| `candidates_per_request` | 90 | 1–90 |
+| `auto_scan_requests` | 3 | 1–5 |
+| `results_per_page` | 30 | 1–candidates_per_request (≤ 90; nominal cap 100) |
+
+Thus effective results are at most 90, and each action examines at most 450
+candidates (plus one existence-lookahead ID per call). Rust independently enforces
+its original 1–100 request validation, caps query results to the configured page
+size and bounds the candidate SQL window. A modified frontend cannot bypass these
+limits; IPC shapes and list/event-history limits are unchanged. Golden default
+fixture membership/cursors remain independent of configuration readers.
+
+During scanning, localized status and **Stop search** are available to keyboard
+users. Stop invalidates replies, waits for the outstanding call to settle, and
+retains the last acknowledged cursor/results. Continue resumes that checkpoint
+with the same evaluation instant; ignored replies are reread, not skipped. A
+queued newer filter starts at its own first candidate. Read errors and missing or
+nonadvancing cursors stop without retries; acknowledged rows remain stale until
+Refresh. No terminal empty state appears between requests or at budget exhaustion.
 
 ## Evidence and disposable Fedora acceptance
 
@@ -179,7 +233,7 @@ Native acceptance remains open until this rebuilt revision passes those steps.
   profile and two graphs, not personal data. No tooling repair/install is implied.
 - Generate the three [real-core acceptance graphs](habits-acceptance.md) rather
   than manually seeding hundreds of definitions. Check all three filters,
-  zero-match Continue batches, exhaustion and no duplicate/skipped matches without
+  automatic empty-batch scanning, budget pause/resume, Stop, exhaustion and no duplicate/skipped matches without
   writes. Negatives never show deadlines.
 - Cross a due boundary, then Refresh; complete/void/restore and archive/unarchive.
   Verify matching membership, retained details/history and unchanged calendar,

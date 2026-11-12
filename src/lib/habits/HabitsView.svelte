@@ -8,11 +8,12 @@
   import EventForm from './EventForm.svelte';
   import { zonedLabel } from './time';
   import ErrorNotice from '../ErrorNotice.svelte';
+  import { queryConfig } from '#habits-query-config';
   let { client, disabled, onGuard }: { client: ExtensionAPI['habits']; disabled: boolean; onGuard: (blocked: boolean) => void } = $props();
   let revision = $state(0);
   const filters = ['due', 'all', 'archived'] as const;
   const model = new HabitsController(untrack(() => client), () => { revision++; });
-  const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, pending: model.pending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded, filter: model.filter, pageFilter: model.pageFilter, stale: model.stale }; });
+  const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, scanning: model.scanning, stopped: model.stopped, pending: model.pending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded, filter: model.filter, pageFilter: model.pageFilter, stale: model.stale }; });
   let dialog: HTMLDialogElement;
   let form = $state<'habit' | 'event' | null>(null), editing = $state<Habit | null>(null);
   let discard = $state(false), composing = $state(false);
@@ -20,9 +21,10 @@
   const blocked = $derived(disabled || snapshot.busy || !!snapshot.pending);
   const rows = $derived(snapshot.pageFilter === snapshot.filter ? snapshot.habits : []);
   $effect(() => { onGuard(!!form || snapshot.busy || !!snapshot.pending || composing); });
+  $effect(() => { const enabled = !disabled; untrack(() => model.setEnabled(enabled)); });
   onMount(() => {
-    void model.load();
-    // One bounded first scan, paused while hidden or editing; never per-row polling.
+    if (!disabled) void model.load();
+    // One bounded search, paused while hidden or editing; never per-row polling.
     const timer = setInterval(() => { if (!document.hidden && !form && !disabled) void model.refresh(); }, 60000);
     return () => clearInterval(timer);
   });
@@ -82,7 +84,9 @@
 <section class="habits" aria-busy={snapshot.busy}>
   <header><div><h2 id="extension-heading" tabindex="-1">{$tr('Habits')}</h2><p>{$tr('A small practice, one occurrence at a time.')}</p></div><button class="primary" disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></header>
   {#if !form}{@render feedback()}{/if}
-  {#if snapshot.busy}<p role="status">{$tr('Loading…')}</p>{/if}
+  {#if snapshot.busy}<p role="status">{$tr(snapshot.scanning ? 'Searching for matching habits…' : snapshot.stopped ? 'Stopping search…' : 'Loading…')}</p>{/if}
+  {#if snapshot.scanning}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
+  {#if snapshot.stopped && !snapshot.busy}<p role="status">{$tr('Search stopped. Continue to resume from the last checked candidate.')}</p>{/if}
   {#if snapshot.selected}
     {@const habit = snapshot.selected}
     <div class="detail">
@@ -109,7 +113,7 @@
   {:else}
     <nav aria-label={$tr('Habit filters')} class="filters">{#each filters as tab}<button disabled={disabled || !!snapshot.pending} aria-pressed={snapshot.filter === tab} onclick={() => model.setFilter(tab)}>{$tr(tab === 'due' ? 'Due and negative' : tab === 'all' ? 'All active' : 'Archived')}</button>{/each}</nav>
     {#if snapshot.stale}<p role="status">{$tr('Previous results are stale. Refresh to confirm this filter.')}</p>{/if}
-    {#if snapshot.loaded && !snapshot.stale && snapshot.more && !snapshot.busy}<p role="status">{$tr('More candidates remain. Continue to check for matching habits.')}</p>{/if}
+    {#if snapshot.loaded && !snapshot.stale && snapshot.more && !snapshot.busy && !snapshot.stopped}<p role="status">{$tr('Search incomplete. More candidates remain; Continue to check for matches.')}</p>{/if}
     {#if snapshot.loaded && !rows.length && !snapshot.busy && !snapshot.stale && !snapshot.more && !snapshot.error}<div class="empty"><h3>{$tr('No matching habits in this batch. Scan complete.')}</h3><p>{$tr('Create a habit, choose another filter, or browse the next page.')}</p><button disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></div>{/if}
     <ul>{#each rows as habit (habit.id)}<li>
       <div class="row-content"><button id={`habit-${habit.id}`} class="name" disabled={blocked} onclick={() => openDetails(habit)}><bdi dir="auto">{habit.definition.name}</bdi></button>
@@ -117,14 +121,15 @@
       </div>
       {#if !habit.definition.archived}<button disabled={blocked} onclick={() => openForm('event', habit)}>{$tr(habit.definition.kind === 'positive' ? 'Complete' : 'Record lapse')}</button>{/if}
     </li>{/each}</ul>
-    <footer><p class="hint">{$tr('Graph-wide filters. Up to 30 matches and 90 candidates per read.')}</p><div class="actions"><button disabled={blocked} onclick={() => model.load()}>{$tr('First page / Refresh')}</button>{#if snapshot.more}<button disabled={blocked || snapshot.stale} onclick={() => model.load(true)}>{$tr('Continue')}</button>{/if}</div></footer>
+    <footer><p class="hint">{$tr('Graph-wide filters. Matches / candidates per read:')} <bdi>{queryConfig.results_per_page} / {queryConfig.candidates_per_request}</bdi></p><div class="actions"><button disabled={blocked} onclick={() => model.load()}>{$tr('First page / Refresh')}</button>{#if snapshot.more}<button disabled={blocked || (snapshot.stale && !snapshot.stopped)} onclick={() => model.load(true)}>{$tr('Continue')}</button>{/if}</div></footer>
   {/if}
 </section>
 
 <dialog bind:this={dialog} aria-labelledby="habit-form-heading" oncancel={e => { e.preventDefault(); cancel(); }} oncompositionstart={() => composing = true} oncompositionend={() => composing = false}>
   {#if form}
     <div class="dialog-header"><h2 id="habit-form-heading">{$tr(form === 'event' ? 'Record event' : editing ? 'Edit habit' : 'New habit')}</h2><button disabled={snapshot.busy || !!snapshot.pending || composing} onclick={cancel}>{$tr('Cancel')}</button></div>
-    {#if snapshot.busy}<p role="status">{$tr('Saving…')}</p>{/if}
+    {#if snapshot.busy}<p role="status">{$tr(snapshot.scanning ? 'Searching for matching habits…' : snapshot.stopped ? 'Stopping search…' : 'Saving…')}</p>{/if}
+    {#if snapshot.scanning}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
     {@render feedback()}
     {#if discard}<div class="uncertain discard-guard" role="alert"><p>{$tr('Discard this form? Unsaved input will be lost.')}</p><div class="actions"><button onclick={keepEditing}>{$tr('Keep editing')}</button><button onclick={closeForm}>{$tr('Discard form')}</button></div></div>{/if}
     {#if form === 'habit'}<HabitForm habit={editing} {client} disabled={blocked || discard} onSave={save} />{:else if editing}<EventForm habit={editing} {client} disabled={blocked || discard} onSave={save} />{/if}

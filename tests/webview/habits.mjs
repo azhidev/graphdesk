@@ -163,15 +163,14 @@ if (new URLSearchParams(location.search).get('initialScan') === '1') {
       schedule:i >= 180 && i % 3 === 0 ? null : { anchor:i < 180 ? 4000000000 : 0,every:1,unit:'days',mode:'fixed',timezone:'UTC' } },
   }));
   await click('First page / Refresh');
-  assert(button('Continue') && !document.querySelector('.empty'), 'empty scan misrepresented as exhausted');
-  await click('Continue'); assert(!document.querySelector('.habits .name'), 'sparse second scan returned a nonmatch');
-  await click('Continue');
+  // The approved automatic bounded scan now crosses both empty candidate reads.
+  // Its budget/Stop/Continue boundaries are separately covered by habits-scan.
+  assert(!document.querySelector('.empty'), 'sparse matching scan misrepresented as empty');
   assert(document.querySelector('.habits').textContent.includes('seed-181'), 'late negative missing');
   assert(!document.querySelector('.habits').textContent.includes('seed-182'), 'archived included in due');
   assert(document.querySelectorAll('.habits .name').length === 23, 'due/negative membership');
   await click('All active'); assert(document.querySelectorAll('.habits .name').length === 30, 'all active limit');
-  await click('Archived'); assert(!document.querySelector('.empty') && button('Continue'), 'archived sparse progress');
-  await click('Continue'); await click('Continue');
+  await click('Archived'); assert(!document.querySelector('.empty'), 'archived sparse progress');
   assert(document.querySelectorAll('.habits .name').length === 12, 'archived membership beyond initial pages');
   graph.habits = []; await click('Due and negative'); await until(() => document.querySelector('.empty'));
   window.__stage = 'positive-form';

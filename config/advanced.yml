@@ -1,0 +1,8 @@
+# Developer-only build-time settings. Rebuild Rust and frontend after changes.
+# Restricted YAML: block mappings, two-space indentation, decimal integers,
+# comments only. See docs/habits-ui.md for bounds and compatibility rules.
+habits:
+  query:
+    candidates_per_request: 90
+    auto_scan_requests: 3
+    results_per_page: 30

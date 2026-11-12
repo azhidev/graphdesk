@@ -6,6 +6,9 @@ mod references;
 mod search;
 mod extensions;
 pub mod habits;
+#[cfg(test)]
+#[path = "../../../config/advanced.rs"]
+mod advanced_config_tests;
 pub mod demo;
 pub use search::normalize_persian;
 pub use extensions::{ExtensionDocument, ExtensionState};

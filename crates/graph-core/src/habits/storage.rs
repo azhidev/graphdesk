@@ -6,6 +6,7 @@ use super::*;
 const SCOPE: &str = "(SELECT id FROM graph_identity WHERE singleton=1)";
 const EVENT_COLUMNS: &str = "id,habit_id,kind,occurred_at,recorded_at,period_start,period_end,revision,voided";
 const MAX_REVISION: i64 = 9_007_199_254_740_991;
+include!(concat!(env!("OUT_DIR"), "/habits_query_config.rs"));
 
 #[cfg(test)]
 #[path = "storage_tests.rs"]
@@ -61,17 +62,18 @@ impl Graph {
     pub fn habit_query(&self, filter: HabitFilter, after: Option<Uuid>, limit: usize, now: i64) -> Result<HabitPage> {
         let tx = self.conn.unchecked_transaction()?;
         enabled(&tx)?; limit_ok(limit)?; validate_time(now)?;
+        let limit = limit.min(RESULTS_PER_PAGE);
         if let Some(id) = after { valid_id(id)?; }
         let start = after.map(|id| id.to_string()).unwrap_or_default();
         let ids = {
-            let mut stmt = tx.prepare(&format!("SELECT id FROM habits WHERE graph_id={SCOPE} AND id>?1 ORDER BY id LIMIT 91"))?;
+            let mut stmt = tx.prepare(&format!("SELECT id FROM habits WHERE graph_id={SCOPE} AND id>?1 ORDER BY id LIMIT {}", CANDIDATES_PER_REQUEST + 1))?;
             let rows = stmt.query_map([&start], |r| r.get::<_, String>(0))?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?
         };
-        let window = ids.len().min(90);
-        let mut page = HabitPage { habits: vec![], statuses: vec![], after, exhausted: ids.len() <= 90, examined: window };
+        let window = ids.len().min(CANDIDATES_PER_REQUEST);
+        let mut page = HabitPage { habits: vec![], statuses: vec![], after, exhausted: ids.len() <= CANDIDATES_PER_REQUEST, examined: window };
         if window > 0 {
-            let mut stmt = tx.prepare(&format!("SELECT id FROM habits WHERE graph_id={SCOPE} AND id>?1 AND id<=?2 AND COALESCE(json_extract(definition_json,'$.archived'),0)=?3 ORDER BY id LIMIT 90"))?;
+            let mut stmt = tx.prepare(&format!("SELECT id FROM habits WHERE graph_id={SCOPE} AND id>?1 AND id<=?2 AND COALESCE(json_extract(definition_json,'$.archived'),0)=?3 ORDER BY id LIMIT {CANDIDATES_PER_REQUEST}"))?;
             let rows = stmt.query_map(params![start, ids[window-1], filter == HabitFilter::Archived], |r| r.get::<_,String>(0))?;
             page.after = Some(crate::parse_id(&ids[window-1])?);
             for row in rows {

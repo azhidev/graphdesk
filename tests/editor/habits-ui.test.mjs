@@ -139,9 +139,9 @@ test('zero-match batches continue by examined cursor with one evaluation instant
     if (r.now >= 200) return page([positive]);
     return r.after ? page([negative]) : page([], false, 'examined-90');
   } });
-  await model.load(); assert.equal(model.more,true); assert.deepEqual(model.habits,[]);
+  await model.load(); assert.equal(model.more,false); assert.deepEqual(model.habits,[negative]);
   t.mock.timers.tick(50000);
-  await model.load(true); assert.equal(calls[1].after,'examined-90');
+  await model.load(true); assert.equal(calls.length,2); assert.equal(calls[1].after,'examined-90');
   assert.equal(calls[1].now,calls[0].now); assert.equal(model.more,false);
   t.mock.timers.tick(50000);
   await model.refresh(); assert.equal(calls[2].after,null); assert.equal(calls[2].now,200);

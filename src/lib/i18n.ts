@@ -2,6 +2,13 @@
 export type Language = 'en' | 'fa';
 export const messages = {
   'Expand entry': 'گسترش فرم',
+  'Searching for matching habits…': 'در حال جست‌وجوی عادت‌های مطابق…',
+  'Stopping search…': 'در حال توقف جست‌وجو…',
+  'Stop search': 'توقف جست‌وجو',
+  'Search stopped. Continue to resume from the last checked candidate.': 'جست‌وجو متوقف شد. برای ادامه از آخرین مورد بررسی‌شده، ادامه را بزنید.',
+  'Search incomplete. More candidates remain; Continue to check for matches.': 'جست‌وجو کامل نیست. موارد بیشتری باقی مانده؛ برای بررسی موارد مطابق، ادامه را بزنید.',
+  'Graph-wide filters. Matches / candidates per read:': 'فیلترهای کل گراف. نتیجه / مورد بررسی در هر درخواست:',
+  'Habit search cursor did not advance. Refresh to retry.': 'نشانگر جست‌وجوی عادت پیش نرفت. برای تلاش دوباره تازه‌سازی کنید.',
   '24-hour time (HH:mm or HH:mm:ss).': 'زمان ۲۴ ساعته (HH:mm یا HH:mm:ss).',
   'Time': 'زمان', 'Now': 'اکنون', 'Advanced': 'پیشرفته',
   'Gregorian ISO timestamp with explicit offset': 'زمان ISO میلادی با اختلاف صریح با UTC',
