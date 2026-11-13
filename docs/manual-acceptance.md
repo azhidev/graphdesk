@@ -4,8 +4,9 @@ This is the canonical **status** registry for human/native acceptance. Procedure
 and historical execution records stay in their linked documents; their older
 “pending” statements describe those revisions, not a second current queue.
 Seeded on 2026-11-13 from repository evidence and explicit owner feedback. No
-tests were executed during this documentation migration. The requested batch
-HAB-007/HAB-008/HAB-010 is now awaiting owner feedback (R1 below).
+tests were executed during this documentation migration. The native event batch
+HAB-007/HAB-008/HAB-010 (R1) and standalone writing-prototype design review (R2)
+are awaiting owner feedback. R2 does not accept any production implementation.
 
 ## Recording and selecting checks
 
@@ -170,6 +171,49 @@ Owner-reported setup evidence supplied before this request:
 
 HAB-006 is not separately requested or updated: the initial-set comparison is
 only this batch's setup gate. Earlier recommendation of these three IDs is now
-fulfilled by R1; no scanning or other batch is requested. HAB-001–005 passes and
+fulfilled by R1; no scanning or other batch is requested by R1. HAB-001–005 passes and
 all other historical evidence remain unchanged. Existing accessibility-bus and
 portal warnings remain undiagnosed limitations, not new defects or acceptance.
+
+## R2 — standalone writing-first design review
+
+Request date: **2026-11-13**, not an owner execution/result date. Review target:
+prototype source commit `cd44e9a46d425ea8b98a0217868e62f7c3385c54`, entry point
+`prototypes/writing-first/index.html`. **Synthetic browser prototype only**;
+not compiled production UI, native Fedora acceptance, an editor migration or
+permission to integrate. Relevant production acceptance (including HAB-001–005)
+and R1 pending feedback remain unchanged. The owner's rejection of the current
+UI motivates this new study, not indiscriminate functional retesting.
+
+Setup/actions/expected results/safety: [README, owner review request](../prototypes/writing-first/README.md#limits-and-owner-review-request).
+Use an existing browser, synthetic text and session-local edits only; no real
+graphs, host access, IPC, persistence or system changes. Default English/light/
+Gregorian at 1300×900; also review Persian/dark at 390×844 with calendar selected
+independently. Reload loses edits; do not use important notes. Report each ID
+with Passed / Failed / Blocked (or explicit approval/rejection), actual review
+date, prototype commit, browser/OS/viewport and observations/evidence. Clarify
+partial feedback; do not infer approval from synthetic checks.
+
+For all three rows: mode **Human** (subjective visual/interaction approval);
+tested revision/environment/result date/evidence **not yet owner-reported**.
+No scenario failure or blocker established; all are requested, not passed.
+The source commit above is the intended review build, not an owner execution claim.
+
+| ID / area | Purpose and reproducible steps | Priority / reason | Status | Failure/blocker/retest details |
+| --- | --- | --- | --- | --- |
+| WRITE-001 / writing hierarchy | [Request 1](../prototypes/writing-first/README.md#limits-and-owner-review-request): compare rest/edit, type/select multiline text; judge reading width, rhythm, stable indentation and small margin focus instead of a row panel. | P2: central interaction direction rejected; core design gate | Awaiting feedback | New prototype review; no previous production pass invalidated. |
+| WRITE-002 / contextual organization | [Request 2](../prototypes/writing-first/README.md#limits-and-owner-review-request): pointer/keyboard paragraph actions and navigation, Escape/selection return, task and seeded page links; judge discoverability and intentional modal disclosure. | P2: supporting workflows must not compete with writing | Awaiting feedback | Deliberate source-link syntax and no outlining engine; approval needed, not inferred from working controls. |
+| WRITE-003 / RTL and trust | [Request 3](../prototypes/writing-first/README.md#limits-and-owner-review-request): narrow Persian/dark and independent calendar; simulate pending/failed/uncertain/recovery, inspect comparison and persistent warnings. | P1: quiet design must not hide unresolved data-safety states | Awaiting feedback | All storage/recovery states simulated; real IME and accessibility remain unaccepted. |
+
+Agent-only supporting evidence, **2026-11-13**, source commit above: JS syntax
+PASS, **48 focused prototype browser checks PASS**, WebKitGTK 2.52.6 under Ubuntu
+24.04/Xvfb, existing xdotool XTest plus DOM setup/assertions; not native owner
+interaction. Six representative images inspected (first three final captures
+byte-identical to inspected final-layout captures). Actual viewports and source
+SHA-256 are in the local ignored manifest:
+`prototypes/writing-first/screenshots/review-20261113-133742-fafc21/manifest.json`.
+The README inventories paths and explains initial corrected checks/limitations.
+Generated artifacts/partial runs and older prototypes are preserved; no images
+or synthetic successes close production/native/manual acceptance.
+
+Await these three review results before another design batch or integration.
