@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>GraphDesk · Writing first study</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="preview.js" defer></script>
+</head>
+<body>
+  <div id="product">
+    <header class="orientation">
+      <button id="nav-toggle" aria-haspopup="dialog" aria-controls="navigation" aria-expanded="false" title="Navigation · Ctrl+\\"><span aria-hidden="true">☰</span><span data-copy="navigation">Navigate</span></button>
+      <span class="crumb" data-copy="notebook">Field notebook</span>
+      <button id="save-state" aria-haspopup="dialog" aria-controls="trust" title="Session draft details">Session draft</button>
+    </header>
+    <main id="main">
+      <div class="page-heading"><span id="page-kind">JOURNAL</span><h1 id="page-title"></h1><p id="weekday"></p></div>
+      <section id="safety" role="status" aria-live="polite" hidden></section>
+      <div id="outline" role="group" aria-label="Writing"></div>
+      <p class="endnote" data-copy="endnote">A little room for the next thought.</p>
+    </main>
+    <footer><button id="preview-toggle" aria-haspopup="dialog" aria-controls="preview" data-copy="preview">Prototype · session only</button></footer>
+  </div>
+
+  <dialog id="navigation" aria-labelledby="nav-heading" class="drawer">
+    <div class="dialog-heading"><h2 id="nav-heading" data-copy="navigation">Navigate</h2><button data-close data-copy="close">Close</button></div>
+    <p class="eyebrow" data-copy="notebook">Field notebook</p>
+    <p class="small" data-copy="oneGraph">One synthetic graph · no file access</p>
+    <nav id="page-list" aria-label="Pages"></nav>
+    <p class="small" data-copy="navHint">Escape returns you to where you were writing. Ctrl+\ opens navigation.</p>
+  </dialog>
+
+  <dialog id="actions" aria-labelledby="actions-heading" class="action-sheet">
+    <div class="dialog-heading"><h2 id="actions-heading" data-copy="paragraph">Paragraph</h2><button data-close data-copy="close">Close</button></div>
+    <p id="block-excerpt" dir="auto"></p>
+    <button id="task-action"></button>
+    <div id="link-actions"></div>
+    <p class="small" data-copy="actionHint">Ctrl+. opens these actions. Ctrl+Enter opens a page link under the caret. Escape returns to your text.</p>
+    <p class="small" data-copy="outlineLimit">Outline structure is a specimen: split, nest, reorder and block deletion are not implemented.</p>
+  </dialog>
+
+  <dialog id="preview" aria-labelledby="preview-heading">
+    <div class="dialog-heading"><h2 id="preview-heading" data-copy="previewHeading">Preview controls</h2><button data-close data-copy="close">Close</button></div>
+    <p data-copy="disclosure">Standalone synthetic prototype. Text lives only in this tab; reload loses it. No graph, IPC, preferences or disk saves.</p>
+    <label><span data-copy="language">UI language</span><select id="language"><option value="en">English / LTR</option><option value="fa">فارسی / RTL</option></select></label>
+    <label><span data-copy="calendar">Calendar</span><select id="calendar"><option value="gregory">Gregorian / میلادی</option><option value="persian">Jalali / جلالی</option></select></label>
+    <label><span data-copy="theme">Appearance</span><select id="theme"><option value="light">Light / روشن</option><option value="dark">Dark / تیره</option></select></label>
+    <label><span data-copy="simulation">Draft feedback simulation</span><select id="simulation"><option value="ready">Session only</option><option value="pending">Pending</option><option value="failed">Failed save</option><option value="uncertain">Uncertain</option><option value="recovery">Recovery comparison</option></select></label>
+    <p class="small" data-copy="nativeLimit">Native typing, selection and multiline input only. Enter inserts a newline; Tab moves focus. No outlining engine, real save, real recovery, search or IME certification.</p>
+  </dialog>
+
+  <dialog id="trust" aria-labelledby="trust-heading">
+    <div class="dialog-heading"><h2 id="trust-heading" data-copy="draftDetails">Draft details</h2><button data-close data-copy="close">Close</button></div>
+    <p data-copy="disclosure">Standalone synthetic prototype. Text lives only in this tab; reload loses it. No graph, IPC, preferences or disk saves.</p>
+    <p id="trust-state"></p>
+    <section id="comparison" hidden><h3 data-copy="comparison">Compare, don't overwrite</h3><label><span data-copy="older">Older synthetic snapshot (read only)</span><textarea id="older" readonly dir="auto"></textarea></label><label><span data-copy="current">Current session text (read only)</span><textarea id="current" readonly dir="auto"></textarea></label><button id="keep-current" data-copy="keep">Keep current text · resolve simulation</button></section>
+    <button id="resolve" data-copy="resolve">Simulate acknowledgement · keep text</button>
+  </dialog>
+</body>
+</html>
