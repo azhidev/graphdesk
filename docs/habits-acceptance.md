@@ -1,5 +1,10 @@
 # Real Habits filtering acceptance fixtures (developer only)
 
+Use the [canonical manual acceptance registry](manual-acceptance.md) for current
+statuses, scoped owner results and outstanding requests. This document retains
+reproducible procedures and historical evidence; older pending statements below
+are not current statuses for every scenario.
+
 From the checkout containing `fix(habits): filter graph-wide with bounded cursor
 scans`, use the **already installed** pinned Rust toolchain and Fedora prerequisites.
 No source editing or manual seeding is needed. No dependencies, migrations, IPC,
@@ -299,8 +304,9 @@ altering bus/security/system configuration or claiming synthetic input suffices.
 
 ## Numbered native checklist
 
-Use semantic filter/control names or their localized equivalents. Record each
-step with `Step | PASS/FAIL/BLOCKED | actual observation`.
+Use semantic filter/control names or their localized equivalents. Report each
+requested registry ID with PASS/FAIL/BLOCKED and the actual observation; retain
+source/build, environment, date and evidence in the canonical registry.
 
 1. **Dense95:** open its printed copy, select Habits, then All active and Due and
    negative. In **each** filter, traverse 30/30/30/5 rows: D001–D095 exactly once,
@@ -339,16 +345,9 @@ step with `Step | PASS/FAIL/BLOCKED | actual observation`.
    clipping, inaccessible Continue, focus loss, preedit submission or text loss.
    Mark unavailable real IME/compositor coverage BLOCKED, not PASS.
 
-| Step | PASS/FAIL/BLOCKED | actual observation |
-| --- | --- | --- |
-| 1 Dense | | |
-| 2 Sparse | | |
-| 3 Mixed baseline | | |
-| 4 Mutations | | |
-| 5 Reconciliation/isolation | | |
-| 6 Restart | | |
-| 7 Native layout/RTL/input | | |
-| Unexercised read/write/timeout failures | BLOCKED | Not injected in this trial |
+Current results belong in the [registry](manual-acceptance.md), not a second
+status table here. Historical trial limitation: read/write/timeout failures were
+BLOCKED / not injected; this is not evidence that their native paths passed.
 
 Close the app before checking/copying files. Use `--verify` only on the unopened
 baseline run. The copied interactive graphs live outside the fixture verifier's

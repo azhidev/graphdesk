@@ -1,0 +1,155 @@
+# Manual acceptance registry
+
+This is the canonical **status** registry for human/native acceptance. Procedures
+and historical execution records stay in their linked documents; their older
+“pending” statements describe those revisions, not a second current queue.
+Seeded on 2026-11-13 from repository evidence and explicit owner feedback. No
+tests were executed during this documentation migration. No batch is currently
+awaiting feedback.
+
+## Recording and selecting checks
+
+- IDs are stable; add IDs for independently reportable scenarios, never recycle
+  them. Modes: **Human** = genuinely interactive/native observation; **Host** =
+  target-host execution required but scriptable; **Auto** = existing automation.
+  A browser or integration check is not automatically manual.
+- Priorities: **P1** data safety or blocking regressions; **P2** affected core
+  workflows/input/accessibility; **P3** presentation/performance refinements.
+  Accessibility/input failures become blocking for users who rely on them.
+  Select by current impact and prerequisites, not just table order.
+- Status vocabulary: **Not run**, **Awaiting feedback**, **Passed**, **Failed**,
+  **Blocked**, **Retest required**. Passed applies only to the recorded scope,
+  source/build and environment, not all later versions or all native integration.
+- Before a request identify revision/build, environment and procedure subset;
+  provide setup/actions/expected results and safety constraints in 1–3 numbered
+  IDs. Record the actual request, not a proposed batch. On explicit feedback,
+  append a dated result entry and update the row. Partial/ambiguous feedback
+  needs clarification. Preserve earlier results even after failure or retest.
+- For each new result record ID, status, full source SHA (and dirty-source scope),
+  binary hash/build, OS/WebView/compositor/backend and relevant input/session
+  setup, result date, evidence source, observations and failure/blocker details.
+  Unknown fields must remain unknown. Retest entries must name the impacted
+  change and reason. Do not invalidate unrelated passes.
+- Use disposable graphs and isolated profiles, closed baselines and backups.
+  Stop on lost acknowledged data. No personal graphs, unsafe fault injection,
+  security changes or host access from the VM. Missing facilities mean Blocked,
+  not Passed. Normal-session integration needs its own evidence.
+
+## Evidence keys and retained history
+
+### E1 — owner native Fedora report, 2026-11-13
+
+Source: `ab95fdf03080917cf51401e91420f18dd4e0e8b7`.
+Binary SHA-256:
+`e8e3ce87fb2f4742c4f7db8c97bbb624296f632beb234a7b2f48403c3d234d0d`.
+Evidence source: explicit owner feedback supplied for this registry task, **not
+agent execution**. Fedora native application with separate XDG directories and
+a private D-Bus session. Fedora release, GTK/WebKit versions, actual display
+backend and compositor were not supplied for this run.
+
+Host evidence references only (not accessible/authorized VM paths):
+- Profile: `/home/azhidev/projects/graphdesk/test-artifacts/habits-native-profile-QbQZZ5SO`
+- Binary: `/home/azhidev/projects/graphdesk/test-artifacts/habits-fedora-ab95fdf-QVuIKMAy/graphdesk-desktop`
+
+Owner reported: normal Journal → Habits initialization without Refresh; separate
+A/B graphs retain only their own NATIVE-A/NATIVE-B habits through switching;
+disable/re-enable initializes correctly; dirty new-habit departure protects input;
+normal close/relaunch retains both habits and extension enablement and does not
+save UNSAVED-TEST. These five results are mapped individually below.
+
+The supplied session log showed accessibility-bus **Permission denied** and portal
+warnings. Cause is unknown; no workaround or security change is authorized.
+This is **not** screen-reader acceptance or complete normal-session integration.
+
+### Historical evidence (not current-version acceptance)
+
+These entries preserve previous passes; dates/revisions not recorded by the
+original source remain unknown, not inferred from the migration date.
+
+| Evidence | Original result/date/source/build/environment | Scope and limitation |
+| --- | --- | --- |
+| E2 | Owner-reported Passed, before automatic-scanning change of 2026-11-11; exact result date/source/build unknown; native Fedora. [Record](habits-acceptance.md#automatic-continuation-revision-2026-11-11) | Dense All/Due pagination passed. Sparse Due **manual** continuation passed separately. Neither establishes current automatic scanning or Stop/Continue. |
+| E3 | Owner-reported Passed, M10.1; exact date/source/build unknown; Fedora. [Record](habits-ui.md#evidence-and-disposable-fedora-acceptance) | 21 core/four desktop tests and existing graphdesk test checks (scriptable); basic two-graph/Tally/restart trial (human). Does not certify the newer UI. |
+| E4 | Owner-reported Passed by 2026-11-01; exact result date/source/build unknown; native Fedora. [Record](fedora-evaluation.md) | Scoped UI Foundation visual and 5,000-block responsiveness acceptable, not the full checklist or a comparable measured performance baseline. |
+| E5 | Operator-reported Passed before final M8 UX changes; exact date/source/build unknown; Fedora 44. [Record](distribution.md#milestone-8-native-status-reported-fedora-44-before-final-ux-changes) | RPM build/install, Review/Shell, synthetic-recovery Reliability, closed backup/restore; GNOME launch, two-graph switching, dialog cancellation, bilingual restart persistence and subjective responsiveness. Navigation Xvfb fixture failed, unclassified (not an established product defect). Changed startup/editor UI and real-version upgrade remain unaccepted. |
+| E6 | Automated Passed, 2026-11-10; source `567cf02b083e88fb261f139a21234009a5a3f224` plus then-uncommitted fixture/docs; Ubuntu 24.04 agent-lab. [Full record](habits-acceptance.md#earlier-validation-record-2026-11-10-ubuntu-only) | Workspace 99 core + 37 desktop in each configuration, three fixture tests, real-core baseline generation/verification, frontend checks/build. Ubuntu binary not launched; not native Fedora acceptance. |
+| E7 | Automated Passed, 2026-11-12; initial-scan fix subsequently committed as `ab95fdf`; Ubuntu synthetic IPC/WebKitGTK-Xvfb. [Traces and scope](habits-surface-followup.md#before--after-and-focused-checks-actually-run) | 33 initial-scan assertions, 79 focused Node tests, frontend check/build and 10 full-App regression groups. Not real storage, native persistence, IME or assistive technology. |
+
+## Confirmed current implementation checks
+
+All rows here are **Human**, **Passed**, tested source/build/environment **E1**,
+result date **2026-11-13**, evidence **owner report E1**. No failure reported in
+these scoped checks. The docs-only registry change does not require rerunning them.
+Reproduction: use the [isolated launch/relaunch setup](habits-acceptance.md#launch-the-real-desktop-separately-do-not-launch-automatically),
+then the exact scoped actions below (do not mistake broader procedure steps for
+additional passes).
+
+| ID / area | Purpose and reproducible actions → expected result | Priority / reason |
+| --- | --- | --- |
+| HAB-001 / initialization | Enable Habits; Journal → Habits normally, without Refresh → initial data/state loads. | P2: core entry regression |
+| HAB-002 / graph isolation | In disposable A/B create NATIVE-A/NATIVE-B respectively; A → B → A → only the current graph's habit appears. | P1: cross-graph data safety |
+| HAB-003 / lifecycle | Disable then re-enable Habits → correct fresh initialization. | P2: enablement lifecycle |
+| HAB-004 / dirty input | Start unsaved new habit UNSAVED-TEST; attempt departure, cancel → dirty input remains protected; explicitly discard before closing. | P1: unintended loss/save protection |
+| HAB-005 / restart | Normally close/relaunch same profile/binary → both saved habits and per-graph extension enablement remain; UNSAVED-TEST absent. | P1: persistence and no accidental save |
+
+## Outstanding acceptance queue
+
+Each row records its own independently reportable scope. Unless explicitly
+specified otherwise: tested source/build/environment = **none for this scope on
+the current implementation**; result date/evidence = **none**; failure/retest
+details = **no established failure; unverified**. Target environment is native
+Fedora on an identified build, disposable isolated profile, with relevant
+versions/backend recorded. The linked historical evidence is not a new run.
+These are **Not run**, not Awaiting feedback; they have not been requested here.
+
+| ID / area | Purpose / reproducible steps | Mode | Priority / reason | Status | Evidence, limitation or dependency |
+| --- | --- | --- | --- | --- | --- |
+| SCAN-001 / sparse automatic scan | [Checklist step 2](habits-acceptance.md#numbered-native-checklist): skip two empty nonterminal batches automatically; S181–S210 then S211–S215; bounded budget/incomplete state and fresh-budget Continue on longer sparse data. | Human | P2: current core scanning changed | Not run | E2 only validates old manual continuation. Use fresh valid-window fixtures and documented default configuration. |
+| SCAN-002 / Stop/Continue | [Step 2](habits-acceptance.md#numbered-native-checklist) and [focused retest step 3](habits-surface-followup.md#focused-fedora-retest-still-required): stop during scan, unrelated lock/unlock, deliberate Continue → stays stopped until requested, same checkpoint/time, no omissions/duplicates. | Human | P2: cancellation/resume correctness | Not run | Needs enough native scan latency to observe Stop; do not count an unobserved click as coverage. E7 is synthetic. |
+| SCAN-003 / dense pagination | [Step 1](habits-acceptance.md#numbered-native-checklist): exact D001–D095 per filter and terminal exhaustion. | Human | P2: affected query traversal | Not run | E2 historical pass preserved; current automatic scanner not established by it. |
+| HAB-006 / baseline membership | [Step 3](habits-acceptance.md#numbered-native-checklist): Mixed exact All/Due/Archived sets 7/4/3. | Human | P2: core filtering | Not run | Fresh unmodified fixture prerequisite. |
+| HAB-007 / completion corrections | [Step 4](habits-acceptance.md#numbered-native-checklist): complete, void, restore; history visible and acknowledged Due membership correct. | Human | P1: acknowledged mutation integrity | Not run | E1 simple restart is not event/history acceptance. |
+| HAB-008 / archive | [Step 4](habits-acceptance.md#numbered-native-checklist): void then archive/unarchive → exact 6/3/4 then 7/4/3 sets and retained history. | Human | P2: mutation/filter consistency | Not run | Start from step 4's specified state; wait for each acknowledgement. |
+| HAB-009 / reconciliation | [Step 5](habits-acceptance.md#numbered-native-checklist): rapid filters and graph switches → final request wins, no stale cursor/replies; dirty existing edit Cancel/Discard. | Human | P1: stale data/unintended writes | Not run | E1 covers ordinary switching/new draft only, not racing responses/existing edits. |
+| HAB-010 / event restart | [Step 6](habits-acceptance.md#numbered-native-checklist): completed P1 and corrections/history survive restart with exact membership. | Human | P1: event durability | Not run | Depends on acknowledged mutations; E1 does not cover event persistence. |
+| HAB-011 / uncertain writes | [Batch B retest step 4](habits-interactions.md#fedora-retest-disposable-profiletwo-graphs-only): disposable lost acknowledgement/conflict, same-request retry/reconcile, pending departure/close. | Human | P1: duplicates/data loss | Not run | Requires a separately reviewed safe failure setup; no personal graphs, blind retry or force-quit to clear uncertainty. |
+| HAB-012 / schedule/time entry | [Habits UI steps 2–4](habits-ui.md#evidence-and-disposable-fedora-acceptance): folds/gaps/seconds, calendar/zone conversions, Fixed/After Completion and due boundary, negative semantics. | Human | P2: scheduling correctness | Not run | Deterministic recurrence/conversion cases remain automated; this scope is native entry/feedback/persistence. Split further when requesting a subset. |
+| INPUT-001 / Persian IME | [Native step 7](habits-acceptance.md#numbered-native-checklist) and [Batch B step 2](habits-interactions.md#fedora-retest-disposable-profiletwo-graphs-only): real candidate/preedit commit/cancel, mixed-script entry, no premature submission/text loss. | Human | P2: critical input | Not run | Private bus may make IME unavailable; report Blocked then, do not alter security/session configuration. Pasted/synthetic Persian is insufficient. |
+| UI-001 / keyboard/responsive surfaces | [Batch B step 1](habits-interactions.md#fedora-retest-disposable-profiletwo-graphs-only): keyboard menus/Escape/focus, desktop/narrow modal behavior, RTL positioning and reachable actions under scaling/resizing. | Human | P2: core reachability | Not run | E7 and existing synthetic surface checks do not prove physical keyboard/native focus behavior. |
+| A11Y-001 / screen reader | [Native checklist](testing.md#native-platform-checklist) and [Fedora checklist step 3](fedora-evaluation.md#phase-4-handoff-checklist-native-results-required-before-completion): names, focus, error announcements and keyboard reading of surfaces. | Human | P2: assistive access; blocking for dependent users | Blocked | E1 log, 2026-11-13, E1 source/build/private-bus Fedora environment: accessibility-bus Permission denied and portal warnings; no successful screen-reader trial supplied. Cause unknown; normal-session access unverified. |
+| SESSION-001 / normal desktop integration | [Remaining native checks](fedora-evaluation.md#remaining-manual-native-checks-and-baseline-full-checklist-not-yet-recorded): normal-session portal/dialog behavior, actual display backend, minimized/second-instance activation. | Human | P2: desktop integration | Not run | E1 separate XDG/private bus does not accept a complete normal login session. Requires separately safe approved profile/session setup. |
+| SAFE-001 / editor save/recovery | [Fedora checklist step 4](fedora-evaluation.md#phase-4-handoff-checklist-native-results-required-before-completion): disposable writer lock, failed-save/departure guard, recovery compare/retry/restart and isolation. | Human | P1: acknowledged text/data safety | Not run | [P3 recurrence](reliability.md#known-issue-fedora-recovery-drafts-after-restart-p3--deferred) remains unresolved/not reproduced, not fixed. No fault injection into personal data. |
+| SAFE-002 / recovery recurrence | [Metadata-only investigation](testing.md#recovery-recurrence-investigation--disposable-data-only): compare disposable snapshot IDs/timestamps before resolution, after exit and restart. | Human | P3: existing deferred issue, no established acknowledged-text loss | Not run | Historical owner observation: 11 unresolved drafts after normal restart; exact date/source/build unknown, native Fedora UI Foundation. [Issue and escalation criteria](reliability.md#known-issue-fedora-recovery-drafts-after-restart-p3--deferred). Not reproduced/fixed; do not delete recovery copies. |
+| START-001 / startup demo | [Startup step 1](startup-graphs.md#exact-fedora-build-and-native-acceptance): fresh Demo, exact save/restart identity, no reseeding. | Human | P2: core startup | Not run | Earlier M8 passes E5 predate final startup UX. |
+| START-002 / graph switching | [Startup step 2](startup-graphs.md#exact-fedora-build-and-native-acceptance): immediate bilingual draft save, keyboard switcher and composition guards. | Human | P1: draft/isolation protection | Not run | HAB-002 only accepts ordinary Habits A/B switching. |
+| START-003 / native dialogs | [Startup step 3](startup-graphs.md#exact-fedora-build-and-native-acceptance): Open/Create cancellation, existing-path no-overwrite, same-name labels. | Human | P1: no overwrite | Not run | E5 older dialog passes do not certify changed UI. |
+| START-004 / moved graph | [Startup step 4](startup-graphs.md#exact-fedora-build-and-native-acceptance): move closed disposable A → explicit error, no replacement DB/fallback; reopen preserves identity. | Human | P1: correct database targeting | Not run | Only closed disposable files; check no sidecars first. |
+| START-005 / preferences/registry | [Startup step 5](startup-graphs.md#exact-fedora-build-and-native-acceptance): reopen/remember options, independent language/calendar preferences and no demo regeneration. | Human | P2: startup/privacy choices | Not run | E1 Habits enablement persistence is narrower. Recovery belongs to SAFE-001. |
+| EDIT-001 / native editor regression | [Structural acceptance](editor-structural-flicker.md#fedora-acceptance-after-manual-review-and-commit) and [input comparison](single-page-input-followup.md#manual-fedora-comparison): caret, structural keys, exact save, no flicker/scroll jump. | Human | P2: affected editing workflow | Not run | Prior Ubuntu fixtures do not accept native behavior. Real IME separately INPUT-001. |
+| UI-002 / workspace presentation | [Workspace Fedora steps 1, 3–4](workspace-polish.md#still-required-on-fedora): Light/Dark/LTR/RTL, clipping, editor save-state prefix, navigation/focus. | Human | P3: presentation refinements | Not run | E4 visual acceptance predates current polish. |
+| PERF-001 / native responsiveness | [Fedora performance procedure](fedora-evaluation.md#remaining-manual-native-checks-and-baseline-full-checklist-not-yet-recorded) and [benchmark](large-graph-benchmark.md): observed scroll/type latency on recorded graphs. | Human | P3: comparative refinement | Not run | E4 scoped historical pass retained; no current comparable measurements. |
+| HOST-001 / native build prerequisites | [Locked integration gate/build](habits-acceptance.md#integration-gate-repository-root): target-native tests/build, hashes and closed fixture verification. | Host | P2: prerequisite for future changed binary | Not run | E1 identifies an existing tested binary, not a complete build log. E6 guest execution is not target-host evidence; do not rebuild just for docs. |
+| HOST-002 / package lifecycle | [Distribution validation](distribution.md#linux-alpha-build-and-validation): real-version upgrade/uninstall/reinstall preserving closed disposable graphs/backups. | Host | P1: package data preservation | Not run | E5 covers earlier install/backup, not real-version upgrades. Separate approval needed for host installation/removal. |
+| HOST-003 / performance metrics | [Measurement procedure](fedora-evaluation.md#remaining-manual-native-checks-and-baseline-full-checklist-not-yet-recorded): process-tree idle PSS/CPU and recorded-size trials. | Host | P3: quantified baseline | Not run | Scriptable sampling, not inherently manual; missing_pss must be zero. |
+
+## Automated coverage (not a human request queue)
+
+The shared defaults for outstanding rows do not apply here. These are recorded
+historical **Passed** automated checks, with source/build/environment/date and
+evidence in E6/E7. No current rerun is claimed. Keep these deterministic checks
+automated; native scenarios above are separate acceptance scopes.
+
+| ID / area | Purpose / reproducible checks | Mode | Priority / reason | Status / result evidence | Limitations |
+| --- | --- | --- | --- | --- | --- |
+| AUTO-001 / core fixture | Exact memberships, cursor bounds/no omissions, integrity/FKs: [fixture integration/verification](habits-acceptance.md#integration-gate-repository-root). | Auto | P1: storage/query safeguards | Passed, E6, 2026-11-10 | Historical Ubuntu execution, not GUI/host acceptance. |
+| AUTO-002 / initial lifecycle | Deferred initial load, stale replies, Stop/budget and navigation guards: [focused commands/traces](habits-surface-followup.md#before--after-and-focused-checks-actually-run). | Auto | P2: lifecycle regression | Passed, E7, 2026-11-12 | Synthetic IPC, not native mutation/storage or accessibility. |
+
+## Recommended next batch (not requested)
+
+Recommend **HAB-007**, then **HAB-008**, then **HAB-010**: acknowledged mutation
+integrity and restart before presentation refinements. Use a fresh valid-window
+Mixed copy in a disposable isolated profile with an identified Fedora binary;
+follow checklist steps 4 and 6, wait for each acknowledgement, check exact sets
+and history, close normally and reuse the same profile/binary for restart. Never
+touch baseline/personal graphs; stop on lost acknowledged state. SCAN-001/002
+remain the next focused core-scanning batch, not covered by these mutations.

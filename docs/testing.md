@@ -1,5 +1,9 @@
 # Testing and compatibility evidence
 
+Current human/native acceptance statuses and owner feedback live in the
+[canonical manual acceptance registry](manual-acceptance.md). The records below
+are historical execution evidence, not a competing current-status queue.
+
 ## Automated checks
 
 ### Developer-only real Habits acceptance fixture
