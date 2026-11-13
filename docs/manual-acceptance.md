@@ -4,8 +4,8 @@ This is the canonical **status** registry for human/native acceptance. Procedure
 and historical execution records stay in their linked documents; their older
 “pending” statements describe those revisions, not a second current queue.
 Seeded on 2026-11-13 from repository evidence and explicit owner feedback. No
-tests were executed during this documentation migration. No batch is currently
-awaiting feedback.
+tests were executed during this documentation migration. The requested batch
+HAB-007/HAB-008/HAB-010 is now awaiting owner feedback (R1 below).
 
 ## Recording and selecting checks
 
@@ -100,7 +100,8 @@ the current implementation**; result date/evidence = **none**; failure/retest
 details = **no established failure; unverified**. Target environment is native
 Fedora on an identified build, disposable isolated profile, with relevant
 versions/backend recorded. The linked historical evidence is not a new run.
-These are **Not run**, not Awaiting feedback; they have not been requested here.
+Rows remain **Not run** unless explicitly marked otherwise. Only the three R1
+scenarios are **Awaiting feedback**; that status is not an execution result.
 
 | ID / area | Purpose / reproducible steps | Mode | Priority / reason | Status | Evidence, limitation or dependency |
 | --- | --- | --- | --- | --- | --- |
@@ -108,10 +109,10 @@ These are **Not run**, not Awaiting feedback; they have not been requested here.
 | SCAN-002 / Stop/Continue | [Step 2](habits-acceptance.md#numbered-native-checklist) and [focused retest step 3](habits-surface-followup.md#focused-fedora-retest-still-required): stop during scan, unrelated lock/unlock, deliberate Continue → stays stopped until requested, same checkpoint/time, no omissions/duplicates. | Human | P2: cancellation/resume correctness | Not run | Needs enough native scan latency to observe Stop; do not count an unobserved click as coverage. E7 is synthetic. |
 | SCAN-003 / dense pagination | [Step 1](habits-acceptance.md#numbered-native-checklist): exact D001–D095 per filter and terminal exhaustion. | Human | P2: affected query traversal | Not run | E2 historical pass preserved; current automatic scanner not established by it. |
 | HAB-006 / baseline membership | [Step 3](habits-acceptance.md#numbered-native-checklist): Mixed exact All/Due/Archived sets 7/4/3. | Human | P2: core filtering | Not run | Fresh unmodified fixture prerequisite. |
-| HAB-007 / completion corrections | [Step 4](habits-acceptance.md#numbered-native-checklist): complete, void, restore; history visible and acknowledged Due membership correct. | Human | P1: acknowledged mutation integrity | Not run | E1 simple restart is not event/history acceptance. |
-| HAB-008 / archive | [Step 4](habits-acceptance.md#numbered-native-checklist): void then archive/unarchive → exact 6/3/4 then 7/4/3 sets and retained history. | Human | P2: mutation/filter consistency | Not run | Start from step 4's specified state; wait for each acknowledgement. |
+| HAB-007 / completion corrections | [Step 4](habits-acceptance.md#numbered-native-checklist): complete, void, restore; history visible and acknowledged Due membership correct. | Human | P1: acknowledged mutation integrity | Awaiting feedback | Requested in R1 for E1 build/environment; execution date/results unknown. E1 simple restart is not event/history acceptance. |
+| HAB-008 / archive | [Step 4](habits-acceptance.md#numbered-native-checklist): void then archive/unarchive → exact 6/3/4 then 7/4/3 sets and retained history. | Human | P2: mutation/filter consistency | Awaiting feedback | Requested in R1 for E1 build/environment; execution date/results unknown. Depends on R1 initial-set gate and HAB-007; wait for acknowledgements. |
 | HAB-009 / reconciliation | [Step 5](habits-acceptance.md#numbered-native-checklist): rapid filters and graph switches → final request wins, no stale cursor/replies; dirty existing edit Cancel/Discard. | Human | P1: stale data/unintended writes | Not run | E1 covers ordinary switching/new draft only, not racing responses/existing edits. |
-| HAB-010 / event restart | [Step 6](habits-acceptance.md#numbered-native-checklist): completed P1 and corrections/history survive restart with exact membership. | Human | P1: event durability | Not run | Depends on acknowledged mutations; E1 does not cover event persistence. |
+| HAB-010 / event restart | [Step 6](habits-acceptance.md#numbered-native-checklist): completed P1 and corrections/history survive restart with exact membership. | Human | P1: event durability | Awaiting feedback | Requested in R1 for E1 build/environment; execution date/results unknown. After HAB-008, restore the existing voided completion before normal close; E1 did not cover event persistence. |
 | HAB-011 / uncertain writes | [Batch B retest step 4](habits-interactions.md#fedora-retest-disposable-profiletwo-graphs-only): disposable lost acknowledgement/conflict, same-request retry/reconcile, pending departure/close. | Human | P1: duplicates/data loss | Not run | Requires a separately reviewed safe failure setup; no personal graphs, blind retry or force-quit to clear uncertainty. |
 | HAB-012 / schedule/time entry | [Habits UI steps 2–4](habits-ui.md#evidence-and-disposable-fedora-acceptance): folds/gaps/seconds, calendar/zone conversions, Fixed/After Completion and due boundary, negative semantics. | Human | P2: scheduling correctness | Not run | Deterministic recurrence/conversion cases remain automated; this scope is native entry/feedback/persistence. Split further when requesting a subset. |
 | INPUT-001 / Persian IME | [Native step 7](habits-acceptance.md#numbered-native-checklist) and [Batch B step 2](habits-interactions.md#fedora-retest-disposable-profiletwo-graphs-only): real candidate/preedit commit/cancel, mixed-script entry, no premature submission/text loss. | Human | P2: critical input | Not run | Private bus may make IME unavailable; report Blocked then, do not alter security/session configuration. Pasted/synthetic Persian is insufficient. |
@@ -144,12 +145,31 @@ automated; native scenarios above are separate acceptance scopes.
 | AUTO-001 / core fixture | Exact memberships, cursor bounds/no omissions, integrity/FKs: [fixture integration/verification](habits-acceptance.md#integration-gate-repository-root). | Auto | P1: storage/query safeguards | Passed, E6, 2026-11-10 | Historical Ubuntu execution, not GUI/host acceptance. |
 | AUTO-002 / initial lifecycle | Deferred initial load, stale replies, Stop/budget and navigation guards: [focused commands/traces](habits-surface-followup.md#before--after-and-focused-checks-actually-run). | Auto | P2: lifecycle regression | Passed, E7, 2026-11-12 | Synthetic IPC, not native mutation/storage or accessibility. |
 
-## Recommended next batch (not requested)
+## R1 — requested event batch, awaiting owner feedback
 
-Recommend **HAB-007**, then **HAB-008**, then **HAB-010**: acknowledged mutation
-integrity and restart before presentation refinements. Use a fresh valid-window
-Mixed copy in a disposable isolated profile with an identified Fedora binary;
-follow checklist steps 4 and 6, wait for each acknowledgement, check exact sets
-and history, close normally and reuse the same profile/binary for restart. Never
-touch baseline/personal graphs; stop on lost acknowledged state. SCAN-001/002
-remain the next focused core-scanning batch, not covered by these mutations.
+Request recorded 2026-11-13 (request date only, **not execution date**).
+Scope: **HAB-007, HAB-008, HAB-010 only**, in that order; intended source
+`ab95fdf03080917cf51401e91420f18dd4e0e8b7`, binary SHA-256 and native Fedora
+separate-XDG/private-D-Bus environment as E1, using the same E1 binary/profile.
+Execution date, actual environment details and scenario results are not yet
+reported. [Persian owner request and feedback template](habits-event-acceptance-request.md).
+
+Owner-reported setup evidence supplied before this request:
+- Writable Mixed copy:
+  `/home/azhidev/projects/graphdesk/test-artifacts/habits-native-profile-QbQZZ5SO/graphs/Mixed-YrIX4YqL/mixed.sqlite3`.
+- Baseline source and copy SHA-256 both
+  `56c05bff1d7131a3413dad8aa68c29b9f810862ee2318cd4d0aa04c7488c05f1`.
+- Preparation checked validity and absence of source SQLite sidecars; baseline
+  and A/B graphs were not modified. Validity:
+  `2026-11-09T11:31:03Z <= execution time < 2026-11-24T11:31:03Z`.
+- Host paths are owner references only; no agent host access or verification.
+  Fixture preparation is **not acceptance**. Actual UI baseline membership is
+  unconfirmed: first compare exact sets (not merely counts), then mutate only
+  this copy. If the gate differs, stop and report a setup discrepancy, not a
+  failed application scenario; later dependent checks remain unexecuted.
+
+HAB-006 is not separately requested or updated: the initial-set comparison is
+only this batch's setup gate. Earlier recommendation of these three IDs is now
+fulfilled by R1; no scanning or other batch is requested. HAB-001–005 passes and
+all other historical evidence remain unchanged. Existing accessibility-bus and
+portal warnings remain undiagnosed limitations, not new defects or acceptance.
