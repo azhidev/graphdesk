@@ -100,20 +100,20 @@ try {
   const block=document.querySelector('[data-block-id="b5"] .block-content');block.click();await tick();
   const textarea=document.querySelector('textarea[aria-label]');textarea.focus();
   assert(textarea.dir==='auto'&&textarea.value.includes('GraphDesk'),'native mixed-script textarea retained');
-  assert(getComputedStyle(textarea.closest('.block-row')).outlineWidth==='2px','editor focus outline remains visible');
+  assert(getComputedStyle(textarea.closest('.block-row'),'::before').width==='2px','restrained editor focus mark remains visible without a row panel');
   assert(getComputedStyle(document.querySelector('.primary-nav button:not([aria-current])')).opacity==='1','enabled navigation is not dimmed');
   assert(getComputedStyle(document.querySelector('#editor-toolbar button:disabled')).opacity==='0.55','intrinsically unavailable undo stays disabled');
   window.polish.habits=async()=>{
     document.querySelector('.extension-nav button').click();await until(()=>document.querySelector('.habits'));
     await click(language==='fa'?'همهٔ فعال‌ها':'All active');await until(()=>document.querySelectorAll('.habits li').length===3);
-    const current=getFrame();assert(Math.abs(current.width-journal.width)<1&&Math.abs(current.left-journal.left)<1,'Habits and Journal share frame geometry');
+    const current=getFrame();assert(current.width>=journal.width&&Math.abs((current.left+current.width/2)-(journal.left+journal.width/2))<1,'Habits retains its frame while narrower WRITE-P1 Notes stays centered');
     assert(document.querySelector('.header-status').textContent.includes(language==='fa'?'ویرایشگر:':'Editor:'),'editor status remains scoped in Habits');
     const filter=document.querySelector('.filters [aria-pressed=true]');filter.focus();
     assert(getComputedStyle(filter).outlineWidth==='2px','selected filter retains separate keyboard focus');
     assert(getComputedStyle(filter).backgroundColor!==getComputedStyle(document.querySelector('.filters button[aria-pressed=false]')).backgroundColor,'selection differs from ordinary quiet controls');
     assert(overflow(document.querySelector('.content'))&&overflow(document.querySelector('.habits')),'Habits has no horizontal overflow');
   };
-  window.polish.tasks=async()=>{await click(language==='fa'?'کارها':'Tasks');await until(()=>document.querySelector('.task-result'));const current=getFrame();assert(Math.abs(current.width-journal.width)<1&&Math.abs(current.left-journal.left)<1,'Tasks shares workspace frame');assert(overflow(document.querySelector('.tasks-workspace')),'Tasks filter layout fits');};
+  window.polish.tasks=async()=>{await click(language==='fa'?'کارها':'Tasks');await until(()=>document.querySelector('.task-result'));const current=getFrame();assert(current.width>=journal.width&&Math.abs((current.left+current.width/2)-(journal.left+journal.width/2))<1,'Tasks retains its frame while narrower Notes stays centered');assert(overflow(document.querySelector('.tasks-workspace')),'Tasks filter layout fits');};
   window.polish.settings=async()=>{await click(language==='fa'?'تنظیمات':'Settings');await until(()=>document.querySelector('.settings-dialog').open);assert(overflow(document.querySelector('.settings-dialog')),'Settings controls fit dialog');};
   window.polish.closeSettings=()=>document.querySelector('.settings-header button').click();
   window.polish.search=async()=>{document.querySelector('#search-entry').click();await tick();const input=document.querySelector('.search-field input');input.value='Atlas';input.dispatchEvent(new Event('input',{bubbles:true}));await until(()=>document.querySelector('.results button'));assert(overflow(document.querySelector('.search-sidebar')),'Search input/results fit sidebar');};

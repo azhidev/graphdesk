@@ -939,11 +939,15 @@
   .result-snippet { display: block; margin-block-start: 4px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; color: var(--ink); }
   .search-empty { padding: 12px 8px; color: var(--muted); font-size: 12px; }
   .content { min-width: 0; min-height: 0; overflow-y: auto; }
+  /* WRITE-P1: scoped to Notes (Journal + regular Page), not other workspaces. */
+  .page-document { --workspace-width: 780px; --workspace-inset: 32px; --workspace-top: 24px; --workspace-bottom: 48px; }
+  .page-document > .workspace-heading { margin-block: 0 8px; font-size: 24px; line-height: 1.35; font-weight: 550; }
   .notes-view { min-width: 0; }
   #page-heading { margin: 0 0 var(--space-3); }
-  .journal-nav { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding-block-end: 10px; margin-block-end: var(--space-3); border-block-end: 1px solid var(--line); }
+  .journal-nav { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-block-end: 8px; }
   .journal-nav button { border: 0; background: transparent; padding: 4px 8px; color: var(--ink); font-size: 12px; }.journal-nav button:hover:not(:disabled) { background: var(--hover); }
-  .page-document > details { margin-block: var(--space-2); color: var(--ink); font-size: 12px; }.page-document > details input { width: min(24rem, 100%); padding: 8px; margin: var(--space-2); }
+  .page-document > details { margin-block: 4px; color: var(--muted); font-size: 12px; }.page-document > details input { width: min(24rem, 100%); padding: 8px; margin: var(--space-2); }
+  @media (max-width: 540px) { .page-document { --workspace-inset: 18px; --workspace-top: 20px; } }
   .backlinks { border-block-start: 1px solid var(--line); margin-block-start: var(--space-8); padding-block-start: var(--space-3); color: var(--muted); font-size: 13px; }
   .backlinks h3 { font-size: 13px; }.backlinks ul { padding: 0; list-style: none; }.backlinks button { text-align: start; max-width: 100%; overflow-wrap: anywhere; }
   .settings-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; padding: 24px; box-shadow: 0 18px 55px #101a1438; }

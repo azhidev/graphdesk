@@ -4,8 +4,8 @@
   import { tr } from '../preferences';
   import type { TaskState } from './types';
 
-  let { status, busy, onChange }: {
-    status: TaskState | null; busy: boolean; onChange: (status: TaskState | null) => void;
+  let { status, busy, onChange, compact = false }: {
+    status: TaskState | null; busy: boolean; onChange: (status: TaskState | null) => void; compact?: boolean;
   } = $props();
   const id = $props.id();
   const editableOptions = [
@@ -88,7 +88,7 @@
   </svg>
 {/snippet}
 
-<button bind:this={trigger} class="task-status" type="button" use:busyControl={busy}
+<button bind:this={trigger} class="task-status" class:compact type="button" use:busyControl={busy}
   aria-label={`${$tr('Task status')}: ${$tr(label)}`} title={`${$tr('Task status')}: ${$tr(label)}`}
   aria-haspopup="menu" aria-expanded={opened} aria-controls={id}
   onpointerdown={event => { if (event.button === 0) event.preventDefault(); }}
@@ -123,6 +123,8 @@
   .status-icon[data-status='doing'] { color: var(--warning); }
   .status-icon[data-status='done'] { color: var(--success); }
   .status-icon[data-status='cancelled'] { color: var(--soft); }
+  .task-status.compact { inline-size: 28px; block-size: 28px; min-block-size: 28px; justify-content: center; padding: 4px; gap: 0; }
+  .compact .status-label, .compact .chevron { display: none; }
   .status-menu { position: fixed; inset: auto; margin: 0; inline-size: min(190px, calc(100vw - 16px)); max-block-size: calc(100vh - 16px);
     overflow-y: auto; padding: 5px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px #101a1430; }
   .status-menu button { display: flex; align-items: center; gap: 9px; inline-size: 100%; padding: 7px 8px; border: 0; background: transparent; font: inherit; font-size: 12px; text-align: start; }

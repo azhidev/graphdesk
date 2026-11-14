@@ -23,6 +23,7 @@
     rows: editor.rows(), active: editor.activeId, focus: editor.focus,
     busy: editor.working || disabled,
   }; });
+  const feedback = $derived(`${view.error ? $tr('Error — save failed') : statusText($preferences.language, view.status)}${view.dirty && !view.composing ? ` · ${$tr(view.protectionError ? 'Recovery failed' : view.protection.includes('stored locally') ? 'Recovery stored' : 'Recovery pending')}` : ''}`);
   let previousActive: string | null = null;
   $effect(() => {
     if (view.busy) return;
@@ -69,7 +70,7 @@
       <details class="editing-help"><summary>{$tr('Keyboard shortcuts')}</summary><p>{$tr('Enter: split · Shift+Enter: newline · Tab / Shift+Tab: nest · Alt+Shift+↑/↓: reorder · Escape: leave text editor. Changes autosave.')}</p></details>
     </div>
   </details>
-  {#if view.dirty || view.error}<span role="status" class:problem={view.error}>{view.error ? $tr('Error — save failed') : statusText($preferences.language, view.status)}{view.dirty && !view.composing ? ` · ${$tr(view.protectionError ? 'Recovery failed' : view.protection.includes('stored locally') ? 'Recovery stored' : 'Recovery pending')}` : ''}</span>{/if}
+  {#if view.dirty || view.error}<span role="status" class:problem={view.error} title={feedback}>{feedback}</span>{/if}
 </div>
 {#if view.protectionError}
   <div role="alert"><ErrorNotice message={view.protectionError} />
@@ -104,7 +105,7 @@
     {#each rowsView.rows as row (row.block.id)}
       <BlockRow {row} {editor} {pages} text={editor.text(row.block.id)} active={rowsView.active === row.block.id}
         busy={rowsView.busy} composing={view.composing} collapsed={editor.collapsed.has(row.block.id)} focus={rowsView.focus} />
-      <div style:margin-inline-start={`${Math.min(row.depth, 20) * 25 + 26}px`}>
+      <div class="block-references" style:--depth={Math.min(row.depth, 20)}>
         {#each references.filter(r => r.source_block_id === row.block.id) as reference (reference.title_key)}
           <button use:busyControl={view.busy || view.dirty || referencesBusy} onclick={() => onReference(reference)}
             title={$tr(reference.target_page_id ? 'Open referenced page' : 'Create referenced page')}><bdi>[[{reference.label}]]</bdi>{#if reference.target_title && reference.target_title !== reference.label} → <bdi>{reference.target_title}</bdi>{/if}{reference.target_page_id ? '' : ` ${$tr('(create)')}`}</button>
@@ -115,13 +116,15 @@
 {/if}
 
 <style>
-  #editor-toolbar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-block: 8px 12px; color: var(--ink); font-size: 12px; }
-  #editor-toolbar > button { border: 0; background: transparent; }
+  #editor-toolbar { display: flex; flex-wrap: nowrap; gap: 5px; align-items: center; margin-block: 8px 12px; color: var(--ink); font-size: 12px; }
+  #editor-toolbar > button { flex: none; border: 0; background: transparent; }
   #editor-toolbar > button:hover:not(:disabled) { background: var(--hover); }
   button { font: inherit; padding: 5px 8px; cursor: pointer; }
-  [role='status'] { margin-inline-start: auto; font-size: 12px; color: var(--muted); }
+  /* Routine feedback must not wrap the toolbar on input. Full text remains in
+     the status's accessible content/title; failures also have full alerts below. */
+  [role='status'] { flex: 1; min-width: 0; margin-inline-start: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: end; font-size: 12px; color: var(--muted); }
   .problem { color: var(--danger); }
-  .more-actions { position: relative; }
+  .more-actions { position: relative; flex: none; }
   .more-actions > summary { list-style: none; padding: 5px 8px; cursor: pointer; border-radius: var(--radius-control); }
   .more-actions > summary::-webkit-details-marker { display: none; }
   .more-actions > summary:hover { background: var(--hover); }
@@ -131,6 +134,9 @@
   .editing-help { border-block-start: 1px solid var(--line); margin-block-start: 3px; padding-block-start: 3px; }
   .editing-help summary { cursor: pointer; padding: 5px 8px; }
   .editing-help p { max-width: 240px; margin: 0; padding: 5px 8px; line-height: 1.5; }
-  .outline { font-size: 16px; line-height: 1.68; }
+  .outline { --editor-indent: 24px; --editor-line-height: 26px; font-size: 16px; line-height: var(--editor-line-height); }
+  .block-references { margin-inline-start: calc(min(calc(var(--depth) * var(--editor-indent)), max(0px, calc(100% - 180px))) + 60px); min-width: 0; }
+  .block-references button { max-width: 100%; overflow-wrap: anywhere; text-align: start; padding: 2px; border: 0; background: transparent; color: var(--accent-ink); font-size: 12px; }
+  @media (max-width: 760px) { .outline { --editor-indent: 18px; --editor-line-height: 28px; } }
   [role='alert'] { color: var(--danger); border: 1px solid; padding: .5rem; margin-block: .5rem; }
 </style>

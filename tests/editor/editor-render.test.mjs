@@ -5,8 +5,11 @@ import { EditorController } from '../../src/lib/editor/controller.ts';
 
 // Use the existing Svelte/Vite compiler, without a server listener or DOM library.
 // This checks rendered markup/CSS applicability, not WebKit paint or native input.
+const server = () => createServer({ server: { middlewareMode: true, hmr: false, watch: null }, logLevel: 'error',
+  plugins: [{ name: 'editor-ssr-no-watch', configResolved(config) { config.server.watch = null; } }] });
+
 test('pending editor markup retains readable text and correct availability at 5,000 blocks', async () => {
-  const vite = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, logLevel: 'error' });
+  const vite = await server();
   try {
     const { default: PageEditor } = await vite.ssrLoadModule('/src/lib/editor/PageEditor.svelte');
     const { render } = await vite.ssrLoadModule('svelte/server');
@@ -38,7 +41,30 @@ test('pending editor markup retains readable text and correct availability at 5,
       assert.doesNotMatch(history[0][1], /(?:^|\s)disabled(?:\s|=|$)/, 'busy alone must not disable available undo');
       assert.match(history[1][1], /(?:^|\s)disabled(?:\s|=|$)/, 'exhausted redo must remain genuinely disabled');
       assert.match(body, /aria-haspopup="menu"/);
+      const compactTasks = [...body.matchAll(/<button\b[^>]*class="([^"]*)"/g)].filter(([, classes]) =>
+        ['task-status', 'compact'].every(name => classes.split(/\s+/).includes(name)));
+      assert.equal(compactTasks.length, 5000,
+        'fixed compact task controls must not be inserted only on activation');
       assert.doesNotMatch(body, /<select\b/, 'task status must use the compact popover');
+    }
+  } finally { await vite.close(); }
+});
+
+test('empty and final-newline resting text preserve a display line without changing editor content', async () => {
+  const vite = await server();
+  try {
+    const { default: BlockRow } = await vite.ssrLoadModule('/src/lib/editor/BlockRow.svelte');
+    const { render } = await vite.ssrLoadModule('svelte/server');
+    for (const content of ['', 'one line\n', 'فارسی English\nsecond line\n']) {
+      const editor = new EditorController({});
+      const block = { id:'b', page_id:'page', parent_id:null, position:0, content, task_status:null };
+      editor.blocks = [block];
+      const { body } = render(BlockRow, { props: { row:{block,depth:2,hasChildren:false}, editor, text:content,
+        active:false,busy:false,composing:false,collapsed:false,focus:null,pages:[] } });
+      assert.ok(body.includes('\u200b'), 'display-only final-line sentinel');
+      assert.match(body, /dir="auto"/);
+      assert.equal(editor.text('b'), content, 'never insert a sentinel or bidi marker into a draft');
+      assert.equal(block.content, content);
     }
   } finally { await vite.close(); }
 });

@@ -60,6 +60,25 @@
   }
   $effect(() => { text; active; if (input) resize(); });
   $effect(() => {
+    if (!input) return;
+    // Only the mounted active textarea needs observation. A viewport/sidebar
+    // width change must rewrap it before a later activation exchanges it with
+    // resting text. Ignore height-only notifications from our own resize.
+    const element = input;
+    let width = element.clientWidth;
+    let frame: number | undefined;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth !== width) {
+        width = element.clientWidth;
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        // Do not change an observed box during ResizeObserver delivery.
+        frame = requestAnimationFrame(() => { frame = undefined; resize(); });
+      }
+    });
+    observer.observe(element);
+    return () => { observer.disconnect(); if (frame !== undefined) cancelAnimationFrame(frame); };
+  });
+  $effect(() => {
     if (active && input && focus?.id === row.block.id && focus.serial !== appliedFocus) {
       const request = focus; appliedFocus = request.serial;
       void tick().then(() => {
@@ -75,14 +94,12 @@
   });
 </script>
 
-<div class="block-row" class:editing={active} style:margin-inline-start={`${Math.min(row.depth, 20) * 25}px`} data-block-id={row.block.id}>
+<div class="block-row" class:editing={active} class:nested={row.depth > 0} style:--depth={Math.min(row.depth, 20)} data-block-id={row.block.id}>
   {#if row.hasChildren}
     <button class="disclosure" aria-label={$tr(collapsed ? 'Expand children' : 'Collapse children')} aria-expanded={!collapsed}
       disabled={busy} onclick={() => void editor.toggle(row.block.id).catch(report)}>{collapsed ? '▸' : '▾'}</button>
   {:else}<span class="bullet" aria-hidden="true">•</span>{/if}
-  {#if active || row.block.task_status}
-    <TaskStatus status={row.block.task_status} busy={busy || composing} onChange={setTask} />
-  {/if}
+  <TaskStatus status={row.block.task_status} busy={busy || composing} compact onChange={setTask} />
   {#if active}
     <textarea bind:this={input} value={localText} dir="auto" aria-label={$tr('Block text')} readonly={busy} rows="1"
       oninput={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; remember(); resize(); } }}
@@ -99,7 +116,9 @@
     <!-- This button presents document text, not an unavailable mutation. Keep it
       readable/focusable during IPC; aria-disabled plus the click guard blocks
       activation without applying native disabled styling to the whole outline. -->
-    <button class="block-content" dir="auto" aria-disabled={busy} onclick={() => { if (!busy) editor.activate(row.block.id); }}>{localText || $tr('Empty block — click to edit')}</button>
+    <button class="block-content" class:empty={!localText} dir="auto" aria-disabled={busy}
+      aria-label={localText ? undefined : $tr('Empty block — click to edit')}
+      onclick={() => { if (!busy) editor.activate(row.block.id); }}>{localText}{#if !localText || localText.endsWith('\n')}{'\u200b'}{/if}</button>
   {/if}
 </div>
 {#if match && choices.length}
@@ -111,20 +130,22 @@
 {/if}
 
 <style>
-  .block-row { display: flex; align-items: flex-start; gap: 12px; min-width: 0; margin-block: 4px; padding: 3px 8px 3px 2px; border-radius: var(--radius-control); }
-  .block-row:hover:not(.editing) { background: var(--hover); }
-  .block-row.editing { background: var(--active-row); border-inline-start: 2px solid var(--accent); padding-inline-start: 0; }
-  .block-row.editing:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .bullet, .disclosure { flex: 0 0 12px; width: 12px; text-align: center; line-height: 1.68; color: var(--soft); padding: 0; margin: 0; user-select: none; }
-  .editing .bullet { color: var(--accent); }
-  .disclosure { background: transparent; border: 0; cursor: pointer; font-size: 13px; }
+  .block-row { position: relative; display: grid; grid-template-columns: 24px 28px minmax(0, 1fr); align-items: start; gap: 4px; min-width: 0;
+    margin-inline-start: min(calc(var(--depth) * var(--editor-indent)), max(0px, calc(100% - 180px))); margin-block: 3px; }
+  .block-row.nested::after { content: ''; position: absolute; inset-inline-start: -6px; top: 0; bottom: -3px; width: 1px; background: var(--line); pointer-events: none; }
+  .block-row:focus-within::before { content: ''; position: absolute; inset-inline-start: 58px; top: 7px; width: 2px; height: 16px; background: var(--focus); pointer-events: none; }
+  .bullet, .disclosure { width: 24px; height: 28px; text-align: center; line-height: var(--editor-line-height); color: var(--soft); padding: 2px 0; margin: 0; user-select: none; }
+  .disclosure { background: transparent; border: 0; cursor: pointer; font: inherit; font-size: 13px; }
   :global(html[dir='rtl']) .disclosure[aria-expanded='false'] { transform: scaleX(-1); }
-  textarea, .block-content { min-width: 0; flex: 1; font: inherit; line-height: inherit; padding: 0; margin: 0; }
-  /* Text direction remains native auto; alignment follows the shared outline edge. */
-  textarea, .block-content { text-align: left; }
-  :global(html[dir='rtl']) textarea, :global(html[dir='rtl']) .block-content { text-align: right; }
+  /* Identical boxes on either side of the existing rest/input exchange. Integer
+     line metrics match textarea scrollHeight without per-row rest measurements. */
+  textarea, .block-content { display: block; width: 100%; min-width: 0; font: inherit; line-height: inherit; padding: 2px; margin: 0; border: 0; border-radius: 0;
+    white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; unicode-bidi: plaintext; background: transparent; color: var(--ink); }
   textarea { resize: none; overflow: hidden; border: 0; outline: 0; background: transparent; color: var(--ink); }
   textarea:focus-visible { outline: none; }
-  .block-content { flex: 0 1 auto; width: max-content; max-width: calc(100% - 24px); white-space: pre-wrap; overflow-wrap: anywhere; background: transparent; border: 0; cursor: text; color: var(--ink); }
+  .block-content { position: relative; cursor: text; }
+  .block-content:hover:not(:disabled) { background: transparent; }
+  .block-content:focus-visible { outline: none; }
+  .block-content.empty::after { content: attr(aria-label); position: absolute; inset-inline: 2px; top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; pointer-events: none; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 </style>
