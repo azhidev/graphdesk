@@ -1,6 +1,7 @@
 /** English source keys are centralized and checked at call sites. Notes are never translated. */
 export type Language = 'en' | 'fa';
 export const messages = {
+  'Block actions': 'ابزارهای بلوک',
   'Expand entry': 'گسترش فرم',
   'Editor: {status}': 'ویرایشگر: {status}',
   'Searching for matching habits…': 'در حال جست‌وجوی عادت‌های مطابق…',

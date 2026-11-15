@@ -285,3 +285,61 @@ no earlier passed check is invalidated. WP1-002/003 remain outstanding as record
 No new manual batch has been requested, and no IDs are newly Awaiting feedback.
 Use the existing disposable-data steps on an identified rebuilt Fedora binary
 when selecting a future batch. No WRITE-P2/P3 work is authorized by this correction.
+
+## WRITE-P2 — contextual block actions native acceptance
+
+New owner authorization, 2026-11-15: integrate compact contextual block actions
+only. Manual Fedora/Wayland acceptance is explicitly **deferred**, not an active
+owner test request. This supersedes earlier no-WRITE-P2 scope statements only for
+this slice; it does not authorize WRITE-P3. Earlier results/statuses above are
+unchanged. [Implementation and automated evidence](writing-p2.md) are separate
+from native acceptance.
+
+Future setup for every row: identify the rebuilt source/dirty diff and binary
+hash, Fedora/WebKit versions, Wayland backend, display scale, input method and
+execution date. Use only new disposable graphs or closed backed-up copies in an
+isolated profile; never personal graphs. Include English/Persian, light/dark,
+desktop and narrow windows where relevant. Do not kill processes, alter security
+settings or induce uncertain writes to complete a check. Actual result, tested
+native revision/environment/date and native evidence are **unverified for every
+scenario** below. No manual scenario is marked PASS or Awaiting feedback.
+
+| ID / priority | Scenario / actions | Expected result | Status | Actual result |
+| --- | --- | --- | --- | --- |
+| WP2-001 / P2 | Fedora/Wayland rendering: rest/edit, desktop/fractional scaling, resize/scroll and RTL menus near editor/sidebar and viewport edges. | Approved font/density and exact text wrapping remain stable; parent/submenu stay inside editor bounds, flip/clamp safely and follow the block or dismiss when it leaves view. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-002 / P1 | Real Persian IME: candidate commit/cancel, mixed Persian/English, numbers, punctuation and identifiers; try shortcut while composing. | Composition is uninterrupted; menu cannot run structural commands during preedit; exact text/native direction survives, sharing the outline alignment edge. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-003 / P2 | Discoverability/semantics: dot/task glyph at rest, hover and keyboard focus, Ctrl/Cmd+period, arrows/Home/End, Enter/Space and Tab; inspect with available assistive technology. | Ellipsis reveals on hover/focus inside the same reserved trigger box, with accessible label/visible focus and no opacity/layout flash; menu/radio/expanded semantics and keyboard access remain correct. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-004 / P2 | Forward/backward and multiline mixed-script selection: open parent/task submenu via mouse/shortcut, Escape twice or Back then dismiss; click another block outside menu. | First Escape returns to parent entry, final dismissal restores the same native input/caret/exact selection; outside click keeps destination focus, without rewriting or forced save. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-005 / P2 | Collapse/expand from arrow and menu while typing, saving and acknowledging; repeat busy activations. | Hierarchy/collapse state correct; no arrow/control dimming, remount or unintended movement; repeated pending activation cannot dispatch duplicates. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-006 / P2 | Nested dense outline and disposable 1,000/5,000-block page: type, scroll, open/close and reposition menu. Record timings/stalls rather than infer a benchmark pass. | Stable reserved gutters, deeper-only guides, no rest/edit reflow; usable native interaction without new menu-per-row overhead. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-007 / P2 | Parent Task status entry/current value, submenu conversion to/from task and TODO/DOING/DONE, legacy CANCELLED display; undo/redo. | Compact parent contains no repeated status list; submenu uses acknowledged checked state, no optimistic values, exact text/selection and history retained; CANCELLED is not newly assignable. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-008 / P1 | Indent/outdent, move, collapse; undo/redo structural actions; subtree Delete then cancel/confirm and undo. Follow a named reference. | Existing transactional command/history flow, boundaries and deletion confirmation remain; UUIDs/content/hierarchy and reference destination are correct. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-009 / P1 | With active unacknowledged edits/menu, switch page and graph, return; try an old menu target after navigation. Close normally only after acknowledgement. | Drafts flush or safely block departure, never disappear; stale menu cannot act on another page/session even with reused IDs; graph isolation and exact acknowledged text persist. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-010 / P1 | Using only an already safely prepared disposable failure/recovery sample, attempt contextual action, inspect full save/Recovery warnings, compare and explicit retry. If unavailable, leave unverified; do not create an unsafe failure setup. | Failed flush prevents structural/task mutation; native draft and recovery evidence remain, no silent discard/replay; retry and existing Recovery UI work without menu interference. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP2-011 / P2 | Task submenu pointer/Enter/Space and Up/Down/Home/End; LTR/RTL forward/back arrows; Escape first closes submenu; narrow internal Back and desktop-to-narrow resize. | Correct per-level focus and accessible submenu/radio semantics; Back returns to parent, no overlapping narrow popup, lost selection, duplicate action or detached menu. | PENDING — Fedora/Wayland manual verification | Unverified |
+
+Agent-only supporting evidence, 2026-11-15: **43 P2 browser checks**, **107 P1
+correction checks**, **102 P1 browser checks**, **46 focused Node cases** and the
+existing three-row editor probe passed; frontend check zero errors/warnings.
+Five P2 captures inspected. Source is uncommitted on `6569fe4` with retained P1
+corrections; runtime source hashes/viewports in
+`test-artifacts/writing-p2-20261115-102918-6ab3fc/manifest.json`.
+Ubuntu WebKitGTK/Xvfb, synthetic IPC/XTest, not Fedora/native persistence, real
+IME, screen-reader or interactive performance acceptance. No native build/test
+was performed. Select a small impact-based batch later; do not treat this pending
+inventory as a request to run every scenario at once.
+
+Final refinement record, 2026-11-15: owner approved the overall direction/current
+integration and requested only the task submenu, editor-bounded positioning and
+trigger hover/focus affordance. This is **not native acceptance**. WP2-001/003/
+004/007 steps now reflect those changes; WP2-011 adds explicit submenu coverage.
+All eleven native scenarios remain **PENDING — Fedora/Wayland manual verification**,
+actual results unverified; no owner batch is requested. Earlier results elsewhere
+are unchanged. Agent-only evidence: **70 P2 browser checks**, **8 focused Node
+cases**, the existing three-row structural probe and fixture syntax passed;
+frontend check zero errors/warnings. Exact refined source/viewports/captures:
+`test-artifacts/writing-p2-20261115-134823-496d9f/manifest.json`.
+See [refinement record](writing-p2.md#final-owner-refinements--2026-11-15) for
+commands, limitations and screenshots. Ubuntu WebKitGTK/Xvfb with synthetic IPC,
+not Fedora/Wayland, real IME, accessibility, native persistence or performance
+evidence. No native build or native manual test was performed.

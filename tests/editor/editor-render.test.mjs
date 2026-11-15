@@ -45,6 +45,8 @@ test('pending editor markup retains readable text and correct availability at 5,
         ['task-status', 'compact'].every(name => classes.split(/\s+/).includes(name)));
       assert.equal(compactTasks.length, 5000,
         'fixed compact task controls must not be inserted only on activation');
+      assert.equal((body.match(/class="block-actions-menu /g) ?? []).length, 1, 'one shared contextual menu, not a popover per row');
+      assert.doesNotMatch(body, /class="status-menu /, 'editor task triggers reuse the shared menu');
       assert.doesNotMatch(body, /<select\b/, 'task status must use the compact popover');
     }
   } finally { await vite.close(); }

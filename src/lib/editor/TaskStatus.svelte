@@ -3,9 +3,11 @@
   import { busyControl } from '../busyControl';
   import { tr } from '../preferences';
   import type { TaskState } from './types';
+  import { blockMenuShortcut } from './blockMenu';
 
-  let { status, busy, onChange, compact = false }: {
-    status: TaskState | null; busy: boolean; onChange: (status: TaskState | null) => void; compact?: boolean;
+  let { status, busy, onChange, compact = false, onOpen, contextExpanded = false, contextId }: {
+    status: TaskState | null; busy: boolean; onChange?: (status: TaskState | null) => void; compact?: boolean;
+    onOpen?: (trigger: HTMLButtonElement, last?: boolean) => void; contextExpanded?: boolean; contextId?: string;
   } = $props();
   const id = $props.id();
   const editableOptions = [
@@ -17,7 +19,7 @@
     ? [...editableOptions, { value: 'cancelled', label: 'CANCELLED' } as const] : editableOptions);
   const label = $derived(options.find(option => option.value === status)!.label);
   let trigger: HTMLButtonElement;
-  let menu: HTMLDivElement;
+  let menu = $state<HTMLDivElement>(null!);
   let opened = $state(false);
   let left = $state(0), top = $state(0);
   let returnFocus: HTMLElement | null = null;
@@ -27,6 +29,7 @@
   }
   async function show(last = false) {
     if (busy) return;
+    if (onOpen) { onOpen(trigger, last); return; }
     if (opened) { close(true); return; }
     returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : trigger;
     const rect = trigger.getBoundingClientRect();
@@ -48,7 +51,7 @@
     if (busy) return;
     close(true);
     // The trigger always displays acknowledged status, never an optimistic value.
-    if (value !== status) onChange(value);
+    if (value !== status) onChange?.(value);
   }
   function keys(event: KeyboardEvent) {
     if (event.isComposing || event.keyCode === 229) return;
@@ -88,18 +91,23 @@
   </svg>
 {/snippet}
 
-<button bind:this={trigger} class="task-status" class:compact type="button" use:busyControl={busy}
-  aria-label={`${$tr('Task status')}: ${$tr(label)}`} title={`${$tr('Task status')}: ${$tr(label)}`}
-  aria-haspopup="menu" aria-expanded={opened} aria-controls={id}
+<button bind:this={trigger} class="task-status" class:compact class:block-actions={!!onOpen} type="button" use:busyControl={busy}
+  aria-label={`${onOpen ? `${$tr('Block actions')} · ` : ''}${$tr('Task status')}: ${$tr(label)}`}
+  title={`${onOpen ? `${$tr('Block actions')} (Ctrl/Cmd+.) · ` : ''}${$tr('Task status')}: ${$tr(label)}`}
+  aria-keyshortcuts={onOpen ? 'Control+. Meta+.' : undefined}
+  aria-haspopup="menu" aria-expanded={onOpen ? contextExpanded : opened} aria-controls={onOpen ? contextId : id}
   onpointerdown={event => { if (event.button === 0) event.preventDefault(); }}
   onclick={() => void show()}
   onkeydown={event => {
+    if (onOpen && blockMenuShortcut(event)) { event.preventDefault(); void show(); return; }
     if (!event.isComposing && event.keyCode !== 229 && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
       event.preventDefault(); void show(event.key === 'ArrowUp');
     }
   }}>
-  {@render icon(status)}<span class="status-label">{$tr(label)}</span><span class="chevron" aria-hidden="true">⌄</span>
+  {#if onOpen && status === null}<span class="action-dot" aria-hidden="true">•</span>{:else}{@render icon(status)}{/if}<span class="status-label">{$tr(label)}</span><span class="chevron" aria-hidden="true">⌄</span>
+  {#if onOpen}<span class="action-affordance" aria-hidden="true">⋯</span>{/if}
 </button>
+{#if !onOpen}
 <div bind:this={menu} {id} class="status-menu" popover="auto" role="menu" tabindex="-1" aria-label={$tr('Task status')}
   style:left={`${left}px`} style:top={`${top}px`} onkeydown={keys}
   ontoggle={event => opened = event.newState === 'open'}>
@@ -112,6 +120,7 @@
     {/each}
   {/if}
 </div>
+{/if}
 
 <style>
   .task-status { display: inline-flex; align-items: center; gap: 5px; flex: none; inline-size: 100px; min-block-size: 27px;
@@ -125,6 +134,12 @@
   .status-icon[data-status='cancelled'] { color: var(--soft); }
   .task-status.compact { inline-size: 28px; block-size: 28px; min-block-size: 28px; justify-content: center; padding: 4px; gap: 0; }
   .compact .status-label, .compact .chevron { display: none; }
+  .action-dot { font-size: 16px; line-height: 18px; }
+  .block-actions { position: relative; }
+  .action-affordance { position: absolute; inset: 0; display: grid; place-items: center; visibility: hidden; font-size: 18px; line-height: 18px; }
+  .block-actions:hover .action-dot, .block-actions:focus-visible .action-dot,
+  .block-actions:hover .status-icon, .block-actions:focus-visible .status-icon { visibility: hidden; }
+  .block-actions:hover .action-affordance, .block-actions:focus-visible .action-affordance { visibility: visible; }
   .status-menu { position: fixed; inset: auto; margin: 0; inline-size: min(190px, calc(100vw - 16px)); max-block-size: calc(100vh - 16px);
     overflow-y: auto; padding: 5px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px #101a1430; }
   .status-menu button { display: flex; align-items: center; gap: 9px; inline-size: 100%; padding: 7px 8px; border: 0; background: transparent; font: inherit; font-size: 12px; text-align: start; }

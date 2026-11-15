@@ -108,8 +108,10 @@ try {
     const styles = node => { const s = getComputedStyle(node); return [s.opacity, s.visibility, s.backgroundColor]; };
     const historyButtons = [...document.querySelectorAll('#editor-toolbar > button')];
     const historyStyles = historyButtons.map(styles);
-    const task = row(active).querySelector('.task-status'), taskStyle = styles(task);
+    const task = row(active).querySelector('.task-status'); let taskStyle = styles(task);
     if (kind === 'indent') { task.click(); await settle(); assert(task.getAttribute('aria-expanded') === 'true', 'task popover did not open before pending operation'); }
+    taskStyle = styles(task);
+    const taskExpanded = task.getAttribute('aria-expanded');
     holdLinks = true; releaseLinks = null; releaseEdit = null;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: kind === 'split' ? 'Enter' : 'Tab', shiftKey: kind === 'outdent', bubbles: true, cancelable: true }));
     await until(() => releaseEdit); await settle();
@@ -118,7 +120,7 @@ try {
     assert(task.getAttribute('aria-disabled') === 'true', 'task trigger missing busy semantics');
     const pendingCalls = calls.length;
     historyButtons.forEach(button => button.click()); task.click(); await settle();
-    assert(calls.length === pendingCalls && task.getAttribute('aria-expanded') === 'false', 'pending editor controls dispatched an action');
+    assert(calls.length === pendingCalls && task.getAttribute('aria-expanded') === taskExpanded, 'pending editor controls dispatched an action or changed disclosure');
     metrics.push({ kind, journalOpacity: getComputedStyle(journalButton).opacity, journalDisabled: journalButton.disabled });
     assert(JSON.stringify(journalAppearance()) === JSON.stringify(idleJournal), 'Open journal changed appearance during mutation');
     assert(!journalButton.disabled && journalButton.getAttribute('aria-disabled') === 'true', 'journal busy lock must be guarded, not native disabled');
@@ -259,19 +261,21 @@ try {
   const taskMenu = () => document.getElementById(taskTrigger.getAttribute('aria-controls'));
   releaseEdit = null;
   taskTrigger.click(); await settle();
-  taskMenu().querySelectorAll('button')[2].click();
+  taskMenu().querySelector('[data-action="task-status"]').click(); await settle();
+  document.querySelector('.block-task-menu [data-action="task:doing"]').click();
   await until(() => releaseEdit); await settle();
-  assert(taskTrigger.querySelector('svg').dataset.status === 'none', 'task changed before acknowledgement');
+  assert(taskTrigger.querySelector('.action-dot'), 'task changed before acknowledgement');
   releaseEdit(); await settle();
   assert(taskTrigger.querySelector('svg').dataset.status === 'doing', 'acknowledged task not displayed');
   assert(document.activeElement === taskInput && taskInput.selectionStart === 0 && taskInput.selectionEnd === 1, 'task edit lost editor selection');
   document.querySelectorAll('#editor-toolbar > button')[0].click(); await settle();
-  assert(taskTrigger.querySelector('svg').dataset.status === 'none', 'task undo failed');
+  assert(taskTrigger.querySelector('.action-dot'), 'task undo failed');
   document.querySelectorAll('#editor-toolbar > button')[1].click(); await settle();
   assert(taskTrigger.querySelector('svg').dataset.status === 'doing', 'task redo failed');
   releaseEdit = null;
   taskTrigger.click(); await settle();
-  taskMenu().querySelectorAll('button')[3].click();
+  taskMenu().querySelector('[data-action="task-status"]').click(); await settle();
+  document.querySelector('.block-task-menu [data-action="task:done"]').click();
   await until(() => releaseEdit);
   rejectEdit(new Error('Fixture task save failure')); await settle();
   assert(taskTrigger.querySelector('svg').dataset.status === 'doing', 'failed task write displayed unacknowledged status');

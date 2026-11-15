@@ -4,16 +4,18 @@
   import { keyIntent } from './keyboard';
   import { needsReveal } from './scroll';
   import type { EditorController, Focus } from './controller';
-  import type { Page, TaskState } from './types';
+  import type { Page } from './types';
+  import { blockMenuShortcut } from './blockMenu';
   import { completion, suggestions, insertReference } from '../references';
   import { tr } from '../preferences';
   import { busyControl } from '../busyControl';
   import { textDirection } from '../textDirection';
   import TaskStatus from './TaskStatus.svelte';
-  let { row, editor, text, active, busy, composing, collapsed, focus, pages }: {
+  let { row, editor, text, active, busy, composing, collapsed, focus, pages, onActions, contextId, contextExpanded = false }: {
     row: Row; editor: EditorController; text: string; active: boolean;
     busy: boolean; composing: boolean; collapsed: boolean; focus: Focus | null;
     pages: Page[];
+    onActions?: (id: string, trigger: HTMLButtonElement, last?: boolean) => void; contextId?: string; contextExpanded?: boolean;
   } = $props();
   let input: HTMLTextAreaElement | undefined = $state();
   let appliedFocus = 0;
@@ -38,10 +40,13 @@
     if (input) editor.remember(row.block.id, { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection });
   }
   function report(error: unknown) { /* Controller errors remain visible with retained drafts. */ console.warn('Editor operation failed', error); }
-  async function setTask(status: TaskState | null) {
-    if (busy || editor.composing) return;
-    try { await editor.action({ kind: 'task', id: row.block.id, expected: row.block.task_status, status }, editor.selection(row.block.id)); }
-    catch (error) { report(error); }
+  let margin: HTMLDivElement;
+  function openActions(last = false) {
+    const trigger = margin.querySelector<HTMLButtonElement>('.block-actions');
+    if (trigger && !busy && !editor.composing) onActions?.(row.block.id, trigger, last);
+  }
+  function contextKey(event: KeyboardEvent) {
+    if (!editor.composing && blockMenuShortcut(event)) { event.preventDefault(); event.stopPropagation(); openActions(); }
   }
   function keydown(event: KeyboardEvent) {
     if (!input) return;
@@ -97,17 +102,17 @@
   });
 </script>
 
-<div class="block-row" class:editing={active} class:nested={row.depth > 1} style:--depth={Math.min(row.depth, 20)} data-block-id={row.block.id}>
+<div bind:this={margin} class="block-row" class:editing={active} class:nested={row.depth > 1} style:--depth={Math.min(row.depth, 20)} data-block-id={row.block.id}>
   {#if row.hasChildren}
     <button class="disclosure" aria-label={$tr(collapsed ? 'Expand children' : 'Collapse children')} aria-expanded={!collapsed}
-      use:busyControl={busy} onclick={() => { if (!busy) void editor.toggle(row.block.id).catch(report); }}>{collapsed ? '▸' : '▾'}</button>
-  {:else}<span class="bullet" aria-hidden="true">•</span>{/if}
-  <TaskStatus status={row.block.task_status} busy={busy || composing} compact onChange={setTask} />
+      use:busyControl={busy} onkeydown={contextKey} onclick={() => { if (!busy) void editor.toggle(row.block.id).catch(report); }}>{collapsed ? '▸' : '▾'}</button>
+  {:else}<span class="bullet" aria-hidden="true"></span>{/if}
+  <TaskStatus status={row.block.task_status} busy={busy || composing} compact onOpen={(_, last) => openActions(last)} {contextId} {contextExpanded} />
   {#if active}
     <textarea bind:this={input} value={localText} {...direction} aria-label={$tr('Block text')} readonly={busy} rows="1"
       oninput={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; remember(); resize(); } }}
-      onkeydown={keydown} onselect={remember} onclick={remember} onkeyup={remember}
-      onblur={() => { remember(); editor.leave(row.block.id); }}
+      onkeydown={event => { contextKey(event); if (!event.defaultPrevented) keydown(event); }} onselect={remember} onclick={remember} onkeyup={remember}
+      onblur={event => { remember(); if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.block-actions-menu'))) editor.leave(row.block.id); }}
       oncompositionstart={() => editor.composition(true)}
       oncompositionend={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; } editor.composition(false); }}
       onbeforeinput={(event) => {
@@ -120,6 +125,7 @@
       readable/focusable during IPC; aria-disabled plus the click guard blocks
       activation without applying native disabled styling to the whole outline. -->
     <button class="block-content" class:empty={!localText} {...direction} aria-disabled={busy}
+      onkeydown={contextKey}
       aria-label={localText ? undefined : $tr('Empty block — click to edit')}
       onclick={() => { if (!busy) editor.activate(row.block.id); }}>{localText}{#if !localText || localText.endsWith('\n')}{'\u200b'}{/if}</button>
   {/if}

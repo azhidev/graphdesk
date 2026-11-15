@@ -41,6 +41,11 @@ const rows=(session,pageId)=>stores.get(session).get(pageId);
 const revision=(session,id)=>revisions.get(`${session}:${id}`)??0;
 const outline=(session,pageId)=>({blocks:copy(rows(session,pageId)),can_undo:!!undo.get(key(session,pageId))?.length,can_redo:!!redo.get(key(session,pageId))?.length,revisions:Object.fromEntries(rows(session,pageId).map(b=>[b.id,revision(session,b.id)]))});
 function result(session,pageId,focus_id,removed=[]){return {...outline(session,pageId),changed:copy(rows(session,pageId)),removed,focus_id};}
+function subtree(blocks,id){
+  const ids=new Set([id]);let previous=0;
+  while(previous!==ids.size){previous=ids.size;for(const b of blocks)if(ids.has(b.parent_id))ids.add(b.id);}
+  return ids;
+}
 function apply(args){
   const {session,pageId,action,group}=args, k=key(session,pageId), blocks=rows(session,pageId), old=blocks.find(b=>b.id===action.id);
   const before=copy(blocks);
@@ -53,11 +58,20 @@ function apply(args){
     old.content=old.content.slice(0,action.start);blocks.push(child);
   } else if(action.kind==='indent')old.parent_id=blocks.filter(b=>b.parent_id===old.parent_id&&b.position<old.position).at(-1)?.id??null;
   else if(action.kind==='outdent')old.parent_id=blocks.find(b=>b.id===old.parent_id)?.parent_id??null;
+  else if(action.kind==='reorder'){
+    const siblings=blocks.filter(b=>b.parent_id===old.parent_id).sort((a,b)=>a.position-b.position),i=siblings.indexOf(old),neighbor=siblings[i+action.direction];
+    if(!neighbor)throw Error('fixture reorder boundary');
+    [old.position,neighbor.position]=[neighbor.position,old.position];
+  } else if(action.kind==='delete'){
+    if(action.token!==`delete:${session}:${pageId}:${action.id}`)throw Error('fixture deletion token mismatch');
+    const ids=subtree(blocks,action.id);stores.get(session).set(pageId,blocks.filter(b=>!ids.has(b.id)));
+  }
   else throw Error('Unexpected fixture edit '+action.kind);
   const stack=undo.get(k)??[];
   if(!group||stack.at(-1)?.group!==group)stack.push({blocks:before,group});
   undo.set(k,stack);redo.set(k,[]);
-  return result(session,pageId,action.kind==='split'?'split-block':old.id);
+  return result(session,pageId,action.kind==='split'?'split-block':action.kind==='delete'?rows(session,pageId)[0]?.id??null:old.id,
+    action.kind==='delete'?before.filter(b=>!rows(session,pageId).some(v=>v.id===b.id)).map(b=>b.id):[]);
 }
 mockWindows('main'); window.isTauri=true;
 mockIPC((cmd,args)=>{
@@ -76,6 +90,10 @@ mockIPC((cmd,args)=>{
     case 'editor_apply':if(fixture.fail)throw Error('WRITE-P1 synthetic save failure');
       if(fixture.hold)return new Promise((resolve,rejecter)=>{release=()=>resolve(apply(args));reject=rejecter;});
       return apply(args);
+    case 'editor_prepare_delete':{
+      const count=subtree(rows(args.session,args.pageId),args.id).size;
+      return {token:`delete:${args.session}:${args.pageId}:${args.id}`,count,requires_confirmation:count>1};
+    }
     case 'editor_history':{
       const k=key(args.session,args.pageId),from=(args.redo?redo:undo).get(k)??[],to=(args.redo?undo:redo).get(k)??[];
       const state=from.pop();if(!state)throw Error('fixture history exhausted');
