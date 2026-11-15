@@ -68,3 +68,27 @@ test('empty and final-newline resting text preserve a display line without chang
     }
   } finally { await vite.close(); }
 });
+
+test('collapse arrows never acquire native disabled styling; only deeper rows have guides', async () => {
+  const vite = await server();
+  try {
+    const { default: BlockRow } = await vite.ssrLoadModule('/src/lib/editor/BlockRow.svelte');
+    const { render } = await vite.ssrLoadModule('svelte/server');
+    const editor = new EditorController({});
+    const block = { id:'parent', page_id:'page', parent_id:null, position:0, content:'فارسی / English', task_status:null };
+    editor.blocks = [block];
+    for (const depth of [0, 1, 2, 3]) for (const busy of [false, true]) {
+      const { body } = render(BlockRow, { props: { row:{block,depth,hasChildren:true}, editor, text:block.content,
+        active:false,busy,composing:false,collapsed:false,focus:null,pages:[] } });
+      const classes = body.match(/class="([^"]*block-row[^"]*)"/)[1].split(/\s+/);
+      assert.equal(classes.includes('nested'), depth > 1);
+      const arrow = body.match(/<button\b([^>]*class="disclosure[^>]*)>/)[1];
+      assert.doesNotMatch(arrow, /(?:^|\s)disabled(?:\s|=|$)/);
+      assert.match(arrow, /aria-expanded="true"/);
+      assert.match(arrow, /aria-label="Collapse children"/);
+      assert.match(body, /dir="auto"/);
+    }
+    // The busyControl action's capture guard is exercised by busy.test.mjs and
+    // the browser correction probe; SSR cannot execute client actions.
+  } finally { await vite.close(); }
+});

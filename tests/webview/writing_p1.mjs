@@ -34,6 +34,7 @@ const stores=new Map(entries.map(({graph_id})=>[graph_id,new Map([
 const undo=new Map(),redo=new Map(),revisions=new Map();
 let graph='A', release=null, reject=null;
 const fixture=window.writeP1=window.polish={ready:false,error:null,calls:[],hold:false,fail:false,failRecovery:false,snapshots:[],release:()=>{const fn=release;release=null;fn?.();},reject:()=>{const fn=reject;reject=null;fn?.(Error('WRITE-P1 synthetic save failure'));}};
+Object.defineProperty(fixture,'pending',{get:()=>release!==null});
 const copy=value=>structuredClone(value);
 const key=(session,pageId)=>`${session}:${pageId}`;
 const rows=(session,pageId)=>stores.get(session).get(pageId);

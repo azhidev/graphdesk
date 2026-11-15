@@ -12,7 +12,8 @@ WRITE-P2/P3 are not authorized by this work.
   scoped to `.page-document`; Tasks, Habits, Settings, sidebar and header retain
   their layouts, themes and preference ownership.
 - Outline text is 16px with **26px** line height (28px narrow), 3px row spacing,
-  24px indentation (18px narrow) and quiet nested guides. Deep indentation is
+  24px indentation (18px narrow) and quiet guides below the first nesting level.
+  Deep indentation is
   bounded by available width to retain a usable text area rather than overflow.
 - Existing collapse buttons/bullets and task status icons occupy constant
   24px/28px columns. The existing task picker is always reachable, including
@@ -29,7 +30,8 @@ WRITE-P2/P3 are not authorized by this work.
   frame for remeasurement. This corrects stale height after resizing the viewport
   or sidebar. No observer per resting row, duplicate editor state or fixed timer.
 - UI direction controls outline structure; both text representations use native
-  `dir=auto`, start alignment and plaintext bidi. English remains LTR under a
+  `dir=auto` and plaintext bidi, with physical alignment owned by the outline
+  (left in LTR, right in RTL). English remains LTR under a
   Persian UI. No bidi characters are inserted into content, no stored text is
   rewritten, and calendar/language preferences remain independent.
 - Pending toolbar feedback stays on one line so it cannot displace writing on
@@ -51,7 +53,10 @@ status remains the existing status icon, not a replacement checkbox. Real recove
 is not a simulation. The slight 26px versus prototype 26.4px line-height difference
 is deliberate for exact native box geometry. Existing theme colors are retained.
 
-## Focused checks and actual evidence
+## Original integration checks and actual evidence
+
+The evidence in this section predates the native corrections below; it does not
+validate those corrections. The original integration is commit `6569fe4`.
 
 Final frontend check, **2026-11-14**: `npm run check` — **0 errors, 0 warnings**.
 `node --check tests/webview/writing_p1.mjs` passed. No release/native/Rust build.
@@ -126,6 +131,98 @@ in `configResolved`, as the browser harness already does. No OS limits changed.
 WebKit DRI/device permission and unavailable accessibility-bus warnings remain
 environment limitations, not diagnoses or acceptance.
 
+## Native regression corrections — 2026-11-14
+
+Owner reported Fedora arrow instability, opposite-edge Persian alignment and
+excess first-level guides. Exact tested binary/hash, execution date, display
+backend and per-ID acceptance results were not supplied; no broader native pass
+is inferred. Corrections are uncommitted on `6569fe4`; prototype changes retained.
+
+### Causes and correction
+
+- Before editing, the real-App synthetic-IPC probe reproduced **opacity**, not a
+  remount/position defect: idle/saving/locked arrow was the same node and box
+  `[419,309,24,28]`, but a flush lock set native `disabled`, triggering the global
+  `.55` opacity rule. Evidence:
+  `test-artifacts/writing-p1-corrections-20261114-105149-4a1e15/diagnosis.json`.
+  BlockRow now uses the existing capture-phase `busyControl` and handler guard.
+  It retains focusability, `aria-disabled`, label, expansion state, fixed 24×28
+  geometry and normal native Enter/Space behavior; no timer/animation or global
+  disabled-style change. This addresses the reproduced cause, not proof of every
+  possible compositor-specific Fedora flicker.
+- WRITE-P1's `text-align: start` followed each text element's `dir=auto`, undoing
+  the shared structural-edge policy. PageEditor now owns `--editor-text-align`
+  (`left`, or `right` under `.outline:dir(rtl)`); resting text and textarea consume
+  the same value. Natural direction/plaintext paragraph ordering remain native.
+- `.nested` previously included every `depth > 0` row. It now marks `depth > 1`
+  only. The 1px guide color, grid columns, indentation, font, line metrics and
+  spacing are unchanged; no new hover control or editor-state mechanism.
+
+### Reusable direction policy
+
+`src/lib/textDirection.ts`, no framework/browser-global import or dependencies:
+
+```ts
+type TextDirection = 'ltr' | 'rtl';
+type TextDirectionPolicy = 'auto' | TextDirection;
+textDirection(policy: TextDirectionPolicy = 'auto'); // { dir: policy }
+resolvedTextDirection(element: HTMLElement); // 'ltr' | 'rtl'
+```
+
+Spread the attributes onto displayed text or native input/textarea. Auto uses
+the browser's Unicode first-strong resolution; punctuation, numbers and emoji
+before a strong character do not select a language. English-leading identifiers
+resolve LTR, Persian/Arabic-leading content RTL. Empty/neutral-only Auto content
+uses native **LTR fallback**, including inside RTL parents; an explicit policy
+can override that. Browser tests cover these cases, both overrides and dynamic
+input updates. The reader requires a connected browser element, uses its own
+document's computed style, and throws outside that context; it reports base
+direction, not the full visual order of mixed/multiline text.
+
+The module never aligns, indents, transforms text, inserts controls or reads UI
+preferences. Native bidi and selection remain browser-owned. Editor row text and
+conflict inputs reuse it; unrelated Tasks/Search/titles were not refactored.
+
+### Correction verification
+
+2026-11-14, Ubuntu WebKitGTK/Xvfb, real compiled App/controller, ephemeral context,
+synthetic in-memory IPC (not Rust/SQLite or Fedora acceptance):
+
+```sh
+node --test tests/editor/text-direction.test.mjs tests/editor/editor-render.test.mjs tests/editor/editor.test.mjs tests/editor/busy.test.mjs
+xvfb-run -a -s '-screen 0 1500x1100x24 -nolisten tcp' /usr/bin/python3 -B tests/webview/writing_p1_corrections.py
+xvfb-run -a -s '-screen 0 1500x1100x24 -nolisten tcp' /usr/bin/python3 -B tests/webview/writing_p1.py
+```
+
+- `npm run check`: **0 errors/warnings**. Focused Node run: **48 PASS**, including
+  three policy cases and three SSR cases (5,000 rows, unchanged content, arrows
+  and deeper-only guides). Existing busy tests emitted ENOSPC watcher warnings;
+  all cases completed. No OS limits or unrelated harness code changed.
+- Correction probe: **107 PASS**, including 79 native direction cases (also
+  checking explicit overrides), frame-by-frame arrow identity/box/opacity/paint,
+  held-save/flush guards, acknowledgement, native activation, Tab/Shift+Tab,
+  mixed-script caret/selection without rewriting, both outline edges, exact
+  rest/edit boxes and narrow overflow. Manifest with frame metrics/source hashes:
+  `test-artifacts/writing-p1-corrections-20261114-105855-384c8c/manifest.json`.
+- Existing WRITE-P1 production suite: **102 PASS**, including native typing,
+  Enter, undo/redo, task mutation/selection, composition fixture, page/graph draft
+  retention and recovery comparison/error/retry. Its expected alignment and guide
+  assertions now reflect the intentional corrections; geometry checks retained.
+  Evidence: `test-artifacts/writing-p1-20261114-105747-036150/manifest.json`.
+- Inspected all three correction images: `en-1300-mixed-outline-editing.png`,
+  `fa-1300-mixed-outline-editing.png`, `fa-420-mixed-outline-editing.png` in the
+  correction directory above; also inspected production-suite
+  `04-dense-page-fa-dark-narrow.png` and `05-save-and-recovery-error.png` in its
+  directory above. No clipping seen in representative mixed-script captures.
+
+Initial browser unit run incorrectly expected inherited RTL for neutral Auto
+text; empirical native LTR fallback corrected that expectation and API comments.
+An initial pending-activation assertion counted unrelated private-recovery IPC;
+it now counts mutation/history calls and separately verifies unchanged expansion,
+cancelled clicks and focus. No product guard or geometry check was weakened.
+Expected DRI/device-permission and missing accessibility-bus warnings remain.
+No native build, real IME, assistive technology or performance acceptance claimed.
+
 ## Native Fedora follow-up (recommended, not yet requested/executed)
 
 Canonical statuses: [manual acceptance registry](manual-acceptance.md#write-p1--production-slice-native-follow-up).
@@ -141,7 +238,11 @@ kill a process, induce uncertain writes or alter security settings to finish.
    newline. Compare rest/edit at the same width; resize and collapse/reopen the
    existing sidebar. In light/dark and English/Persian, expect the same wrapping,
    font, indentation and neighbor positions except intentional structural edits
-   or existing focus-reveal scrolling; no horizontal clipping. Select language
+   or existing focus-reveal scrolling; no horizontal clipping. Both languages must
+   share the left edge per level in LTR and right edge in RTL, while Persian reads
+   RTL and English reads LTR. Only deeper levels retain guides. Arrows must not
+   dim/move during typing, ordinary saves or acknowledgements; a temporarily busy
+   arrow stays focusable but must not activate. Select language
    and calendar independently. Check actual font/scale behavior, not just these
    automated metrics.
 2. **WP1-002 — native input and structure:** type exact Persian/English text using

@@ -7,6 +7,8 @@
   import type { Page, TaskState } from './types';
   import { completion, suggestions, insertReference } from '../references';
   import { tr } from '../preferences';
+  import { busyControl } from '../busyControl';
+  import { textDirection } from '../textDirection';
   import TaskStatus from './TaskStatus.svelte';
   let { row, editor, text, active, busy, composing, collapsed, focus, pages }: {
     row: Row; editor: EditorController; text: string; active: boolean;
@@ -15,6 +17,7 @@
   } = $props();
   let input: HTMLTextAreaElement | undefined = $state();
   let appliedFocus = 0;
+  const direction = textDirection();
   let caret = $state(0);
   let localText = $state(untrack(() => text));
   // A draft is local to its native input; acknowledged changes and activation
@@ -94,14 +97,14 @@
   });
 </script>
 
-<div class="block-row" class:editing={active} class:nested={row.depth > 0} style:--depth={Math.min(row.depth, 20)} data-block-id={row.block.id}>
+<div class="block-row" class:editing={active} class:nested={row.depth > 1} style:--depth={Math.min(row.depth, 20)} data-block-id={row.block.id}>
   {#if row.hasChildren}
     <button class="disclosure" aria-label={$tr(collapsed ? 'Expand children' : 'Collapse children')} aria-expanded={!collapsed}
-      disabled={busy} onclick={() => void editor.toggle(row.block.id).catch(report)}>{collapsed ? '▸' : '▾'}</button>
+      use:busyControl={busy} onclick={() => { if (!busy) void editor.toggle(row.block.id).catch(report); }}>{collapsed ? '▸' : '▾'}</button>
   {:else}<span class="bullet" aria-hidden="true">•</span>{/if}
   <TaskStatus status={row.block.task_status} busy={busy || composing} compact onChange={setTask} />
   {#if active}
-    <textarea bind:this={input} value={localText} dir="auto" aria-label={$tr('Block text')} readonly={busy} rows="1"
+    <textarea bind:this={input} value={localText} {...direction} aria-label={$tr('Block text')} readonly={busy} rows="1"
       oninput={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; remember(); resize(); } }}
       onkeydown={keydown} onselect={remember} onclick={remember} onkeyup={remember}
       onblur={() => { remember(); editor.leave(row.block.id); }}
@@ -116,7 +119,7 @@
     <!-- This button presents document text, not an unavailable mutation. Keep it
       readable/focusable during IPC; aria-disabled plus the click guard blocks
       activation without applying native disabled styling to the whole outline. -->
-    <button class="block-content" class:empty={!localText} dir="auto" aria-disabled={busy}
+    <button class="block-content" class:empty={!localText} {...direction} aria-disabled={busy}
       aria-label={localText ? undefined : $tr('Empty block — click to edit')}
       onclick={() => { if (!busy) editor.activate(row.block.id); }}>{localText}{#if !localText || localText.endsWith('\n')}{'\u200b'}{/if}</button>
   {/if}
@@ -140,7 +143,7 @@
   /* Identical boxes on either side of the existing rest/input exchange. Integer
      line metrics match textarea scrollHeight without per-row rest measurements. */
   textarea, .block-content { display: block; width: 100%; min-width: 0; font: inherit; line-height: inherit; padding: 2px; margin: 0; border: 0; border-radius: 0;
-    white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; unicode-bidi: plaintext; background: transparent; color: var(--ink); }
+    white-space: pre-wrap; overflow-wrap: anywhere; text-align: var(--editor-text-align, left); unicode-bidi: plaintext; background: transparent; color: var(--ink); }
   textarea { resize: none; overflow: hidden; border: 0; outline: 0; background: transparent; color: var(--ink); }
   textarea:focus-visible { outline: none; }
   .block-content { position: relative; cursor: text; }

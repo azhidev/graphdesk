@@ -8,6 +8,7 @@
   import { statusText } from '../i18n';
   import ErrorNotice from '../ErrorNotice.svelte';
   import { busyControl } from '../busyControl';
+  import { textDirection } from '../textDirection';
   let { editor, revision, rowsRevision, disabled = false, pages, references, referencesBusy = false, onReference }: {
     editor: EditorController; revision: number; rowsRevision: number; disabled?: boolean; pages: Page[];
     references: InlineReference[]; referencesBusy?: boolean; onReference: (reference: InlineReference) => void;
@@ -80,8 +81,8 @@
 {#each view.conflicts as conflict (conflict.block.id)}
   <section aria-label={$tr('Text save conflict')}>
     <p>{$tr('Persisted text changed. Replacing it requires your explicit choice.')}</p>
-    <label>{$tr('Persisted version')}<textarea readonly value={conflict.block.content} dir="auto"></textarea></label>
-    <label>{$tr('Your unsaved version')}<textarea readonly value={editor.text(conflict.block.id)} dir="auto"></textarea></label>
+    <label>{$tr('Persisted version')}<textarea readonly value={conflict.block.content} {...textDirection()}></textarea></label>
+    <label>{$tr('Your unsaved version')}<textarea readonly value={editor.text(conflict.block.id)} {...textDirection()}></textarea></label>
     <button disabled={view.busy} onclick={() => run(editor.resolveConflict(conflict.block.id))}>{$tr('Replace compared persisted text with my draft')}</button>
   </section>
 {/each}
@@ -134,7 +135,8 @@
   .editing-help { border-block-start: 1px solid var(--line); margin-block-start: 3px; padding-block-start: 3px; }
   .editing-help summary { cursor: pointer; padding: 5px 8px; }
   .editing-help p { max-width: 240px; margin: 0; padding: 5px 8px; line-height: 1.5; }
-  .outline { --editor-indent: 24px; --editor-line-height: 26px; font-size: 16px; line-height: var(--editor-line-height); }
+  .outline { --editor-text-align: left; --editor-indent: 24px; --editor-line-height: 26px; font-size: 16px; line-height: var(--editor-line-height); }
+  .outline:dir(rtl) { --editor-text-align: right; }
   .block-references { margin-inline-start: calc(min(calc(var(--depth) * var(--editor-indent)), max(0px, calc(100% - 180px))) + 60px); min-width: 0; }
   .block-references button { max-width: 100%; overflow-wrap: anywhere; text-align: start; padding: 2px; border: 0; background: transparent; color: var(--accent-ink); font-size: 12px; }
   @media (max-width: 760px) { .outline { --editor-indent: 18px; --editor-line-height: 28px; } }

@@ -229,18 +229,19 @@ All historical evidence above and Habits/R1 results/statuses remain unchanged.
 
 Implementation and reproducible native steps:
 [WRITE-P1 record](writing-p1.md#native-fedora-follow-up-recommended-not-yet-requestedexecuted).
-Validated source: production changes based on `423df29`, precise
+Historical integration-stage source record: production changes based on `423df29`, precise
 runtime hashes in
 `test-artifacts/writing-p1-20261114-073603-679ada/manifest.json`. No native build
-or tested native revision exists for this slice; owner execution date, environment,
-result/evidence are **none** for the scenarios below. Intended environment:
+or tested native revision had been identified at that recording; owner execution
+date, environment and per-ID results were **none** then. Subsequent findings and
+the current correction source are recorded below. Intended environment:
 identified rebuilt Fedora/WebKitGTK application, disposable graphs/isolated
 profile, actual display backend/scale/input facilities recorded. These are
 **recommended outstanding checks, not an actual owner test request**.
 
 | ID / area | Purpose / reproducible steps | Mode | Priority / reason | Status | Failure/blocker/retest details |
 | --- | --- | --- | --- | --- | --- |
-| WP1-001 / production writing geometry | [Step 1](writing-p1.md#native-fedora-follow-up-recommended-not-yet-requestedexecuted): compare Journal/dense Page rest/edit, resizing, indentation, wrapping, themes and independent language/calendar. | Human | P2: affected core visual/geometry workflow | Not run | New native scope: width, line metrics, task gutter and bidi alignment changed. Prototype approval and browser metrics are not native acceptance. |
+| WP1-001 / production writing geometry | [Step 1](writing-p1.md#native-fedora-follow-up-recommended-not-yet-requestedexecuted): compare Journal/dense Page rest/edit, resizing, indentation, wrapping, themes and independent language/calendar. | Human | P2: affected core visual/geometry workflow | Retest required | Initially Not run at integration recording. Owner subsequently reported Fedora arrow instability, Persian alignment regression and guide clutter; native tested hash/date/backend not supplied. Correction changes arrow availability, physical alignment and guide threshold; verify on identified rebuilt source. Browser success is not native acceptance. |
 | WP1-002 / production native input | [Step 2](writing-p1.md#native-fedora-follow-up-recommended-not-yet-requestedexecuted): real Persian IME, structural keys, task picker, links, collapse, undo/redo and selection. | Human | P1: native input loss/IME regressions would block use | Not run | Existing deterministic controller/composition checks remain automated; a real candidate cycle and native caret/layout need owner evidence. No new native blocker diagnosed. |
 | WP1-003 / production draft and safety visibility | [Step 3](writing-p1.md#native-fedora-follow-up-recommended-not-yet-requestedexecuted): exact text through page/graph departure, normal restart, narrow pending/error/recovery visibility with safely available disposable evidence. | Human | P1: protect acknowledged text and actionable failures | Not run | Real save/recovery mechanisms unchanged; writing/control layout changed. No failure injection or host setup authorized here; missing safe samples remain a verification gap. |
 
@@ -259,3 +260,28 @@ Prior EDIT-001/INPUT-001/A11Y-001 gaps remain open as recorded, not newly failed
 or passed. Do not invalidate unrelated historical passes because of this slice.
 No additional manual batch requested; consult this registry before choosing one
 on an identified future native build. Stop for WRITE-P1 review.
+
+### WRITE-P1 correction evidence and owner findings — recorded 2026-11-14
+
+Owner reported the three Fedora findings above and authorized a focused
+correction plus direction-policy foundation. This is not per-ID acceptance of
+WP1-002/003, an IME/safety result, or a native pass for the correction. Exact
+owner execution date, source/binary hash, environment and evidence files remain
+unspecified. Prior integration browser results and original outstanding statuses
+are preserved above; unrelated Habits/R1 and prototype R2 results are unchanged.
+
+Current correction source: uncommitted on `6569fe4`, exact source hashes and arrow
+frame metrics in
+`test-artifacts/writing-p1-corrections-20261114-105855-384c8c/manifest.json`.
+Agent checks: **107 correction/browser direction checks PASS**, **102 existing
+WRITE-P1 browser checks PASS**, **48 focused Node cases PASS**; frontend check
+zero errors/warnings. Three correction captures plus production narrow-dense and
+save-error captures inspected. Ubuntu WebKitGTK/Xvfb with synthetic IPC, not native
+Fedora/Rust/SQLite/IME/accessibility acceptance. Causes, commands, retained initial
+fixture failures and image paths: [correction record](writing-p1.md#native-regression-corrections--2026-11-14).
+
+WP1-001 is **Retest required** for these reported/changed visual behaviors only;
+no earlier passed check is invalidated. WP1-002/003 remain outstanding as recorded.
+No new manual batch has been requested, and no IDs are newly Awaiting feedback.
+Use the existing disposable-data steps on an identified rebuilt Fedora binary
+when selecting a future batch. No WRITE-P2/P3 work is authorized by this correction.

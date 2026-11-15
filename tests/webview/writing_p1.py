@@ -122,13 +122,13 @@ with tempfile.TemporaryFile(mode='w+') as log:
         page('Dense writing notes');geometry('Dense Page')
         activate('d0');js("document.querySelector('.content').scrollTop=0;return true;")
         shot('03-dense-page-en-light')
-        check('Dense hierarchy has three levels and no overflow',"return document.querySelectorAll('.nested').length>10&&document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.block-content, .block-row textarea')].every(el=>el.scrollWidth<=el.clientWidth+1);")
+        check('Dense hierarchy has three levels, deeper-only guides and no overflow',"return document.querySelectorAll('.nested').length===15&&document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.block-content, .block-row textarea')].every(el=>el.scrollWidth<=el.clientWidth+1);")
         for language,theme in [('en','dark'),('fa','light'),('fa','dark')]:
             appearance(language,theme)
             # A representative root/child/grandchild and task, not all 30 repeats.
             for ident in ['d0','d1','d3','d4']:
                 activate(ident)
-                check(f'{language}/{theme}: native auto direction and visible text {ident}',"const el=document.activeElement;return el.dir==='auto'&&getComputedStyle(el).opacity==='1'&&getComputedStyle(el).textAlign==='start';")
+                check(f'{language}/{theme}: native auto direction and visible text {ident}',f"const el=document.activeElement;return el.dir==='auto'&&getComputedStyle(el).opacity==='1'&&getComputedStyle(el).textAlign==='{'right' if language=='fa' else 'left'}';")
         appearance('fa','dark','gregorian')
         window.resize(420,1000);pump(.3)
         geometry('Narrow Persian/dark Dense Page')
@@ -178,7 +178,7 @@ with tempfile.TemporaryFile(mode='w+') as log:
         ready('writeP1.stored("A","target")[0].content.endsWith(" failure draft")&&!document.querySelector(".header-status.problem")')
         check('Explicit retry acknowledges retained text through the existing controller',"return document.querySelector('[data-block-id=t0] textarea')===errorInput;")
         check('No fixture runtime errors',"return writeP1.error===null?true:writeP1.error;")
-        files=['src/App.svelte','src/lib/editor/BlockRow.svelte','src/lib/editor/PageEditor.svelte','src/lib/editor/TaskStatus.svelte','tests/webview/writing_p1.mjs']
+        files=['src/App.svelte','src/lib/textDirection.ts','src/lib/editor/BlockRow.svelte','src/lib/editor/PageEditor.svelte','src/lib/editor/TaskStatus.svelte','tests/webview/writing_p1.mjs','tests/webview/writing_p1.py']
         (OUT/'manifest.json').write_text(json.dumps({'evidence':'Production Svelte + synthetic IPC, not native Fedora acceptance','checks':checks,'captures':captures,'source_sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in files}},ensure_ascii=False,indent=2)+'\n')
         print(f'{len(checks)} focused production-frontend checks PASS. Evidence: {OUT}')
     finally:
