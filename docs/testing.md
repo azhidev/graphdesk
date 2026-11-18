@@ -6,6 +6,19 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### WRITE-P3 — quiet header and save/recovery presentation
+
+[Implementation and exact evidence](writing-p3.md#final-owner-polish--2026-11-16):
+2026-11-16 Ubuntu frontend check zero errors/warnings, production build PASS,
+**65 focused Node cases PASS**, plus **one failing TODO** recording the existing
+empty-capture/cleanup-warning lifecycle limitation (not fixed by this UI pass).
+**73 P3 / 70 P2 / 107 P1-correction / 102 P1 browser checks PASS** and the existing
+three-row structural/control probe PASS. Fourteen final P3 captures inspected,
+including narrow Journal sheet, mixed titles and recovery comparison/failure. WebKitGTK/Xvfb
+uses synthetic IPC, not native Fedora/Wayland or Rust/SQLite acceptance. Watcher
+limit and expected DRI/accessibility warnings are recorded in the linked evidence.
+Native scenarios remain in the canonical registry; no manual test was run/requested.
+
 ### Developer-only real Habits acceptance fixture
 
 See [generation, read-only verification and isolated desktop steps](habits-acceptance.md).

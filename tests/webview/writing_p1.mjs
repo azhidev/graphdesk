@@ -4,6 +4,7 @@ import { mount, tick } from 'svelte';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import App from '../../src/App.svelte';
 import { preferences } from '../../src/lib/preferences';
+import { calendarFields } from '../../src/lib/dates';
 import '../../src/foundation.css';
 
 const journal = { id:'journal', title:'2026-11-13', journal_date:'2026-11-13' };
@@ -84,8 +85,9 @@ mockIPC((cmd,args)=>{
     case 'graph_activate':graph=args.ticket;return {...entries.find(e=>e.graph_id===graph),token:graph,pages:[journal,dense,target]};
     case 'graph_registry_record':return registry;
     case 'extension_state':return {graph_id:graph,extensions:[]};
-    case 'editor_journal':case 'editor_find_journal':return journal;
-    case 'editor_page':return outline(args.session,args.pageId);
+    case 'editor_journal':case 'editor_find_journal':return !fixture.realDates||args.date===journal.journal_date?journal:null;
+    case 'editor_rename_page':{const page=[journal,dense,target].find(p=>p.id===args.pageId);page.title=args.title;return copy(page);}
+    case 'editor_page':if(fixture.failRead)throw Error('Fixture read unavailable');return outline(args.session,args.pageId);
     case 'editor_links':return {references:rows(args.session,args.pageId).filter(b=>b.content.includes('[[Small observations]]')).map(b=>({source_block_id:b.id,title_key:'small observations',label:'Small observations',target_page_id:target.id,target_title:target.title})),backlinks:[]};
     case 'editor_apply':if(fixture.fail)throw Error('WRITE-P1 synthetic save failure');
       if(fixture.hold)return new Promise((resolve,rejecter)=>{release=()=>resolve(apply(args));reject=rejecter;});
@@ -105,12 +107,19 @@ mockIPC((cmd,args)=>{
     case 'recovery_list':return copy(fixture.snapshots.filter(d=>d.graph_id===args.session));
     case 'recovery_notes':case 'editor_tasks':case 'editor_search':return [];
     case 'recovery_put':if(fixture.failRecovery)throw Error('fixture recovery unavailable');return {id:'captured',graph_id:args.session,page_id:args.pageId,block_id:args.blockId,base:args.base,content:args.content,revision:args.revision,updated_at:1};
-    case 'recovery_clear':return null;
+    case 'recovery_clear':fixture.snapshots=fixture.snapshots.filter(d=>!(d.graph_id===args.session&&d.block_id===args.blockId&&d.content===args.content));return null;
+    case 'recovery_remove':{
+      const draft=fixture.snapshots.find(d=>d.id===args.id&&d.graph_id===args.session);
+      if(!draft||draft.content!==args.content||draft.updated_at!==args.updatedAt)throw Error('Fixture snapshot version changed');
+      fixture.snapshots=fixture.snapshots.filter(d=>d!==draft);return null;
+    }
     default:if(cmd.startsWith('plugin:'))return null;throw Error('Unexpected fixture IPC '+cmd);
   }
 },{shouldMockEvents:true});
 fixture.appearance=(language,theme,calendar='gregorian')=>preferences.update(p=>({...p,language,theme,calendar}));
 fixture.stored=(session='A',pageId='journal')=>copy(rows(session,pageId));
+fixture.fields=calendarFields;
+fixture.externalEdit=(id,content)=>{const block=rows('A','target').find(b=>b.id===id);block.content=content;revisions.set(`A:${id}`,revision('A',id)+1);};
 fixture.seedRecovery=()=>fixture.snapshots.push({id:'older-copy',graph_id:'A',page_id:'journal',block_id:'j0',base:'Older base',revision:0,content:'Older retained recovery text · نسخهٔ قبلی',updated_at:Math.floor(Date.now()/1000)});
 window.addEventListener('error',event=>fixture.error=event.message);
 window.addEventListener('unhandledrejection',event=>fixture.error=String(event.reason));

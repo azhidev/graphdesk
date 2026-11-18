@@ -1,19 +1,21 @@
 <script lang="ts">
   import BlockRow from './BlockRow.svelte';
   import BlockActions from './BlockActions.svelte';
+  import PageHeader from './PageHeader.svelte';
   import type { BlockMenuItem } from './blockMenu';
   import type { EditorController } from './controller';
   import type { Page, DeletePreview, TaskState } from './types';
   import { tick } from 'svelte';
   import type { InlineReference } from '../references';
-  import { preferences, tr } from '../preferences';
-  import { statusText } from '../i18n';
+  import { tr } from '../preferences';
   import ErrorNotice from '../ErrorNotice.svelte';
   import { busyControl } from '../busyControl';
   import { textDirection } from '../textDirection';
-  let { editor, revision, rowsRevision, disabled = false, pages, references, referencesBusy = false, onReference }: {
+  let { editor, revision, rowsRevision, disabled = false, pages, references, referencesBusy = false, onReference,
+    title = 'Page', journalDay = null, onJournal, onRename, recoveryCount = 0, onRecovery }: {
     editor: EditorController; revision: number; rowsRevision: number; disabled?: boolean; pages: Page[];
     references: InlineReference[]; referencesBusy?: boolean; onReference: (reference: InlineReference) => void;
+    title?: string; journalDay?: string | null; onJournal?: (day: string) => void; onRename?: () => void; recoveryCount?: number; onRecovery?: () => void;
   } = $props();
   const view = $derived.by(() => { revision; return {
     busy: editor.working || disabled, status: editor.status, error: editor.error,
@@ -27,7 +29,6 @@
     rows: editor.rows(), active: editor.activeId, focus: editor.focus,
     busy: editor.working || disabled,
   }; });
-  const feedback = $derived(`${view.error ? $tr('Error — save failed') : statusText($preferences.language, view.status)}${view.dirty && !view.composing ? ` · ${$tr(view.protectionError ? 'Recovery failed' : view.protection.includes('stored locally') ? 'Recovery stored' : 'Recovery pending')}` : ''}`);
   let previousActive: string | null = null;
   $effect(() => {
     if (view.busy) return;
@@ -37,7 +38,8 @@
   function run(operation: Promise<void>) { void operation.catch(() => {}); }
   let confirmation: { count: number; resolve: (accepted: boolean) => void } | null = $state(null);
   let dialog: HTMLDialogElement;
-  let actionsOpen = $state(false);
+  let shortcuts: HTMLDialogElement;
+  let discardDrafts: HTMLDialogElement;
   function confirmDeletion(preview: DeletePreview): Promise<boolean> {
     return new Promise((resolve, reject) => {
       confirmation = { count: preview.count, resolve };
@@ -53,9 +55,23 @@
     await editor.deleteSubtree(id, confirmDeletion);
     if (!editor.activeId) document.getElementById('editor-toolbar')?.focus();
   }
-  function operate(kind: 'indent' | 'outdent' | 'reorder', direction = 0) {
-    actionsOpen = false;
-    if (rowsView.active) run(editor.action(kind === 'reorder' ? { kind, id: rowsView.active, direction } : { kind, id: rowsView.active }, editor.selection(rowsView.active)));
+  const pageItems = $derived.by((): BlockMenuItem[] => {
+    const items: BlockMenuItem[] = [
+      {key:'rename',label:$tr('Rename page'),disabled:!onRename},
+      {key:'undo',label:`${$tr('Undo')} · Ctrl/Cmd Z`,disabled:!view.canUndo},
+      {key:'redo',label:`${$tr('Redo')} · Ctrl/Cmd Shift Z`,disabled:!view.canRedo},
+    ];
+    if (recoveryCount) items.push({key:'recovery',label:`${$tr('Review recovery drafts')} (${recoveryCount})`});
+    items.push({key:'shortcuts',label:$tr('Keyboard shortcuts'),separated:true});
+    return items;
+  });
+  function pageAction(key: string) {
+    const item = pageItems.find(item=>item.key===key);
+    if (!item || item.disabled || disabled || editor.working || editor.composing) return;
+    if (key==='undo'||key==='redo') run(editor.action({kind:key}));
+    else if(key==='rename') onRename?.();
+    else if(key==='recovery') onRecovery?.();
+    else if(key==='shortcuts') shortcuts.showModal();
   }
   const contextId = $props.id();
   let blockMenu: BlockActions;
@@ -117,29 +133,22 @@
   });
 </script>
 
-<div id="editor-toolbar" tabindex="-1" role="group" aria-label={$tr('Block editor actions')}>
-  <button disabled={!view.canUndo} use:busyControl={view.busy || view.composing} onclick={() => run(editor.action({ kind: 'undo' }))}>{$tr('Undo')}</button>
-  <button disabled={!view.canRedo} use:busyControl={view.busy || view.composing} onclick={() => run(editor.action({ kind: 'redo' }))}>{$tr('Redo')}</button>
-  <details class="more-actions" bind:open={actionsOpen}>
-    <summary aria-label={$tr('More block actions')} title={$tr('More block actions')}>{$tr('More')} ···</summary>
-    <div class="more-list">
-      <button disabled={view.busy || !rowsView.active} onclick={() => operate('indent')}>{$tr('Indent')}</button>
-      <button disabled={view.busy || !rowsView.active} onclick={() => operate('outdent')}>{$tr('Outdent')}</button>
-      <button disabled={view.busy || !rowsView.active} onclick={() => operate('reorder', -1)}>{$tr('Move up')}</button>
-      <button disabled={view.busy || !rowsView.active} onclick={() => operate('reorder', 1)}>{$tr('Move down')}</button>
-      <button aria-label={$tr('Delete block and descendants')} disabled={view.busy || !rowsView.active} onclick={() => { actionsOpen = false; run(remove()); }}>{$tr('Delete…')}</button>
-      <details class="editing-help"><summary>{$tr('Keyboard shortcuts')}</summary><p>{$tr('Enter: split · Shift+Enter: newline · Tab / Shift+Tab: nest · Alt+Shift+↑/↓: reorder · Escape: leave text editor. Changes autosave.')}</p></details>
-    </div>
-  </details>
-  {#if view.dirty || view.error}<span role="status" class:problem={view.error} title={feedback}>{feedback}</span>{/if}
-</div>
+<PageHeader {title} day={journalDay} context={`${view.session}:${view.pageId}`} busy={view.busy || view.composing} items={pageItems} onAction={pageAction} {onJournal} />
+<dialog bind:this={shortcuts} aria-label={$tr('Keyboard shortcuts')}><h3>{$tr('Keyboard shortcuts')}</h3><p>{$tr('Enter: split · Shift+Enter: newline · Tab / Shift+Tab: nest · Alt+Shift+↑/↓: reorder · Escape: leave text editor. Changes autosave.')}</p><button onclick={()=>shortcuts.close()}>{$tr('Done')}</button></dialog>
 <BlockActions bind:this={blockMenu} id={contextId} items={menuItems} busy={view.busy || view.composing}
   onChoose={chooseAction} onClose={() => menuTarget = null} />
-{#if view.protectionError}
-  <div role="alert"><ErrorNotice message={view.protectionError} />
-    <button disabled={view.busy} onclick={() => run(editor.capture())}>{$tr('Retry recovery snapshot')}</button>
-  </div>
-{/if}
+{#if view.error || view.protectionError || view.conflicts.length}
+<section class="editor-problems" aria-label={$tr('Writing needs attention')}>
+  <h3>{$tr('Writing needs attention')}</h3>
+  {#if view.error}<section class="save-problem" aria-label={$tr('Current save')}>
+    <ErrorNotice message={view.error} />
+    <button class="safe-action" use:busyControl={view.busy || view.composing} onclick={() => run(editor.retry())}>{$tr('Retry saves / clear error')}</button>
+    <details><summary>{$tr('Destructive actions')}</summary><button class="danger" use:busyControl={view.busy || view.composing} onclick={() => discardDrafts.showModal()}>{$tr('Discard unsaved drafts and reload')}</button></details>
+  </section>{/if}
+  {#if view.protectionError}<section aria-label={$tr('Recovery failed')}>
+    <ErrorNotice message={view.protectionError} />
+    <button class="safe-action" use:busyControl={view.busy || view.composing} onclick={() => run(editor.capture())}>{$tr('Retry recovery snapshot')}</button>
+  </section>{/if}
 {#each view.conflicts as conflict (conflict.block.id)}
   <section aria-label={$tr('Text save conflict')}>
     <p>{$tr('Persisted text changed. Replacing it requires your explicit choice.')}</p>
@@ -148,19 +157,19 @@
     <button disabled={view.busy} onclick={() => run(editor.resolveConflict(conflict.block.id))}>{$tr('Replace compared persisted text with my draft')}</button>
   </section>
 {/each}
+</section>
+{/if}
+<dialog bind:this={discardDrafts} aria-labelledby="discard-unsaved-heading"><h3 id="discard-unsaved-heading">{$tr('Discard unsaved drafts and reload')}?</h3>
+  <p>{$tr('Unsaved text will be discarded only after a successful reload. This choice cannot be undone.')}</p>
+  <button onclick={()=>discardDrafts.close()}>{$tr('Cancel')}</button>
+  <button class="danger" use:busyControl={view.busy || view.composing} onclick={()=>{discardDrafts.close();run(editor.discardAndReload());}}>{$tr('Discard unsaved drafts and reload')}</button>
+</dialog>
 <dialog bind:this={dialog} aria-labelledby="delete-heading" oncancel={event => { event.preventDefault(); answer(false); }}>
   <h3 id="delete-heading">{$tr('Delete {count} block(s)?', { count: confirmation?.count ?? 0 })}</h3>
   <p>{$tr('The selected block and all descendants will be deleted. You can undo this during this graph session.')}</p>
   <button onclick={() => answer(false)}>{$tr('Cancel')}</button>
   <button onclick={() => answer(true)}>{$tr('Delete {count} block(s)', { count: confirmation?.count ?? 0 })}</button>
 </dialog>
-{#if view.error}
-  <div role="alert">
-    <ErrorNotice message={view.error} />
-    <button disabled={view.busy} onclick={() => run(editor.retry())}>{$tr('Retry saves / clear error')}</button>
-    <button disabled={view.busy} onclick={() => run(editor.discardAndReload())}>{$tr('Discard unsaved drafts and reload')}</button>
-  </div>
-{/if}
 {#if !rowsView.rows.length}
   <button disabled={view.busy} onclick={() => run(editor.action({ kind: 'append' }))}>{$tr('Add first block')}</button>
 {:else}
@@ -180,28 +189,14 @@
 {/if}
 
 <style>
-  #editor-toolbar { display: flex; flex-wrap: nowrap; gap: 5px; align-items: center; margin-block: 8px 12px; color: var(--ink); font-size: 12px; }
-  #editor-toolbar > button { flex: none; border: 0; background: transparent; }
-  #editor-toolbar > button:hover:not(:disabled) { background: var(--hover); }
   button { font: inherit; padding: 5px 8px; cursor: pointer; }
-  /* Routine feedback must not wrap the toolbar on input. Full text remains in
-     the status's accessible content/title; failures also have full alerts below. */
-  [role='status'] { flex: 1; min-width: 0; margin-inline-start: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: end; font-size: 12px; color: var(--muted); }
-  .problem { color: var(--danger); }
-  .more-actions { position: relative; flex: none; }
-  .more-actions > summary { list-style: none; padding: 5px 8px; cursor: pointer; border-radius: var(--radius-control); }
-  .more-actions > summary::-webkit-details-marker { display: none; }
-  .more-actions > summary:hover { background: var(--hover); }
-  .more-list { position: absolute; z-index: 3; inset-inline-start: 0; top: 30px; min-width: 165px; display: grid; padding: 5px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); box-shadow: 0 6px 20px #14251b20; }
-  .more-list button { border: 0; background: transparent; text-align: start; }
-  .more-list button:hover:not(:disabled) { background: var(--hover); }
-  .editing-help { border-block-start: 1px solid var(--line); margin-block-start: 3px; padding-block-start: 3px; }
-  .editing-help summary { cursor: pointer; padding: 5px 8px; }
-  .editing-help p { max-width: 240px; margin: 0; padding: 5px 8px; line-height: 1.5; }
+  .editor-problems { border:1px solid var(--danger); border-inline-start-width:3px; padding:12px; margin-block:12px; }
+  .editor-problems h3 { margin:0 0 8px; font-size:13px; }.editor-problems > section + section { border-block-start:1px solid var(--line); margin-block-start:10px; padding-block-start:10px; }
+  .editor-problems details { margin-block-start:8px; font-size:12px; }.safe-action { margin-block-start:8px; background:var(--selected); color:var(--accent-ink); }
+  .danger { color:var(--danger); }.editor-problems textarea { display:block; width:100%; min-height:90px; max-height:220px; font:inherit; padding:8px; }
   .outline { --editor-text-align: left; --editor-indent: 24px; --editor-line-height: 26px; font-size: 16px; line-height: var(--editor-line-height); }
   .outline:dir(rtl) { --editor-text-align: right; }
   .block-references { margin-inline-start: calc(min(calc(var(--depth) * var(--editor-indent)), max(0px, calc(100% - 180px))) + 60px); min-width: 0; }
   .block-references button { max-width: 100%; overflow-wrap: anywhere; text-align: start; padding: 2px; border: 0; background: transparent; color: var(--accent-ink); font-size: 12px; }
   @media (max-width: 760px) { .outline { --editor-indent: 18px; --editor-line-height: 28px; } }
-  [role='alert'] { color: var(--danger); border: 1px solid; padding: .5rem; margin-block: .5rem; }
 </style>

@@ -72,6 +72,12 @@ async function until(check) { for (let i = 0; i < 200; i++) { if (check()) retur
 const row = id => document.querySelector(`[data-block-id="${id}"]`);
 const reference = id => row(id)?.nextElementSibling.querySelector('button');
 function assert(value, message) { if (!value) throw new Error(message); }
+async function pageHistory(action) {
+  document.querySelector('.page-actions').click(); await settle();
+  const item = document.querySelector(`.page-actions-menu [data-action="${action}"]`);
+  assert(item && !item.disabled, `page ${action} unavailable`);
+  item.click(); await settle();
+}
 const metrics = [];
 try {
   if (!controlsOnly) {
@@ -84,7 +90,8 @@ try {
   composingInput.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); await settle();
   const compositionCalls = calls.length;
   row('b1').querySelector('.task-status').click();
-  document.querySelectorAll('#editor-toolbar > button').forEach(button => button.click()); await settle();
+  document.querySelector('.page-actions').click(); await settle();
+  assert(!document.querySelector('.page-actions-menu').matches(':popover-open'), 'page actions opened during composition');
   assert(calls.length === compositionCalls && row('b1').querySelector('.task-status').getAttribute('aria-expanded') === 'false', 'editor controls interrupted composition');
   assert(!composingInput.readOnly, 'task control composition lock made native input readonly');
   composingInput.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); await settle();
@@ -106,7 +113,7 @@ try {
     const top = neighbor.getBoundingClientRect().top, outline = document.querySelector('.outline');
     const height = input.getBoundingClientRect().height;
     const styles = node => { const s = getComputedStyle(node); return [s.opacity, s.visibility, s.backgroundColor]; };
-    const historyButtons = [...document.querySelectorAll('#editor-toolbar > button')];
+    const historyButtons = [document.querySelector('.page-actions')];
     const historyStyles = historyButtons.map(styles);
     const task = row(active).querySelector('.task-status'); let taskStyle = styles(task);
     if (kind === 'indent') { task.click(); await settle(); assert(task.getAttribute('aria-expanded') === 'true', 'task popover did not open before pending operation'); }
@@ -268,9 +275,9 @@ try {
   releaseEdit(); await settle();
   assert(taskTrigger.querySelector('svg').dataset.status === 'doing', 'acknowledged task not displayed');
   assert(document.activeElement === taskInput && taskInput.selectionStart === 0 && taskInput.selectionEnd === 1, 'task edit lost editor selection');
-  document.querySelectorAll('#editor-toolbar > button')[0].click(); await settle();
+  await pageHistory('undo');
   assert(taskTrigger.querySelector('.action-dot'), 'task undo failed');
-  document.querySelectorAll('#editor-toolbar > button')[1].click(); await settle();
+  await pageHistory('redo');
   assert(taskTrigger.querySelector('svg').dataset.status === 'doing', 'task redo failed');
   releaseEdit = null;
   taskTrigger.click(); await settle();

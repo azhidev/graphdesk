@@ -5,9 +5,12 @@
   import { api, editorApi, recoveryApi, noteApi, preferencesApi, type Page } from './lib/api';
   import { EditorController, errorMessage } from './lib/editor/controller';
   import PageEditor from './lib/editor/PageEditor.svelte';
+  import PageHeader from './lib/editor/PageHeader.svelte';
+  import { savePresentation } from './lib/editor/savePresentation';
+  import { textDirection } from './lib/textDirection';
   import RecoveryPanel from './lib/editor/RecoveryPanel.svelte';
   import type { RecoveryDraft, Block } from './lib/editor/types';
-  import { localDate, adjacentDay, dateLabel, dateHeading, calendarFields, displayPageTitle } from './lib/dates';
+  import { localDate, dateLabel, dateHeading, displayPageTitle } from './lib/dates';
   import CalendarPicker from './lib/CalendarPicker.svelte';
   import { preferences, tr } from './lib/preferences';
   import { get } from 'svelte/store';
@@ -29,7 +32,6 @@
   import TasksView from './lib/TasksView.svelte';
   import { SearchController, type SearchHit } from './lib/search';
   import type { InlineReference, Links } from './lib/references';
-  import { statusText } from './lib/i18n';
   import { ExtensionHost } from './lib/extensions/host';
   import { bundledExtensions } from './lib/extensions/bundled';
   import { extensionTransport } from './lib/extensions/api';
@@ -98,6 +100,10 @@
   let error = $state('');
   let title = $state('');
   let renameTitle = $state('');
+  let renameDialog: HTMLDialogElement;
+  let renameComposing = $state(false);
+  let renameReturn: HTMLElement | null = null;
+  let renameSelection: [number, number, 'forward' | 'backward' | 'none'] | null = null;
   let journalDate = $state(localDate());
   let query = $state('');
   let searchInput = $state<HTMLInputElement>();
@@ -130,7 +136,6 @@
   function headingDate(day: string) {
     try { return dateHeading(day, $preferences.calendar, $preferences.language); } catch { return presentDate(day); }
   }
-  function unsupportedDate(day: string) { try { calendarFields(day, $preferences.calendar); return false; } catch { return true; } }
   function pageLabel(page: Page) { return displayPageTitle(page, $preferences.calendar, $preferences.language); }
   function contextLabel(id: string) { const page = pages.find(p => p.id === id); return page ? pageLabel(page) : ''; }
   async function changePreference(key: Exclude<keyof typeof $preferences, 'habit_timezone'>, select: HTMLSelectElement) {
@@ -197,7 +202,14 @@
   }
   const locked = $derived.by(() => { revision; return busy || editor.working; });
   const composing = $derived.by(() => { revision; return editor.composing; });
-  const saveView = $derived.by(() => { revision; return { status: editor.status, error: !!editor.error, dirty: editor.dirty }; });
+  const saveView = $derived.by(() => { revision; return savePresentation(editor); });
+  function unsavedVersion(draft: RecoveryDraft): { content: string | null } | null {
+    revision; // Read-only presentation, following the controller's draft notifications.
+    if (!editor.dirty) return null;
+    const block = editor.pageId === draft.page_id ? editor.blocks.find(block => block.id === draft.block_id) : null;
+    const text = block ? editor.text(block.id) : null;
+    return { content: block && text !== block.content ? text : null };
+  }
   const knownGraphs = $derived.by(() => mergeGraphs(sessionGraphs, registry.remember ? registry.entries : []));
   const graphLabelMap = $derived(graphLabels(knownGraphs));
   const graphName = $derived(graphLabelMap.get(activePath) ?? graphDisplayName(activePath));
@@ -421,8 +433,19 @@
   }
   async function rename(event: SubmitEvent) {
     event.preventDefault();
-    if (!session || !selected) return;
-    await run(async () => { await editor.flush(); rememberPage(await api.renamePage(session!, selected!.id, renameTitle)); });
+    if (!session || !selected || locked || editor.composing || renameComposing || !renameTitle.trim()) return;
+    await run(async () => { await editor.flush(); rememberPage(await api.renamePage(session!, selected!.id, renameTitle)); closeRename(); });
+  }
+  async function showRename() {
+    if (locked || editor.composing || !selected) return;
+    renameReturn=document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    renameSelection=renameReturn instanceof HTMLTextAreaElement ? [renameReturn.selectionStart,renameReturn.selectionEnd,renameReturn.selectionDirection] : null;
+    renameTitle=selected.title; renameDialog.showModal(); await tick(); document.getElementById('rename-title')?.focus();
+  }
+  function closeRename() {
+    if(renameComposing)return;
+    renameDialog.close();
+    if(renameReturn?.isConnected){renameReturn.focus({preventScroll:true});if(renameReturn instanceof HTMLTextAreaElement&&renameSelection)renameReturn.setSelectionRange(...renameSelection);}
   }
   async function focusPage() { await tick(); document.getElementById('page-heading')?.focus(); }
   async function openJournal(date: string, create = false) {
@@ -641,6 +664,14 @@
   <symbol id="shell-chevron" viewBox="0 0 20 20"><path d="m5.5 7.5 4.5 4.5 4.5-4.5"/></symbol>
 </svg>
 <PageSwitcher bind:this={quickPages} {pages} label={pageLabel} disabled={locked || !session || composing} onOpen={select} />
+<dialog bind:this={renameDialog} class="rename-dialog" aria-labelledby="rename-heading" oncancel={e=>{e.preventDefault();if(!locked)closeRename();}}>
+  <h2 id="rename-heading">{$tr('Rename page')}</h2>
+  <form onsubmit={rename}><label for="rename-title">{$tr('Page title')}</label>
+    <input id="rename-title" bind:value={renameTitle} {...textDirection()} disabled={locked} oncompositionstart={()=>renameComposing=true} oncompositionend={()=>renameComposing=false} />
+    {#if error}<ErrorNotice message={error} />{/if}
+    <div><button type="button" use:busyControl={locked || renameComposing} onclick={closeRename}>{$tr('Cancel')}</button><button disabled={!renameTitle.trim()} use:busyControl={locked || renameComposing}>{$tr('Rename page')}</button></div>
+  </form>
+</dialog>
 
 <dialog bind:this={settingsDialog} class="settings-dialog" aria-labelledby="settings-heading" oncancel={e => { e.preventDefault(); closeSettings(); }}>
   <div class="settings-header"><h2 id="settings-heading">{$tr('Settings')}</h2><button class="icon-button" aria-label={$tr('Close settings')} onclick={closeSettings}>×</button></div>
@@ -704,7 +735,7 @@
       {/if}
     </div>
     {#if session}<div class="header-end">
-      {#if selected}<span class:problem={saveView.error} class:pending={saveView.dirty} class="header-status" role="status"><span class="status-dot" aria-hidden="true"></span>{$tr('Editor: {status}', { status: saveView.error ? $tr('Error — save failed') : statusText($preferences.language, saveView.status) })}</span>{/if}
+      {#if selected}<span class:problem={saveView.problem} class:pending={saveView.pending} class="header-status" role="status" aria-live="off" title={`${$tr(saveView.label)}${editor.protectionError ? ` · ${$tr('Recovery failed')}` : ''}`}><span class="status-dot" aria-hidden="true"></span><span>{$tr(saveView.label)}</span></span>{/if}
       <span class="header-divider" aria-hidden="true"></span>
       <nav class="history-nav" aria-label={$tr('Navigation history')}>
         <button class="icon-button" aria-label={$tr('Back')} disabled={!history.back} use:busyControl={locked} onclick={() => moveHistory(-1)} title="Alt+←"><svg class="icon direction-icon" aria-hidden="true"><use href="#shell-left" /></svg></button>
@@ -720,7 +751,7 @@
   {/if}
   <div class="shell-notices">
   <OperationStatus label={operation} scope={operationScope} region="shell" />
-  {#if error}<ErrorNotice message={error} />{/if}
+  {#if error && (view !== 'notes' || error !== editor.error)}<ErrorNotice message={error} />{/if}
   {#if startupError}<ErrorNotice message={startupError} />{/if}
   {#if recoveryError}<ErrorNotice message={recoveryError} />{/if}
   {#if prefsError}<ErrorNotice message={prefsError} />{/if}
@@ -729,7 +760,7 @@
   </section>{/if}
   {#if landingError}<p role="alert">{$tr('Graph opened, but today could not be loaded. Retry Today or switch graphs.')} <button disabled={locked} onclick={() => run(landToday, 'Opening journal…')}>{$tr('Retry Today')}</button></p>{/if}
   {#if session}
-    {#key session}<RecoveryPanel bind:this={recoveryPanel} {session} records={recoveryRecords} disabled={locked} onChanged={refreshRecovery} onRecover={recover} />{/key}
+    {#key session}<RecoveryPanel bind:this={recoveryPanel} {session} records={recoveryRecords} disabled={locked} onChanged={refreshRecovery} onRecover={recover} {unsavedVersion} />{/key}
   {/if}
   {#if session && pendingNotes.length}
     <section aria-label={$tr('Pending journal notes')}>
@@ -823,27 +854,10 @@
       {/if}
       <div hidden={view !== 'notes'} class="notes-view" aria-busy={locked}>
       <section class="page-document workspace-page" aria-label={$tr('Page content')}>
-        {#if selected || previewDate}
-          <h2 id="page-heading" class="workspace-heading" tabindex="-1" dir="auto">{selected?.journal_date && selected.title === selected.journal_date ? headingDate(selected.journal_date) : selected ? pageLabel(selected) : headingDate(previewDate!)}</h2>
-          {#if selected?.journal_date || previewDate}
-            {@const day = selected?.journal_date ?? previewDate!}
-            <nav class="journal-nav" aria-label={$tr('Journal navigation')}>
-              <button disabled={day === '0000-01-01'} use:busyControl={locked} onclick={() => journal(adjacentDay(day, -1))}>{$tr('Previous day')}</button>
-              <button use:busyControl={locked} onclick={() => journal(localDate())}>{$tr('Today')}</button>
-              <button disabled={day === '9999-12-31'} use:busyControl={locked} onclick={() => journal(adjacentDay(day, 1))}>{$tr('Next day')}</button>
-            </nav>
-            {#if unsupportedDate(day)}<p role="alert">{$tr('This date cannot be used in Jalali. Its Gregorian identity is unchanged.')}</p>{/if}
-          {/if}
-        {/if}
         {#if selected}
-          <details><summary>{$tr('Rename page')}</summary>
-          <form onsubmit={rename}>
-            <label for="rename-title">{$tr('Page title')}</label>
-            <input id="rename-title" bind:value={renameTitle} dir="auto" disabled={locked} />
-            <button disabled={locked || !renameTitle.trim()}>{$tr('Rename page')}</button>
-          </form>
-          </details>
-          {#if !handoff}<PageEditor {editor} {revision} {rowsRevision} {pages} references={links.references} referencesBusy={linksPending || !!linksError} onReference={followReference} disabled={busy} />{/if}
+          {#if !handoff}<PageEditor {editor} {revision} {rowsRevision} {pages} references={links.references} referencesBusy={linksPending || !!linksError} onReference={followReference} disabled={busy}
+            title={selected.journal_date && selected.title === selected.journal_date ? headingDate(selected.journal_date) : pageLabel(selected)} journalDay={selected.journal_date}
+            onJournal={journal} onRename={showRename} recoveryCount={recoveryRecords.length} onRecovery={()=>void recoveryPanel?.show()} />{/if}
           <section class="backlinks" aria-label={$tr('Incoming backlinks')}>
             <h3>{$tr('Backlinks')}</h3>
             {#if linksError}<ErrorNotice message={linksError} />{/if}
@@ -853,6 +867,7 @@
             {/each}</ul>
           </section>
         {:else if previewDate}
+          <PageHeader title={headingDate(previewDate)} day={previewDate} busy={locked || composing} onJournal={journal} />
           <p>{$tr('No notes for this day yet. Browsing dates does not create a journal.')}</p>
           <button disabled={locked} onclick={() => startFirstNote(previewDate!)}>{$tr('Add a note')}</button>
         {:else}<p>{$tr('Select a page, open a journal, or capture a note for today.')}</p>{/if}
@@ -883,7 +898,8 @@
   .graph-avatar { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 5px; background: var(--selected); color: var(--accent-ink); font-size: 11px; }
   .graph-name { max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chevron { width: 14px; height: 14px; color: var(--soft); }
-  .header-status { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; color: var(--muted); }
+  .header-status { display: flex; align-items: center; gap: 7px; inline-size:168px; block-size:28px; min-width:0; flex:none; font-size:12px; color:var(--muted); }
+  .header-status > span:last-child { min-width:0; white-space:nowrap; }
   .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
   .header-status.pending .status-dot { background: var(--warning); }.header-status.problem { color: var(--danger); }.header-status.problem .status-dot { background: var(--danger); }
   .page-jump { white-space: nowrap; padding: 6px 9px; color: var(--ink); font-size: 12px; }
@@ -941,12 +957,8 @@
   .content { min-width: 0; min-height: 0; overflow-y: auto; }
   /* WRITE-P1: scoped to Notes (Journal + regular Page), not other workspaces. */
   .page-document { --workspace-width: 780px; --workspace-inset: 32px; --workspace-top: 24px; --workspace-bottom: 48px; }
-  .page-document > .workspace-heading { margin-block: 0 8px; font-size: 24px; line-height: 1.35; font-weight: 550; }
   .notes-view { min-width: 0; }
-  #page-heading { margin: 0 0 var(--space-3); }
-  .journal-nav { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-block-end: 8px; }
-  .journal-nav button { border: 0; background: transparent; padding: 4px 8px; color: var(--ink); font-size: 12px; }.journal-nav button:hover:not(:disabled) { background: var(--hover); }
-  .page-document > details { margin-block: 4px; color: var(--muted); font-size: 12px; }.page-document > details input { width: min(24rem, 100%); padding: 8px; margin: var(--space-2); }
+  .rename-dialog { inline-size:min(420px,calc(100vw - 32px)); padding:20px; }.rename-dialog input { display:block; width:100%; padding:8px; margin-block:8px 16px; }.rename-dialog button { font:inherit; padding:6px 10px; margin-inline-end:6px; }
   @media (max-width: 540px) { .page-document { --workspace-inset: 18px; --workspace-top: 20px; } }
   .backlinks { border-block-start: 1px solid var(--line); margin-block-start: var(--space-8); padding-block-start: var(--space-3); color: var(--muted); font-size: 13px; }
   .backlinks h3 { font-size: 13px; }.backlinks ul { padding: 0; list-style: none; }.backlinks button { text-align: start; max-width: 100%; overflow-wrap: anywhere; }
@@ -979,5 +991,6 @@
   @media (max-width: 540px) {
     .app-header { gap: 4px; padding-inline: 10px; }.header-start, .header-end { gap: 2px; }
     .brand, .header-divider { display: none; }.graph-name { max-width: 106px; }
+    .header-status { inline-size:112px; }
   }
 </style>

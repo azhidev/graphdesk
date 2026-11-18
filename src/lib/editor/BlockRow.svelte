@@ -112,7 +112,7 @@
     <textarea bind:this={input} value={localText} {...direction} aria-label={$tr('Block text')} readonly={busy} rows="1"
       oninput={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; remember(); resize(); } }}
       onkeydown={event => { contextKey(event); if (!event.defaultPrevented) keydown(event); }} onselect={remember} onclick={remember} onkeyup={remember}
-      onblur={event => { remember(); if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.block-actions-menu'))) editor.leave(row.block.id); }}
+      onblur={event => { remember(); if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.block-actions-menu,.page-actions-menu'))) editor.leave(row.block.id); }}
       oncompositionstart={() => editor.composition(true)}
       oncompositionend={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; } editor.composition(false); }}
       onbeforeinput={(event) => {

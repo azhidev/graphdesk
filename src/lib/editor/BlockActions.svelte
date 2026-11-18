@@ -5,8 +5,9 @@
   import { textDirection } from '../textDirection';
   import { blockMenuPosition, blockSubmenuPosition, blockMenuShortcut, type BlockMenuItem } from './blockMenu';
 
-  let { id, items, busy, onChoose, onClose }: {
+  let { id, items, busy, onChoose, onClose, label, menuClass = 'block-actions-menu' }: {
     id: string; items: BlockMenuItem[]; busy: boolean;
+    label?: string; menuClass?: string;
     onChoose: (key: string) => void; onClose: () => void;
   } = $props();
   let menu: HTMLDivElement;
@@ -163,8 +164,8 @@
   {/each}
 {/snippet}
 
-<div bind:this={menu} {id} class="block-actions-menu" popover="manual" role="menu" tabindex="-1"
-  aria-label={$tr(taskOpen && narrow ? 'Task status' : 'Block actions')} aria-busy={busy}
+<div bind:this={menu} {id} class={`${menuClass} action-menu`} popover="manual" role="menu" tabindex="-1"
+  aria-label={taskOpen && narrow ? $tr('Task status') : label ?? $tr('Block actions')} aria-busy={busy}
   style:--menu-available={`${availableWidth}px`} style:left={`${left}px`} style:top={`${top}px`} onkeydown={keys}>
   {#if opened}
     {#if taskOpen && narrow}
@@ -173,14 +174,14 @@
     {:else}{@render entries(items)}{/if}
   {/if}
 </div>
-<div bind:this={taskMenu} id={taskId} class="block-task-menu" popover="manual" role="menu" tabindex="-1"
+<div bind:this={taskMenu} id={taskId} class={`${menuClass === 'block-actions-menu' ? 'block-task-menu' : `${menuClass}-task`} action-menu`} popover="manual" role="menu" tabindex="-1"
   aria-label={$tr('Task status')} aria-busy={busy} style:--menu-available={`${availableWidth}px`}
   style:left={`${taskLeft}px`} style:top={`${taskTop}px`} onkeydown={keys}>
   {#if opened && taskOpen && !narrow}{@render entries(taskItems)}{/if}
 </div>
 
 <style>
-  .block-actions-menu, .block-task-menu { position: fixed; inset: auto; margin: 0; box-sizing: border-box; inline-size: min(216px, calc(100vw - 16px), var(--menu-available));
+  .action-menu { position: fixed; inset: auto; margin: 0; box-sizing: border-box; inline-size: min(216px, calc(100vw - 16px), var(--menu-available));
     max-block-size: calc(100dvh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--line);
     border-radius: var(--radius-panel); background: var(--surface); color: var(--ink); box-shadow: 0 8px 26px #101a1430; }
   button { display: flex; align-items: center; gap: 8px; inline-size: 100%; padding: 6px 8px; border: 0;
@@ -192,5 +193,5 @@
   .danger { color: var(--danger); }
   .separated { border-block-start: 1px solid var(--line); margin-block-start: 3px; }
   .check { margin-inline-start: auto; flex: none; inline-size: 12px; }
-  @media (max-width: 760px) { .block-actions-menu { inline-size: min(320px, calc(100vw - 16px), var(--menu-available)); max-block-size: min(65dvh, calc(100dvh - 16px)); } }
+  @media (max-width: 760px) { .action-menu { inline-size: min(320px, calc(100vw - 16px), var(--menu-available)); max-block-size: min(65dvh, calc(100dvh - 16px)); } }
 </style>

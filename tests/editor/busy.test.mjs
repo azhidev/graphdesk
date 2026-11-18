@@ -30,7 +30,9 @@ test('App wiring scopes ordinary run feedback locally and uses transient guards 
     assert.equal(call.arguments[2].value, 'shell', 'graph IO must retain explicit global feedback');
   }
   const className = node => node.attributes?.find(attr => attr.type === 'Attribute' && attr.name === 'class')?.value?.[0]?.data;
-  const stable = nodes(ast.fragment, node => ['graph-switch', 'page-jump', 'history-nav', 'primary-nav', 'page-list shell-scroll', 'journal-nav'].includes(className(node)));
+  const header = parse(readFileSync(new URL('../../src/lib/editor/PageHeader.svelte', import.meta.url), 'utf8'), { modern: true });
+  const stable = nodes(ast.fragment, node => ['graph-switch', 'page-jump', 'history-nav', 'primary-nav', 'page-list shell-scroll'].includes(className(node)));
+  stable.push(...nodes(header.fragment, node => className(node) === 'journal-nav'));
   assert.equal(stable.length, 6);
   for (const region of stable) {
     const buttons = region.name === 'button' ? [region] : nodes(region, node => node.type === 'RegularElement' && node.name === 'button');

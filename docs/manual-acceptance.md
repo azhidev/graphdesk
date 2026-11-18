@@ -343,3 +343,77 @@ See [refinement record](writing-p2.md#final-owner-refinements--2026-11-15) for
 commands, limitations and screenshots. Ubuntu WebKitGTK/Xvfb with synthetic IPC,
 not Fedora/Wayland, real IME, accessibility, native persistence or performance
 evidence. No native build or native manual test was performed.
+
+## WRITE-P3 — quiet header and save/recovery native acceptance
+
+Owner authorization, 2026-11-16: production compact page header, consolidated
+secondary actions and save/recovery presentation only. Earlier prototype, WRITE-P1,
+WRITE-P2 and unrelated acceptance records above are preserved. This is a separate
+deferred inventory, **not a manual test request**. All rows are Human; native
+source/build/environment/date/evidence and actual results are **unverified**.
+[Implementation and automated evidence](writing-p3.md) do not constitute native
+acceptance.
+
+Future setup: identify rebuilt source SHA/dirty diff and binary hash, Fedora and
+WebKit versions, compositor/Wayland backend, scale, input method and result date.
+Use new disposable graphs/isolated profiles or closed backed-up copies, never
+personal graphs. Repeat affected presentation in English/Persian, light/dark,
+desktop/narrow. Fault cases require an already safely prepared disposable sample
+or separately reviewed fault procedure; do not kill processes, exhaust storage,
+alter security or induce ambiguous writes just to complete this inventory. Missing
+safe facilities remain unverified/Blocked. Stop on lost acknowledged data.
+
+| ID / priority | Scenario / actions | Expected result | Status | Actual result |
+| --- | --- | --- | --- | --- |
+| WP3-001 / P3 | Native Journal and regular Page header rendering at normal/fractional scale; resize desktop to narrow in English/Persian and both themes. | Clear title/metadata, compact controls, visible focus, no horizontal overflow, clipped essential controls, overlaps or stacked permanent editing toolbars. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-002 / P2 | Previous/next, date popup, Today and sidebar picker via pointer/keyboard; independently change Gregorian/Jalali and UI language; browse absent dates and return. | Same canonical civil-day identity, correct localized heading/fields, no page creation from browsing, safe focus/dismissal; calendar never follows language implicitly. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-003 / P1 | Real Persian IME commit/cancel and mixed-script selection; attempt page actions/date navigation while composing, then finish input. | No interrupted preedit, structural command or departure; finalized exact Unicode and native selection/direction retained; no forced remount or text rewriting. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-004 / P2 | Type/save repeatedly on Journal and regular Page, including delayed actual acknowledgements where safely available. | Pending/Saving never claim Saved; status/header dimensions, row controls and active input remain stable; successful writes stay quiet without repetitive notifications. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-005 / P2 | Rename with active selection; cancel/confirm; open page menu and perform available Undo/Redo after text, page and block operations; repeat native shortcuts. | Existing naming/history semantics and intrinsic unavailable states retained; no separate history or mutation queue; menu/dialog focus returns safely and text shortcuts are not intercepted unnecessarily. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-006 / P1 | With active finalized draft, attempt day/Page/graph departure during pending save and after failure; return after explicit successful retry. | Departure waits or blocks, current draft remains intact, no false success or silent replay; graph isolation and exact acknowledged text preserved. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-007 / P1 | With safely prepared real save/protection failures, inspect full details, attempt departure and retry after the cause is resolved; cancel destructive reload confirmation. | Persistent distinct messages and safe retries remain visible together; draft retained until authoritative success, cancelled discard does nothing, no error hidden just to quiet the header. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-008 / P1 | With safely prepared uncertain acknowledgement sample, inspect status and explicitly retry; if persisted text differs, inspect both versions before explicit replacement. | Unconfirmed stays distinct from Saved; existing reconciliation prevents duplicate replay, draft/remote versions remain, replacement requires explicit revision-guarded choice. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-009 / P1 | Review multiple older snapshots alongside a current save/protection problem; compare desktop/narrow, close/dismiss/reopen, cancel then confirm one disposable discard. | Current save and older copies stay distinct; no automatic recovery, full readable read-only versions, safe recovery guarded, unresolved errors remain discoverable; only the confirmed exact snapshot is removed. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-010 / P2 | Keyboard-only page/date menus, rename, warnings and comparison; Escape/Tab/arrows/Home/End, visible focus and available assistive technology. | Correct labels/menu/dialog/status semantics, readable full failure text, no keyboard trap, safe focus/selection restoration; routine success announcements do not compete with writing. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-011 / P2 | Impact-based WRITE-P1/P2 regression: rest/edit wrapping, stable collapse/task gutter, task submenu/selection, native typing, nested structural history and reference navigation. | Exact rest/edit geometry, deeper-only guides and independent natural direction retained; no opacity flashes/remounts, task values remain acknowledged, subtree confirmation and old shortcuts work. | PENDING — Fedora/Wayland manual verification | Unverified |
+
+Agent-only evidence, 2026-11-16: **40 WRITE-P3**, **70 WRITE-P2**, **107 WRITE-P1
+correction**, **102 WRITE-P1 browser** assertions and the three-row structural
+probe PASS; **65 focused Node cases PASS**, frontend check zero errors/warnings,
+production frontend build PASS. Eleven final P3 captures inspected. Dirty WRITE-P3
+source based on `fe81ed3b9a410dc2876eb380491d4ece3c701ff6`; exact runtime hashes,
+checks and viewports: `test-artifacts/writing-p3-20261116-115108-a74ec6/manifest.json`.
+Ubuntu WebKitGTK/Xvfb synthetic IPC/XTest, **not native Fedora/Wayland, real IME,
+accessibility, real persistence or performance acceptance**. No native scenario
+executed or marked Passed/Awaiting feedback. Select a small impact-based batch
+only on a future identified native build; no new milestone authorized.
+
+### WRITE-P3 final polish — additional deferred scenarios, 2026-11-16
+
+Owner accepted the overall design and authorized five focused UX refinements;
+this is **not a native test result**. WP3-001–011 and all earlier acceptance
+history remain unchanged. These additional Human checks use the same disposable
+setup/safety constraints above. Native revision/build/environment/date/evidence
+and actual results are unverified; no manual batch is requested.
+
+| ID / priority | Scenario / actions | Expected result | Status | Actual result |
+| --- | --- | --- | --- | --- |
+| WP3-012 / P2 | Open page actions and WRITE-P2 block menus by pointer/keyboard; perform structural actions and Undo/Redo, then cancel menus with a backward mixed-script selection. | Header contains page/history/help/recovery actions only; all block operations remain in their correctly targeted contextual menu/shortcuts with unchanged guards and exact selection return. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-013 / P2 | Desktop date popover, narrow 320/420px Persian date sheet, Tab/Shift+Tab/Escape, resize and actual soft keyboard; independently switch calendars; commit/cancel real IME input. | Desktop stays compact/nonmodal without dimming; narrow sheet stays viewport-safe, controls reachable and focus contained; Escape restores origin without losing selection, IME/departure guards and canonical dates unchanged. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-014 / P1 | Observe Saved/Pending/Saving/Save failed/Unconfirmed/Recovery failed with safely prepared samples in both languages and narrow widths; inspect full diagnostics and retry. | Short text labels remain fully visible in stable geometry, states never rely only on color or misstate pending acknowledgement; full unresolved diagnostics/retries stay accessible. See the known cleanup-warning limitation below; do not infer its resolution. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-015 / P3 | Rename a disposable Page to a long Persian/English title; compare Journal/Page at 320/420px, desktop, both UI directions and themes; inspect exact title after reopen. | Full-width narrow title wraps at sensible boundaries without clipping/action collisions, stored Unicode is exact, natural direction stays independent of structural alignment. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-016 / P1 | Compare old snapshots with same-block live unsaved text and with drafts elsewhere; expand Recovery details and destructive actions, cancel/confirm one disposable discard; use narrow keyboard/scroll and a safely prepared failure. | Persisted, recovery and live unsaved versions remain distinct/read-only; concise view retains full expanded details and persistent errors; safe actions reachable, discard separated/guarded, no silent replacement/deletion. | PENDING — Fedora/Wayland manual verification | Unverified |
+
+Agent-only final polish evidence: **73 P3 browser checks PASS**, all **14 captures
+inspected**, **65 focused Node cases PASS**, frontend check zero errors/warnings
+and production build PASS; P1/P2/control regressions recorded in the
+[polish evidence](writing-p3.md#polish-validation-and-limitations). Final hashes:
+`test-artifacts/writing-p3-20261116-132858-3170da/manifest.json`. Synthetic Ubuntu
+WebKitGTK/Xvfb, not native/manual acceptance.
+
+Known existing limitation, not a native result: **one failing Node TODO** records
+that a later empty controller capture clears a recovery-cleanup warning without
+retrying cleanup. A delayed post-autosave capture can take that path. Persistence
+logic is unchanged in this presentation-only polish; neither warning persistence
+through that path nor successful cleanup is claimed. No snapshot was deleted to
+hide the issue. All sixteen WP3 native scenarios remain pending as stated.

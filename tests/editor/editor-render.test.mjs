@@ -35,11 +35,9 @@ test('pending editor markup retains readable text and correct availability at 5,
       const textarea = body.match(/<textarea\b([^>]*)>/)[1];
       assert.equal(/(?:^|\s)readonly(?:\s|=|$)/.test(textarea), busy, 'active input must remain read-only during structural IO');
       assert.equal((body.match(/data-block-id=/g) ?? []).length, 5000);
-      const toolbar = body.match(/<div id="editor-toolbar"[\s\S]*?<details/)[0];
-      const history = [...toolbar.matchAll(/<button\b([^>]*)>/g)];
-      assert.equal(history.length, 2);
-      assert.doesNotMatch(history[0][1], /(?:^|\s)disabled(?:\s|=|$)/, 'busy alone must not disable available undo');
-      assert.match(history[1][1], /(?:^|\s)disabled(?:\s|=|$)/, 'exhausted redo must remain genuinely disabled');
+      const toolbar = body.match(/<div id="editor-toolbar"[\s\S]*?<\/div>\s*<\/div>/)[0];
+      assert.match(toolbar, /class="page-actions /, 'history/rename route remains discoverable in the compact header');
+      assert.doesNotMatch(toolbar, />Undo<|>Redo</, 'no permanent history toolbar');
       assert.match(body, /aria-haspopup="menu"/);
       const compactTasks = [...body.matchAll(/<button\b[^>]*class="([^"]*)"/g)].filter(([, classes]) =>
         ['task-status', 'compact'].every(name => classes.split(/\s+/).includes(name)));

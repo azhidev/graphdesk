@@ -55,6 +55,8 @@ export class EditorController {
   }
 
   get dirty(): boolean { return this.drafts.size > 0; }
+  /** Presentation only: a failed request still requires the existing Retry reconciliation. */
+  get needsReconciliation(): boolean { return !!this.error && this.uncertain.size > 0; }
   /** Graph handoff also guards a complete composition cycle during candidate IO. */
   departureStamp(): string { return JSON.stringify([this.session, this.compositionEpoch, this.generation]); }
   assertDeparture(stamp: string): void {

@@ -1,6 +1,18 @@
 /** English source keys are centralized and checked at call sites. Notes are never translated. */
 export type Language = 'en' | 'fa';
 export const messages = {
+  'Saving': 'ذخیره‌سازی', 'Pending': 'در انتظار', 'Composing': 'ورود متن',
+  'Save failed': 'ذخیره ناموفق', 'Unconfirmed': 'تأیید نشده',
+  'Close journal date': 'بستن تاریخ روزانه', 'Recovery details': 'جزئیات بازیابی',
+  'Compare before recovering.': 'پیش از بازیابی مقایسه کنید.',
+  'Recovery version': 'نسخهٔ بازیابی',
+  'Unsaved text on the open page is separate from this snapshot.': 'متن ذخیره‌نشدهٔ صفحهٔ باز، جدا از این نسخهٔ بازیابی است.',
+  'Page orientation and actions': 'عنوان و ابزارهای صفحه', 'Page actions': 'ابزارهای صفحه',
+  'Pending…': 'در انتظار…', 'Save unconfirmed — review required': 'ذخیره تأیید نشده — نیازمند بررسی',
+  'Writing needs attention': 'نوشتار نیازمند بررسی است', 'Current save': 'ذخیرهٔ کنونی',
+  'Destructive actions': 'عملیات حذف', 'Older recovery snapshots': 'نسخه‌های بازیابی قدیمی‌تر',
+  'Recovery needs attention': 'بازیابی نیازمند بررسی است',
+  'Unsaved text will be discarded only after a successful reload. This choice cannot be undone.': 'متن ذخیره‌نشده فقط پس از بارگذاری موفق حذف می‌شود. این انتخاب قابل واگرد نیست.',
   'Block actions': 'ابزارهای بلوک',
   'Expand entry': 'گسترش فرم',
   'Editor: {status}': 'ویرایشگر: {status}',
@@ -156,7 +168,7 @@ export const messages = {
   'Saved': 'ذخیره شد', 'Saving…': 'در حال ذخیره…', 'Unsaved': 'ذخیره نشده',
   'Composing — finish input before leaving': 'ورودی در حال ترکیب است؛ پیش از خروج آن را تمام کنید',
   'Error — save failed': 'خطا — ذخیره نشد', 'Error — unsaved changes may remain': 'خطا — ممکن است تغییرات ذخیره‌نشده باقی مانده باشند',
-  'Recovery pending': 'ثبت بازیابی در انتظار', 'Recovery stored': 'بازیابی محلی ثبت شد', 'Recovery failed': 'ثبت بازیابی ناموفق بود',
+  'Recovery pending': 'ثبت بازیابی در انتظار', 'Recovery stored': 'بازیابی محلی ثبت شد', 'Recovery failed': 'بازیابی ناموفق',
   'Retry recovery snapshot': 'تلاش دوباره برای ثبت بازیابی',
   'Block editor actions': 'ابزارهای ویرایش بلوک', 'Undo': 'واگرد', 'Redo': 'ازنو', 'Indent': 'افزایش تورفتگی', 'Outdent': 'کاهش تورفتگی',
   'More block actions': 'ابزارهای بیشتر بلوک', 'More': 'بیشتر',
