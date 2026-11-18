@@ -8,6 +8,15 @@ are historical execution evidence, not a competing current-status queue.
 
 ### WRITE-P3 — quiet header and save/recovery presentation
 
+Recovery follow-up, 2026-11-16: [root cause, fix and boundaries](writing-p3.md#recovery-cleanup-warning-fix--2026-11-16).
+The former failing TODO was reproduced as an active failure before implementation
+and now passes. **68 focused Node tests PASS**, zero TODO/failures; frontend check
+zero errors/warnings and production build PASS. **76 P3 compiled-UI checks PASS**
+with synthetic IPC, including retained cleanup warning after delayed empty capture
+and Recovery dialog closure, then acknowledged explicit cleanup retry. No new
+storage or native acceptance is implied; Fedora/Wayland scenarios stay PENDING.
+
+Historical UI-polish evidence before that fix:
 [Implementation and exact evidence](writing-p3.md#final-owner-polish--2026-11-16):
 2026-11-16 Ubuntu frontend check zero errors/warnings, production build PASS,
 **65 focused Node cases PASS**, plus **one failing TODO** recording the existing

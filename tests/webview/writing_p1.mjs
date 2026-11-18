@@ -107,7 +107,7 @@ mockIPC((cmd,args)=>{
     case 'recovery_list':return copy(fixture.snapshots.filter(d=>d.graph_id===args.session));
     case 'recovery_notes':case 'editor_tasks':case 'editor_search':return [];
     case 'recovery_put':if(fixture.failRecovery)throw Error('fixture recovery unavailable');return {id:'captured',graph_id:args.session,page_id:args.pageId,block_id:args.blockId,base:args.base,content:args.content,revision:args.revision,updated_at:1};
-    case 'recovery_clear':fixture.snapshots=fixture.snapshots.filter(d=>!(d.graph_id===args.session&&d.block_id===args.blockId&&d.content===args.content));return null;
+    case 'recovery_clear':if(fixture.failCleanup)throw Error('fixture cleanup unavailable');fixture.snapshots=fixture.snapshots.filter(d=>!(d.graph_id===args.session&&d.block_id===args.blockId&&d.content===args.content));return null;
     case 'recovery_remove':{
       const draft=fixture.snapshots.find(d=>d.id===args.id&&d.graph_id===args.session);
       if(!draft||draft.content!==args.content||draft.updated_at!==args.updatedAt)throw Error('Fixture snapshot version changed');

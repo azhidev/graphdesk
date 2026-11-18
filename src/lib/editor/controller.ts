@@ -27,7 +27,14 @@ export class EditorController {
   canUndo = false;
   canRedo = false;
   revisions: Record<string, number> = {};
-  protectionError = '';
+  private captureError = '';
+  // Conditional cleanup is scoped to the original session, block and acknowledged
+  // content. A capture (including a successful put) cannot resolve this failure.
+  private cleanupFailures = new Map<string, [string, string, string]>();
+  get protectionError(): string {
+    return this.captureError || (this.cleanupFailures.size
+      ? 'Recovery cleanup failed — an older snapshot may appear on reopen.' : '');
+  }
   conflicts: { block: Block; revision: number }[] = [];
   private uncertain = new Map<string, { content: string; revision: number }>();
   private captured = new Map<string, number>();
@@ -106,7 +113,7 @@ export class EditorController {
     this.session = session; this.pageId = null; this.blocks = []; this.collapsed.clear();
     this.activeId = null; this.focus = null; this.canUndo = false; this.canRedo = false;
     this.error = ''; this.cachedRows = null; this.changed();
-    this.revisions = {}; this.uncertain.clear(); this.conflicts = []; this.captured.clear(); this.protectionError = '';
+    this.revisions = {}; this.uncertain.clear(); this.conflicts = []; this.captured.clear(); this.captureError = '';
   }
 
   private guardComposition(epoch?: number): void {
@@ -192,20 +199,39 @@ export class EditorController {
         if (block.content === draft.content && !this.uncertain.has(id)) { this.captured.set(id, draft.generation); continue; }
         try {
           await this.recovery!.put(...this.context(), id, block.content, this.revisions[id] ?? 0, draft.content);
-          this.captured.set(id, draft.generation); this.protectionError = '';
-        } catch { this.protectionError = 'Recovery storage failed — unsaved text is not protected. Keep the app open and retry recovery.'; throw new Error(this.protectionError); }
+          this.captured.set(id, draft.generation); this.captureError = '';
+        } catch { this.captureError = 'Recovery storage failed — unsaved text is not protected. Keep the app open and retry recovery.'; throw new Error(this.captureError); }
         finally { this.changed(); }
       }
-      this.protectionError = ''; this.changed();
+      this.captureError = ''; this.changed();
     });
     this.captureTail = work.catch(() => {}); return work;
   }
   private clearRecovery(id: string, content: string): void {
     if (!this.recovery) return;
     const session = this.session!;
-    this.captureTail = this.captureTail.then(() => this.recovery!.clear(session, id, content)).catch(() => {
-      this.protectionError = 'Recovery cleanup failed — an older snapshot may appear on reopen.'; this.changed();
+    this.captureTail = this.captureTail.then(() => this.cleanup(session, id, content));
+  }
+  private async cleanup(session: string, id: string, content: string): Promise<void> {
+    const key = JSON.stringify([session, id, content]);
+    try {
+      await this.recovery!.clear(session, id, content);
+      this.cleanupFailures.delete(key);
+    } catch { this.cleanupFailures.set(key, [session, id, content]); }
+    finally { this.changed(); }
+  }
+  /** Explicit UI retry only; scheduled/no-op captures never retry cleanup.
+   * Keep original session tokens: a stale token must fail, never target a new graph.
+   */
+  async retryRecovery(): Promise<void> {
+    this.guardComposition();
+    await this.capture();
+    this.guardComposition();
+    const work = this.captureTail.then(async () => {
+      for (const args of [...this.cleanupFailures.values()]) await this.cleanup(...args);
     });
+    this.captureTail = work.catch(() => {});
+    await work;
   }
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
     const next = this.tail.then(work);

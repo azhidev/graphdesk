@@ -30,7 +30,7 @@ The unrelated standalone prototype and its review records are untouched.
 ## Save and recovery safety
 
 `savePresentation` is a pure mapping from existing controller fields. The only
-controller addition is a read-only `needsReconciliation` getter; no scheduling,
+original UI-pass controller addition is a read-only `needsReconciliation` getter; no scheduling,
 acknowledgement, reconciliation, history or recovery logic is replaced.
 
 - Saved is shown only with no pending/composing/working operation or current
@@ -176,7 +176,7 @@ Polish regression manifests:
 `test-artifacts/writing-p1-corrections-20261116-131626-12d655/manifest.json`,
 `test-artifacts/writing-p1-20261116-131634-bcd22a/manifest.json`.
 
-Retained limitation: the existing controller's empty `capture()` path clears
+Historical limitation (fixed in the recovery follow-up below): the controller's empty `capture()` path cleared
 `protectionError` without retrying failed snapshot cleanup. A delayed capture can
 take this path after autosave, so a cleanup warning is not guaranteed to persist
 until cleanup is acknowledged. A standalone browser probe exposed this timing;
@@ -193,3 +193,48 @@ backdrop and explicit browser assertion corrected it. Node watcher-limit and
 expected graphics/accessibility-bus warnings remain; no system changes made.
 Real IME, soft-keyboard viewport changes, accessibility, native paint/scaling and
 actual persistence remain deferred in the registry. No new milestone started.
+
+## Recovery cleanup warning fix — 2026-11-16
+
+Reproduced the TODO as an active failing test before implementation: failed
+conditional `clear` set `protectionError`, then an empty post-autosave `capture`
+unconditionally cleared it and displayed Saved without cleanup acknowledgement.
+Successful unrelated puts and graph reset could also erase that shared warning.
+
+The existing controller now keeps capture errors separate from unresolved cleanup
+tuples (original session, block, acknowledged content). Only a successful matching
+conditional clear resolves a cleanup failure. Empty/no-op or successful unrelated
+captures, other clears, page/date transitions and graph reset cannot resolve it.
+No storage identity, revision, deletion predicate or canonical write changed.
+The existing **Retry recovery snapshot** button explicitly retries recorded cleanup
+through the same serialized recovery queue; scheduled captures never retry it.
+Resolved retries are removed, including before a second concurrent retry runs.
+Presentation, labels, dialogs, typography, date navigation and RTL are unchanged.
+
+Final focused command (four files) passed **68 Node tests, zero TODO/failures**:
+
+```sh
+node --test --test-concurrency=1 tests/editor/save-presentation.test.mjs tests/editor/editor.test.mjs tests/editor/persian.test.mjs tests/editor/navigation.test.mjs
+```
+
+Coverage includes matching versus unrelated block/content/session cleanup,
+snapshot metadata/text preservation, failed and concurrent retries, no automatic
+retry loops, stale tokens, composition, draft preservation and acknowledgement
+reconciliation. Frontend check: zero errors/warnings; production build PASS.
+The compiled production UI fixture passed **76 WRITE-P3 checks**, including the
+delayed empty capture, full actionable warning after closing Recovery review,
+and resolution via the existing retry button only after matching acknowledgement.
+The 2026-11-18 finalization rerun passed the same 76 checks with the composition
+retry guard in place. Final source hashes:
+`test-artifacts/writing-p3-20261118-120019-42e31d/manifest.json`.
+Expected Xvfb DRI/accessibility-bus warnings remain; no system changes were made.
+
+Boundary: failures are retained for the controller lifetime, not persisted as a
+new recovery store. Retries keep original session tokens; if graph activation has
+revoked one, its retry safely fails and the warning remains rather than being
+retargeted to the active graph. Review the original graph's private snapshots
+through existing Recovery UI; no automatic cross-session reconciliation is added.
+Rust/SQLite integration and native Fedora/Wayland failure/retry/restart remain
+unverified. All native scenarios remain **PENDING** in the canonical registry;
+the known empty-capture warning regression is fixed in the tested frontend scope,
+not evidence of native acceptance.

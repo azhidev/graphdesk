@@ -147,7 +147,7 @@
   </section>{/if}
   {#if view.protectionError}<section aria-label={$tr('Recovery failed')}>
     <ErrorNotice message={view.protectionError} />
-    <button class="safe-action" use:busyControl={view.busy || view.composing} onclick={() => run(editor.capture())}>{$tr('Retry recovery snapshot')}</button>
+    <button class="safe-action" use:busyControl={view.busy || view.composing} onclick={() => run(editor.retryRecovery())}>{$tr('Retry recovery snapshot')}</button>
   </section>{/if}
 {#each view.conflicts as conflict (conflict.block.id)}
   <section aria-label={$tr('Text save conflict')}>

@@ -400,7 +400,7 @@ and actual results are unverified; no manual batch is requested.
 | --- | --- | --- | --- | --- |
 | WP3-012 / P2 | Open page actions and WRITE-P2 block menus by pointer/keyboard; perform structural actions and Undo/Redo, then cancel menus with a backward mixed-script selection. | Header contains page/history/help/recovery actions only; all block operations remain in their correctly targeted contextual menu/shortcuts with unchanged guards and exact selection return. | PENDING — Fedora/Wayland manual verification | Unverified |
 | WP3-013 / P2 | Desktop date popover, narrow 320/420px Persian date sheet, Tab/Shift+Tab/Escape, resize and actual soft keyboard; independently switch calendars; commit/cancel real IME input. | Desktop stays compact/nonmodal without dimming; narrow sheet stays viewport-safe, controls reachable and focus contained; Escape restores origin without losing selection, IME/departure guards and canonical dates unchanged. | PENDING — Fedora/Wayland manual verification | Unverified |
-| WP3-014 / P1 | Observe Saved/Pending/Saving/Save failed/Unconfirmed/Recovery failed with safely prepared samples in both languages and narrow widths; inspect full diagnostics and retry. | Short text labels remain fully visible in stable geometry, states never rely only on color or misstate pending acknowledgement; full unresolved diagnostics/retries stay accessible. See the known cleanup-warning limitation below; do not infer its resolution. | PENDING — Fedora/Wayland manual verification | Unverified |
+| WP3-014 / P1 | Observe Saved/Pending/Saving/Save failed/Unconfirmed/Recovery failed with safely prepared samples in both languages and narrow widths; inspect full diagnostics and retry. | Short text labels remain fully visible in stable geometry, states never rely only on color or misstate pending acknowledgement; full unresolved diagnostics/retries stay accessible. Cleanup failures survive empty captures/dialog closure until acknowledged resolution; see the follow-up below. | PENDING — Fedora/Wayland manual verification | Unverified |
 | WP3-015 / P3 | Rename a disposable Page to a long Persian/English title; compare Journal/Page at 320/420px, desktop, both UI directions and themes; inspect exact title after reopen. | Full-width narrow title wraps at sensible boundaries without clipping/action collisions, stored Unicode is exact, natural direction stays independent of structural alignment. | PENDING — Fedora/Wayland manual verification | Unverified |
 | WP3-016 / P1 | Compare old snapshots with same-block live unsaved text and with drafts elsewhere; expand Recovery details and destructive actions, cancel/confirm one disposable discard; use narrow keyboard/scroll and a safely prepared failure. | Persisted, recovery and live unsaved versions remain distinct/read-only; concise view retains full expanded details and persistent errors; safe actions reachable, discard separated/guarded, no silent replacement/deletion. | PENDING — Fedora/Wayland manual verification | Unverified |
 
@@ -411,9 +411,10 @@ and production build PASS; P1/P2/control regressions recorded in the
 `test-artifacts/writing-p3-20261116-132858-3170da/manifest.json`. Synthetic Ubuntu
 WebKitGTK/Xvfb, not native/manual acceptance.
 
-Known existing limitation, not a native result: **one failing Node TODO** records
-that a later empty controller capture clears a recovery-cleanup warning without
-retrying cleanup. A delayed post-autosave capture can take that path. Persistence
-logic is unchanged in this presentation-only polish; neither warning persistence
-through that path nor successful cleanup is claimed. No snapshot was deleted to
-hide the issue. All sixteen WP3 native scenarios remain pending as stated.
+Historical polish limitation: one failing Node TODO recorded empty capture
+clearing an unresolved cleanup warning. The [recovery follow-up](writing-p3.md#recovery-cleanup-warning-fix--2026-11-16)
+reproduced it as an active failure, fixed the controller lifecycle, and passed
+68 focused Node / 76 compiled-UI synthetic-IPC checks. This supersedes the known
+frontend issue, not native acceptance; stale-session retry boundaries are documented
+there. All sixteen WP3 native scenarios remain **PENDING** as stated. No manual
+batch requested or native result recorded.
