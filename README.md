@@ -147,6 +147,9 @@ Oversized deletions are rejected if they cannot retain undo. See
 
 ## Contributing and distribution
 
+See the [development roadmap](docs/roadmap.md) for milestone status, priorities
+and release gates.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for focused changes, tests and safe bug
 reports. Native platform testing is particularly useful. Packaging is deliberately
 disabled for now; [distribution recommendations](docs/distribution.md) describe

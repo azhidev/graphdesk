@@ -27,6 +27,16 @@ persistently fails to remove the same ID, or a resolved ID returns after a
 verified zero-row close without an intervening new capture. Preserve sanitized
 evidence and the affected data privately; do not use or publish personal graphs.
 
+## WRITE-P3 cleanup warning and revoked-session retry
+
+The empty-capture warning regression is fixed in `b30950c`; see the
+[implementation and verification record](writing-p3.md#recovery-cleanup-warning-fix--2026-11-16).
+The remaining limitation is that retrying after revocation of the original graph
+session safely fails and leaves the warning in place. It does not retarget a
+different graph or persist a new warning record. This does not resolve the
+separate Fedora restart recurrence above. Follow [roadmap gates](roadmap.md#prioritized-backlog)
+REL-01/02 without treating them as a manual test request.
+
 ## Milestone 5 extension
 
 Pending first-note text now uses the same independent private store, capture target,
