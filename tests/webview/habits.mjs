@@ -9,6 +9,7 @@ import '../../src/foundation.css';
 const graphs = new Map(['A', 'B'].map(id => [id, { enabled: false, habits: [], events: [] }]));
 let current = 'A', session, serial = 0, picked = 'B', hold = false, release, failRead = false, destroyed = false;
 let holdTime = false, releaseTime;
+let loseHabitReply = false, failReminder = false;
 let stored = { language: 'en', calendar: 'gregorian', search_mode: 'original', theme: 'light', habit_timezone: null };
 const page = () => ({ id: `page-${current}`, title: `Page ${current}`, journal_date: '2026-11-05' });
 const entry = () => ({ path: `/${current}.sqlite3`, graph_id: current });
@@ -58,6 +59,15 @@ mockIPC((cmd, args) => {
         return timeResponse(r);
       }
       if (r.op === 'list') { if (failRead && r.limit === 30) throw new Error('fixture read failure'); return { type: 'habits', data: structuredClone(g.habits) }; }
+      if (r.op === 'reminders') {
+        if (failReminder) throw new Error('fixture reminder read failure');
+        const candidates = g.habits.filter(h => !r.after || h.id > r.after).sort((a,b) => a.id < b.id ? -1 : 1);
+        const batch = candidates.slice(0, 90);
+        const active = batch.filter(h => h.definition.kind === 'positive' && !h.definition.archived);
+        const due_count = active.filter(h => h.definition.schedule.anchor <= r.now && !g.events.some(e => e.habit_id === h.id && !e.voided)).length;
+        const transitions = active.map(h => h.definition.schedule.anchor).filter(at => at > r.now);
+        return { type: 'reminders', data: { due_count, next_transition: transitions.length ? Math.min(...transitions) : null, after: batch.at(-1)?.id ?? r.after, exhausted: batch.length === candidates.length } };
+      }
       if (r.op === 'query') {
         globalThis.__scanProbe?.('ipc.query', { graph: current, session });
         if (failRead) throw new Error('fixture read failure');
@@ -67,7 +77,7 @@ mockIPC((cmd, args) => {
         for (const h of candidates.slice(0,90)) {
           examined++;
           if (!!h.definition.archived !== (r.filter === 'archived')) continue;
-          const positive = h.definition.kind === 'positive' ? { due: h.definition.schedule.anchor <= r.now && !g.events.some(e => e.habit_id === h.id && !e.voided), occurrence:1700000000,next_occurrence:1900000000 } : null;
+          const positive = h.definition.kind === 'positive' ? { due: h.definition.schedule.anchor <= r.now && !g.events.some(e => e.habit_id === h.id && !e.voided), occurrence:h.definition.schedule.anchor,next_occurrence:Math.max(h.definition.schedule.anchor, r.now + 86400) } : null;
           if (r.filter === 'due' && positive && !positive.due) continue;
           matches.push(h); statuses.push({ habit_id:h.id,positive,negative:null });
           if (matches.length === r.limit) break;
@@ -100,6 +110,7 @@ mockIPC((cmd, args) => {
         }
         throw new Error('unexpected Habits operation');
       };
+      if (loseHabitReply) { loseHabitReply = false; execute(); throw new Error('fixture lost mutation reply after commit'); }
       if (hold) return new Promise(resolve => release = () => resolve(execute()));
       return execute();
     }
@@ -145,7 +156,81 @@ async function switchTo(id) {
   await until(() => current === id && document.querySelector('#page-heading')?.textContent === `Page ${id}`);
 }
 
-if (new URLSearchParams(location.search).get('initialScan') === '1') {
+const scenario = new URLSearchParams(location.search);
+if (scenario.get('reminders') === '1') try {
+  const mark = async name => {
+    window.__stage = name;
+    window.__capture = name;
+    await until(() => window.__capture === null);
+  };
+  const count = () => document.querySelector('.habit-due-count')?.textContent;
+  const slot = () => document.querySelector('.habit-due-slot');
+  const list = () => document.querySelector('.habits');
+  const ready = value => () => count() === value && !document.querySelector('.stale-count') && !document.querySelector('.habit-due-state');
+  const seed = (id, name, anchor, kind = 'positive', archived = false) => ({ id, revision: 1, definition: { name, kind, archived, schedule: kind === 'positive' ? { anchor, every: 1, unit: 'days', timezone: 'UTC' } : null } });
+  const now = Math.floor(Date.now() / 1000);
+  const a = graphs.get('A'), b = graphs.get('B');
+  a.enabled = true; b.enabled = true;
+  a.habits = [seed('001','Read a few pages',now-60), seed('002','Take an evening walk',now-60), seed('003','Future habit',now+600), seed('004','Archived habit',0,'positive',true), seed('005','Negative habit',0,'negative')];
+  b.habits = [seed('001','Only in graph B',now-60)];
+  window.__stage = 'journal-reminder';
+  const app = mount(App, { target: document.body });
+  await until(() => ready('2')() && !!document.querySelector('#page-heading'));
+  const geometry = slot().getBoundingClientRect().width;
+  assert(!list() && nav().title === 'Habits — 2 due', 'count available from Journal');
+  await mark('01-journal-due');
+  nav().click(); await until(() => list()?.querySelector('.name'));
+  assert(!list().textContent.includes('Future habit') && list().textContent.includes('Read a few pages'), 'existing Due view');
+  await mark('02-habits-due');
+  await click('All active');
+  assert(list().textContent.includes('Next occurrence'), 'upcoming state and time');
+  nav().click(); await until(() => list()?.querySelector('[aria-pressed=true]')?.textContent === 'Due and negative' && !list().textContent.includes('Future habit'));
+  const submitCompletion = async () => {
+    button('Complete', list()).click();
+    await until(() => dialog().open && dialog().querySelector('.preview'));
+    await until(() => !button('Save event', dialog()).disabled);
+    button('Save event', dialog()).click();
+  };
+  window.__stage = 'acknowledgement';
+  hold = true; await submitCompletion(); await until(() => !!release);
+  assert(count()?.includes('2') && nav().title.includes('unconfirmed'), 'pending write cannot reduce count');
+  hold = false; release(); release = undefined;
+  await until(() => ready('1')() && !dialog().open && list()?.querySelectorAll('.due').length === 1);
+  await mark('03-after-completion');
+  loseHabitReply = true; await submitCompletion();
+  await until(() => !!dialog().querySelector('.uncertain'));
+  assert(count()?.includes('1') && a.events.length === 2, 'lost reply must not optimistically clear the badge');
+  await click('Retry same mutation', dialog());
+  await until(() => ready(undefined)() && !dialog().open);
+  assert(a.events.length === 2 && slot().getBoundingClientRect().width === geometry, 'zero hides badge without moving its slot or replaying a write');
+  await mark('04-zero-due');
+  window.__stage = 'event-correction-and-archive';
+  await click('All active'); await click('Read a few pages'); await until(() => dialog().querySelector('.detail'));
+  await click('Void'); await until(ready('1'));
+  await click('Archive'); await until(ready(undefined));
+  await click('Unarchive'); await until(ready('1'));
+  await click('Restore'); await until(ready(undefined));
+  await click('Cancel', dialog()); await until(() => !dialog().open);
+  window.__stage = 'graph-scope';
+  await switchTo('B'); await until(ready('1'));
+  const realNow = Date.now;
+  failReminder = true; Date.now = () => realNow() + 61_000; window.dispatchEvent(new Event('focus'));
+  await until(() => nav()?.title === 'Habits — due count unavailable');
+  assert(count()?.includes('1'), 'failure retains last total as stale');
+  failReminder = false; Date.now = realNow; window.dispatchEvent(new Event('focus'));
+  await until(ready('1'));
+  preferences.set({ ...stored, language: 'fa', calendar: 'jalali', theme: 'dark' }); await settle();
+  assert(document.documentElement.dir === 'rtl' && ready('۱')() && document.documentElement.scrollWidth <= innerWidth, 'RTL/dark badge');
+  await mark('05-persian-rtl-dark');
+  preferences.set(stored); await settle(); await click('Settings');
+  habitCheckbox().click(); await until(() => !nav());
+  habitCheckbox().click(); await until(ready('1'));
+  document.querySelector('.settings-header button').click(); await settle();
+  await switchTo('A'); await until(ready(undefined));
+  await unmount(app);
+  window.__result = { ok: true, suite: 'habits reminders', width: innerWidth, checks: ['Journal badge', 'Due and upcoming', 'active-view Due shortcut', 'pending/acknowledged completion', 'lost-reply retry and zero geometry', 'correction and archive refresh', 'failure retains stale count', 'graph isolation', 'RTL dark', 'disable/re-enable'] };
+} catch (error) { window.__result = { error: String(error), stack: error.stack, stage: window.__stage }; }
+else if (scenario.get('initialScan') === '1') {
   const { verifyInitialScan } = await import('./habits_initial_scan.mjs');
   await verifyInitialScan({ mountApp: () => mount(App, { target: document.body }), calls, graphs, switchTo, habitCheckbox, nav, click, until, settle });
 } else try {

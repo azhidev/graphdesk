@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import type { ExtensionAPI } from '../extensions/contracts';
   import type { Habit, HabitsRequest } from '../extensions/habits-contracts';
   import { preferences, tr } from '../preferences';
@@ -11,11 +11,15 @@
   import WorkflowSurface from './WorkflowSurface.svelte';
   import RowMenu from './RowMenu.svelte';
   import { queryConfig } from '#habits-query-config';
-  let { client, disabled, onGuard }: { client: ExtensionAPI['habits']; disabled: boolean; onGuard: (blocked: boolean) => void } = $props();
+  let { client, disabled, onGuard, onMutation = () => {}, timeRevision = 0, dueIntent = 0 }: {
+    client: ExtensionAPI['habits']; disabled: boolean; onGuard: (blocked: boolean) => void;
+    onMutation?: (pending: boolean) => void; timeRevision?: number; dueIntent?: number;
+  } = $props();
   let revision = $state(0);
   const filters = ['due', 'all', 'archived'] as const;
-  const model = new HabitsController(untrack(() => client), () => { revision++; });
-  const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, scanning: model.scanning, stopped: model.stopped, pending: model.pending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded, filter: model.filter, pageFilter: model.pageFilter, stale: model.stale }; });
+  const model = new HabitsController(untrack(() => client), () => { revision++; }, pending => onMutation(pending));
+  let lastTimeRevision = untrack(() => timeRevision), lastDueIntent = untrack(() => dueIntent);
+  const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, scanning: model.scanning, stopped: model.stopped, pending: model.pending, reconciling: model.reminderReconciliationPending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded, filter: model.filter, pageFilter: model.pageFilter, stale: model.stale }; });
   let guard: HTMLDialogElement;
   let form = $state<'habit' | 'event' | 'history' | null>(null), editing = $state<Habit | null>(null);
   let discard = $state(false), reconcile = $state(false), composing = $state(false);
@@ -25,9 +29,9 @@
   let returnFocus = $state<HTMLElement | null>(null);
   let guardFocus: HTMLElement | null = null;
   let guardSelection: [number, number | null] | null = null;
-  const blocked = $derived(disabled || snapshot.busy || !!snapshot.pending);
+  const blocked = $derived(disabled || snapshot.busy || !!snapshot.pending || snapshot.reconciling);
   const rows = $derived(snapshot.pageFilter === snapshot.filter ? snapshot.habits : []);
-  $effect(() => { onGuard((!!form && form !== 'history') || snapshot.busy || !!snapshot.pending || composing); });
+  $effect(() => { onGuard((!!form && form !== 'history') || snapshot.busy || !!snapshot.pending || snapshot.reconciling || composing); });
   $effect(() => {
     const enabled = !disabled;
     untrack(() => {
@@ -40,10 +44,18 @@
       }
     });
   });
-  onMount(() => {
-    // One bounded search, paused while hidden or editing; never per-row polling.
-    const timer = setInterval(() => { if (!document.hidden && (!form || form === 'history') && !disabled) void model.refresh(); }, 60000);
-    return () => clearInterval(timer);
+  $effect(() => {
+    const time = timeRevision, due = dueIntent;
+    const idle = !disabled && !snapshot.busy && !snapshot.pending && !form;
+    const keepPage = snapshot.stopped || !snapshot.loaded || !!snapshot.error;
+    if (!idle) return;
+    untrack(() => {
+      const changeFilter = due !== lastDueIntent && model.filter !== 'due';
+      const refresh = time !== lastTimeRevision && !keepPage;
+      lastDueIntent = due; lastTimeRevision = time;
+      if (changeFilter) void model.setFilter('due');
+      else if (refresh) void model.refresh();
+    });
   });
   onDestroy(() => { alive = false; initialLoadPending = false; workflow++; model.dispose(); onGuard(false); });
   function date(time: number, habit: Habit) {
@@ -146,7 +158,7 @@
       <div class="actions"><button disabled={snapshot.busy || disabled} onclick={() => save()}>{$tr('Retry same mutation')}</button><button disabled={snapshot.busy || disabled} onclick={abandon}>{$tr('Stop retrying and reload (discard form)')}</button></div>
     </div>
   {/if}
-  {#if snapshot.error}<ErrorNotice message={snapshot.error} />{#if !snapshot.pending}<button disabled={snapshot.busy || disabled} onclick={() => form === 'history' && editing ? model.details(editing) : snapshot.selected ? model.details(snapshot.selected) : model.load()}>{$tr('Retry')}</button>{/if}{/if}
+  {#if snapshot.error}<ErrorNotice message={snapshot.error} />{#if !snapshot.pending}<button disabled={snapshot.busy || disabled} onclick={() => snapshot.reconciling ? model.load() : form === 'history' && editing ? model.details(editing) : snapshot.selected ? model.details(snapshot.selected) : model.load()}>{$tr('Retry')}</button>{/if}{/if}
 {/snippet}
 
 {#snippet history()}
@@ -187,7 +199,7 @@
     {#if snapshot.loaded && !rows.length && !snapshot.busy && !snapshot.stale && !snapshot.more && !snapshot.error}<div class="empty"><h3>{$tr('No matching habits in this batch. Scan complete.')}</h3><p>{$tr('Create a habit, choose another filter, or browse the next page.')}</p><button disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></div>{/if}
     <ul>{#each rows as habit (habit.id)}<li class:workflow-owner={editing?.id === habit.id && !!form}>
       <div class="row-content"><button id={`habit-${habit.id}`} class="name" disabled={blocked} onclick={() => openDetails(habit)}><bdi dir="auto">{habit.definition.name}</bdi></button>
-        <p class="hint">{#if habit.definition.kind === 'negative'}{$tr('Negative')} · {$tr('Unreported periods are unknown')}{:else if snapshot.statuses.get(habit.id)?.positive}{@const due = snapshot.statuses.get(habit.id)!.positive!}{$tr(due.due ? 'Due' : 'Next occurrence')}: <bdi>{date(due.due ? due.occurrence : due.next_occurrence, habit)}</bdi>{:else}{$tr('Positive')}{/if}</p>
+        <p class="hint">{#if habit.definition.kind === 'negative'}{$tr('Negative')} · {$tr('Unreported periods are unknown')}{:else if snapshot.statuses.get(habit.id)?.positive}{@const due = snapshot.statuses.get(habit.id)!.positive!}<span class:due={due.due}>{$tr(due.due ? 'Due' : 'Next occurrence')}</span>: <bdi>{date(due.due ? due.occurrence : due.next_occurrence, habit)}</bdi>{:else}{$tr('Positive')}{/if}</p>
       </div>
       <div class="row-actions">{#if !habit.definition.archived}<button disabled={blocked} aria-haspopup="dialog" aria-controls="habit-workflow" aria-expanded={form === 'event' && editing?.id === habit.id} onclick={e => openForm('event', habit, e.currentTarget)}>{$tr(habit.definition.kind === 'positive' ? 'Complete' : 'Record lapse')}</button>{/if}
       <RowMenu {habit} disabled={blocked} onAction={(action, trigger) => rowAction(action, habit, trigger)} /></div>
@@ -232,6 +244,7 @@
   .actions, .filters { display: flex; flex-wrap: wrap; gap: 8px; }
   .filters { padding-block-end: 16px; border-block-end: 1px solid var(--line); }
   .filters button { font-size: 12px; padding: 6px 10px; }
+  .due { color: var(--ink); font-weight: 650; }
   [aria-pressed='true'] { background: var(--selected); color: var(--accent-ink); }
   .empty { padding: 30px 16px; text-align: center; background: var(--sidebar); border-radius: var(--radius-panel); margin-block: 20px; }
   .empty p { color: var(--muted); }

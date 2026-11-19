@@ -63,6 +63,63 @@ protocol now additionally provides the read-only `query` operation below.
   atomic compound action and original payloads remain retained. Archived habits
   retain history, allow correction/restoration, and reject new events.
 
+## In-app due reminders — M10.3
+
+The Sidebar shows the total due **positive** habits for the enabled active
+graph, including while Journal is open. An acknowledged zero hides the badge
+without changing the reserved space. Loading, stale, failed and unconfirmed
+counts are not represented as zero. Sidebar selection opens the existing Due
+and negative view. Due positive rows show their occurrence time; All active
+also shows upcoming positive rows. Times use the saved schedule zone and current
+display calendar. Negative and archived habits do not contribute to the count.
+
+Reminders are derived on open/restart from saved definitions and acknowledged
+event state. Nothing about delivery, dismissal or past reminder instances is
+persisted. Fixed occurrence boundaries and After Completion deadlines are
+evaluated by Rust's existing `due_state`. After Completion stays due until a
+completion is acknowledged (or the definition/event state is explicitly
+reconciled). No backlog of missed recurrences is generated.
+
+The Habits-specific scheduler in `reminders.ts` is mounted by the App for the
+active `habits.core` lease, independent of panel visibility. Graph switch,
+disable and unmount dispose the timer and wake listeners, and invalidate replies.
+It schedules the earlier of the next Rust deadline and a **five-minute**
+reconciliation fallback. Focus, pageshow and visibility return provide wake hints
+(ordinary hints coalesce, with a 30-second minimum age; detected clock movement
+or an expired deadline bypasses it). Wall versus monotonic elapsed time detects
+observable jumps; after delayed wake the scheduler reads at current time rather
+than stepping through missed boundaries. Sleeping/throttled WebViews may update
+only when execution resumes. A fresh time summary wakes the existing visible
+list query when idle, not while editing, stopped or showing a read failure.
+
+One timer and one physical reminder IPC are allowed per lease. A slow request
+marks the count unavailable after 10 seconds; the scheduler does not start
+duplicate reads while that IPC remains outstanding. Failures retain any previous
+nonzero count as stale; later lifecycle hints or the fallback can reconcile once
+the read settles. Before dispatching a mutation, suspend reminder queries and
+invalidate partial results. Create/edit/archive/unarchive, completion and event
+corrections trigger a new summary after acknowledgement. Failed/uncertain writes
+keep the last known count, marked unconfirmed; a successful same-request retry
+or explicit reload with acknowledged data releases the hold. A failed explicit
+reload does not clear the hold. No mutation replay is added.
+
+`reminders { after, now }` uses the existing session/enablement/capability checks
+and returns only `{ due_count, next_transition, after, exhausted }`. Each call
+uses the configured candidate window plus lookahead (default 90 + 1), seeks by
+graph/UUID and uses indexed completion endpoints, including the first completion
+that can become eligible after clock rollback. It does not load event history.
+An exact total requires visiting all candidate windows: O(number of habits)
+overall plus indexed event probes and existing recurrence work. Frontend memory
+is constant, and pages are paced at 100 ms with a common evaluation instant;
+partial or already-expired totals are never published. Pages are individually
+transactional, not one multi-page database snapshot. In-app changes invalidate
+the scan; concurrent out-of-process graph editing is unsupported. Very large
+graphs may take longer to publish a current total, particularly across a deadline.
+
+No schema, generic scheduler, background service or OS notifications are added.
+Snooze, Dismiss/Skip, native notifications and analytics remain out of scope.
+See [M10.3 manual scenarios](manual-acceptance.md#m103--in-app-habit-reminders).
+
 ## Boundaries and recovery
 
 `src/lib/habits/` owns the renderer, forms, calendar adapter and controllers. The

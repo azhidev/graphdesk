@@ -418,3 +418,17 @@ reproduced it as an active failure, fixed the controller lifecycle, and passed
 frontend issue, not native acceptance; stale-session retry boundaries are documented
 there. All sixteen WP3 native scenarios remain **PENDING** as stated. No manual
 batch requested or native result recorded.
+
+## M10.3 — In-app Habit Reminders
+
+Deferred inventory only; no manual batch requested. Use an identified, rebuilt
+Fedora application, disposable graphs and isolated profile. Record binary/source,
+backend, locale/theme and relevant clock/timezone. Do not alter host settings or
+induce uncertain writes without a separately approved safe setup. See
+[scheduler behavior](habits-ui.md#in-app-due-reminders--m103).
+
+| ID / priority | Scenario | Expected result | Status |
+| --- | --- | --- | --- |
+| REM-001 / P1 | From Journal with enabled test graph, count due positive habits beyond one view page; complete one, archive/unarchive another, void/restore a completion, relaunch normally and switch to a different graph. Where safely prepared, observe a failed/uncertain reply and explicit resolution. | Exact graph-wide count after acknowledgement/restart, no duplicate instances, uncertainty never falsely clears a badge; stale count cannot appear in another graph. Negative/archived habits excluded. | PENDING — Fedora/Wayland manual verification |
+| REM-002 / P2 | Observe a known Fixed boundary and After Completion deadline; suspend/resume across a deadline, disable/re-enable Habits and return to Journal. | Count and time labels reflect the current occurrence, not missed instances; no updates for a disabled graph, correct refresh on resume and re-enable. | PENDING — Fedora/Wayland manual verification |
+| REM-003 / P2 | Toggle light/dark and English/Persian independently of calendar, inspect Sidebar and keyboard-open Due in narrow and desktop layouts; compare zero and nonzero cases. | Stable badge space, readable localized count, actionable status rather than false zero, due/upcoming times in correct zone/calendar, draft-safe navigation and no writing interruption. | PENDING — Fedora/Wayland manual verification |

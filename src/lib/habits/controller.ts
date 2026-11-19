@@ -17,9 +17,14 @@ export class HabitsController {
   private now = Math.floor(Date.now() / 1000);
   private live = true;
   private enabled = true;
+  private reconcilingReminder = false;
+  get reminderReconciliationPending() { return this.reconcilingReminder; }
   private api: ExtensionAPI['habits'];
   private changed: () => void;
-  constructor(api: ExtensionAPI['habits'], changed: () => void = () => {}) { this.api = api; this.changed = changed; }
+  private onMutation: (pending: boolean) => void;
+  constructor(api: ExtensionAPI['habits'], changed: () => void = () => {}, onMutation: (pending: boolean) => void = () => {}) {
+    this.api = api; this.changed = changed; this.onMutation = onMutation;
+  }
   dispose() { this.live = false; this.generation++; this.habits = []; this.events = []; this.statuses.clear(); this.selected = null; }
   private async request(request: HabitsRequest) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -77,6 +82,7 @@ export class HabitsController {
         }
         this.after = r.data.after; this.more = !r.data.exhausted;
         this.loaded = true; this.stale = false; this.pageFilter = filter; this.cycleAcknowledged = true;
+        if (this.reconcilingReminder) { this.reconcilingReminder = false; this.onMutation(false); }
         this.changed();
         if (!this.live || generation !== this.generation || r.data.habits.length || r.data.exhausted) break;
       }
@@ -98,9 +104,9 @@ export class HabitsController {
     });
   }
   async mutate(payload?: HabitsRequest) {
-    if (this.busy || (!this.pending && !payload)) return false;
+    if (this.busy || this.reconcilingReminder || (!this.pending && !payload)) return false;
     if (this.pending && payload) return false;
-    this.pending ??= structuredClone(payload!); this.changed();
+    this.pending ??= structuredClone(payload!); this.onMutation(true); this.changed();
     let acknowledged = false;
     await this.work(async () => {
       const r: HabitsResponse = await this.request(this.pending!);
@@ -110,7 +116,7 @@ export class HabitsController {
         if (this.selected?.id === r.data.habit_id) this.events = [r.data, ...this.events.filter(e => e.id !== r.data.id)].sort((a,b) => b.occurred_at - a.occurred_at || b.id.localeCompare(a.id)).slice(0, 20);
         this.moreEvents ||= this.events.length === 20;
       } else throw new Error('Unexpected Habits response');
-      this.pending = null; acknowledged = true;
+      this.pending = null; acknowledged = true; this.reconcilingReminder = false; this.onMutation(false);
     });
     if (acknowledged) await this.load();
     return acknowledged;
@@ -120,8 +126,10 @@ export class HabitsController {
     if (this.busy) return;
     const pending = this.pending;
     const selectedId = pending?.op === 'create' ? pending.input.id : pending?.op === 'record' ? pending.input.habit_id : pending?.op === 'update' ? pending.id : this.selected?.id;
+    this.reconcilingReminder ||= pending !== null;
     this.pending = null;
     await this.load();
+    if (this.reconcilingReminder || this.error) return;
     if (selectedId) await this.work(async () => {
       const r = await this.request({ op: 'get', id: selectedId });
       if (r.type === 'habit') this.selected = r.data;

@@ -38,6 +38,7 @@
   import ExtensionSettings from './lib/extensions/ExtensionSettings.svelte';
   import ExtensionView from './lib/extensions/ExtensionView.svelte';
   import HabitsView from './lib/habits/HabitsView.svelte';
+  import { HabitReminders, type ReminderView } from './lib/habits/reminders';
 
   let path = $state('');
   let pages = $state<Page[]>([]);
@@ -72,6 +73,28 @@
   let extensionTarget = $state({ extensionId: '', viewId: '' });
   let habitsBlocked = $state(false);
   const habitsClient = $derived.by(() => { extensionRevision; return extensions.habitsClient(); });
+  let reminders: HabitReminders | undefined;
+  let reminderSnapshot = $state.raw<{ client: typeof habitsClient; value: ReminderView }>();
+  const dueReminder = $derived(reminderSnapshot?.client === habitsClient ? reminderSnapshot?.value : undefined);
+  const dueCountText = $derived(dueReminder?.count ? new Intl.NumberFormat($preferences.language).format(dueReminder.count) : '');
+  let habitsDueIntent = $state(0);
+  $effect(() => {
+    const client = habitsClient;
+    if (!client) return;
+    const scheduler = untrack(() => new HabitReminders(client, value => { reminderSnapshot = { client, value }; }));
+    reminders = scheduler;
+    const wake = () => scheduler.wake();
+    const visible = () => { if (!document.hidden) wake(); };
+    window.addEventListener('focus', wake);
+    window.addEventListener('pageshow', wake);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      reminders = undefined; scheduler.dispose();
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('pageshow', wake);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  });
   const extensionModel = $derived.by(() => { extensionRevision; return extensions.view(extensionTarget.extensionId, extensionTarget.viewId); });
   onDestroy(() => extensions.detach());
   let searchOpen = $state(false), sidebarCollapsed = $state(false), sidebarOverlay = $state(false), narrow = $state(false);
@@ -400,6 +423,12 @@
     if (wasOverlay) { sidebarOverlay = false; await tick(); }
     try { await navigation.visit(target, loadDestination); navRevision++; }
     catch (e) { if (wasOverlay) sidebarOverlay = true; throw e; }
+  }
+  async function openExtension(extensionId: string, viewId: string) {
+    await run(async () => {
+      await navigate({ kind: 'extension', extensionId, viewId });
+      if (extensionId === 'graphdesk.habits') habitsDueIntent++;
+    });
   }
   async function moveHistory(delta: -1 | 1) {
     await run(async () => { departureAllowed(); rememberLocation(); await navigation.move(delta, loadDestination); });
@@ -809,9 +838,19 @@
           {#if extensionState.navigation.length}
             <nav class="primary-nav extension-nav" aria-label={$tr('Extensions')}>
               {#each extensionState.navigation as entry (`${entry.extensionId}/${entry.id}`)}
+                {@const isHabits = entry.extensionId === 'graphdesk.habits'}
+                {@const dueLabel = isHabits && dueReminder ? (dueReminder.state === 'unconfirmed' ? $tr('Habits — changes unconfirmed')
+                  : dueReminder.state === 'failed' ? $tr('Habits — due count unavailable')
+                  : dueReminder.state === 'ready' && dueCountText ? $tr('Habits — {count} due', { count: dueCountText })
+                  : dueReminder.state !== 'ready' ? $tr('Habits — checking due count') : undefined) : undefined}
                 <button use:busyControl={locked || composing} aria-current={view === 'extension' && extensionTarget.extensionId === entry.extensionId && extensionTarget.viewId === entry.viewId ? 'page' : undefined}
-                  onclick={() => run(() => navigate({ kind: 'extension', extensionId: entry.extensionId, viewId: entry.viewId }))}>
+                  aria-label={dueLabel} title={dueLabel} onclick={() => openExtension(entry.extensionId, entry.viewId)}>
                   <svg class="icon" aria-hidden="true"><use href="#shell-plus" /></svg>{entry.label[$preferences.language]}
+                  {#if isHabits}<span class="habit-due-slot" aria-hidden="true">
+                    {#if dueReminder && dueCountText}<bdi class:stale-count={dueReminder.state !== 'ready'} class="habit-due-count">{dueReminder.state === 'ready' ? '' : '≈'}{dueCountText}</bdi>
+                    {:else if dueReminder?.state === 'unconfirmed' || dueReminder?.state === 'failed'}<span class="habit-due-state">!</span>
+                    {:else if dueReminder?.state !== 'ready'}<span class="habit-due-state">…</span>{/if}
+                  </span>{/if}
                 </button>
               {/each}
             </nav>
@@ -842,7 +881,8 @@
       <OperationStatus label={operation} scope={operationScope} region="content" />
       {#if view === 'extension'}
         {#if extensionTarget.extensionId === 'graphdesk.habits' && habitsClient}
-          {#key habitsClient}<HabitsView client={habitsClient} disabled={locked || composing || !!firstNoteDate} onGuard={blocked => habitsBlocked = blocked} />{/key}
+          {#key habitsClient}<HabitsView client={habitsClient} disabled={locked || composing || !!firstNoteDate} onGuard={blocked => habitsBlocked = blocked}
+            onMutation={pending => reminders?.mutation(pending)} timeRevision={dueReminder?.timeRevision ?? 0} dueIntent={habitsDueIntent} />{/key}
         {:else}
         <ExtensionView host={extensions} extensionId={extensionTarget.extensionId} model={extensionModel}
           state={extensionState.states.find(state => state.manifest.id === extensionTarget.extensionId)} disabled={locked || composing || !!firstNoteDate} />
@@ -918,6 +958,10 @@
   .primary-nav button, .page-list button, .sidebar-bottom button { display: flex; align-items: center; width: 100%; min-height: 34px; gap: 10px; text-align: start; padding: 6px 11px; background: transparent; border: 0; border-radius: var(--radius-control); color: var(--ink); font-size: 13px; }
   .primary-nav button:hover:not(:disabled), .page-list button:hover:not(:disabled), .sidebar-bottom button:hover { background: var(--hover); }
   .primary-nav button[aria-current='page'], .page-list button[aria-current='page'] { background: var(--selected); color: var(--accent-ink); font-weight: 630; }
+  .habit-due-slot { display: flex; align-items: center; justify-content: end; margin-inline-start: auto; inline-size: 3.25rem; min-block-size: 18px; flex: none; }
+  .habit-due-count, .habit-due-state { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+  .habit-due-count { padding: 2px 6px; border-radius: var(--radius-control); background: var(--selected); color: var(--accent-ink); }
+  .habit-due-count.stale-count { background: transparent; color: var(--muted); }
   .nav-hint { margin-inline-start: auto; color: var(--soft); font-size: 11px; font-weight: 450; white-space: nowrap; }
   .sidebar-divider { height: 1px; background: var(--line); margin: 19px 11px 22px; }
   .date-disclosure { margin: 0; }.date-disclosure summary { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 11px; border-radius: var(--radius-control); cursor: pointer; font-size: 13px; list-style: none; }

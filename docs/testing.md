@@ -6,6 +6,32 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### M10.3 — in-app Habit Reminders
+
+Ubuntu focused verification: **27 Habits Core tests**, **7 desktop Habits tests
+in each of default and `tauri/custom-protocol` modes**, and **44 Node tests**
+passed. Frontend check found zero errors/warnings; production frontend build
+passed. Core/desktop coverage includes real SQLite summary pagination,
+recurrence boundaries, correction and session/enablement checks and restart
+reconstruction. Node coverage includes paced scans, long timers, deadline/clock
+movement, stale and late replies, and acknowledgement/reconciliation holds.
+
+```sh
+node --test tests/editor/habits-reminders.test.mjs tests/editor/habits-scan.test.mjs tests/editor/habits-ui.test.mjs tests/editor/habits-time.test.mjs tests/editor/extensions.test.mjs
+xvfb-run -a -s '-screen 0 1500x1100x24 -nolisten tcp' /usr/bin/python3 -B tests/webview/habits_regression.py --reminders
+```
+
+The reminder fixture and the existing full-App Habits fixture (same command
+without `--reminders`) each passed at 1300px. The reminder fixture covers the
+Journal badge, Due shortcut, zero geometry, held/lost completion replies,
+correction/archive, failure feedback, graph/enablement and Persian RTL dark.
+Five inspected captures and the manifest are in
+`test-artifacts/habits-reminders-20261118-141320/`. Initial targeted runs exposed
+unbound WebKit timers and a font-weight-dependent badge slot; both were fixed.
+WebKitGTK/Xvfb uses synthetic IPC with expected DRI/accessibility-bus warnings.
+This is not production native IPC, real suspend/resume or Fedora/Wayland
+acceptance. See the [native inventory](manual-acceptance.md#m103--in-app-habit-reminders).
+
 ### WRITE-P3 — quiet header and save/recovery presentation
 
 Recovery follow-up, 2026-11-16: [root cause, fix and boundaries](writing-p3.md#recovery-cleanup-warning-fix--2026-11-16).
