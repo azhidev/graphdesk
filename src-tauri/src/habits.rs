@@ -14,6 +14,7 @@ pub(crate) enum HabitsRequest {
     Get { id: Uuid },
     List { after: Option<Uuid>, limit: usize },
     Query { filter: HabitFilter, after: Option<Uuid>, limit: usize, now: i64 },
+    Reminders { after: Option<Uuid>, now: i64 },
     Record { input: EventInput },
     Correct { event_id: Uuid, expected_revision: i64, voided: bool },
     Events { habit_id: Uuid, before: Option<EventCursor>, limit: usize },
@@ -21,7 +22,7 @@ pub(crate) enum HabitsRequest {
 }
 #[derive(Debug, Serialize)]
 #[serde(tag="type", content="data", rename_all="snake_case")]
-pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Page(HabitPage), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
+pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Page(HabitPage), Reminders(HabitReminderPage), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
 
 #[tauri::command]
 pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, session: Uuid, extension_id: String, api_version: u32, request: HabitsRequest, state: State<'_, AppState>, preferences: State<'_, PreferencesState>) -> Result<HabitsResponse, EditorError> {
@@ -64,6 +65,7 @@ pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, 
             HabitsRequest::Get { id } => HabitsResponse::Habit(g.editor.graph().habit_get(id)?),
             HabitsRequest::List { after,limit } => HabitsResponse::Habits(g.editor.graph().habit_list(after,limit)?),
             HabitsRequest::Query { filter,after,limit,now } => HabitsResponse::Page(g.editor.graph().habit_query(filter,after,limit,now)?),
+            HabitsRequest::Reminders { after, now } => HabitsResponse::Reminders(g.editor.graph().habit_reminders(after, now)?),
             HabitsRequest::Record { input } => {
                 let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::Invalid("system clock predates Unix epoch".into()))?.as_secs();
                 let recorded_at = i64::try_from(seconds).map_err(|_| Error::Invalid("system clock out of range".into()))?;
@@ -87,6 +89,24 @@ fn check_protocol(extension_id: &str, api_version: u32) -> graph_core::Result<()
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn reminders_typed_protocol() {
+        let id = Uuid::from_u128(1);
+        for after in [serde_json::Value::Null, json!(id)] {
+            assert!(serde_json::from_value::<HabitsRequest>(json!({"op":"reminders","after":after,"now":0})).is_ok());
+        }
+        for invalid in [
+            json!({"op":"reminders","after":"not-uuid","now":0}),
+            json!({"op":"reminders","after":null,"now":0.5}),
+            json!({"op":"reminders","after":null}),
+            json!({"op":"reminders","after":null,"now":0,"limit":999}),
+        ] {
+            assert!(serde_json::from_value::<HabitsRequest>(invalid).is_err());
+        }
+        let response = HabitsResponse::Reminders(HabitReminderPage { due_count: 2, next_transition: Some(100), after: Some(id), exhausted: false });
+        assert_eq!(serde_json::to_value(response).unwrap(), json!({"type":"reminders","data":{"due_count":2,"next_transition":100,"after":id,"exhausted":false}}));
+    }
+
     #[test]
     fn strict_typed_protocol() {
         assert_eq!(serde_json::to_value(HabitsResponse::Habits(vec![])).unwrap(), json!({"type":"habits","data":[]}));

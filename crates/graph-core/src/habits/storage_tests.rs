@@ -14,6 +14,92 @@ fn completion(habit_id:Uuid,at:i64) -> EventInput {
 }
 
 #[test]
+fn reminders_bound_sparse_pages_and_aggregate_exactly() {
+    let mut g = Graph::in_memory().unwrap();
+    g.extension_configure("graphdesk.habits", true).unwrap();
+    let budget = CANDIDATES_PER_REQUEST as u128;
+    let id = Uuid::from_u128;
+    for i in 1..=2 * budget + 1 {
+        let mut d = definition();
+        if i <= budget {
+            if i % 2 == 0 {
+                d.archived = true;
+            } else {
+                d.kind = HabitKind::Negative;
+                d.schedule = None;
+            }
+        } else if i == 2 * budget + 1 {
+            d.schedule.as_mut().unwrap().anchor = 11;
+        }
+        g.habit_create(HabitCreate { id: id(i), definition: d }).unwrap();
+    }
+    let first = g.habit_reminders(None, 10).unwrap();
+    assert_eq!(first, HabitReminderPage { due_count: 0, next_transition: None, after: Some(id(budget)), exhausted: false });
+    let second = g.habit_reminders(first.after, 10).unwrap();
+    assert_eq!(second, HabitReminderPage { due_count: CANDIDATES_PER_REQUEST, next_transition: Some(86400), after: Some(id(2 * budget)), exhausted: false });
+    let last = g.habit_reminders(second.after, 10).unwrap();
+    assert_eq!(last, HabitReminderPage { due_count: 0, next_transition: Some(11), after: Some(id(2 * budget + 1)), exhausted: true });
+    assert_eq!(g.habit_reminders(last.after, 10).unwrap(), HabitReminderPage { due_count: 0, next_transition: None, after: last.after, exhausted: true });
+    assert!(g.habit_reminders(Some(Uuid::nil()), 10).is_err());
+    assert!(g.habit_reminders(None, 253402300800).is_err());
+}
+
+#[test]
+fn reminders_share_fixed_and_after_completion_transition_boundaries() {
+    let (mut g, create) = setup();
+    let summary = |g: &Graph, now| {
+        let page = g.habit_reminders(None, now).unwrap();
+        (page.due_count, page.next_transition)
+    };
+    assert_eq!(summary(&g, -1), (0, Some(0)));
+    assert_eq!(summary(&g, 0), (1, Some(86400)));
+    let event = g.habit_record(completion(create.id, 10), 10).unwrap();
+    assert_eq!(summary(&g, 10), (0, Some(86400)));
+    assert_eq!(summary(&g, 86400), (1, Some(172800)));
+    let mut d = create.definition;
+    d.schedule.as_mut().unwrap().mode = RecurrenceMode::AfterCompletion;
+    g.habit_update(create.id, 0, d.clone()).unwrap();
+    assert_eq!(summary(&g, 86400), (0, Some(86410)));
+    assert_eq!(summary(&g, 86410), (1, None));
+    g.habit_correct(event.id, 0, true).unwrap();
+    assert_eq!(summary(&g, 10), (1, None));
+    g.habit_correct(event.id, 1, false).unwrap();
+    assert_eq!(summary(&g, 10), (0, Some(86410)));
+    d.archived = true;
+    g.habit_update(create.id, 1, d).unwrap();
+    assert_eq!(summary(&g, 10), (0, None));
+}
+
+#[test]
+fn reminders_find_earliest_eligible_future_completion_after_clock_rollback() {
+    for mode in [RecurrenceMode::Fixed, RecurrenceMode::AfterCompletion] {
+        let (mut g, mut create) = setup();
+        // The two earlier events should be ignored, one due to re-anchoring and
+        // one because it was voided. Multiple eligible events must use the first.
+        g.habit_record(completion(create.id, 5), 5).unwrap();
+        let voided = g.habit_record(completion(create.id, 30), 30).unwrap();
+        g.habit_correct(voided.id, 0, true).unwrap();
+        g.habit_record(completion(create.id, 40), 40).unwrap();
+        g.habit_record(completion(create.id, 50), 50).unwrap();
+        let schedule = create.definition.schedule.as_mut().unwrap();
+        schedule.anchor = 10;
+        schedule.mode = mode;
+        g.habit_update(create.id, 0, create.definition).unwrap();
+        let summary = |now| {
+            let page = g.habit_reminders(None, now).unwrap();
+            (page.due_count, page.next_transition)
+        };
+        assert_eq!(summary(0), (0, Some(10)));
+        assert_eq!(summary(10), (1, Some(40)));
+        assert_eq!(summary(39), (1, Some(40)));
+        assert_eq!(summary(40), (0, Some(50)));
+        let due_at = if mode == RecurrenceMode::Fixed { 86410 } else { 86450 };
+        assert_eq!(summary(50), (0, Some(due_at)));
+        assert_eq!(summary(due_at).0, 1);
+    }
+}
+
+#[test]
 fn bounded_graph_filters_sparse_batches_and_cursors() {
     let mut g = Graph::in_memory().unwrap();
     g.extension_configure("graphdesk.habits",true).unwrap();

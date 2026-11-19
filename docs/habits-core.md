@@ -3,7 +3,8 @@
 This document describes the M10.1 core boundary. M10.2 now supplies the separate
 [minimal Habits interface](habits-ui.md); statements below about no UI/navigation
 describe the historical first phase, not current shell behavior. Core storage,
-recurrence, transport and timezone semantics remain unchanged.
+recurrence and timezone semantics remain unchanged. M10.3 adds a read-only
+[reminder summary](#bounded-reminder-summary) to the same graph-scoped protocol.
 
 This phase adds definitions, events, recurrence and a scoped API, **not a dashboard,
 reminders, notifications, background service, streak/analytics engine or Routines**.
@@ -11,6 +12,22 @@ reminders, notifications, background service, streak/analytics engine or Routine
 graph by default. Enabling it in the existing extension settings validates read
 access only; it contributes no navigation/UI and creates no habits/events. No
 third-party execution or public SDK is added. The interface is internal API v1.
+
+## Bounded reminder summary
+
+`reminders { after, now }` returns `due_count`, `next_transition`, `after` and
+`exhausted` for one candidate window. Only enabled, non-archived positive habits
+contribute. The calculation uses the existing recurrence engine and indexed
+nonvoided completion lookups. Fixed boundaries advance the current occurrence;
+an overdue After Completion habit has no recurrence deadline until completion.
+After a clock rollback, a saved completion can become eligible again at its
+occurrence time, which can be the next transition.
+
+Reuse the same evaluation instant across pages, add counts and take the earliest
+non-null transition. Only an exhausted scan yields a graph-wide total. Each
+page is transactional and bounded by the existing candidate budget plus one
+lookahead; a traversal is not a single database snapshot. No event history is
+returned and no reminder state or schema change is needed.
 
 ## Model and time decisions
 

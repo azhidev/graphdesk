@@ -68,6 +68,16 @@ pub struct HabitPage {
     pub after: Option<Uuid>, pub exhausted: bool, pub examined: usize,
 }
 
+/// One candidate window. Add counts and take the earliest transition across
+/// pages at the same evaluation instant; only exhaustion completes the scan.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct HabitReminderPage {
+    pub due_count: usize,
+    pub next_transition: Option<i64>,
+    pub after: Option<Uuid>,
+    pub exhausted: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind { Completion, Lapse, Confirmation }

@@ -56,6 +56,23 @@ fn latest(conn: &Connection, id: Uuid, kind: EventKind, now: i64, since: i64) ->
     conn.query_row(&format!("SELECT {EVENT_COLUMNS} FROM habit_events WHERE graph_id={SCOPE} AND habit_id=?1 AND kind=?2 AND voided=0 AND occurred_at<=?3 AND occurred_at>=?4 ORDER BY occurred_at DESC,id DESC LIMIT 1"), params![id.to_string(),kind_name(kind),now,since], read_event).optional()?.map(decode_event).transpose()
 }
 
+fn candidate_ids(conn: &Connection, start: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(&format!("SELECT id FROM habits WHERE graph_id={SCOPE} AND id>?1 ORDER BY id LIMIT {}", CANDIDATES_PER_REQUEST + 1))?;
+    let rows = stmt.query_map([start], |r| r.get(0))?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+fn positive_state<'a>(conn: &Connection, habit: &'a Habit, now: i64) -> Result<(&'a Schedule, DueState)> {
+    let schedule = habit.definition.schedule.as_ref().ok_or_else(||Error::Invalid("positive habit requires schedule".into()))?;
+    let completion = latest(conn,habit.id,EventKind::Completion,now,schedule.anchor)?.map(|e|e.occurred_at);
+    Ok((schedule, due_state(schedule, completion, now)?))
+}
+
+fn first_completion_from(conn: &Connection, id: Uuid, since: i64) -> Result<Option<i64>> {
+    // Reverse scan of the same partial status index used by latest().
+    Ok(conn.query_row(&format!("SELECT occurred_at FROM habit_events WHERE graph_id={SCOPE} AND habit_id=?1 AND kind='completion' AND voided=0 AND occurred_at>=?2 ORDER BY occurred_at ASC,id ASC LIMIT 1"), params![id.to_string(), since], |r| r.get(0)).optional()?)
+}
+
 impl Graph {
     /// Fixed-size raw key window bounds even sparse stored predicates without
     /// a new expression index. Only matching definitions are decoded/evaluated.
@@ -65,11 +82,7 @@ impl Graph {
         let limit = limit.min(RESULTS_PER_PAGE);
         if let Some(id) = after { valid_id(id)?; }
         let start = after.map(|id| id.to_string()).unwrap_or_default();
-        let ids = {
-            let mut stmt = tx.prepare(&format!("SELECT id FROM habits WHERE graph_id={SCOPE} AND id>?1 ORDER BY id LIMIT {}", CANDIDATES_PER_REQUEST + 1))?;
-            let rows = stmt.query_map([&start], |r| r.get::<_, String>(0))?;
-            rows.collect::<std::result::Result<Vec<_>, _>>()?
-        };
+        let ids = candidate_ids(&tx, &start)?;
         let window = ids.len().min(CANDIDATES_PER_REQUEST);
         let mut page = HabitPage { habits: vec![], statuses: vec![], after, exhausted: ids.len() <= CANDIDATES_PER_REQUEST, examined: window };
         if window > 0 {
@@ -80,9 +93,7 @@ impl Graph {
                 let id = crate::parse_id(&row?)?;
                 let habit = get(&tx, id)?;
                 let positive = if habit.definition.kind == HabitKind::Positive && !habit.definition.archived {
-                    let schedule = habit.definition.schedule.as_ref().ok_or_else(||Error::Invalid("positive habit requires schedule".into()))?;
-                    let completion = latest(&tx,id,EventKind::Completion,now,schedule.anchor)?.map(|e|e.occurred_at);
-                    Some(due_state(schedule,completion,now)?)
+                    Some(positive_state(&tx, &habit, now)?.1)
                 } else { None };
                 if filter == HabitFilter::Due && habit.definition.kind == HabitKind::Positive && !positive.as_ref().is_some_and(|s|s.due) { continue; }
                 page.statuses.push(HabitStatus { habit_id:id, positive, negative:None });
@@ -98,6 +109,38 @@ impl Graph {
         tx.commit()?;
         Ok(page)
     }
+
+    /// Summarize active positive reminders without returning definitions or
+    /// events. A raw key window bounds work even when no habits qualify.
+    pub fn habit_reminders(&self, after: Option<Uuid>, now: i64) -> Result<HabitReminderPage> {
+        let tx = self.conn.unchecked_transaction()?;
+        enabled(&tx)?; validate_time(now)?;
+        if let Some(id) = after { valid_id(id)?; }
+        let start = after.map(|id| id.to_string()).unwrap_or_default();
+        let ids = candidate_ids(&tx, &start)?;
+        let window = ids.len().min(CANDIDATES_PER_REQUEST);
+        let mut page = HabitReminderPage { due_count: 0, next_transition: None, after, exhausted: ids.len() == window };
+        if let Some(end) = ids[..window].last() {
+            page.after = Some(crate::parse_id(end)?);
+            let mut stmt = tx.prepare(&format!("SELECT id FROM habits WHERE graph_id={SCOPE} AND id>?1 AND id<=?2 AND COALESCE(json_extract(definition_json,'$.archived'),0)=0 AND json_extract(definition_json,'$.kind')='positive' ORDER BY id LIMIT {CANDIDATES_PER_REQUEST}"))?;
+            let rows = stmt.query_map(params![start, end], |r| r.get::<_,String>(0))?;
+            for row in rows {
+                let habit = get(&tx, crate::parse_id(&row?)?)?;
+                let (schedule, state) = positive_state(&tx, &habit, now)?;
+                page.due_count += usize::from(state.due);
+                // Fixed occurrences change even when still due. After Completion
+                // has no future deadline while due, unless a completion takes effect.
+                let boundary = Some(state.next_occurrence).filter(|at| *at > now);
+                // A completion persisted before a clock rollback only becomes
+                // eligible again at its occurrence time under this schedule.
+                let completion = first_completion_from(&tx, habit.id, schedule.anchor.max(now + 1))?;
+                page.next_transition = [page.next_transition, boundary, completion].into_iter().flatten().min();
+            }
+        }
+        tx.commit()?;
+        Ok(page)
+    }
+
     pub fn habit_time(&self, timezone: &str, input: TimeInput) -> Result<TimeConversion> {
         enabled(&self.conn)?;
         convert_time(timezone, input)
@@ -190,9 +233,7 @@ impl Graph {
         let habit = get(&tx,id)?;
         let status = match habit.definition.kind {
             HabitKind::Positive => {
-                let schedule = habit.definition.schedule.as_ref().ok_or_else(||Error::Invalid("positive habit requires schedule".into()))?;
-                let completion = latest(&tx,id,EventKind::Completion,now,schedule.anchor)?.map(|e|e.occurred_at);
-                HabitStatus { habit_id:id,positive:Some(due_state(schedule,completion,now)?),negative:None }
+                HabitStatus { habit_id:id,positive:Some(positive_state(&tx, &habit, now)?.1),negative:None }
             },
             HabitKind::Negative => HabitStatus { habit_id:id,positive:None,negative:Some(NegativeState { confirmation:latest(&tx,id,EventKind::Confirmation,now,-62135596800)?,last_lapse:latest(&tx,id,EventKind::Lapse,now,-62135596800)? }) },
         };

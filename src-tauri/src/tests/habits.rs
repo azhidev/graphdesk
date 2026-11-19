@@ -87,6 +87,36 @@ fn args(token: &Value, request: Value) -> Value {
 }
 
 #[test]
+fn reminders_ipc_is_graph_scoped_and_rederived_on_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
+    let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let path = dir.path().join("reminders.db");
+    let first = invoke(&main, "editor_open", json!({"path":path,"create":true})).unwrap();
+    let token = &first["token"];
+    let summary = json!({"op":"reminders","after":null,"now":10});
+    let read = |token| invoke(&main, "habits_request", args(token, summary.clone()));
+    let enable = |token, enabled| invoke(&main, "extension_configure", json!({"session":token,"extensionId":ID,"enabled":enabled})).unwrap();
+    assert!(read(token).is_err());
+    enable(token, true);
+    let id = Uuid::from_u128(1);
+    invoke(&main, "habits_request", args(token, json!({"op":"create","input":{"id":id,"definition":{
+        "name":"Walk","kind":"positive","schedule":{"anchor":0,"every":1,"unit":"days","timezone":"UTC"}
+    }}}))).unwrap();
+    let due = json!({"type":"reminders","data":{"due_count":1,"next_transition":86400,"after":id,"exhausted":true}});
+    assert_eq!(read(token).unwrap(), due);
+    enable(token, false);
+    assert!(read(token).is_err());
+    enable(token, true);
+    let other = invoke(&main, "editor_open", json!({"path":dir.path().join("other-reminders.db"),"create":true})).unwrap();
+    assert_eq!(read(token).unwrap_err()["code"], "stale_session");
+    enable(&other["token"], true);
+    assert_eq!(read(&other["token"]).unwrap(), json!({"type":"reminders","data":{"due_count":0,"next_transition":null,"after":null,"exhausted":true}}));
+    let reopened = invoke(&main, "editor_open", json!({"path":path,"create":false})).unwrap();
+    assert_eq!(read(&reopened["token"]).unwrap(), due);
+}
+
+#[test]
 fn m10_typed_habits_receipt_cas_reopen_and_editor_history() {
     let dir=tempfile::tempdir().unwrap(); let path=dir.path().join("habits.db");
     let app=app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
