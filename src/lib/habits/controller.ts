@@ -104,13 +104,15 @@ export class HabitsController {
     });
   }
   async mutate(payload?: HabitsRequest) {
-    if (this.busy || this.reconcilingReminder || (!this.pending && !payload)) return false;
+    if (!this.live || !this.enabled || this.busy || this.reconcilingReminder || (!this.pending && !payload)) return false;
     if (this.pending && payload) return false;
     this.pending ??= structuredClone(payload!); this.onMutation(true); this.changed();
     let acknowledged = false;
     await this.work(async () => {
       const r: HabitsResponse = await this.request(this.pending!);
-      if (r.type === 'habit') {
+      if (this.pending?.op === 'snooze') {
+        if (r.type !== 'snooze' || r.data.generation !== this.pending.guard.generation + 1) throw new Error('Unexpected Habits response');
+      } else if (r.type === 'habit') {
         if (this.selected?.id === r.data.id) this.selected = r.data;
       } else if (r.type === 'event') {
         if (this.selected?.id === r.data.habit_id) this.events = [r.data, ...this.events.filter(e => e.id !== r.data.id)].sort((a,b) => b.occurred_at - a.occurred_at || b.id.localeCompare(a.id)).slice(0, 20);

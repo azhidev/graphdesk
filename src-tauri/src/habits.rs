@@ -15,6 +15,9 @@ pub(crate) enum HabitsRequest {
     List { after: Option<Uuid>, limit: usize },
     Query { filter: HabitFilter, after: Option<Uuid>, limit: usize, now: i64 },
     Reminders { after: Option<Uuid>, now: i64 },
+    ActiveReminders { after: Option<Uuid>, now: i64 },
+    SnoozePreview { guard: SnoozeGuard, choice: SnoozeChoice },
+    Snooze { id: Uuid, guard: SnoozeGuard, choice: Option<SnoozeChoice>, preview: Option<SnoozePreview> },
     Record { input: EventInput },
     Correct { event_id: Uuid, expected_revision: i64, voided: bool },
     Events { habit_id: Uuid, before: Option<EventCursor>, limit: usize },
@@ -22,7 +25,12 @@ pub(crate) enum HabitsRequest {
 }
 #[derive(Debug, Serialize)]
 #[serde(tag="type", content="data", rename_all="snake_case")]
-pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Page(HabitPage), Reminders(HabitReminderPage), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
+pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Page(HabitPage), Reminders(HabitReminderPage), ActiveReminders(ActiveReminderPage), SnoozePreview(SnoozePreview), Snooze(SnoozeReceipt), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
+
+fn server_now() -> graph_core::Result<i64> {
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::Invalid("system clock predates Unix epoch".into()))?.as_secs();
+    i64::try_from(seconds).map_err(|_| Error::Invalid("system clock out of range".into()))
+}
 
 #[tauri::command]
 pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, session: Uuid, extension_id: String, api_version: u32, request: HabitsRequest, state: State<'_, AppState>, preferences: State<'_, PreferencesState>) -> Result<HabitsResponse, EditorError> {
@@ -66,11 +74,10 @@ pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, 
             HabitsRequest::List { after,limit } => HabitsResponse::Habits(g.editor.graph().habit_list(after,limit)?),
             HabitsRequest::Query { filter,after,limit,now } => HabitsResponse::Page(g.editor.graph().habit_query(filter,after,limit,now)?),
             HabitsRequest::Reminders { after, now } => HabitsResponse::Reminders(g.editor.graph().habit_reminders(after, now)?),
-            HabitsRequest::Record { input } => {
-                let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::Invalid("system clock predates Unix epoch".into()))?.as_secs();
-                let recorded_at = i64::try_from(seconds).map_err(|_| Error::Invalid("system clock out of range".into()))?;
-                HabitsResponse::Event(g.editor.habit_record(input,recorded_at)?)
-            },
+            HabitsRequest::ActiveReminders { after, now } => HabitsResponse::ActiveReminders(g.editor.graph().habit_active_reminders(after, now)?),
+            HabitsRequest::SnoozePreview { guard, choice } => HabitsResponse::SnoozePreview(g.editor.graph().habit_snooze_preview(&guard, &choice, server_now()?)?),
+            HabitsRequest::Snooze { id, guard, choice, preview } => HabitsResponse::Snooze(g.editor.habit_snooze(SnoozeMutation { id, guard, choice, preview }, server_now()?)?),
+            HabitsRequest::Record { input } => HabitsResponse::Event(g.editor.habit_record(input,server_now()?)?),
             HabitsRequest::Correct { event_id,expected_revision,voided } => HabitsResponse::Event(g.editor.habit_correct(event_id,expected_revision,voided)?),
             HabitsRequest::Events { habit_id,before,limit } => HabitsResponse::Events(g.editor.graph().habit_events(habit_id,before,limit)?),
             HabitsRequest::Status { id,now } => HabitsResponse::Status(g.editor.graph().habit_status(id,now)?),

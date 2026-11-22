@@ -4,10 +4,12 @@
   import { preferences, tr } from '../preferences';
   import { anchoredPosition } from './position';
 
-  type Action = 'edit' | 'history' | 'archive' | 'event';
-  let { habit, disabled, onAction }: {
+  type Action = 'edit' | 'history' | 'archive' | 'event' | 'snooze' | 'cancel-snooze';
+  let { habit, disabled, canSnooze = false, snoozed = false, onAction }: {
     habit: Habit;
     disabled: boolean;
+    canSnooze?: boolean;
+    snoozed?: boolean;
     onAction: (action: Action, trigger: HTMLButtonElement) => void;
   } = $props();
   const id = $props.id();
@@ -166,6 +168,7 @@
     <button type="button" role="menuitem" tabindex="-1" {disabled} onclick={() => select('archive')}>{$tr(habit.definition.archived ? 'Unarchive' : 'Archive')}</button>
     {#if !habit.definition.archived}
       <button type="button" role="menuitem" tabindex="-1" {disabled} onclick={() => select('event')}>{$tr('Record event')}</button>
+      {#if canSnooze}<button type="button" role="menuitem" tabindex="-1" {disabled} onclick={() => select(snoozed ? 'cancel-snooze' : 'snooze')}>{$tr(snoozed ? 'Cancel Snooze' : 'Snooze')}</button>{/if}
     {/if}
   </div>
 {/if}

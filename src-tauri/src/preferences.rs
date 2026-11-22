@@ -17,9 +17,18 @@ pub(crate) enum SearchMode { #[default] Original, Persian }
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Theme { #[default] System, Light, Dark }
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SnoozeOption {
+    #[serde(rename = "minutes_15")] Minutes15,
+    #[serde(rename = "minutes_30")] Minutes30,
+    #[serde(rename = "hour_1")] Hour1,
+    #[serde(rename = "hours_3")] Hours3,
+    CustomDuration, CustomUntil,
+}
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Preferences { pub language: Language, pub calendar: Calendar, pub search_mode: SearchMode, #[serde(default)] pub theme: Theme, #[serde(default)] pub habit_timezone: Option<String> }
+pub(crate) struct Preferences { pub language: Language, pub calendar: Calendar, pub search_mode: SearchMode, #[serde(default)] pub theme: Theme, #[serde(default)] pub habit_timezone: Option<String>, #[serde(default, skip_serializing_if = "Option::is_none")] pub habit_snooze_option: Option<SnoozeOption> }
 #[derive(Serialize)]
 pub(crate) struct Loaded { preferences: Preferences, warning: bool }
 #[derive(Default, Clone)]
@@ -209,8 +218,8 @@ mod tests {
         // Files written before theme existed retain their independent preferences.
         save(&root, &Preferences::default()).unwrap();
         fs::write(root.join("preferences.json"),r#"{"language":"fa","calendar":"jalali","search_mode":"persian"}"#).unwrap();
-        assert_eq!(load(&root).unwrap(), Preferences { language: Language::Fa, calendar: Calendar::Jalali, search_mode: SearchMode::Persian, theme: Theme::System, habit_timezone: None });
-        let preferences = Preferences { language: Language::Fa, calendar: Calendar::Jalali, search_mode: SearchMode::Persian, theme: Theme::Dark, habit_timezone: None };
+        assert_eq!(load(&root).unwrap(), Preferences { language: Language::Fa, calendar: Calendar::Jalali, search_mode: SearchMode::Persian, theme: Theme::System, habit_timezone: None, habit_snooze_option: None });
+        let preferences = Preferences { language: Language::Fa, calendar: Calendar::Jalali, search_mode: SearchMode::Persian, theme: Theme::Dark, habit_timezone: None, habit_snooze_option: Some(SnoozeOption::Minutes30) };
         save(&root, &preferences).unwrap();
         assert_eq!(load(&root).unwrap(),preferences);
         #[cfg(unix)] {

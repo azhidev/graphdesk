@@ -3,8 +3,9 @@
 This document describes the M10.1 core boundary. M10.2 now supplies the separate
 [minimal Habits interface](habits-ui.md); statements below about no UI/navigation
 describe the historical first phase, not current shell behavior. Core storage,
-recurrence and timezone semantics remain unchanged. M10.3 adds a read-only
-[reminder summary](#bounded-reminder-summary) to the same graph-scoped protocol.
+recurrence and timezone semantics remain unchanged. M10.3 adds [reminder
+summaries](#bounded-reminder-summary) and [persistent Snooze](#persistent-snooze)
+to the same graph-scoped protocol.
 
 This phase adds definitions, events, recurrence and a scoped API, **not a dashboard,
 reminders, notifications, background service, streak/analytics engine or Routines**.
@@ -27,7 +28,52 @@ Reuse the same evaluation instant across pages, add counts and take the earliest
 non-null transition. Only an exhausted scan yields a graph-wide total. Each
 page is transactional and bounded by the existing candidate budget plus one
 lookahead; a traversal is not a single database snapshot. No event history is
-returned and no reminder state or schema change is needed.
+returned. The original four-field operation still reports genuine due counts.
+The Sidebar uses `active_reminders { after, now }`, a separate four-field
+response (`active_count`, `next_transition`, `after`, `exhausted`) that excludes
+currently snoozed rows and adds their expiry to the deadline calculation.
+
+## Persistent Snooze
+
+Migration 008 adds `habit_snoozes`, keyed by `(graph_id, habit_id)` with a habit
+foreign key. It stores one occurrence, UTC set/requested/effective instants,
+monotonic CAS generation and at most one retry receipt per touched positive
+habit. It does not backfill or rewrite schedules, versions or events. Status
+and query supply optional `reminder: { generation, snoozed_until }` for due,
+active positive habits; `positive.due` and Due membership do not change.
+
+- A Fixed Snooze is bound to the current occurrence start and expires at the
+  earlier of the requested deadline and next Fixed boundary. At that boundary
+  the new due occurrence does not inherit it. For After Completion the bound
+  occurrence is its one outstanding deadline; Snooze lasts until the requested
+  instant or an invalidating mutation. No backlog or calendar rows are created.
+- Presets use 900/1800/3600/10800 elapsed UTC seconds. Custom duration permits
+  1 second through 30 elapsed days in core; Custom Until must resolve to a
+  future UTC instant no more than 30 elapsed days away. Until uses the stored
+  schedule's IANA timezone and the existing earlier-fold and exact-gap-shift
+  policy. Invalid dates, unsupported years and invalid arithmetic are rejected.
+  Duration starts when previewed so a confirmed expiration matches its preview.
+- Apply and Cancel are immediate transactions. The guard combines habit
+  revision, occurrence and Snooze generation. The server verifies the due
+  occurrence and the proposed absolute preview again; crossing a boundary or
+  expiry before confirmation requires a fresh preview. Completion, archive,
+  recurrence changes and changes to a completion's void/restore state clear
+  Snooze and bump the generation in their own transaction. For safety a changed
+  historical completion also clears it even if the current occurrence happens
+  to be unchanged. A name-only change preserves the stored Snooze. Failed
+  transactions do not clear it. An existing completion retry cannot cancel a
+  later Snooze. Disable/re-enable and graph changes leave stored data intact.
+- Repeating the most recent Snooze/Cancel UUID and exact payload for a habit
+  returns its old receipt without writing, even after invalidation. A competing
+  mutation wins in transaction order; stale generations cannot revive Snooze.
+  Once a newer Snooze/Cancel replaces the receipt, a retry of the older request
+  conflicts rather than replaying it. Reload reads the authoritative state.
+- Expiry is read-only wall-clock derivation: an uncanceled Snooze can become
+  effective again if the clock rolls back into its set/expiry interval in the
+  same occurrence. It is inactive before its set instant; the summary can wake
+  at that instant after rollback. Explicitly canceled or invalidated Snoozes
+  cannot return on rollback or event correction. Reopening needs no cleanup or
+  missed-reminder replay.
 
 ## Model and time decisions
 
@@ -77,7 +123,7 @@ saved zone even if Settings changed or became unavailable after the first write.
 An explicit zone edit keeps the anchor's UTC instant unless the caller also edits
 the anchor; callers must set both deliberately to request a different local clock.
 
-**Migration 007 is unchanged; no new schema migration is needed.** Timezone is an
+**Migration 007 is unchanged; timezone support needed no new migration.** Timezone is an
 additive definition-JSON field. Pre-timezone JSON missing/null timezone means
 **UTC**, never the current default. Reads expose UTC without rewriting stored JSON,
 historical revisions, events or audits. New definitions/revisions persist explicit
@@ -168,6 +214,9 @@ API version 1. Each request is a strict `op`-tagged union:
 | `get` | `id` | `habit` |
 | `list` | `after: UUID|null,limit` | `habits` |
 | `query` | `filter:due/all/archived,after:UUID|null,limit,now` | `page` |
+| `reminders` / `active_reminders` | `after:UUID|null,now` | `reminders` / `active_reminders` |
+| `snooze_preview` | `guard:{habit_id,expected_revision,generation,occurrence},choice:{kind:'duration',seconds}` or `choice:{kind:'until',local}` | `snooze_preview`: `{requested_until,effective_until,resolution}` |
+| `snooze` | `id:UUID,guard,choice,preview` (both choice and preview null for Cancel) | `snooze`: `{generation}` |
 | `record` | `input:{id,habit_id,kind?,occurred_at,period_start,period_end}` | `event` |
 | `correct` | `event_id,expected_revision,voided` | `event` |
 | `events` | `habit_id,before:{occurred_at,id}|null,limit` | `events` |

@@ -15,7 +15,9 @@ M10 schema 7 adds graph-scoped habit definitions, retained definition versions a
 timestamped immutable event payloads with revisioned void/restore corrections.
 Disabling Habits retains its history; events are not stored in the 16 KiB extension
 document or editor undo/recovery. Older binaries reject schema 7; use the normal
-explicit-open upgrade path and SQLite-aware backup precautions. See [Habits core](habits-core.md).
+explicit-open upgrade path and SQLite-aware backup precautions. Schema 8 adds
+graph-scoped Snooze state without rewriting existing data. Older binaries that
+do not support schema 8 cannot open upgraded graphs. See [Habits core](habits-core.md).
 
 M9 schema 6 stores bundled-extension enablement and bounded JSON documents inside
 each graph, namespaced by graph UUID and extension ID. Disabling retains data;

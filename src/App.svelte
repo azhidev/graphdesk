@@ -12,7 +12,7 @@
   import type { RecoveryDraft, Block } from './lib/editor/types';
   import { localDate, dateLabel, dateHeading, displayPageTitle } from './lib/dates';
   import CalendarPicker from './lib/CalendarPicker.svelte';
-  import { preferences, tr } from './lib/preferences';
+  import { preferences, tr, type SnoozeOption } from './lib/preferences';
   import { get } from 'svelte/store';
   import ErrorNotice from './lib/ErrorNotice.svelte';
   import OperationStatus from './lib/OperationStatus.svelte';
@@ -161,7 +161,7 @@
   }
   function pageLabel(page: Page) { return displayPageTitle(page, $preferences.calendar, $preferences.language); }
   function contextLabel(id: string) { const page = pages.find(p => p.id === id); return page ? pageLabel(page) : ''; }
-  async function changePreference(key: Exclude<keyof typeof $preferences, 'habit_timezone'>, select: HTMLSelectElement) {
+  async function changePreference(key: Exclude<keyof typeof $preferences, 'habit_timezone' | 'habit_snooze_option'>, select: HTMLSelectElement) {
     if (locked || prefsSaving || editor.composing || searchComposing) { select.value = get(preferences)[key]; return; }
     const next = { ...$preferences, [key]: select.value };
     const restoreFocus = document.activeElement === select;
@@ -172,6 +172,15 @@
       prefsSaving = false; await tick(); select.value = get(preferences)[key];
       if (restoreFocus && (document.activeElement === document.body || document.activeElement === select)) select.focus();
     }
+  }
+  async function rememberSnoozeOption(option: SnoozeOption) {
+    if (!prefsReady || prefsError || prefsSaving || get(preferences).habit_snooze_option === option) return;
+    prefsSaving = true;
+    try {
+      await preferencesApi.save({ ...get(preferences), habit_snooze_option:option });
+      preferences.update(p => ({ ...p, habit_snooze_option:option }));
+    } catch { /* Optional UI memory cannot determine the graph write outcome. */ }
+    finally { prefsSaving = false; }
   }
   let links = $state<Links>({ references: [], backlinks: [] });
   let linksError = $state('');
@@ -840,9 +849,9 @@
               {#each extensionState.navigation as entry (`${entry.extensionId}/${entry.id}`)}
                 {@const isHabits = entry.extensionId === 'graphdesk.habits'}
                 {@const dueLabel = isHabits && dueReminder ? (dueReminder.state === 'unconfirmed' ? $tr('Habits — changes unconfirmed')
-                  : dueReminder.state === 'failed' ? $tr('Habits — due count unavailable')
-                  : dueReminder.state === 'ready' && dueCountText ? $tr('Habits — {count} due', { count: dueCountText })
-                  : dueReminder.state !== 'ready' ? $tr('Habits — checking due count') : undefined) : undefined}
+                  : dueReminder.state === 'failed' ? $tr('Habits — active reminder count unavailable')
+                  : dueReminder.state === 'ready' && dueCountText ? $tr('Habits — {count} active reminders', { count: dueCountText })
+                  : dueReminder.state !== 'ready' ? $tr('Habits — checking active reminders') : $tr('Habits — no active reminders')) : undefined}
                 <button use:busyControl={locked || composing} aria-current={view === 'extension' && extensionTarget.extensionId === entry.extensionId && extensionTarget.viewId === entry.viewId ? 'page' : undefined}
                   aria-label={dueLabel} title={dueLabel} onclick={() => openExtension(entry.extensionId, entry.viewId)}>
                   <svg class="icon" aria-hidden="true"><use href="#shell-plus" /></svg>{entry.label[$preferences.language]}
@@ -882,7 +891,7 @@
       {#if view === 'extension'}
         {#if extensionTarget.extensionId === 'graphdesk.habits' && habitsClient}
           {#key habitsClient}<HabitsView client={habitsClient} disabled={locked || composing || !!firstNoteDate} onGuard={blocked => habitsBlocked = blocked}
-            onMutation={pending => reminders?.mutation(pending)} timeRevision={dueReminder?.timeRevision ?? 0} dueIntent={habitsDueIntent} />{/key}
+            onMutation={pending => reminders?.mutation(pending)} onRememberSnooze={rememberSnoozeOption} timeRevision={dueReminder?.timeRevision ?? 0} dueIntent={habitsDueIntent} />{/key}
         {:else}
         <ExtensionView host={extensions} extensionId={extensionTarget.extensionId} model={extensionModel}
           state={extensionState.states.find(state => state.manifest.id === extensionTarget.extensionId)} disabled={locked || composing || !!firstNoteDate} />

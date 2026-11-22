@@ -6,15 +6,22 @@ import App from '../../src/App.svelte';
 import { preferences } from '../../src/lib/preferences';
 import '../../src/foundation.css';
 
-const graphs = new Map(['A', 'B'].map(id => [id, { enabled: false, habits: [], events: [] }]));
+const graphs = new Map(['A', 'B'].map(id => [id, { enabled: false, habits: [], events: [], snoozes: new Map() }]));
 let current = 'A', session, serial = 0, picked = 'B', hold = false, release, failRead = false, destroyed = false;
 let holdTime = false, releaseTime;
-let loseHabitReply = false, failReminder = false;
+let loseHabitReply = false, failReminder = false, failSnooze = false;
 let stored = { language: 'en', calendar: 'gregorian', search_mode: 'original', theme: 'light', habit_timezone: null };
 const page = () => ({ id: `page-${current}`, title: `Page ${current}`, journal_date: '2026-11-05' });
 const entry = () => ({ path: `/${current}.sqlite3`, graph_id: current });
 const registry = () => ({ remember: true, reopen: true, entries: [entry()], warning: false });
 const calls = [];
+const scenario = new URLSearchParams(location.search);
+const snoozeFixture = scenario.get('snooze') === '1';
+const due = (g, h, now) => h.definition.schedule.anchor <= now && !g.events.some(e => e.habit_id === h.id && !e.voided);
+const reminder = (g, h, now) => {
+  const s = g.snoozes.get(h.id);
+  return { generation: s?.generation ?? 0, snoozed_until: s?.until > now ? s.until : null };
+};
 // Synthetic conversion responses for wiring tests only. Rust/Jiff owns real
 // civil resolution; this fixture uses fixed Tehran and explicit NY test cases.
 function timeResponse(r) {
@@ -59,14 +66,14 @@ mockIPC((cmd, args) => {
         return timeResponse(r);
       }
       if (r.op === 'list') { if (failRead && r.limit === 30) throw new Error('fixture read failure'); return { type: 'habits', data: structuredClone(g.habits) }; }
-      if (r.op === 'reminders') {
+      if (r.op === 'active_reminders') {
         if (failReminder) throw new Error('fixture reminder read failure');
         const candidates = g.habits.filter(h => !r.after || h.id > r.after).sort((a,b) => a.id < b.id ? -1 : 1);
         const batch = candidates.slice(0, 90);
         const active = batch.filter(h => h.definition.kind === 'positive' && !h.definition.archived);
-        const due_count = active.filter(h => h.definition.schedule.anchor <= r.now && !g.events.some(e => e.habit_id === h.id && !e.voided)).length;
-        const transitions = active.map(h => h.definition.schedule.anchor).filter(at => at > r.now);
-        return { type: 'reminders', data: { due_count, next_transition: transitions.length ? Math.min(...transitions) : null, after: batch.at(-1)?.id ?? r.after, exhausted: batch.length === candidates.length } };
+        const active_count = active.filter(h => due(g, h, r.now) && !reminder(g, h, r.now).snoozed_until).length;
+        const transitions = active.flatMap(h => [h.definition.schedule.anchor, reminder(g, h, r.now).snoozed_until]).filter(at => at > r.now);
+        return { type: 'active_reminders', data: { active_count, next_transition: transitions.length ? Math.min(...transitions) : null, after: batch.at(-1)?.id ?? r.after, exhausted: batch.length === candidates.length } };
       }
       if (r.op === 'query') {
         globalThis.__scanProbe?.('ipc.query', { graph: current, session });
@@ -77,9 +84,9 @@ mockIPC((cmd, args) => {
         for (const h of candidates.slice(0,90)) {
           examined++;
           if (!!h.definition.archived !== (r.filter === 'archived')) continue;
-          const positive = h.definition.kind === 'positive' ? { due: h.definition.schedule.anchor <= r.now && !g.events.some(e => e.habit_id === h.id && !e.voided), occurrence:h.definition.schedule.anchor,next_occurrence:Math.max(h.definition.schedule.anchor, r.now + 86400) } : null;
+          const positive = h.definition.kind === 'positive' ? { due: due(g, h, r.now), occurrence:h.definition.schedule.anchor,next_occurrence: snoozeFixture ? h.definition.schedule.anchor + 86400 : Math.max(h.definition.schedule.anchor, r.now + 86400) } : null;
           if (r.filter === 'due' && positive && !positive.due) continue;
-          matches.push(h); statuses.push({ habit_id:h.id,positive,negative:null });
+          matches.push(h); statuses.push({ habit_id:h.id,positive,negative:null, ...(positive?.due && !h.definition.archived ? { reminder: reminder(g, h, r.now) } : {}) });
           if (matches.length === r.limit) break;
         }
         return { type:'page',data:structuredClone({ habits:matches,statuses,examined,after:candidates[examined-1]?.id ?? r.after,exhausted:examined === candidates.length }) };
@@ -87,7 +94,25 @@ mockIPC((cmd, args) => {
       if (r.op === 'get') return { type: 'habit', data: structuredClone(g.habits.find(h => h.id === r.id)) };
       if (r.op === 'status') return { type: 'status', data: { habit_id: r.id, positive: { due: !g.events.some(e => e.habit_id === r.id && !e.voided), occurrence: 1700000000, next_occurrence: 1900000000 }, negative: null } };
       if (r.op === 'events') return { type: 'events', data: structuredClone(g.events.filter(e => e.habit_id === r.habit_id)) };
+      if (r.op === 'snooze_preview') {
+        const h = g.habits.find(h => h.id === r.guard.habit_id);
+        const now = Math.floor(Date.now() / 1000);
+        const converted = r.choice.kind === 'until' ? timeResponse({ timezone: h.definition.schedule.timezone, input: { kind:'civil', local:r.choice.local } }).data : null;
+        const requested_until = converted?.instant ?? now + r.choice.seconds;
+        if (!(requested_until > now)) throw new Error('fixture deadline must be in the future');
+        const effective_until = h.definition.schedule.mode === 'after_completion' ? requested_until : Math.min(requested_until, h.definition.schedule.anchor + 86400);
+        return { type:'snooze_preview', data:{ requested_until,effective_until,resolution:converted?.resolution ?? 'exact' } };
+      }
       const execute = () => {
+        if (r.op === 'snooze') {
+          if (failSnooze) { failSnooze = false; throw new Error('fixture Snooze write failed before commit'); }
+          const old = g.snoozes.get(r.guard.habit_id);
+          if (old?.lastId === r.id) return { type:'snooze', data:{ generation:old.generation } };
+          if (r.guard.generation !== (old?.generation ?? 0)) throw new Error('fixture generation conflict');
+          const generation = r.guard.generation + 1;
+          g.snoozes.set(r.guard.habit_id, { generation, until:r.preview?.effective_until ?? null, lastId:r.id });
+          return { type:'snooze', data:{ generation } };
+        }
         if (r.op === 'create') {
           let h = g.habits.find(h => h.id === r.input.id);
           if (!h) { h = { ...structuredClone(r.input), revision: 1 }; g.habits.push(h); }
@@ -95,7 +120,10 @@ mockIPC((cmd, args) => {
         }
         if (r.op === 'record') {
           let event = g.events.find(e => e.id === r.input.id);
-          if (!event) { event = { ...r.input, revision: 1, voided: false, recorded_at: r.input.occurred_at }; g.events.unshift(event); }
+          if (!event) {
+            event = { ...r.input, revision: 1, voided: false, recorded_at: r.input.occurred_at }; g.events.unshift(event);
+            if (g.snoozes.has(event.habit_id)) g.snoozes.set(event.habit_id, { generation:g.snoozes.get(event.habit_id).generation + 1, until:null });
+          }
           return { type: 'event', data: structuredClone(event) };
         }
         if (r.op === 'correct') {
@@ -156,13 +184,16 @@ async function switchTo(id) {
   await until(() => current === id && document.querySelector('#page-heading')?.textContent === `Page ${id}`);
 }
 
-const scenario = new URLSearchParams(location.search);
-if (scenario.get('reminders') === '1') try {
-  const mark = async name => {
-    window.__stage = name;
-    window.__capture = name;
-    await until(() => window.__capture === null);
-  };
+const mark = async name => {
+  window.__stage = name;
+  window.__capture = name;
+  await until(() => window.__capture === null);
+};
+if (snoozeFixture) {
+  const { verifySnooze } = await import('./habits_snooze.mjs');
+  await verifySnooze({ mountApp: () => mount(App, { target: document.body }), unmount, graphs, calls, switchTo, habitCheckbox, nav, click, until, settle,
+    button, dialog, mark, loseReply: () => { loseHabitReply = true; }, failWrite: () => { failSnooze = true; } });
+} else if (scenario.get('reminders') === '1') try {
   const count = () => document.querySelector('.habit-due-count')?.textContent;
   const slot = () => document.querySelector('.habit-due-slot');
   const list = () => document.querySelector('.habits');
@@ -177,7 +208,7 @@ if (scenario.get('reminders') === '1') try {
   const app = mount(App, { target: document.body });
   await until(() => ready('2')() && !!document.querySelector('#page-heading'));
   const geometry = slot().getBoundingClientRect().width;
-  assert(!list() && nav().title === 'Habits — 2 due', 'count available from Journal');
+  assert(!list() && /2 active/.test(nav().title), 'count available from Journal');
   await mark('01-journal-due');
   nav().click(); await until(() => list()?.querySelector('.name'));
   assert(!list().textContent.includes('Future habit') && list().textContent.includes('Read a few pages'), 'existing Due view');
@@ -215,7 +246,7 @@ if (scenario.get('reminders') === '1') try {
   await switchTo('B'); await until(ready('1'));
   const realNow = Date.now;
   failReminder = true; Date.now = () => realNow() + 61_000; window.dispatchEvent(new Event('focus'));
-  await until(() => nav()?.title === 'Habits — due count unavailable');
+  await until(() => /unavailable/.test(nav()?.title));
   assert(count()?.includes('1'), 'failure retains last total as stale');
   failReminder = false; Date.now = realNow; window.dispatchEvent(new Event('focus'));
   await until(ready('1'));

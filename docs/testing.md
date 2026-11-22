@@ -6,6 +6,40 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### M10.3.3 — Persistent Habit Snooze
+
+Focused verification on Ubuntu 24.04 with Rust 1.99.1 and WebKitGTK 2.52.6.
+The Rust Habits suites exercise actual SQLite, deterministic recurrence/deadline
+inputs and scoped mock-runtime IPC. Migration checks cover additive upgrade,
+rollback and unchanged definition/event history. Passed: 33 Habits Core tests,
+6 focused migration tests, 8 desktop Habits tests in each of the default and
+production-protocol configurations, 3 preferences tests, and 28 SQLite schema
+checks (9 Habits and 19 general schema). Svelte check (zero errors/warnings),
+production frontend build and 57 focused Node tests also passed. Reproduce with:
+
+```sh
+cargo test --locked -p graph-core habits
+cargo test --locked -p graph-core migration
+cargo test --locked -p graphdesk-desktop habits
+cargo test --locked -p graphdesk-desktop --features tauri/custom-protocol habits
+cargo test --locked -p graphdesk-desktop --features tauri/custom-protocol preferences::tests
+python3 -B -m unittest discover -s tests -p test_habits.py
+python3 -B -m unittest discover -s tests -p test_schema.py
+npm run check
+npm run build
+node --test tests/editor/habits*.test.mjs tests/editor/extensions.test.mjs
+xvfb-run -a -s '-screen 0 1500x1100x24 -nolisten tcp' dbus-run-session -- /usr/bin/python3 -B tests/webview/habits_regression.py --snooze
+```
+
+The Snooze screenshot fixture uses compiled production App and Habits components
+with synthetic IPC and a controlled WebView clock. Twelve Snooze check groups
+and the ten-group `--reminders` regression passed. The seven captures and their
+per-image provenance are in `test-artifacts/habits-snooze-20261122-115712/manifest.json`
+(1300px desktop; 420px Persian RTL dark). Storage durability and
+authoritative time are tested separately by Rust. Fedora/Wayland behavior,
+physical input, accessibility services and real suspend/resume are not inferred
+from this fixture. See REM-004–006 in the [manual registry](manual-acceptance.md#m103--in-app-habit-reminders).
+
 ### M10.3 — in-app Habit Reminders
 
 Ubuntu focused verification: **27 Habits Core tests**, **7 desktop Habits tests

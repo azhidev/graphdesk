@@ -78,6 +78,58 @@ pub struct HabitReminderPage {
     pub exhausted: bool,
 }
 
+/// Snooze-aware summary. The legacy `reminders` page still counts all due positives.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct ActiveReminderPage {
+    pub active_count: usize,
+    pub next_transition: Option<i64>,
+    pub after: Option<Uuid>,
+    pub exhausted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReminderState {
+    pub generation: i64,
+    pub snoozed_until: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnoozeGuard {
+    pub habit_id: Uuid,
+    pub expected_revision: i64,
+    pub generation: i64,
+    pub occurrence: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SnoozeChoice { Duration { seconds: i64 }, Until { local: String } }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SnoozeResolution { Exact, Fold, Gap }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnoozePreview {
+    pub requested_until: i64,
+    pub effective_until: i64,
+    pub resolution: SnoozeResolution,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnoozeMutation {
+    pub id: Uuid,
+    pub guard: SnoozeGuard,
+    pub choice: Option<SnoozeChoice>,
+    pub preview: Option<SnoozePreview>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SnoozeReceipt { pub generation: i64 }
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind { Completion, Lapse, Confirmation }
@@ -130,4 +182,6 @@ pub struct HabitStatus {
     pub habit_id: Uuid,
     pub positive: Option<DueState>,
     pub negative: Option<NegativeState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder: Option<ReminderState>,
 }

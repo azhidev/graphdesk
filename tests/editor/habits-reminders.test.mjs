@@ -4,7 +4,7 @@ import { HabitReminders } from '../../src/lib/habits/reminders.ts';
 import { HabitsController } from '../../src/lib/habits/controller.ts';
 
 const settled = () => new Promise(resolve => setImmediate(resolve));
-const summary = (due_count, next_transition = null, after = null, exhausted = true) => ({ type: 'reminders', data: { due_count, next_transition, after, exhausted } });
+const summary = (active_count, next_transition = null, after = null, exhausted = true) => ({ type: 'active_reminders', data: { active_count, next_transition, after, exhausted } });
 function fixture(reply) {
   let wall = 100_000, mono = 0, serial = 0, timer, view;
   const calls = [];
@@ -41,6 +41,51 @@ test('exact deadline, delayed wake, backwards wall jump and long deadlines use o
   assert.equal(f.calls.length, 4); assert.equal(f.calls.at(-1).now, 795); assert.equal(f.view().count, 1);
   await f.tick(298_000); assert.equal(f.calls.length, 4);
   f.scheduler.dispose();
+});
+
+test('snooze acknowledgement suppresses only the reminder; one timer reactivates it without opening Habits', async () => {
+  let snoozedUntil = null;
+  const f = fixture(r => {
+    assert.equal(r.op, 'active_reminders');
+    return snoozedUntil > r.now ? summary(0, snoozedUntil) : summary(1);
+  });
+  await settled(); assert.equal(f.view().count, 1);
+  f.scheduler.mutation(true);
+  snoozedUntil = 110;
+  assert.deepEqual(f.view(), { count:1, state:'unconfirmed', timeRevision:0 });
+  await f.tick(1000); assert.equal(f.calls.length, 1);
+  f.scheduler.mutation(false); await settled();
+  assert.equal(f.view().count, 0); assert.equal(f.delay(), 9000);
+  await f.tick(8999); assert.equal(f.view().count, 0);
+  await f.tick(1); assert.deepEqual(f.view(), { count:1, state:'ready', timeRevision:1 });
+  assert.equal(f.delay(), 300_000);
+  f.scheduler.dispose();
+});
+
+test('Snooze retry preserves UUID and due status; Cancel is a separate acknowledged request', async () => {
+  const writes = [], signals = [];
+  let stored = { generation:0, snoozed_until:null }, lose = true;
+  const guard = { habit_id:'h', expected_revision:0, occurrence:100, generation:0 };
+  const snooze = { op:'snooze', id:'s', guard, choice:{kind:'duration',seconds:900}, preview:{requested_until:1000,effective_until:1000,resolution:'exact'} };
+  const model = new HabitsController({ request: async request => {
+    if (request.op === 'query') return { type:'page', data:{ habits:[{ id:'h' }], statuses:[{ habit_id:'h', positive:{ due:true }, reminder:stored }], exhausted:true, after:null } };
+    assert.equal(request.op, 'snooze');
+    if (!writes.some(w => w.id === request.id)) stored = { generation:stored.generation + 1, snoozed_until:request.preview?.effective_until ?? null };
+    writes.push(request);
+    if (lose) { lose = false; throw new Error('lost response'); }
+    return { type:'snooze', data:{ generation:stored.generation } };
+  } }, () => {}, pending => signals.push(pending));
+  await model.load();
+  assert.equal(await model.mutate(snooze), false);
+  assert.equal(model.statuses.get('h').reminder.snoozed_until, null);
+  assert.equal(await model.mutate(), true);
+  assert.deepEqual(writes.slice(0,2), [snooze,snooze]);
+  assert.equal(model.statuses.get('h').positive.due, true);
+  assert.equal(model.statuses.get('h').reminder.snoozed_until, 1000);
+  assert.equal(await model.mutate({ op:'snooze', id:'c', guard:{ ...guard, generation:1 }, choice:null, preview:null }), true);
+  assert.equal(model.statuses.get('h').reminder.snoozed_until, null);
+  assert.equal(model.statuses.get('h').positive.due, true);
+  assert.deepEqual(signals, [true,true,false,true,false]);
 });
 
 test('discard expired and replaced scans, ignore revoked replies and retain the last count on failure', async () => {

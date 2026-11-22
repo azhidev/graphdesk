@@ -8,6 +8,9 @@ const EVENT_COLUMNS: &str = "id,habit_id,kind,occurred_at,recorded_at,period_sta
 const MAX_REVISION: i64 = 9_007_199_254_740_991;
 include!(concat!(env!("OUT_DIR"), "/habits_query_config.rs"));
 
+#[path = "snooze.rs"]
+mod snooze;
+
 #[cfg(test)]
 #[path = "storage_tests.rs"]
 mod tests;
@@ -96,7 +99,11 @@ impl Graph {
                     Some(positive_state(&tx, &habit, now)?.1)
                 } else { None };
                 if filter == HabitFilter::Due && habit.definition.kind == HabitKind::Positive && !positive.as_ref().is_some_and(|s|s.due) { continue; }
-                page.statuses.push(HabitStatus { habit_id:id, positive, negative:None });
+                let reminder = match &positive {
+                    Some(state) => snooze::reminder_state(&tx, id, state, now)?,
+                    None => None,
+                };
+                page.statuses.push(HabitStatus { habit_id:id, positive, negative:None, reminder });
                 page.habits.push(habit);
                 if page.habits.len() == limit {
                     page.after = Some(id);
@@ -113,6 +120,15 @@ impl Graph {
     /// Summarize active positive reminders without returning definitions or
     /// events. A raw key window bounds work even when no habits qualify.
     pub fn habit_reminders(&self, after: Option<Uuid>, now: i64) -> Result<HabitReminderPage> {
+        self.habit_reminder_window(after, now, false)
+    }
+
+    pub fn habit_active_reminders(&self, after: Option<Uuid>, now: i64) -> Result<ActiveReminderPage> {
+        let page = self.habit_reminder_window(after, now, true)?;
+        Ok(ActiveReminderPage { active_count: page.due_count, next_transition: page.next_transition, after: page.after, exhausted: page.exhausted })
+    }
+
+    fn habit_reminder_window(&self, after: Option<Uuid>, now: i64, active_only: bool) -> Result<HabitReminderPage> {
         let tx = self.conn.unchecked_transaction()?;
         enabled(&tx)?; validate_time(now)?;
         if let Some(id) = after { valid_id(id)?; }
@@ -127,14 +143,15 @@ impl Graph {
             for row in rows {
                 let habit = get(&tx, crate::parse_id(&row?)?)?;
                 let (schedule, state) = positive_state(&tx, &habit, now)?;
-                page.due_count += usize::from(state.due);
+                let stored = if active_only && state.due { snooze::StoredSnooze::load(&tx, habit.id)? } else { Default::default() };
+                page.due_count += usize::from(state.due && stored.effective(&state, now).is_none());
                 // Fixed occurrences change even when still due. After Completion
                 // has no future deadline while due, unless a completion takes effect.
                 let boundary = Some(state.next_occurrence).filter(|at| *at > now);
                 // A completion persisted before a clock rollback only becomes
                 // eligible again at its occurrence time under this schedule.
                 let completion = first_completion_from(&tx, habit.id, schedule.anchor.max(now + 1))?;
-                page.next_transition = [page.next_transition, boundary, completion].into_iter().flatten().min();
+                page.next_transition = [page.next_transition, boundary, completion, stored.next_transition(&state, now)].into_iter().flatten().min();
             }
         }
         tx.commit()?;
@@ -175,6 +192,9 @@ impl Graph {
         let json = serde_json::to_string(&definition).map_err(|_| Error::Invalid("invalid habit definition".into()))?;
         crate::changed(tx.execute(&format!("UPDATE habits SET revision=?2,definition_json=?3 WHERE graph_id={SCOPE} AND id=?1 AND revision=?4"),params![id.to_string(),revision,json,expected_revision])?)?;
         tx.execute(&format!("INSERT INTO habit_versions(graph_id,habit_id,revision,definition_json) SELECT graph_id,id,revision,definition_json FROM habits WHERE graph_id={SCOPE} AND id=?1"),[id.to_string()])?;
+        if definition.kind == HabitKind::Positive && (definition.archived != current.definition.archived || definition.schedule != current.definition.schedule) {
+            snooze::invalidate(&tx, id)?;
+        }
         tx.commit()?; Ok(Habit { id,revision,definition })
     }
     pub fn habit_get(&self, id: Uuid) -> Result<Habit> {
@@ -205,6 +225,7 @@ impl Graph {
         if habit.definition.archived { return Err(Error::Invalid("habit is archived".into())); }
         validate_event(&habit.definition,&input,recorded_at)?;
         tx.execute(&format!("INSERT INTO habit_events(graph_id,id,habit_id,kind,occurred_at,recorded_at,period_start,period_end,habit_revision) VALUES({SCOPE},?1,?2,?3,?4,?5,?6,?7,?8)"),params![input.id.to_string(),input.habit_id.to_string(),kind_name(input.kind),input.occurred_at,recorded_at,input.period_start,input.period_end,habit.revision])?;
+        if input.kind == EventKind::Completion { snooze::invalidate(&tx, input.habit_id)?; }
         let result = event(&tx,input.id)?.ok_or(Error::NotFound)?; tx.commit()?; Ok(result)
     }
     pub fn habit_correct(&mut self, event_id: Uuid, expected_revision: i64, voided: bool) -> Result<HabitEvent> {
@@ -213,6 +234,7 @@ impl Graph {
         if current.revision != expected_revision { return Err(Error::Conflict("event changed".into())); }
         let revision = revision_next(expected_revision)?;
         crate::changed(tx.execute(&format!("UPDATE habit_events SET revision=?2,voided=?3 WHERE graph_id={SCOPE} AND id=?1 AND revision=?4"),params![event_id.to_string(),revision,voided,expected_revision])?)?;
+        if current.kind == EventKind::Completion && current.voided != voided { snooze::invalidate(&tx, current.habit_id)?; }
         current.revision=revision; current.voided=voided; tx.commit()?; Ok(current)
     }
     pub fn habit_events(&self, habit_id: Uuid, before: Option<EventCursor>, limit: usize) -> Result<Vec<HabitEvent>> {
@@ -233,9 +255,11 @@ impl Graph {
         let habit = get(&tx,id)?;
         let status = match habit.definition.kind {
             HabitKind::Positive => {
-                HabitStatus { habit_id:id,positive:Some(positive_state(&tx, &habit, now)?.1),negative:None }
+                let state = positive_state(&tx, &habit, now)?.1;
+                let reminder = if habit.definition.archived { None } else { snooze::reminder_state(&tx, id, &state, now)? };
+                HabitStatus { habit_id:id,positive:Some(state),negative:None,reminder }
             },
-            HabitKind::Negative => HabitStatus { habit_id:id,positive:None,negative:Some(NegativeState { confirmation:latest(&tx,id,EventKind::Confirmation,now,-62135596800)?,last_lapse:latest(&tx,id,EventKind::Lapse,now,-62135596800)? }) },
+            HabitKind::Negative => HabitStatus { habit_id:id,positive:None,negative:Some(NegativeState { confirmation:latest(&tx,id,EventKind::Confirmation,now,-62135596800)?,last_lapse:latest(&tx,id,EventKind::Lapse,now,-62135596800)? }),reminder:None },
         };
         tx.commit()?; Ok(status)
     }

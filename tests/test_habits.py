@@ -1,4 +1,4 @@
-"""Actual migration-007 SQLite checks; not execution of the Rust domain/adapter."""
+"""Actual Habits migration SQLite checks; not execution of the Rust domain/adapter."""
 import json
 from pathlib import Path
 import sqlite3
@@ -88,6 +88,32 @@ class HabitsSchemaTests(unittest.TestCase):
         after = self.record(revision=1)
         self.assertEqual(self.db.execute("SELECT count(DISTINCT habit_revision) FROM habit_events WHERE id IN (?,?)",(before,after)).fetchone()[0],2)
         self.assertEqual(self.db.execute("SELECT count(*) FROM habit_versions WHERE recorded_at IS NOT NULL").fetchone()[0],2)
+
+    def test_snooze_upgrade_rollback_constraints_and_no_rewrite(self):
+        self.record()
+        data = lambda: [self.db.execute(f"SELECT * FROM {table}").fetchall()
+                        for table in ("habits", "habit_versions", "habit_events")]
+        before = data()
+        self.db.execute("BEGIN IMMEDIATE")
+        apply_sql(self.db, "008_habit_snooze.sql")
+        self.db.execute("ROLLBACK")
+        self.assertIsNone(self.db.execute("SELECT name FROM sqlite_master WHERE name='habit_snoozes'").fetchone())
+        apply_sql(self.db, "008_habit_snooze.sql")
+        self.assertEqual(before, data())
+        self.assertEqual(self.db.execute("SELECT count(*) FROM habit_snoozes").fetchone()[0], 0)
+        insert = "INSERT INTO habit_snoozes VALUES(?,?,?,?,?,?,?,?,?)"
+        for bad in [(self.graph_id, self.habit, 0, None, None, None, None, None, None),
+                    (str(uuid4()), self.habit, 1, None, None, None, None, None, None),
+                    (self.graph_id, self.habit, 1, 0, 1, 4, 5, None, None),
+                    (self.graph_id, self.habit, 1, 0, 1, None, 3, None, None),
+                    (self.graph_id, self.habit, 1, 0, 1, 5, 3, str(uuid4()), None)]:
+            with self.subTest(bad=bad), self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute(insert, bad)
+        self.db.execute(insert, (self.graph_id, self.habit, 1, 0, 1, 5, 3, str(uuid4()), '{}'))
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        indexed = self.db.execute("EXPLAIN QUERY PLAN SELECT effective_until FROM habit_snoozes WHERE graph_id=? AND habit_id=?",
+                                  (self.graph_id, self.habit)).fetchall()
+        self.assertIn("SEARCH habit_snoozes USING INDEX", str(indexed))
 
     def test_indexed_status_and_keyset_history(self):
         ids = [self.record(at) for at in (10,10,20,100)]

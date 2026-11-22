@@ -1,19 +1,20 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import type { ExtensionAPI } from '../extensions/contracts';
-  import type { Habit, HabitsRequest } from '../extensions/habits-contracts';
-  import { preferences, tr } from '../preferences';
+  import type { Habit, HabitsRequest, SnoozeGuard } from '../extensions/habits-contracts';
+  import { preferences, tr, type SnoozeOption } from '../preferences';
   import { HabitsController } from './controller';
   import HabitForm from './HabitForm.svelte';
   import EventForm from './EventForm.svelte';
+  import SnoozeForm from './SnoozeForm.svelte';
   import { zonedLabel } from './time';
   import ErrorNotice from '../ErrorNotice.svelte';
   import WorkflowSurface from './WorkflowSurface.svelte';
   import RowMenu from './RowMenu.svelte';
   import { queryConfig } from '#habits-query-config';
-  let { client, disabled, onGuard, onMutation = () => {}, timeRevision = 0, dueIntent = 0 }: {
+  let { client, disabled, onGuard, onMutation = () => {}, onRememberSnooze = () => {}, timeRevision = 0, dueIntent = 0 }: {
     client: ExtensionAPI['habits']; disabled: boolean; onGuard: (blocked: boolean) => void;
-    onMutation?: (pending: boolean) => void; timeRevision?: number; dueIntent?: number;
+    onMutation?: (pending: boolean) => void; onRememberSnooze?: (option: SnoozeOption) => void; timeRevision?: number; dueIntent?: number;
   } = $props();
   let revision = $state(0);
   const filters = ['due', 'all', 'archived'] as const;
@@ -21,12 +22,14 @@
   let lastTimeRevision = untrack(() => timeRevision), lastDueIntent = untrack(() => dueIntent);
   const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, scanning: model.scanning, stopped: model.stopped, pending: model.pending, reconciling: model.reminderReconciliationPending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded, filter: model.filter, pageFilter: model.pageFilter, stale: model.stale }; });
   let guard: HTMLDialogElement;
-  let form = $state<'habit' | 'event' | 'history' | null>(null), editing = $state<Habit | null>(null);
+  let form = $state<'habit' | 'event' | 'history' | 'snooze' | null>(null), editing = $state<Habit | null>(null);
+  let snoozeGuard = $state.raw<SnoozeGuard>();
   let discard = $state(false), reconcile = $state(false), composing = $state(false);
   let expanded = $state(false), largeEvent = $state(false);
   let alive = true, workflow = 0;
   let initialLoadPending = true;
   let returnFocus = $state<HTMLElement | null>(null);
+  let snoozeReturn = $state.raw<{ target: HTMLElement; stamp: number }>();
   let guardFocus: HTMLElement | null = null;
   let guardSelection: [number, number | null] | null = null;
   const blocked = $derived(disabled || snapshot.busy || !!snapshot.pending || snapshot.reconciling);
@@ -57,11 +60,21 @@
       else if (refresh) void model.refresh();
     });
   });
+  $effect(() => {
+    const restore = snoozeReturn;
+    if (!restore || blocked || form) return;
+    void tick().then(() => {
+      if (!alive || restore !== snoozeReturn || restore.stamp !== workflow || blocked) return;
+      snoozeReturn = undefined;
+      if (restore.target.isConnected && !restore.target.matches(':disabled')) restore.target.focus({ preventScroll:true });
+      else document.getElementById('extension-heading')?.focus();
+    });
+  });
   onDestroy(() => { alive = false; initialLoadPending = false; workflow++; model.dispose(); onGuard(false); });
   function date(time: number, habit: Habit) {
     try { return zonedLabel(time, habit.definition.schedule?.timezone ?? 'UTC', $preferences.calendar, $preferences.language); } catch { return String(time) + ' UTC'; }
   }
-  async function openForm(kind: 'habit' | 'event', habit: Habit | null = null, trigger?: HTMLElement, full = false) {
+  async function openForm(kind: 'habit' | 'event' | 'snooze', habit: Habit | null = null, trigger?: HTMLElement, full = false) {
     if (blocked) return;
     if (form && form !== 'history') { await cancel(); return; }
     const stamp = ++workflow;
@@ -71,9 +84,10 @@
     if (alive && stamp === workflow && form === kind) document.querySelector<HTMLInputElement>('.habit-surface .surface-body input')?.focus();
   }
   async function closeForm() {
-    const stamp = ++workflow, target = returnFocus;
-    guard?.close(); form = null; discard = false; reconcile = false; composing = false;
+    const stamp = ++workflow, target = returnFocus, wasSnooze = form === 'snooze';
+    guard?.close(); form = null; snoozeGuard = undefined; discard = false; reconcile = false; composing = false;
     model.selected = null; model.events = []; revision++;
+    if (wasSnooze && target) { snoozeReturn = { target, stamp }; return; }
     await tick(); if (!alive || stamp !== workflow) return;
     if (target?.isConnected && !target.matches(':disabled')) target.focus(); else document.getElementById('extension-heading')?.focus();
   }
@@ -84,7 +98,7 @@
   }
   async function cancel() {
     if (snapshot.busy || snapshot.pending || composing) return;
-    if (form === 'history') { await closeForm(); return; }
+    if (form === 'history' || form === 'snooze') { await closeForm(); return; }
     if (discard) return;
     rememberGuardFocus(); discard = true; await tick(); if (alive && discard) guard.showModal();
   }
@@ -129,12 +143,23 @@
     await model.details(habit); await tick();
     if (alive && stamp === workflow && form === 'history' && snapshot.selected?.id === habit.id) document.getElementById('habit-detail-heading')?.focus();
   }
-  async function rowAction(action: 'edit' | 'history' | 'archive' | 'event', habit: Habit, trigger: HTMLButtonElement) {
+  async function rowAction(action: 'edit' | 'history' | 'archive' | 'event' | 'snooze' | 'cancel-snooze', habit: Habit, trigger: HTMLButtonElement) {
     if (blocked) return;
     if (form && form !== 'history') { await cancel(); return; }
     if (action === 'edit') await openForm('habit', habit, trigger);
     else if (action === 'event') await openForm('event', habit, trigger, true);
     else if (action === 'history') await openDetails(habit, trigger);
+    else if (action === 'snooze' || action === 'cancel-snooze') {
+      if (snapshot.stale) return;
+      const status = snapshot.statuses.get(habit.id);
+      if (!status?.positive?.due || !status.reminder || habit.definition.archived) return;
+      const guard = { habit_id:habit.id, expected_revision:habit.revision, generation:status.reminder.generation, occurrence:status.positive.occurrence };
+      if (action === 'snooze') { snoozeGuard = guard; await openForm('snooze', habit, trigger, true); }
+      else {
+        await save({ op:'snooze', id:crypto.randomUUID(), guard, choice:null, preview:null });
+        if (alive && trigger.isConnected && !trigger.disabled) trigger.focus({ preventScroll:true });
+      }
+    }
     else {
       // A contextual archive does not open an unnecessary panel. Existing list
       // feedback owns any retained uncertain request and the same departure guard.
@@ -197,24 +222,27 @@
     {#if snapshot.stale}<p role="status">{$tr('Previous results are stale. Refresh to confirm this filter.')}</p>{/if}
     {#if snapshot.loaded && !snapshot.stale && snapshot.more && !snapshot.busy && !snapshot.stopped}<p role="status">{$tr('Search incomplete. More candidates remain; Continue to check for matches.')}</p>{/if}
     {#if snapshot.loaded && !rows.length && !snapshot.busy && !snapshot.stale && !snapshot.more && !snapshot.error}<div class="empty"><h3>{$tr('No matching habits in this batch. Scan complete.')}</h3><p>{$tr('Create a habit, choose another filter, or browse the next page.')}</p><button disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></div>{/if}
-    <ul>{#each rows as habit (habit.id)}<li class:workflow-owner={editing?.id === habit.id && !!form}>
+    <ul>{#each rows as habit (habit.id)}
+      {@const reminder = snapshot.statuses.get(habit.id)?.reminder}
+      <li class:workflow-owner={editing?.id === habit.id && !!form}>
       <div class="row-content"><button id={`habit-${habit.id}`} class="name" disabled={blocked} onclick={() => openDetails(habit)}><bdi dir="auto">{habit.definition.name}</bdi></button>
         <p class="hint">{#if habit.definition.kind === 'negative'}{$tr('Negative')} · {$tr('Unreported periods are unknown')}{:else if snapshot.statuses.get(habit.id)?.positive}{@const due = snapshot.statuses.get(habit.id)!.positive!}<span class:due={due.due}>{$tr(due.due ? 'Due' : 'Next occurrence')}</span>: <bdi>{date(due.due ? due.occurrence : due.next_occurrence, habit)}</bdi>{:else}{$tr('Positive')}{/if}</p>
+        {#if reminder?.snoozed_until != null}<p class="hint snoozed">{$tr('Snoozed until')}: <bdi>{date(reminder.snoozed_until, habit)}</bdi></p>{/if}
       </div>
       <div class="row-actions">{#if !habit.definition.archived}<button disabled={blocked} aria-haspopup="dialog" aria-controls="habit-workflow" aria-expanded={form === 'event' && editing?.id === habit.id} onclick={e => openForm('event', habit, e.currentTarget)}>{$tr(habit.definition.kind === 'positive' ? 'Complete' : 'Record lapse')}</button>{/if}
-      <RowMenu {habit} disabled={blocked} onAction={(action, trigger) => rowAction(action, habit, trigger)} /></div>
+      <RowMenu {habit} disabled={blocked} canSnooze={!snapshot.stale && !!reminder} snoozed={reminder?.snoozed_until != null} onAction={(action, trigger) => rowAction(action, habit, trigger)} /></div>
     </li>{/each}</ul>
     <footer><p class="hint">{$tr('Graph-wide filters. Matches / candidates per read:')} <bdi>{queryConfig.results_per_page} / {queryConfig.candidates_per_request}</bdi></p><div class="actions"><button disabled={blocked} onclick={() => model.load()}>{$tr('First page / Refresh')}</button>{#if snapshot.more}<button disabled={blocked || (snapshot.stale && !snapshot.stopped)} onclick={() => model.load(true)}>{$tr('Continue')}</button>{/if}</div></footer>
 </section>
 
 {#if form}
-  <WorkflowSurface title={$tr(form === 'history' ? 'History' : form === 'event' ? 'Record event' : editing ? 'Edit habit' : 'New habit')}
+  <WorkflowSurface title={$tr(form === 'history' ? 'History' : form === 'event' ? 'Record event' : form === 'snooze' ? 'Snooze' : editing ? 'Edit habit' : 'New habit')}
     compact={form === 'event' && !expanded && !largeEvent && !snapshot.pending} guardOutside={form !== 'history'} cancelDisabled={snapshot.busy || !!snapshot.pending || composing} anchor={returnFocus} onCancel={cancel} onExpand={() => expanded = true}>
   <div oncompositionstart={() => composing = true} oncompositionend={() => composing = false}>
     {#if snapshot.busy}<p role="status">{$tr(snapshot.scanning ? 'Searching for matching habits…' : snapshot.stopped ? 'Stopping search…' : 'Saving…')}</p>{/if}
     {#if snapshot.scanning}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
     {@render feedback()}
-    {#if form === 'habit'}<HabitForm habit={editing} {client} disabled={blocked || discard} onSave={save} onCancel={cancel} />{:else if form === 'event' && editing}<EventForm habit={editing} {client} disabled={blocked || discard} onSave={save} onCancel={cancel} onLarge={large => largeEvent = large} />{:else}{@render history()}{/if}
+    {#if form === 'habit'}<HabitForm habit={editing} {client} disabled={blocked || discard} onSave={save} onCancel={cancel} />{:else if form === 'event' && editing}<EventForm habit={editing} {client} disabled={blocked || discard} onSave={save} onCancel={cancel} onLarge={large => largeEvent = large} />{:else if form === 'snooze' && editing && snoozeGuard}<SnoozeForm guard={snoozeGuard} zone={editing.definition.schedule?.timezone ?? 'UTC'} {client} disabled={blocked || discard} onSave={save} onRemember={onRememberSnooze} onCancel={cancel} />{:else}{@render history()}{/if}
   </div>
   </WorkflowSurface>
 {/if}

@@ -65,20 +65,33 @@ protocol now additionally provides the read-only `query` operation below.
 
 ## In-app due reminders — M10.3
 
-The Sidebar shows the total due **positive** habits for the enabled active
-graph, including while Journal is open. An acknowledged zero hides the badge
+The Sidebar shows **active positive-habit reminders** (due and not snoozed) for
+the enabled active graph, including while Journal is open. An acknowledged zero hides the badge
 without changing the reserved space. Loading, stale, failed and unconfirmed
 counts are not represented as zero. Sidebar selection opens the existing Due
 and negative view. Due positive rows show their occurrence time; All active
 also shows upcoming positive rows. Times use the saved schedule zone and current
 display calendar. Negative and archived habits do not contribute to the count.
 
-Reminders are derived on open/restart from saved definitions and acknowledged
-event state. Nothing about delivery, dismissal or past reminder instances is
-persisted. Fixed occurrence boundaries and After Completion deadlines are
+Reminders are derived on open/restart from saved definitions, acknowledged event
+state and graph-local Snooze. There is no delivery or dismissal log. Fixed
+occurrence boundaries and After Completion deadlines are
 evaluated by Rust's existing `due_state`. After Completion stays due until a
 completion is acknowledged (or the definition/event state is explicitly
-reconciled). No backlog of missed recurrences is generated.
+reconciled). No backlog of missed recurrences is generated. Snoozed habits are
+still due, stay in the Due view, and can be completed normally.
+
+Choose **Snooze** in a due positive habit's row menu. Pick 15 minutes, 30 minutes,
+1 hour, 3 hours, a custom elapsed duration, or a local **Custom Until** date and
+time. The picker uses the habit's schedule timezone and current Gregorian/Jalali
+display preference, with the same gap/fold handling as other Habits workflows.
+Custom Duration takes whole minutes (1–43,200); Custom Until is limited to 30
+elapsed days. The app remembers the last submitted option, not the date, duration
+value or habit, through its existing private preferences.
+Review the effective local expiration before saving, especially when the next
+Fixed occurrence shortens it. The row then shows the localized Snoozed deadline;
+**Cancel Snooze** in the row menu restores the reminder if still due. The storage
+and [expiry/rollback rules](habits-core.md#persistent-snooze) are authoritative.
 
 The Habits-specific scheduler in `reminders.ts` is mounted by the App for the
 active `habits.core` lease, independent of panel visibility. Graph switch,
@@ -98,13 +111,15 @@ duplicate reads while that IPC remains outstanding. Failures retain any previous
 nonzero count as stale; later lifecycle hints or the fallback can reconcile once
 the read settles. Before dispatching a mutation, suspend reminder queries and
 invalidate partial results. Create/edit/archive/unarchive, completion and event
-corrections trigger a new summary after acknowledgement. Failed/uncertain writes
+corrections and Snooze/Cancel trigger a new summary after acknowledgement. Failed/uncertain writes
 keep the last known count, marked unconfirmed; a successful same-request retry
 or explicit reload with acknowledged data releases the hold. A failed explicit
 reload does not clear the hold. No mutation replay is added.
 
-`reminders { after, now }` uses the existing session/enablement/capability checks
-and returns only `{ due_count, next_transition, after, exhausted }`. Each call
+`active_reminders { after, now }` uses the existing session/enablement/capability
+checks and returns only `{ active_count, next_transition, after, exhausted }`.
+It adds an indexed Snooze lookup per due candidate; Snooze expiry uses the same
+timer as recurrence transitions. Each call
 uses the configured candidate window plus lookahead (default 90 + 1), seeks by
 graph/UUID and uses indexed completion endpoints, including the first completion
 that can become eligible after clock rollback. It does not load event history.
@@ -116,8 +131,8 @@ transactional, not one multi-page database snapshot. In-app changes invalidate
 the scan; concurrent out-of-process graph editing is unsupported. Very large
 graphs may take longer to publish a current total, particularly across a deadline.
 
-No schema, generic scheduler, background service or OS notifications are added.
-Snooze, Dismiss/Skip, native notifications and analytics remain out of scope.
+No generic scheduler, background service or OS notifications are added.
+Permanent Dismiss/Skip, native notifications and analytics remain out of scope.
 See [M10.3 manual scenarios](manual-acceptance.md#m103--in-app-habit-reminders).
 
 ## Boundaries and recovery

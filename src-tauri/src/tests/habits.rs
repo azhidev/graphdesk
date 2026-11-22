@@ -87,6 +87,51 @@ fn args(token: &Value, request: Value) -> Value {
 }
 
 #[test]
+fn snooze_ipc_reopen_capability_and_active_summary_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
+    let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let path = dir.path().join("snooze.db");
+    let opened = invoke(&main, "editor_open", json!({"path":path,"create":true})).unwrap();
+    let token = &opened["token"];
+    let request = |r: Value| invoke(&main, "habits_request", args(token, r));
+    let enable = |enabled| invoke(&main,"extension_configure",json!({"session":token,"extensionId":ID,"enabled":enabled})).unwrap();
+    let id = Uuid::new_v4();
+    let guard = json!({"habit_id":id,"expected_revision":0,"generation":0,"occurrence":0});
+    let choice = json!({"kind":"duration","seconds":900});
+    let preview = json!({"op":"snooze_preview","guard":guard,"choice":choice});
+    assert!(request(preview.clone()).is_err());
+    enable(true);
+    request(json!({"op":"create","input":{"id":id,"definition":{
+        "name":"Walk","kind":"positive","schedule":{"anchor":0,"every":1,"unit":"days","mode":"after_completion","timezone":"UTC"}
+    }}})).unwrap();
+    let result = request(preview.clone()).unwrap();
+    assert_eq!(result["type"], "snooze_preview");
+    let until = result["data"]["effective_until"].as_i64().unwrap();
+    let mutate = json!({"op":"snooze","id":Uuid::new_v4(),"guard":guard,"choice":choice,"preview":result["data"]});
+    let untrusted = tauri::WebviewWindowBuilder::new(&app,"untrusted",Default::default()).build().unwrap();
+    assert!(invoke_from(&untrusted,"habits_request",args(token,mutate.clone()),"tauri://localhost").is_err());
+    let mut invalid = preview;
+    invalid["choice"]["now"] = json!(0);
+    assert!(request(invalid).is_err());
+    assert_eq!(request(mutate.clone()).unwrap(), json!({"type":"snooze","data":{"generation":1}}));
+    let active = json!({"op":"active_reminders","after":null,"now":until-1});
+    let expected = json!({"type":"active_reminders","data":{"active_count":0,"next_transition":until,"after":id,"exhausted":true}});
+    assert_eq!(request(active.clone()).unwrap(), expected);
+    assert_eq!(request(json!({"op":"reminders","after":null,"now":until-1})).unwrap()["data"]["due_count"], 1);
+    enable(false);
+    assert!(request(active.clone()).is_err());
+    assert!(request(mutate.clone()).is_err());
+    enable(true);
+    let reopened = invoke(&main, "editor_open", json!({"path":path,"create":false})).unwrap();
+    assert_eq!(request(mutate.clone()).unwrap_err()["code"], "stale_session");
+    let read = |r| invoke(&main,"habits_request",args(&reopened["token"],r)).unwrap();
+    assert_eq!(read(mutate)["data"]["generation"], 1);
+    assert_eq!(read(active), expected);
+    assert_eq!(read(json!({"op":"active_reminders","after":null,"now":until}))["data"]["active_count"], 1);
+}
+
+#[test]
 fn reminders_ipc_is_graph_scoped_and_rederived_on_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();

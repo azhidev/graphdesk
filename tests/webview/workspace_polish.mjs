@@ -51,6 +51,7 @@ mockIPC((cmd,args) => {
       const r=args.request;
       fixture.calls.push(structuredClone(r));
       if(r.op==='list') return {type:'habits',data:habits.slice(0,r.limit)};
+      if(r.op==='active_reminders') return {type:'active_reminders',data:{active_count:1,next_transition:null,after:null,exhausted:true}};
       if(r.op==='query') {
         const matching=habits.filter((h,i)=>!fixture.hiddenRows.includes(h.id)&&h.definition.archived===(r.filter==='archived')&&(r.filter!=='due'||i!==1));
         return {type:'page',data:{habits:matching,statuses:matching.map(h=>({habit_id:h.id,negative:null,positive:h.definition.schedule ? {due:h.id==='habit-0',occurrence:h.definition.schedule.anchor,next_occurrence:now+86400}:null})),after:null,exhausted:true,examined:3}};

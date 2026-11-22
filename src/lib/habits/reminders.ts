@@ -105,14 +105,14 @@ export class HabitReminders {
     this.inFlight = true;
     this.arm(IPC_WARNING_MS, () => this.publish('failed'));
     try {
-      const response = await this.api.request({ op: 'reminders', after: scan.after, now: scan.now });
+      const response = await this.api.request({ op: 'active_reminders', after: scan.after, now: scan.now });
       if (!this.live || this.scan !== scan) return;
-      if (response.type !== 'reminders') throw new Error('Unexpected reminder response');
-      const { due_count, next_transition, after, exhausted } = response.data;
-      if (!Number.isSafeInteger(due_count) || due_count < 0 || !Number.isSafeInteger(scan.count + due_count)
+      if (response.type !== 'active_reminders') throw new Error('Unexpected reminder response');
+      const { active_count, next_transition, after, exhausted } = response.data;
+      if (!Number.isSafeInteger(active_count) || active_count < 0 || !Number.isSafeInteger(scan.count + active_count)
         || (next_transition !== null && (!Number.isSafeInteger(next_transition) || next_transition <= scan.now))
         || (!exhausted && (!after || (scan.after !== null && after <= scan.after)))) throw new Error('Invalid reminder summary');
-      scan.count += due_count;
+      scan.count += active_count;
       if (next_transition !== null) scan.deadline = Math.min(scan.deadline ?? next_transition, next_transition);
       scan.after = after;
       const jumped = this.sampleClock();
