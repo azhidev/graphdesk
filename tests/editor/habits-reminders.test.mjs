@@ -5,7 +5,7 @@ import { HabitsController } from '../../src/lib/habits/controller.ts';
 
 const settled = () => new Promise(resolve => setImmediate(resolve));
 const summary = (active_count, next_transition = null, after = null, exhausted = true) => ({ type: 'active_reminders', data: { active_count, next_transition, after, exhausted } });
-function fixture(reply) {
+function fixture(reply, native) {
   let wall = 100_000, mono = 0, serial = 0, timer, view;
   const calls = [];
   const clock = {
@@ -13,12 +13,57 @@ function fixture(reply) {
     schedule(fn, ms) { assert.equal(timer, undefined, 'only one scheduler timer'); assert.ok(ms > 0 && ms <= 300_000); timer = { at: mono + ms, fn, id: ++serial }; return serial; },
     cancel(id) { if (id === timer?.id) timer = undefined; },
   };
-  const scheduler = new HabitReminders({ request: async r => { calls.push(r); return reply(r); } }, s => { view = s; }, clock);
+  const scheduler = new HabitReminders({ request: async r => { calls.push(r); return reply(r); } }, s => { view = s; }, clock, native);
   return { scheduler, calls, view: () => view, delay: () => timer && timer.at - mono,
     jump: ms => { wall += ms; },
     async tick(ms) { wall += ms; mono += ms; if (timer && mono >= timer.at) { const t = timer; timer = undefined; t.fn(); } await settled(); },
   };
 }
+
+test('native catch-up waits for scan exhaustion; focus rechecks the entire pending cohort', async () => {
+  const statuses = [];
+  let focused = true, completed = false;
+  const f = fixture(r => {
+    if (r.op === 'dispatch_native') return { type:'native_dispatch', data:focused ? 'deferred' : 'queued' };
+    assert.equal(r.op, 'native_reminders');
+    const data = r.after ? { active_count:41, after:'b', exhausted:true, has_opportunities:true }
+      : { active_count:completed ? 0 : 90, after:'a', exhausted:false, has_opportunities:!completed };
+    return { type:'native_reminders', data:{ ...data, next_transition:null } };
+  }, status => statuses.push(status));
+  await settled(); assert.equal(f.calls.length, 1);
+  await f.tick(100);
+  assert.deepEqual(f.calls.at(-1), { op:'dispatch_native', grouped:true });
+  assert.equal(f.view().count, 131);
+  assert.deepEqual(statuses, ['deferred']);
+  focused = false; completed = true;
+  f.scheduler.recheckNative(); await settled();
+  assert.equal(f.calls.at(-1).op, 'native_reminders');
+  await f.tick(100);
+  assert.deepEqual(f.calls.at(-1), { op:'dispatch_native', grouped:true });
+  assert.deepEqual(statuses, ['deferred','queued']);
+  assert.equal(f.view().count, 41);
+  f.scheduler.dispose();
+});
+
+test('obsolete native page cannot dispatch after mutation or revocation', async () => {
+  let release;
+  const f = fixture(() => new Promise(resolve => { release = resolve; }), () => assert.fail('no native reply expected'));
+  f.scheduler.mutation(true); f.scheduler.dispose();
+  release({ type:'native_reminders',data:{active_count:1,after:null,exhausted:true,next_transition:null,has_opportunities:true} });
+  await settled(); assert.equal(f.calls.length, 1); assert.equal(f.delay(), undefined);
+});
+
+test('failure after a page with native eligibility claims nothing', async () => {
+  const f = fixture(r => {
+    assert.equal(r.op, 'native_reminders');
+    if (r.after) throw Error('late failed page');
+    return { type:'native_reminders', data:{active_count:90,after:'a',exhausted:false,next_transition:null,has_opportunities:true} };
+  }, () => assert.fail('no dispatch from a partial scan'));
+  await settled(); await f.tick(100);
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.view().state, 'failed'); assert.equal(f.view().count, null);
+  f.scheduler.dispose();
+});
 
 test('reminder pages are paced, share an instant, and never publish a partial total', async () => {
   const f = fixture(r => r.after ? summary(41, 110) : summary(90, 120, 'p', false));

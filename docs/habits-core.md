@@ -75,6 +75,43 @@ active positive habits; `positive.due` and Due membership do not change.
   cannot return on rollback or event correction. Reopening needs no cleanup or
   missed-reminder replay.
 
+## Native notification delivery
+
+`native_reminders` uses the same bounded candidate window and evaluation instant
+as `active_reminders`, adding one boolean indicating whether the page contains
+any eligible, unclaimed opportunity. No identity list, rendered text or graph
+name comes from the WebView. The original
+`reminders` and `active_reminders` operations retain their response shapes.
+
+After a successful, exhausted scan with eligibility, `dispatch_native`
+revalidates the active graph and all eligible habits at one fresh server instant.
+It walks bounded keyset pages inside one atomic claim transaction, holding only
+one page, a count and at most one display name. Claims are all-or-nothing:
+a later page failure or a focus veto before commit rolls back the entire group.
+The transaction and subsequent indexed attempt-status update can touch many
+rows on a large graph; they must cover the group rather than split it into a
+series of independently delivered batches. No claim scan runs for an ineligible
+summary, or while known focused/unavailable. Focus-deferred and known unavailable/permission-suppressed
+opportunities are not claimed. Focus deferral is re-derived, not stored as
+delivery. A committed claim happens **before** submitting the OS side effect;
+the latest record distinguishes `attempted` (including an uncertain outcome),
+`queued` (local plugin accepted the request), and synchronous `failed`. The
+plugin returns before the desktop service responds: `queued` does not establish
+OS acceptance, visible display, or display lifetime. Known preflight failures
+can be reconsidered; committed attempts are not retried even on failure, crash
+or a lost IPC reply. A crash after committing the claim but before OS dispatch
+can miss the whole alert. This intentionally prefers a missed alert to duplicate spam.
+
+Migration 009 stores a per-habit occurrence high-water mark and the highest
+claimed Snooze cycle for that occurrence. This bounds space to one indexed row
+per habit; newer claims replace old metadata. No TTL can accidentally replay a
+long-overdue reminder. A combined expired-Snooze alert consumes the ordinary
+opportunity for that occurrence if it was never attempted. Clock rollback and
+edits/corrections that reintroduce occurrences at or behind this watermark
+do not replay them (an unused earlier occurrence is conservatively suppressed).
+A new explicit Snooze cycle at the current occurrence remains eligible after
+expiry. Manual cancellation does not create another Snooze-expiry opportunity.
+
 ## Model and time decisions
 
 - Positive habits require a schedule and accept **completion** events only.

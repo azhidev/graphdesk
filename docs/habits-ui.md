@@ -131,9 +131,46 @@ transactional, not one multi-page database snapshot. In-app changes invalidate
 the scan; concurrent out-of-process graph editing is unsupported. Very large
 graphs may take longer to publish a current total, particularly across a deadline.
 
-No generic scheduler, background service or OS notifications are added.
-Permanent Dismiss/Skip, native notifications and analytics remain out of scope.
+No generic scheduler or background service is used. Permanent Dismiss/Skip and
+analytics remain out of scope.
 See [M10.3 manual scenarios](manual-acceptance.md#m103--in-app-habit-reminders).
+
+## Optional desktop notifications
+
+Enable **Send desktop notifications for this habit** in a positive habit's
+form. New and existing habits default off. Settings → **Habit desktop
+notifications** controls whether to show habit names (default off) and when to
+show system notifications (**Always**, or **Only when GraphDesk is not focused**).
+Individual names are opt-in and may appear on the lock screen. Grouped notices
+never contain habit or graph names. GraphDesk does not prompt for notification
+permission at startup; GNOME's per-app notifications and Do Not Disturb remain
+under system control. A detected unavailable service is explained in Settings.
+The desktop plugin cannot read GNOME's per-app suppression or DND settings.
+
+Only the active enabled graph is considered while GraphDesk runs. Focus policy
+uses the native main window's focus state, not web document visibility or a
+guess about minimization. Losing focus triggers a fresh scan and groups eligible
+pending reminders, dropping invalid opportunities; the in-app count is unchanged
+by notification policy. Closed GraphDesk has no scheduled delivery. The same
+timer and five-minute fallback handle startup, recurrence, Snooze expiry, resume,
+and clock changes. Only an exhausted, current scan can offer a native batch.
+Startup and graph activation send one generic summary for the full eligible set,
+even when it spans many pages; there is no later notification for overflow. The
+Sidebar count is exact and independent. If stored preferences cannot be read,
+Settings shows safe fallback values (Always, names off) with a warning, while
+delivery is paused rather than guessing the user's saved policy. See
+[deduplication semantics](habits-core.md#native-notification-delivery).
+
+Tauri notification 2.7.0 is the first release containing both desktop click
+support (introduced in 2.6) and the GNOME D-Bus lifetime fix. Its MSRV is Rust
+1.90 and it uses Tauri 2.12; this project uses Rust 1.99.1 and Tauri 2.12.5.
+Delivery is Rust-only: no notification plugin IPC capability is granted to the
+WebView. A reported tap on a notification from the current enabled graph session
+raises the main window and uses the ordinary guarded route to Habits Due; it does
+not bypass editor flush, composition, forms, or stale-session checks. If the
+desktop does not forward taps (which depends on the notification server), the
+notification is informational only. Compositors may also decline window focus.
+No mobile scheduling is added.
 
 ## Boundaries and recovery
 

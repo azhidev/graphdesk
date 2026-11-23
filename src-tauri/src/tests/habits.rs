@@ -87,6 +87,55 @@ fn args(token: &Value, request: Value) -> Value {
 }
 
 #[test]
+fn native_notification_scope_and_unavailable_sink_do_not_claim() {
+    use tauri::Manager;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
+    app.state::<crate::preferences::PreferencesState>().0.lock().unwrap().replace(dir.path().join("config"));
+    let main = tauri::WebviewWindowBuilder::new(&app,"main",Default::default()).build().unwrap();
+    let path = dir.path().join("notify.db");
+    let opened = invoke(&main,"editor_open",json!({"path":path,"create":true})).unwrap();
+    let token = &opened["token"];
+    let read = json!({"op":"native_reminders","after":null,"now":10});
+    let request = |r| invoke(&main,"habits_request",args(token,r));
+    assert!(request(read.clone()).is_err());
+    invoke(&main,"extension_configure",json!({"session":token,"extensionId":ID,"enabled":true})).unwrap();
+    let id = Uuid::new_v4();
+    request(json!({"op":"create","input":{"id":id,"definition":{
+        "name":"Private label","kind":"positive","native_notifications":true,
+        "schedule":{"anchor":0,"every":1,"unit":"days","timezone":"UTC","mode":"after_completion"}
+    }}})).unwrap();
+    let before = request(read.clone()).unwrap();
+    assert_eq!(before, json!({"type":"native_reminders","data":{"active_count":1,"next_transition":null,"after":id,"exhausted":true,
+        "has_opportunities":true}}));
+    let send = json!({"op":"dispatch_native","grouped":true});
+    // The mock runtime intentionally has no OS plugin registered. A known
+    // unavailable sink must leave the candidate eligible on the next scan.
+    assert_eq!(request(send.clone()).unwrap(), json!({"type":"native_dispatch","data":"unavailable"}));
+    assert_eq!(request(read).unwrap(), before);
+    let profile = dir.path().join("config");
+    let prefs = invoke(&main,"preferences_load",json!({})).unwrap();
+    assert_eq!(prefs["preferences"]["habit_notification_policy"], "always");
+    assert_eq!(prefs["preferences"]["habit_notification_names"], false);
+    let mut changed = prefs["preferences"].clone();
+    changed["habit_notification_policy"] = json!("unfocused");
+    changed["habit_notification_names"] = json!(true);
+    invoke(&main,"preferences_save",json!({"preferences":changed})).unwrap();
+    let restarted = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
+    restarted.state::<crate::preferences::PreferencesState>().0.lock().unwrap().replace(profile.clone());
+    let other_main = tauri::WebviewWindowBuilder::new(&restarted,"main",Default::default()).build().unwrap();
+    assert_eq!(invoke(&other_main,"preferences_load",json!({})).unwrap()["preferences"], changed);
+    std::fs::write(profile.join("preferences.json"), "invalid JSON").unwrap();
+    assert_eq!(invoke(&other_main,"preferences_load",json!({})).unwrap(), json!({"warning":true,"preferences":prefs["preferences"]}));
+    assert!(crate::preferences::notification_preferences(restarted.handle(), &restarted.state()).is_none());
+    assert!(invoke_from(&main,"habits_request",args(token,send.clone()),"https://example.invalid").is_err());
+    invoke(&main,"extension_configure",json!({"session":token,"extensionId":ID,"enabled":false})).unwrap();
+    assert!(request(send.clone()).is_err());
+    invoke(&main,"editor_open",json!({"path":dir.path().join("other.db"),"create":true})).unwrap();
+    assert_eq!(request(send).unwrap_err()["code"], "stale_session");
+}
+
+#[test]
 fn snooze_ipc_reopen_capability_and_active_summary_contract() {
     let dir = tempfile::tempdir().unwrap();
     let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();

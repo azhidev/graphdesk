@@ -1,6 +1,7 @@
 /** English source keys are centralized and checked at call sites. Notes are never translated. */
 export type Language = 'en' | 'fa';
 export const messages = {
+  'Desktop notification delivery is unavailable. Check your system notification settings. In-app reminders still work.': 'ارسال اعلان دسکتاپ در دسترس نیست. تنظیمات اعلان سیستم را بررسی کنید. یادآورهای درون برنامه همچنان فعال‌اند.',
   'Saving': 'ذخیره‌سازی', 'Pending': 'در انتظار', 'Composing': 'ورود متن',
   'Save failed': 'ذخیره ناموفق', 'Unconfirmed': 'تأیید نشده',
   'Close journal date': 'بستن تاریخ روزانه', 'Recovery details': 'جزئیات بازیابی',
@@ -43,6 +44,16 @@ export const messages = {
   'Habits — checking active reminders': 'عادت‌ها — در حال بررسی یادآورهای فعال',
   'Habits — active reminder count unavailable': 'عادت‌ها — شمار یادآورهای فعال در دسترس نیست',
   'Habits — no active reminders': 'عادت‌ها — بدون یادآور فعال',
+  'Send desktop notifications for this habit': 'ارسال اعلان دسکتاپ برای این عادت',
+  'GraphDesk only sends desktop notifications while it is running. In-app reminders are unchanged.': 'GraphDesk فقط در زمان اجرا اعلان دسکتاپ می‌فرستد. یادآورهای درون برنامه تغییری نمی‌کنند.',
+  'Habit desktop notifications': 'اعلان‌های دسکتاپ عادت‌ها',
+  'Choose which positive habits send desktop notifications in each habit’s form.': 'در فرم هر عادت مثبت می‌توانید ارسال اعلان دسکتاپ را برای همان عادت فعال کنید.',
+  'When to show system notifications': 'زمان نمایش اعلان‌های سیستم',
+  'Only when GraphDesk is not focused': 'فقط وقتی پنجرهٔ GraphDesk فعال نیست',
+  'Always': 'همیشه',
+  'Show habit names in notifications': 'نمایش نام عادت‌ها در اعلان‌ها',
+  'Notifications are generic by default. If you include names, they may appear on your lock screen or in notification history.': 'اعلان‌ها به‌طور پیش‌فرض بدون نام هستند. اگر نام‌ها را نمایش دهید، ممکن است در صفحهٔ قفل یا تاریخچهٔ اعلان‌ها دیده شوند.',
+  'Your desktop’s notification settings and Do Not Disturb may hide notifications. GraphDesk cannot read those settings. In-app reminders still work.': 'تنظیمات اعلان سیستم و حالت «مزاحم نشوید» ممکن است اعلان‌ها را پنهان کنند. GraphDesk به آن تنظیمات دسترسی ندارد. یادآورهای درون برنامه همچنان کار می‌کنند.',
   'Snooze': 'تعویق یادآور',
   'Cancel Snooze': 'لغو تعویق یادآور',
   'Snoozed until': 'تعویق تا',

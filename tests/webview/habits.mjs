@@ -17,11 +17,18 @@ const registry = () => ({ remember: true, reopen: true, entries: [entry()], warn
 const calls = [];
 const scenario = new URLSearchParams(location.search);
 const snoozeFixture = scenario.get('snooze') === '1';
+const nativeFixture = scenario.get('native-notifications') === '1';
+let nativeFocused = true, nativeAvailable = true, beforeNativeDispatch;
+const nativeAttempts = [];
+const nativeClaims = new Map();
 const due = (g, h, now) => h.definition.schedule.anchor <= now && !g.events.some(e => e.habit_id === h.id && !e.voided);
 const reminder = (g, h, now) => {
   const s = g.snoozes.get(h.id);
   return { generation: s?.generation ?? 0, snoozed_until: s?.until > now ? s.until : null };
 };
+const nativeEligible = (g, h, now) => h.definition.kind === 'positive' && !h.definition.archived
+  && h.definition.native_notifications && due(g, h, now) && !reminder(g, h, now).snoozed_until
+  && !nativeClaims.get(g)?.has(h.id);
 // Synthetic conversion responses for wiring tests only. Rust/Jiff owns real
 // civil resolution; this fixture uses fixed Tehran and explicit NY test cases.
 function timeResponse(r) {
@@ -49,7 +56,7 @@ mockIPC((cmd, args) => {
     case 'graph_first_run': return { fresh: true, demo: entry(), registry: registry(), warning: false };
     case 'graph_pick': return `/${picked}.sqlite3`;
     case 'graph_prepare': return { path: args.path, graph_id: args.path.slice(1, 2), ticket: args.path.slice(1, 2) };
-    case 'graph_activate': current = args.ticket; session = `session-${++serial}`; return { ...entry(), token: session, pages: [page()] };
+    case 'graph_activate': current = args.ticket; session = nativeFixture ? crypto.randomUUID() : `session-${++serial}`; return { ...entry(), token: session, pages: [page()] };
     case 'graph_registry_record': return registry();
     case 'editor_journal': case 'editor_find_journal': return page();
     case 'editor_page': return { blocks: [], can_undo: false, can_redo: false };
@@ -66,14 +73,35 @@ mockIPC((cmd, args) => {
         return timeResponse(r);
       }
       if (r.op === 'list') { if (failRead && r.limit === 30) throw new Error('fixture read failure'); return { type: 'habits', data: structuredClone(g.habits) }; }
-      if (r.op === 'active_reminders') {
+      if (r.op === 'native_reminders' || r.op === 'active_reminders') {
         if (failReminder) throw new Error('fixture reminder read failure');
         const candidates = g.habits.filter(h => !r.after || h.id > r.after).sort((a,b) => a.id < b.id ? -1 : 1);
         const batch = candidates.slice(0, 90);
         const active = batch.filter(h => h.definition.kind === 'positive' && !h.definition.archived);
         const active_count = active.filter(h => due(g, h, r.now) && !reminder(g, h, r.now).snoozed_until).length;
         const transitions = active.flatMap(h => [h.definition.schedule.anchor, reminder(g, h, r.now).snoozed_until]).filter(at => at > r.now);
-        return { type: 'active_reminders', data: { active_count, next_transition: transitions.length ? Math.min(...transitions) : null, after: batch.at(-1)?.id ?? r.after, exhausted: batch.length === candidates.length } };
+        return { type: r.op, data: { active_count, next_transition: transitions.length ? Math.min(...transitions) : null, after: batch.at(-1)?.id ?? r.after, exhausted: batch.length === candidates.length,
+          ...(r.op === 'native_reminders' ? { has_opportunities: nativeFixture && batch.some(h => nativeEligible(g, h, r.now)) } : {}) } };
+      }
+      if (r.op === 'dispatch_native' && nativeFixture) {
+        assert(Object.keys(r).sort().join() === 'grouped,op' && typeof r.grouped === 'boolean', 'dispatch IPC must not accept IDs, names, times or notification content');
+        beforeNativeDispatch?.(); beforeNativeDispatch = undefined;
+        const ids = [];
+        const unfocused = stored.habit_notification_policy === 'unfocused';
+        let data;
+        if (nativeFocused && unfocused) data = 'deferred';
+        else if (!nativeAvailable) data = 'unavailable';
+        else {
+          const now = Math.floor(Date.now() / 1000);
+          if (!nativeClaims.has(g)) nativeClaims.set(g, new Set());
+          for (const h of g.habits.filter(h => nativeEligible(g, h, now))) {
+            nativeClaims.get(g).add(h.id); ids.push(h.id);
+          }
+          data = ids.length ? 'queued' : 'ineligible';
+        }
+        const grouped = r.grouped || unfocused || ids.length > 1;
+        nativeAttempts.push({ data, ids, grouped, names: data === 'queued' && !grouped && stored.habit_notification_names === true });
+        return { type:'native_dispatch', data };
       }
       if (r.op === 'query') {
         globalThis.__scanProbe?.('ipc.query', { graph: current, session });
@@ -189,7 +217,11 @@ const mark = async name => {
   window.__capture = name;
   await until(() => window.__capture === null);
 };
-if (snoozeFixture) {
+if (nativeFixture) {
+  const { verifyNativeNotifications } = await import('./habits_native_notifications.mjs');
+  await verifyNativeNotifications({ mountApp: () => mount(App, { target:document.getElementById('app') ?? document.body }), unmount, graphs, calls, switchTo, nav, click, until, settle, button, dialog, input, mark, nativeAttempts,
+    getStored: () => stored, getSession: () => session, setFocused: value => { nativeFocused = value; }, setAvailable: value => { nativeAvailable = value; }, interceptDispatch: action => { beforeNativeDispatch = action; } });
+} else if (snoozeFixture) {
   const { verifySnooze } = await import('./habits_snooze.mjs');
   await verifySnooze({ mountApp: () => mount(App, { target: document.body }), unmount, graphs, calls, switchTo, habitCheckbox, nav, click, until, settle,
     button, dialog, mark, loseReply: () => { loseHabitReply = true; }, failWrite: () => { failSnooze = true; } });

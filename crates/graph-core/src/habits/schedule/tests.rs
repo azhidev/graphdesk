@@ -74,7 +74,7 @@ fn invalid_and_extreme_inputs_fail_without_overflow_or_history_walks() {
 
 #[test]
 fn negative_confirmations_are_explicit_periods_not_unreported_success() {
-    let definition = HabitDefinition { name: "Quit".into(), kind: HabitKind::Negative, schedule: None, archived: false };
+    let definition = HabitDefinition { name: "Quit".into(), kind: HabitKind::Negative, schedule: None, archived: false, native_notifications: false };
     let event = EventInput { id: uuid::Uuid::new_v4(), habit_id: uuid::Uuid::new_v4(), kind: EventKind::Lapse,
         occurred_at: 100, period_start: None, period_end: None };
     assert!(validate_event(&definition, &event, 100).is_ok());
@@ -180,7 +180,7 @@ fn local_month_and_year_clamping_are_anchor_based_and_timezone_specific() -> Res
 #[test]
 fn positive_validation_and_archival_protect_category_and_schedule() {
     let s = schedule("2024-01-01T00:00:00Z", 2, IntervalUnit::Weeks, RecurrenceMode::Fixed);
-    let positive = HabitDefinition { name: "سلام".into(), kind: HabitKind::Positive, schedule: Some(s.clone()), archived: false };
+    let positive = HabitDefinition { name: "سلام".into(), kind: HabitKind::Positive, schedule: Some(s.clone()), archived: false, native_notifications: false };
     assert!(validate_definition(&positive).is_ok());
     assert!(validate_definition(&HabitDefinition { schedule: None, ..positive.clone() }).is_err());
     assert!(validate_definition(&HabitDefinition { kind: HabitKind::Negative, ..positive.clone() }).is_err());

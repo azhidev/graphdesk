@@ -8,6 +8,7 @@ use uuid::Uuid;
 mod editor;
 mod extensions;
 mod habits;
+mod notifications;
 mod recovery;
 mod preferences;
 mod registry;
@@ -65,6 +66,11 @@ fn create_block(page_id: Uuid, parent_id: Option<Uuid>, content: String, state: 
 fn app_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
         .manage(AppState::default())
+        .manage(notifications::MainFocus::default())
+        .on_window_event(|window, event| {
+            use tauri::Manager;
+            if window.label() == "main" { window.state::<notifications::MainFocus>().record(event); }
+        })
         .manage(recovery::RecoveryState::default())
         .manage(preferences::PreferencesState::default())
         .manage(registry::RegistryState::default())
@@ -96,7 +102,9 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_dialog::init()))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| { notifications::connect_actions(app.handle())?; Ok(()) }))
         .run(tauri::generate_context!())
         .expect("failed to run Graphdesk");
 }

@@ -91,6 +91,12 @@ impl Editor {
     pub fn habit_snooze(&mut self, request: crate::habits::SnoozeMutation, now: i64) -> Result<crate::habits::SnoozeReceipt> {
         self.graph.habit_snooze(request, now)
     }
+    pub fn habit_claim_notifications(&mut self, attempt: Uuid, now: i64, include_name: bool, still_allowed: impl FnOnce() -> bool) -> Result<(usize, Option<String>)> {
+        self.graph.habit_claim_notifications(attempt, now, include_name, still_allowed)
+    }
+    pub fn habit_notification_api_result(&mut self, attempt: Uuid, queued: bool) -> Result<()> {
+        self.graph.habit_notification_api_result(attempt, queued)
+    }
 
     pub fn prepare_delete(&mut self, page: Uuid, id: Uuid) -> Result<DeletePreview> {
         self.deletion = None;

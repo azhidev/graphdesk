@@ -19,6 +19,12 @@ explicit-open upgrade path and SQLite-aware backup precautions. Schema 8 adds
 graph-scoped Snooze state without rewriting existing data. Older binaries that
 do not support schema 8 cannot open upgraded graphs. See [Habits core](habits-core.md).
 
+Schema 9 adds the graph-local native notification ledger: one delivery watermark
+and latest attempt per opt-in habit that has been dispatched. Upgrading does not
+rewrite existing habits, events, or Snoozes. Older binaries cannot open schema 9.
+The habit opt-in lives in definition JSON (absent means off); privacy and focus
+policy are app-private preferences, not graph data.
+
 M9 schema 6 stores bundled-extension enablement and bounded JSON documents inside
 each graph, namespaced by graph UUID and extension ID. Disabling retains data;
 copies/backups include it. Older binaries reject schema 6. Extension storage is

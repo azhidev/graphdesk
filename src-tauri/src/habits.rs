@@ -16,6 +16,8 @@ pub(crate) enum HabitsRequest {
     Query { filter: HabitFilter, after: Option<Uuid>, limit: usize, now: i64 },
     Reminders { after: Option<Uuid>, now: i64 },
     ActiveReminders { after: Option<Uuid>, now: i64 },
+    NativeReminders { after: Option<Uuid>, now: i64 },
+    DispatchNative { grouped: bool },
     SnoozePreview { guard: SnoozeGuard, choice: SnoozeChoice },
     Snooze { id: Uuid, guard: SnoozeGuard, choice: Option<SnoozeChoice>, preview: Option<SnoozePreview> },
     Record { input: EventInput },
@@ -25,9 +27,9 @@ pub(crate) enum HabitsRequest {
 }
 #[derive(Debug, Serialize)]
 #[serde(tag="type", content="data", rename_all="snake_case")]
-pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Page(HabitPage), Reminders(HabitReminderPage), ActiveReminders(ActiveReminderPage), SnoozePreview(SnoozePreview), Snooze(SnoozeReceipt), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
+pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Page(HabitPage), Reminders(HabitReminderPage), ActiveReminders(ActiveReminderPage), NativeReminders(NativeReminderPage), NativeDispatch(crate::notifications::Dispatch), SnoozePreview(SnoozePreview), Snooze(SnoozeReceipt), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
 
-fn server_now() -> graph_core::Result<i64> {
+pub(crate) fn server_now() -> graph_core::Result<i64> {
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::Invalid("system clock predates Unix epoch".into()))?.as_secs();
     i64::try_from(seconds).map_err(|_| Error::Invalid("system clock out of range".into()))
 }
@@ -37,6 +39,10 @@ pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, 
     let state = state.inner().clone();
     let preferences = preferences.inner().clone();
     blocking(move || {
+        if let HabitsRequest::DispatchNative { grouped } = request {
+            check_protocol(&extension_id, api_version)?;
+            return crate::notifications::dispatch(&app, &state, &preferences, session, grouped).map(HabitsResponse::NativeDispatch);
+        }
         let mut request = request;
         // Preflight releases the session lock before resolving app preferences.
         // Replays reuse the stored zone even if Settings (or system detection) changed.
@@ -75,6 +81,8 @@ pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, 
             HabitsRequest::Query { filter,after,limit,now } => HabitsResponse::Page(g.editor.graph().habit_query(filter,after,limit,now)?),
             HabitsRequest::Reminders { after, now } => HabitsResponse::Reminders(g.editor.graph().habit_reminders(after, now)?),
             HabitsRequest::ActiveReminders { after, now } => HabitsResponse::ActiveReminders(g.editor.graph().habit_active_reminders(after, now)?),
+            HabitsRequest::NativeReminders { after, now } => HabitsResponse::NativeReminders(g.editor.graph().habit_native_reminders(after, now)?),
+            HabitsRequest::DispatchNative { .. } => unreachable!("handled outside the session lock"),
             HabitsRequest::SnoozePreview { guard, choice } => HabitsResponse::SnoozePreview(g.editor.graph().habit_snooze_preview(&guard, &choice, server_now()?)?),
             HabitsRequest::Snooze { id, guard, choice, preview } => HabitsResponse::Snooze(g.editor.habit_snooze(SnoozeMutation { id, guard, choice, preview }, server_now()?)?),
             HabitsRequest::Record { input } => HabitsResponse::Event(g.editor.habit_record(input,server_now()?)?),

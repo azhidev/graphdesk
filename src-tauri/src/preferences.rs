@@ -1,4 +1,4 @@
-//! App-only preferences, including the default timezone for new habits.
+//! App-only preferences, including the default timezone and notification policy for habits.
 //! No graph paths, registry, or note content.
 use std::{fs::{self, OpenOptions}, io::{self, Read, Write}, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use serde::{Deserialize, Serialize};
@@ -26,9 +26,21 @@ pub(crate) enum SnoozeOption {
     #[serde(rename = "hours_3")] Hours3,
     CustomDuration, CustomUntil,
 }
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HabitNotificationPolicy { #[default] Always, Unfocused }
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Preferences { pub language: Language, pub calendar: Calendar, pub search_mode: SearchMode, #[serde(default)] pub theme: Theme, #[serde(default)] pub habit_timezone: Option<String>, #[serde(default, skip_serializing_if = "Option::is_none")] pub habit_snooze_option: Option<SnoozeOption> }
+pub(crate) struct Preferences {
+    pub language: Language,
+    pub calendar: Calendar,
+    pub search_mode: SearchMode,
+    #[serde(default)] pub theme: Theme,
+    #[serde(default)] pub habit_timezone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub habit_snooze_option: Option<SnoozeOption>,
+    #[serde(default)] pub habit_notification_names: bool,
+    #[serde(default)] pub habit_notification_policy: HabitNotificationPolicy,
+}
 #[derive(Serialize)]
 pub(crate) struct Loaded { preferences: Preferences, warning: bool }
 #[derive(Default, Clone)]
@@ -140,13 +152,22 @@ fn save(root: &Path, preferences: &Preferences) -> io::Result<()> {
     result
 }
 
+fn load_app_preferences<R: tauri::Runtime>(app: &tauri::AppHandle<R>, state: &PreferencesState) -> io::Result<Preferences> {
+    let mut guard = state.0.lock().map_err(|_| invalid())?;
+    if guard.is_none() { *guard = Some(app.path().app_config_dir().map_err(|_| invalid())?); }
+    load(guard.as_ref().expect("config directory"))
+}
+
+// Call on a blocking worker, never while holding the graph/session lock.
+// Unavailable preferences must not accidentally authorize a delivery that the
+// user configured to be private or suppressed while focused.
+pub(crate) fn notification_preferences<R: tauri::Runtime>(app: &tauri::AppHandle<R>, state: &PreferencesState) -> Option<Preferences> {
+    load_app_preferences(app, state).ok()
+}
+
 // Called on the blocking worker, never while holding the graph/session lock.
 pub(crate) fn resolved_habit_timezone<R: tauri::Runtime>(app: &tauri::AppHandle<R>, state: &PreferencesState) -> graph_core::Result<String> {
-    let preferences = (|| {
-        let mut guard = state.0.lock().map_err(|_| invalid())?;
-        if guard.is_none() { *guard = Some(app.path().app_config_dir().map_err(|_| invalid())?); }
-        load(guard.as_ref().expect("config directory"))
-    })().map_err(|_| graph_core::Error::Invalid("Habit timezone preferences unavailable".into()))?;
+    let preferences = load_app_preferences(app, state).map_err(|_| graph_core::Error::Invalid("Habit timezone preferences unavailable".into()))?;
     match preferences.habit_timezone {
         Some(name) => graph_core::habits::validate_timezone(&name),
         None => graph_core::habits::system_timezone(),
@@ -169,11 +190,7 @@ pub(crate) async fn habits_timezone<R: tauri::Runtime>(app: tauri::AppHandle<R>,
 pub(crate) async fn preferences_load<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, PreferencesState>) -> Result<Loaded, &'static str> {
     let state = state.inner().clone();
     Ok(tauri::async_runtime::spawn_blocking(move || {
-        let result = (|| {
-            let mut guard = state.0.lock().map_err(|_| invalid())?;
-            if guard.is_none() { *guard = Some(app.path().app_config_dir().map_err(|_| invalid())?); }
-            load(guard.as_ref().expect("config directory"))
-        })();
+        let result = load_app_preferences(&app, &state);
         match result { Ok(preferences) => Loaded { preferences, warning: false }, Err(_) => Loaded { preferences: Preferences::default(), warning: true } }
     }).await.unwrap_or(Loaded { preferences: Preferences::default(), warning: true }))
 }
@@ -191,6 +208,30 @@ pub(crate) async fn preferences_save<R: tauri::Runtime>(app: tauri::AppHandle<R>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notification_preferences_default_safely_and_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("config");
+        let path = root.join("preferences.json");
+        save(&root, &Preferences::default()).unwrap();
+        fs::write(&path, r#"{"language":"en","calendar":"gregorian","search_mode":"original"}"#).unwrap();
+        let legacy = load(&root).unwrap();
+        assert!(!legacy.habit_notification_names);
+        assert_eq!(legacy.habit_notification_policy, HabitNotificationPolicy::Always);
+
+        let prefs = Preferences { habit_notification_names: true, habit_notification_policy: HabitNotificationPolicy::Unfocused, ..legacy };
+        save(&root, &prefs).unwrap();
+        assert_eq!(load(&root).unwrap(), prefs);
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["habit_notification_names"], true);
+        assert_eq!(saved["habit_notification_policy"], "unfocused");
+
+        for extra in [r#""habit_notification_names":"true""#, r#""habit_notification_policy":"unknown""#] {
+            fs::write(&path, format!(r#"{{"language":"en","calendar":"gregorian","search_mode":"original",{extra}}}"#)).unwrap();
+            assert!(load(&root).is_err());
+        }
+    }
 
     #[test]
     fn timezone_validation_rejects_before_replacing_preferences() {
@@ -218,8 +259,8 @@ mod tests {
         // Files written before theme existed retain their independent preferences.
         save(&root, &Preferences::default()).unwrap();
         fs::write(root.join("preferences.json"),r#"{"language":"fa","calendar":"jalali","search_mode":"persian"}"#).unwrap();
-        assert_eq!(load(&root).unwrap(), Preferences { language: Language::Fa, calendar: Calendar::Jalali, search_mode: SearchMode::Persian, theme: Theme::System, habit_timezone: None, habit_snooze_option: None });
-        let preferences = Preferences { language: Language::Fa, calendar: Calendar::Jalali, search_mode: SearchMode::Persian, theme: Theme::Dark, habit_timezone: None, habit_snooze_option: Some(SnoozeOption::Minutes30) };
+        assert_eq!(load(&root).unwrap(), Preferences { language: Language::Fa, calendar: Calendar::Jalali, search_mode: SearchMode::Persian, ..Preferences::default() });
+        let preferences = Preferences { language: Language::Fa, calendar: Calendar::Jalali, search_mode: SearchMode::Persian, theme: Theme::Dark, habit_snooze_option: Some(SnoozeOption::Minutes30), ..Preferences::default() };
         save(&root, &preferences).unwrap();
         assert_eq!(load(&root).unwrap(),preferences);
         #[cfg(unix)] {

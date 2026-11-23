@@ -43,7 +43,7 @@ fn main() {
     graph.extension_configure("graphdesk.habits", true).unwrap();
     for i in 1..=120 {
         graph.habit_create(HabitCreate { id: Uuid::from_u128(i), definition: HabitDefinition {
-            name: format!("H{i}"), kind: HabitKind::Negative, schedule: None, archived: false
+            name: format!("H{i}"), kind: HabitKind::Negative, schedule: None, archived: false, native_notifications: false
         }}).unwrap();
     }
     let all = graph.habit_query(HabitFilter::All,None,100,100).unwrap();

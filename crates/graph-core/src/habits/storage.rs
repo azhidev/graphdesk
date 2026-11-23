@@ -10,6 +10,8 @@ include!(concat!(env!("OUT_DIR"), "/habits_query_config.rs"));
 
 #[path = "snooze.rs"]
 mod snooze;
+#[path = "notifications.rs"]
+mod notifications;
 
 #[cfg(test)]
 #[path = "storage_tests.rs"]
@@ -120,15 +122,21 @@ impl Graph {
     /// Summarize active positive reminders without returning definitions or
     /// events. A raw key window bounds work even when no habits qualify.
     pub fn habit_reminders(&self, after: Option<Uuid>, now: i64) -> Result<HabitReminderPage> {
-        self.habit_reminder_window(after, now, false)
+        self.habit_reminder_window(after, now, false, None)
     }
 
     pub fn habit_active_reminders(&self, after: Option<Uuid>, now: i64) -> Result<ActiveReminderPage> {
-        let page = self.habit_reminder_window(after, now, true)?;
+        let page = self.habit_reminder_window(after, now, true, None)?;
         Ok(ActiveReminderPage { active_count: page.due_count, next_transition: page.next_transition, after: page.after, exhausted: page.exhausted })
     }
 
-    fn habit_reminder_window(&self, after: Option<Uuid>, now: i64, active_only: bool) -> Result<HabitReminderPage> {
+    pub fn habit_native_reminders(&self, after: Option<Uuid>, now: i64) -> Result<NativeReminderPage> {
+        let mut has_opportunities = false;
+        let page = self.habit_reminder_window(after, now, true, Some(&mut has_opportunities))?;
+        Ok(NativeReminderPage { summary: ActiveReminderPage { active_count: page.due_count, next_transition: page.next_transition, after: page.after, exhausted: page.exhausted }, has_opportunities })
+    }
+
+    fn habit_reminder_window(&self, after: Option<Uuid>, now: i64, active_only: bool, mut native: Option<&mut bool>) -> Result<HabitReminderPage> {
         let tx = self.conn.unchecked_transaction()?;
         enabled(&tx)?; validate_time(now)?;
         if let Some(id) = after { valid_id(id)?; }
@@ -144,7 +152,13 @@ impl Graph {
                 let habit = get(&tx, crate::parse_id(&row?)?)?;
                 let (schedule, state) = positive_state(&tx, &habit, now)?;
                 let stored = if active_only && state.due { snooze::StoredSnooze::load(&tx, habit.id)? } else { Default::default() };
-                page.due_count += usize::from(state.due && stored.effective(&state, now).is_none());
+                let active = state.due && stored.effective(&state, now).is_none();
+                page.due_count += usize::from(active);
+                if active && habit.definition.native_notifications {
+                    if let Some(found) = native.as_deref_mut() {
+                        if !*found { *found = notifications::opportunity(&tx, habit.id, &state, &stored, now)?.is_some(); }
+                    }
+                }
                 // Fixed occurrences change even when still due. After Completion
                 // has no future deadline while due, unless a completion takes effect.
                 let boundary = Some(state.next_occurrence).filter(|at| *at > now);

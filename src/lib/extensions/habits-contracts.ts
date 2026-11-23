@@ -9,7 +9,7 @@ export interface HabitSchedule {
    * existing zone when omitted. Legacy stored definitions without this are UTC. */
   timezone?: string | null;
 }
-export interface HabitDefinition { name: string; kind: HabitKind; schedule: HabitSchedule | null; archived?: boolean }
+export interface HabitDefinition { name: string; kind: HabitKind; schedule: HabitSchedule | null; archived?: boolean; native_notifications?: boolean }
 export interface Habit { id: string; revision: number; definition: HabitDefinition }
 export interface HabitCreate { id: string; definition: HabitDefinition }
 export interface HabitEventInput {
@@ -26,6 +26,7 @@ export type HabitFilter = 'due' | 'all' | 'archived';
 export interface HabitPage { habits: Habit[]; statuses: HabitStatus[]; after: string | null; exhausted: boolean; examined: number }
 export interface ReminderPage { due_count: number; next_transition: number | null; after: string | null; exhausted: boolean }
 export type ActiveReminderPage = Omit<ReminderPage, 'due_count'> & { active_count: number };
+export type NativeDispatch = 'ineligible' | 'deferred' | 'unavailable' | 'queued' | 'failed';
 export interface ReminderState { generation: number; snoozed_until: number | null }
 export interface SnoozeGuard { habit_id: string; expected_revision: number; generation: number; occurrence: number }
 export type SnoozeChoice = { kind: 'duration'; seconds: number } | { kind: 'until'; local: string };
@@ -46,6 +47,8 @@ export type HabitsRequest =
   | { op: 'query'; filter: HabitFilter; after: string | null; limit: number; now: number }
   | { op: 'reminders'; after: string | null; now: number }
   | { op: 'active_reminders'; after: string | null; now: number }
+  | { op: 'native_reminders'; after: string | null; now: number }
+  | { op: 'dispatch_native'; grouped: boolean }
   | { op: 'snooze_preview'; guard: SnoozeGuard; choice: SnoozeChoice }
   | { op: 'snooze'; id: string; guard: SnoozeGuard; choice: SnoozeChoice | null; preview: SnoozePreview | null }
   | { op: 'record'; input: HabitEventInput }
@@ -59,6 +62,8 @@ export type HabitsResponse =
   | { type: 'page'; data: HabitPage }
   | { type: 'reminders'; data: ReminderPage }
   | { type: 'active_reminders'; data: ActiveReminderPage }
+  | { type: 'native_reminders'; data: ActiveReminderPage & { has_opportunities: boolean } }
+  | { type: 'native_dispatch'; data: NativeDispatch }
   | { type: 'snooze_preview'; data: SnoozePreview }
   | { type: 'snooze'; data: { generation: number } }
   | { type: 'event'; data: HabitEvent }

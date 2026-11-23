@@ -28,6 +28,12 @@ impl StoredSnooze {
         if !state.due || self.occurrence != Some(state.occurrence) { return None; }
         self.set_at.filter(|&at| at > now).or_else(|| self.effective(state, now))
     }
+
+    pub(super) fn expired_generation(&self, state: &DueState, now: i64) -> i64 {
+        if state.due && self.occurrence == Some(state.occurrence) && self.effective_until.is_some_and(|until| now >= until) {
+            self.generation
+        } else { 0 }
+    }
 }
 
 pub(super) fn reminder_state(conn: &Connection, id: Uuid, state: &DueState, now: i64) -> Result<Option<ReminderState>> {

@@ -1,7 +1,7 @@
 use super::*;
 
 fn definition() -> HabitDefinition {
-    HabitDefinition { name:"Walk".into(),kind:HabitKind::Positive,schedule:Some(Schedule { anchor:0,every:1,unit:IntervalUnit::Days,mode:RecurrenceMode::Fixed,timezone:Some("UTC".into()) }),archived:false }
+    HabitDefinition { name:"Walk".into(),kind:HabitKind::Positive,schedule:Some(Schedule { anchor:0,every:1,unit:IntervalUnit::Days,mode:RecurrenceMode::Fixed,timezone:Some("UTC".into()) }),archived:false,native_notifications:false }
 }
 fn setup() -> (Graph,HabitCreate) {
     let mut g = Graph::in_memory().unwrap();
@@ -11,6 +11,102 @@ fn setup() -> (Graph,HabitCreate) {
 }
 fn completion(habit_id:Uuid,at:i64) -> EventInput {
     EventInput { id:Uuid::new_v4(),habit_id,kind:EventKind::Completion,occurred_at:at,period_start:None,period_end:None }
+}
+
+#[test]
+fn native_notification_ledger_deduplicates_reopen_clock_and_snooze_cycles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notifications.db");
+    let mut g = Graph::create(&path).unwrap();
+    g.extension_configure("graphdesk.habits", true).unwrap();
+    let id = Uuid::new_v4();
+    let mut d = definition();
+    g.habit_create(HabitCreate { id, definition:d.clone() }).unwrap();
+    assert!(!g.habit_native_reminders(None, 10).unwrap().has_opportunities);
+    assert_eq!(g.habit_native_reminders(None, 10).unwrap().summary.active_count, 1);
+    d.native_notifications = true;
+    g.habit_update(id, 0, d.clone()).unwrap();
+    let due = |g: &Graph, at| g.habit_native_reminders(None, at).unwrap().has_opportunities;
+    let cycle = |g: &Graph| g.conn.query_row("SELECT snooze_generation FROM habit_notification_ledger", [], |r| r.get::<_, i64>(0)).unwrap();
+    assert!(due(&g, 10));
+    let attempt = Uuid::new_v4();
+    assert_eq!(g.habit_claim_notifications(attempt, 10, false, || true).unwrap(), (1,None));
+    assert_eq!(cycle(&g), 0);
+    drop(g); // uncertain handoff: no API ack recorded
+    let mut g = Graph::open(&path).unwrap();
+    assert!(!due(&g, 10));
+    assert_eq!(g.habit_claim_notifications(attempt, 11, true, || true).unwrap(), (0,None));
+    for now in [11, 1000] {
+        let r = delay(&g, id, now, 60);
+        g.habit_snooze(r, now).unwrap();
+        assert!(!due(&g, now + 59));
+        assert!(due(&g, now + 60));
+        let attempt = Uuid::new_v4();
+        assert_eq!(g.habit_claim_notifications(attempt, now + 60, true, || true).unwrap(), (1,Some(d.name.clone())));
+        assert!(cycle(&g) > 0);
+        g.habit_notification_api_result(attempt, false).unwrap();
+        assert!(!due(&g, now + 61));
+    }
+    assert!(due(&g, 86400));
+    assert_eq!(g.habit_claim_notifications(Uuid::new_v4(), 86400, false, || true).unwrap().0, 1);
+    assert_eq!(cycle(&g), 0);
+    assert!(!due(&g, 86401));
+    assert!(!due(&g, 1500));
+    assert_eq!(g.conn.query_row("SELECT count(*) FROM habit_notification_ledger", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    g.extension_configure("graphdesk.habits", false).unwrap();
+    assert!(g.habit_native_reminders(None, 10).is_err());
+    assert!(g.habit_claim_notifications(Uuid::new_v4(), 86400, false, || true).is_err());
+    let mut other = Graph::create(dir.path().join("other.db")).unwrap();
+    other.extension_configure("graphdesk.habits", true).unwrap();
+    other.habit_create(HabitCreate { id, definition:d }).unwrap();
+    assert!(due(&other, 10));
+}
+
+#[test]
+fn native_group_claim_revalidates_each_habit_without_consuming_ineligible_rows() {
+    let (mut g, _) = setup();
+    let mut d = definition();
+    d.native_notifications = true;
+    d.schedule.as_mut().unwrap().mode = RecurrenceMode::AfterCompletion;
+    let ids = (1..=6).map(Uuid::from_u128).collect::<Vec<_>>();
+    for &id in &ids { g.habit_create(HabitCreate {id,definition:d.clone()}).unwrap(); }
+    let scan = g.habit_native_reminders(None, 10).unwrap();
+    assert!(scan.has_opportunities);
+    g.habit_record(completion(ids[0], 11), 11).unwrap();
+    g.habit_update(ids[1], 0, HabitDefinition { archived:true, ..d.clone() }).unwrap();
+    g.habit_update(ids[2], 0, HabitDefinition { native_notifications:false, ..d.clone() }).unwrap();
+    let r = delay(&g, ids[3], 11, 300);
+    g.habit_snooze(r, 11).unwrap();
+    let mut moved = d.clone(); moved.schedule.as_mut().unwrap().anchor = 100;
+    g.habit_update(ids[4], 0, moved).unwrap();
+    let attempt = Uuid::new_v4();
+    assert_eq!(g.habit_claim_notifications(attempt, 11, false, || true).unwrap(), (1,None));
+    g.habit_notification_api_result(attempt, true).unwrap();
+    assert_eq!(g.conn.query_row("SELECT api_state FROM habit_notification_ledger", [], |r| r.get::<_, String>(0)).unwrap(), "queued");
+    assert!(g.habit_native_reminders(None, 86411).unwrap().has_opportunities);
+    assert_eq!(g.habit_claim_notifications(Uuid::new_v4(), 86411, false, || true).unwrap().0, 3);
+    d.kind = HabitKind::Negative; d.schedule = None;
+    assert!(g.habit_create(HabitCreate { id:Uuid::new_v4(), definition:d }).is_err());
+}
+
+#[test]
+fn native_catch_up_claims_all_pages_atomically_without_overflow_or_later_replay() {
+    let (mut g, _) = setup();
+    let count = CANDIDATES_PER_REQUEST * 2 + 7;
+    let mut d = definition(); d.native_notifications = true;
+    for i in 1..=count { g.habit_create(HabitCreate { id:Uuid::from_u128(i as u128), definition:d.clone() }).unwrap(); }
+    let first = g.habit_native_reminders(None, 10).unwrap();
+    assert!(!first.summary.exhausted && first.has_opportunities);
+    let attempt = Uuid::new_v4();
+    assert_eq!(g.habit_claim_notifications(attempt, 10, true, || false).unwrap(), (0,None));
+    g.conn.execute_batch("CREATE TEMP TRIGGER fail_late BEFORE INSERT ON habit_notification_ledger WHEN NEW.habit_id > '00000000-0000-0000-0000-000000000078' BEGIN SELECT RAISE(ABORT, 'late page'); END;").unwrap();
+    assert!(g.habit_claim_notifications(attempt, 10, false, || true).is_err());
+    assert_eq!(g.conn.query_row("SELECT count(*) FROM habit_notification_ledger", [], |r| r.get::<_,i64>(0)).unwrap(), 0);
+    g.conn.execute_batch("DROP TRIGGER fail_late").unwrap();
+    assert_eq!(g.habit_claim_notifications(attempt, 10, true, || true).unwrap(), (count,None));
+    g.habit_notification_api_result(attempt, true).unwrap();
+    assert_eq!(g.conn.query_row("SELECT count(*) FROM habit_notification_ledger WHERE api_state='queued'", [], |r| r.get::<_,i64>(0)).unwrap(), count as i64);
+    assert_eq!(g.habit_claim_notifications(Uuid::new_v4(), 11, false, || true).unwrap(), (0,None));
 }
 
 fn guard(g: &Graph, id: Uuid, now: i64) -> SnoozeGuard {
@@ -172,7 +268,7 @@ fn snooze_survives_rename_but_not_archival_or_schedule_edit() {
     g.habit_update(id, 3, d).unwrap();
     assert_eq!(active(&g, 100).0, 1);
     let negative = Uuid::new_v4();
-    g.habit_create(HabitCreate { id: negative, definition: HabitDefinition { name: "Avoid".into(), kind: HabitKind::Negative, schedule: None, archived: false }}).unwrap();
+    g.habit_create(HabitCreate { id: negative, definition: HabitDefinition { name: "Avoid".into(), kind: HabitKind::Negative, schedule: None, archived: false, native_notifications: false }}).unwrap();
     let ineligible = SnoozeGuard { habit_id: negative, expected_revision: 0, generation: 0, occurrence: 0 };
     assert!(g.habit_snooze_preview(&ineligible, &SnoozeChoice::Duration { seconds: 900 }, 100).is_err());
 }
@@ -509,7 +605,7 @@ fn pagination_status_ties_voids_future_and_reanchoring() {
 #[test]
 fn negative_status_preserves_explicit_confirmation_and_overlapping_lapse() {
     let (mut g,_) = setup(); let id=Uuid::new_v4();
-    g.habit_create(HabitCreate { id,definition:HabitDefinition { name:"Avoid".into(),kind:HabitKind::Negative,schedule:None,archived:false } }).unwrap();
+    g.habit_create(HabitCreate { id,definition:HabitDefinition { name:"Avoid".into(),kind:HabitKind::Negative,schedule:None,archived:false,native_notifications:false } }).unwrap();
     let empty=g.habit_status(id,100).unwrap().negative.unwrap();
     assert!(empty.confirmation.is_none() && empty.last_lapse.is_none());
     let confirmation=EventInput { id:Uuid::new_v4(),habit_id:id,kind:EventKind::Confirmation,occurred_at:30,period_start:Some(0),period_end:Some(20) };

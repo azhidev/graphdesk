@@ -11,7 +11,12 @@
   const original = untrack(() => habit);
   const id = original?.id ?? crypto.randomUUID();
   const schedule = original?.definition.schedule;
-  let draft = $state<DefinitionDraft>({ name: original?.definition.name ?? '', kind: original?.definition.kind ?? 'positive', anchor: instantInput(schedule?.anchor), every: schedule?.every ?? 1, unit: schedule?.unit ?? 'days', mode: schedule?.mode ?? 'fixed', zone: schedule?.timezone ?? (original ? 'UTC' : '') });
+  let draft = $state<DefinitionDraft>({
+    name: original?.definition.name ?? '', kind: original?.definition.kind ?? 'positive',
+    anchor: instantInput(schedule?.anchor), every: schedule?.every ?? 1, unit: schedule?.unit ?? 'days',
+    mode: schedule?.mode ?? 'fixed', zone: schedule?.timezone ?? (original ? 'UTC' : ''),
+    native_notifications: original?.definition.native_notifications ?? false,
+  });
   let issue = $state(''), zoneLoading = $state(!original);
   let anchorReady = $state(false);
   let anchorField = $state<TimestampField>();
@@ -41,10 +46,17 @@
       {$tr(draft.mode === 'fixed' ? 'Only the current occurrence is due; missed occurrences do not accumulate.' : 'The next deadline follows the latest completion.')}</p>
     {#if draft.unit === 'months' || draft.unit === 'years'}<p class="hint">{$tr('Monthly and yearly recurrence uses Gregorian boundaries, not Jalali recurrence.')}</p>{/if}
     {#if original}<p class="hint">{$tr('Changing timezone preserves the anchor instant. Edit the timestamp too to change its local clock. Review the preview before saving.')}</p>{/if}
+    <div class="desktop-notifications">
+      <label><input type="checkbox" bind:checked={draft.native_notifications} aria-describedby="habit-desktop-notification-help" {disabled} />{$tr('Send desktop notifications for this habit')}</label>
+      <p id="habit-desktop-notification-help" class="hint">{$tr('GraphDesk only sends desktop notifications while it is running. In-app reminders are unchanged.')}</p>
+    </div>
   {:else}<p class="hint">{$tr('No schedule or reminders. Missing reports mean unknown, not success.')}</p>{/if}
   {#if issue}<p role="alert">{$tr(issue as Parameters<typeof $tr>[0])}</p>{/if}
   <div class="form-actions"><button class="primary" disabled={disabled || (draft.kind === 'positive' && (zoneLoading || !anchorReady))}>{$tr('Save habit')}</button>{#if onCancel}<button type="button" {disabled} onclick={onCancel}>{$tr('Cancel')}</button>{/if}</div>
 </form>
 <style>
   form, label { display: grid; gap: 7px; } form { gap: 15px; } input, select { width: 100%; padding: 8px; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } p { margin: 0; } .hint { color: var(--muted); font-size: 12px; } .summary { padding: 12px; background: var(--hover); border-radius: var(--radius-control); } button { padding: 9px 14px; } [role='alert'] { color: var(--danger); } .form-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .desktop-notifications { display: grid; gap: 5px; }
+  .desktop-notifications label { display: flex; align-items: baseline; }
+  .desktop-notifications input { width: auto; padding: 0; margin-inline: 0; }
 </style>

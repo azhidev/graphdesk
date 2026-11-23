@@ -45,6 +45,9 @@ pub fn validate_time(value: i64) -> Result<()> {
 }
 
 pub fn validate_definition(value: &HabitDefinition) -> Result<()> {
+    if value.kind == HabitKind::Negative && value.native_notifications {
+        return Err(invalid("negative habits cannot enable native notifications"));
+    }
     if value.name.trim().is_empty() || value.name.len() > 512 || value.name.contains('\0') {
         return Err(invalid("habit name must contain text and fit 512 UTF-8 bytes"));
     }

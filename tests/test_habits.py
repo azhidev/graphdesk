@@ -115,6 +115,23 @@ class HabitsSchemaTests(unittest.TestCase):
                                   (self.graph_id, self.habit)).fetchall()
         self.assertIn("SEARCH habit_snoozes USING INDEX", str(indexed))
 
+    def test_native_ledger_migration_is_additive_and_graph_scoped(self):
+        apply_sql(self.db, "008_habit_snooze.sql")
+        self.db.execute("INSERT INTO habit_snoozes(graph_id,habit_id,generation) VALUES(?,?,1)", (self.graph_id, self.habit))
+        self.db.execute("BEGIN IMMEDIATE")
+        apply_sql(self.db, "009_habit_notifications.sql")
+        self.db.execute("ROLLBACK")
+        self.assertIsNone(self.db.execute("SELECT name FROM sqlite_master WHERE name='habit_notification_ledger'").fetchone())
+        apply_sql(self.db, "009_habit_notifications.sql")
+        self.assertEqual(self.db.execute("SELECT generation FROM habit_snoozes").fetchone(), (1,))
+        insert = "INSERT INTO habit_notification_ledger VALUES(?,?,?,?,?,?,?)"
+        valid = (self.graph_id, self.habit, 0, 0, str(uuid4()), 1, 'attempted')
+        self.db.execute(insert, valid)
+        for row in [valid, (str(uuid4()), *valid[1:]), (*valid[:-1], 'displayed')]:
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute(insert, row)
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_indexed_status_and_keyset_history(self):
         ids = [self.record(at) for at in (10,10,20,100)]
         self.db.execute("UPDATE habit_events SET voided=1,revision=1 WHERE id=?",(ids[2],))

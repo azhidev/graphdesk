@@ -12,7 +12,7 @@
   import type { RecoveryDraft, Block } from './lib/editor/types';
   import { localDate, dateLabel, dateHeading, displayPageTitle } from './lib/dates';
   import CalendarPicker from './lib/CalendarPicker.svelte';
-  import { preferences, tr, type SnoozeOption } from './lib/preferences';
+  import { defaults, preferences, tr, type Preferences, type SnoozeOption } from './lib/preferences';
   import { get } from 'svelte/store';
   import ErrorNotice from './lib/ErrorNotice.svelte';
   import OperationStatus from './lib/OperationStatus.svelte';
@@ -74,6 +74,7 @@
   let habitsBlocked = $state(false);
   const habitsClient = $derived.by(() => { extensionRevision; return extensions.habitsClient(); });
   let reminders: HabitReminders | undefined;
+  let nativeReminder = $state<'unavailable' | 'failed' | undefined>();
   let reminderSnapshot = $state.raw<{ client: typeof habitsClient; value: ReminderView }>();
   const dueReminder = $derived(reminderSnapshot?.client === habitsClient ? reminderSnapshot?.value : undefined);
   const dueCountText = $derived(dueReminder?.count ? new Intl.NumberFormat($preferences.language).format(dueReminder.count) : '');
@@ -81,14 +82,21 @@
   $effect(() => {
     const client = habitsClient;
     if (!client) return;
-    const scheduler = untrack(() => new HabitReminders(client, value => { reminderSnapshot = { client, value }; }));
+    const scheduler = untrack(() => new HabitReminders(client, value => { reminderSnapshot = { client, value }; }, undefined, status => {
+      nativeReminder = status === 'unavailable' || status === 'failed' ? status : undefined;
+    }));
     reminders = scheduler;
     const wake = () => scheduler.wake();
     const visible = () => { if (!document.hidden) wake(); };
     window.addEventListener('focus', wake);
     window.addEventListener('pageshow', wake);
     document.addEventListener('visibilitychange', visible);
+    let alive = true, unlisten: (() => void) | undefined;
+    void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+      if (alive && !focused && get(preferences).habit_notification_policy === 'unfocused') scheduler.recheckNative();
+    }).then(stop => { if (alive) unlisten = stop; else stop(); }).catch(() => {});
     return () => {
+      alive = false; unlisten?.(); nativeReminder = undefined;
       reminders = undefined; scheduler.dispose();
       window.removeEventListener('focus', wake);
       window.removeEventListener('pageshow', wake);
@@ -161,16 +169,25 @@
   }
   function pageLabel(page: Page) { return displayPageTitle(page, $preferences.calendar, $preferences.language); }
   function contextLabel(id: string) { const page = pages.find(p => p.id === id); return page ? pageLabel(page) : ''; }
-  async function changePreference(key: Exclude<keyof typeof $preferences, 'habit_timezone' | 'habit_snooze_option'>, select: HTMLSelectElement) {
-    if (locked || prefsSaving || editor.composing || searchComposing) { select.value = get(preferences)[key]; return; }
-    const next = { ...$preferences, [key]: select.value };
-    const restoreFocus = document.activeElement === select;
+  function changePreference(key: Exclude<keyof Preferences, 'habit_timezone' | 'habit_snooze_option' | 'habit_notification_names'>, select: HTMLSelectElement) {
+    return savePreferenceControl({ [key]: select.value }, select, p => { select.value = p[key]; });
+  }
+  function changeHabitNotificationNames(input: HTMLInputElement) {
+    return savePreferenceControl({ habit_notification_names: input.checked }, input, p => { input.checked = p.habit_notification_names; });
+  }
+  async function savePreferenceControl(patch: Partial<Preferences>, control: HTMLElement, restore: (p: Preferences) => void) {
+    if (locked || prefsSaving || !prefsReady || firstNoteDate || editor.composing || searchComposing) { restore(get(preferences)); return; }
+    const next = { ...get(preferences), ...patch };
+    const restoreFocus = document.activeElement === control;
     prefsSaving = true;
-    try { await preferencesApi.save(next); preferences.set(next); prefsError = ''; }
+    try {
+      await preferencesApi.save(next); preferences.set(next); prefsError = '';
+      if (patch.habit_notification_policy !== undefined) reminders?.recheckNative();
+    }
     catch { prefsError = 'Preferences could not be saved. Your previous settings remain active.'; }
     finally {
-      prefsSaving = false; await tick(); select.value = get(preferences)[key];
-      if (restoreFocus && (document.activeElement === document.body || document.activeElement === select)) select.focus();
+      prefsSaving = false; await tick(); restore(get(preferences));
+      if (restoreFocus && settingsDialog.open && (document.activeElement === document.body || document.activeElement === control)) control.focus();
     }
   }
   async function rememberSnoozeOption(option: SnoozeOption) {
@@ -656,7 +673,7 @@
     const updateWidth = () => { narrow = media.matches; sidebarOverlay = false; };
     updateWidth(); media.addEventListener('change', updateWidth);
     if (!isTauri()) return () => media.removeEventListener('change', updateWidth);
-    const prefs = preferencesApi.load().then(result => { preferences.set(result.preferences); if (result.warning) prefsError = 'Preferences could not be loaded. Safe defaults are in use.'; })
+    const prefs = preferencesApi.load().then(result => { preferences.set({ ...defaults, ...result.preferences }); if (result.warning) prefsError = 'Preferences could not be loaded. Safe defaults are in use.'; })
       .catch(() => { prefsError = 'Preferences could not be loaded. Safe defaults are in use.'; }).finally(() => prefsReady = true);
     const graphs = graphApi.firstRun(localDate()).then(result => {
       registry = result.registry;
@@ -673,7 +690,13 @@
     });
     void recoveryApi.inventory().then(count => inventory = count).catch(() => { recoveryError = 'Recovery inventory unavailable. Open the original graph and retry recovery inspection.'; });
     let disposed = false;
-    let unlisten: (() => void) | undefined;
+    let unlisten: (() => void) | undefined, unlistenNative: (() => void) | undefined;
+    void getCurrentWindow().listen<string>('habits-native-open', ({ payload }) => {
+      if (disposed || payload !== session || !habitsClient || settingsOpen || locked) return;
+      // Reuse normal navigation, including flush, composition/draft guards,
+      // departure stamp and focus. Never switch to the notification's old graph.
+      void openExtension('graphdesk.habits', 'habits');
+    }).then(stop => { if (disposed) stop(); else unlistenNative = stop; }).catch(() => {});
     void getCurrentWindow().onCloseRequested(async event => {
       if (habitsBlocked) { event.preventDefault(); error = $tr('Finish or cancel the Habits form and resolve pending mutations before leaving.'); return; }
       if (firstNoteDate) { event.preventDefault(); try { await firstNote!.flush(); } catch (e) { error = errorMessage(e); return; } error = 'Finish or cancel the first-note form before closing.'; return; }
@@ -684,7 +707,7 @@
       finally { busy = false; }
     }).then(stop => { if (disposed) stop(); else unlisten = stop; })
       .catch(e => { error = `Close protection unavailable: ${errorMessage(e)}`; });
-    return () => { disposed = true; graphSwitch.invalidate(); unlisten?.(); media.removeEventListener('change', updateWidth); };
+    return () => { disposed = true; graphSwitch.invalidate(); unlisten?.(); unlistenNative?.(); media.removeEventListener('change', updateWidth); };
   });
 </script>
 
@@ -733,6 +756,19 @@
     <p role="status">{#if habitTimezoneLoading}{$tr('Loading…')}{:else if habitTimezoneResolved}{$tr('Resolved timezone')}: <bdi>{habitTimezoneResolved}</bdi>{:else}{$tr('System timezone unavailable. Choose an IANA timezone.')}{/if}</p>
     <button disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate}>{$tr('Save timezone')}</button>
   </form>
+  <details class="habit-notification-settings">
+    <summary>{$tr('Habit desktop notifications')}</summary>
+    <p>{$tr('Choose which positive habits send desktop notifications in each habit’s form.')}</p>
+    <label for="habit-notification-policy">{$tr('When to show system notifications')}</label>
+    <select id="habit-notification-policy" value={$preferences.habit_notification_policy} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('habit_notification_policy', e.currentTarget)}>
+      <option value="always">{$tr('Always')}</option>
+      <option value="unfocused">{$tr('Only when GraphDesk is not focused')}</option>
+    </select>
+    <label class="habit-notification-names"><input type="checkbox" checked={$preferences.habit_notification_names} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} aria-describedby="habit-notification-privacy" onchange={e => changeHabitNotificationNames(e.currentTarget)} />{$tr('Show habit names in notifications')}</label>
+    <p id="habit-notification-privacy">{$tr('Notifications are generic by default. If you include names, they may appear on your lock screen or in notification history.')}</p>
+    <p>{$tr('Your desktop’s notification settings and Do Not Disturb may hide notifications. GraphDesk cannot read those settings. In-app reminders still work.')}</p>
+    {#if nativeReminder}<p role="status">{$tr('Desktop notification delivery is unavailable. Check your system notification settings. In-app reminders still work.')}</p>{/if}
+  </details>
   {#if prefsError}<ErrorNotice message={prefsError} />{/if}
   {#if session}<ExtensionSettings host={extensions} states={extensionState.states} loading={extensionState.loading} error={extensionState.error}
     disabled={locked || !!firstNoteDate || composing || habitsBlocked} onRetry={() => { const graph = sessionGraphs.find(graph => graph.path === activePath); if (session && graph) void extensions.attach(session, graph.graph_id); }} />{/if}
@@ -1027,6 +1063,12 @@
   .habit-timezone-settings input { width: 100%; min-height: 36px; margin-block-start: 7px; padding: 6px 10px; }
   .habit-timezone-settings p { color: var(--muted); font-size: 12px; }
   .habit-timezone-settings button { padding: 6px 10px; }
+  .habit-notification-settings { border-block-start: 1px solid var(--line); margin-block-start: 16px; padding-block-start: 12px; font-size: 13px; }
+  .habit-notification-settings summary { cursor: pointer; font-weight: 620; }
+  .habit-notification-settings p { color: var(--muted); font-size: 12px; }
+  .habit-notification-settings select { display: block; width: 100%; min-height: 36px; padding: 6px 10px; margin-block: 7px 12px; }
+  .habit-notification-names { display: flex; align-items: baseline; gap: 7px; }
+  .habit-notification-names input { margin-inline: 0; }
   .graph-options { margin-block-start: var(--space-4); color: var(--muted); font-size: 13px; }
   .graph-options summary { cursor: pointer; }.graph-options label { display: block; margin-block: 10px; }
   .graph-options input { margin-inline-end: 8px; }

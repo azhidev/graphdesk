@@ -75,7 +75,7 @@ fn scenario(index: usize, at: i64) -> Scenario {
             if negative || !future { expected[1].push(id); }
         }
         habits.push(HabitCreate { id, definition: HabitDefinition {
-            name, kind: if negative { HabitKind::Negative } else { HabitKind::Positive }, archived,
+            name, kind: if negative { HabitKind::Negative } else { HabitKind::Positive }, archived, native_notifications: false,
             schedule: (!negative).then(|| Schedule {
                 anchor: at + if future { 30 * DAY } else { -30 * DAY },
                 every: 8760, unit: IntervalUnit::Hours, mode: RecurrenceMode::Fixed,

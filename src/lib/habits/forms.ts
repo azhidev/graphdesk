@@ -3,6 +3,7 @@ import { parseInstant } from './time.ts';
 
 export interface DefinitionDraft {
   name: string; kind: HabitKind; anchor: string; every: number; unit: HabitSchedule['unit']; mode: 'fixed' | 'after_completion'; zone: string;
+  native_notifications: boolean;
 }
 export function definitionInput(d: DefinitionDraft, original: Habit | null): HabitDefinition {
   if (!d.name.trim() || d.name.includes('\0') || new TextEncoder().encode(d.name.trim()).length > 512) throw new Error('Enter a name (up to 512 UTF-8 bytes).');
@@ -15,7 +16,10 @@ export function definitionInput(d: DefinitionDraft, original: Habit | null): Hab
     // validate availability; the WebView's older Intl tzdb is not an authority.
     schedule = { anchor: parseInstant(d.anchor), every: d.every, unit: d.unit, mode: d.mode, timezone: d.zone.trim() };
   }
-  return { name: d.name.trim(), kind, schedule, archived: original?.definition.archived ?? false };
+  return {
+    name: d.name.trim(), kind, schedule, archived: original?.definition.archived ?? false,
+    ...(kind === 'positive' && d.native_notifications ? { native_notifications: true } : {}),
+  };
 }
 export function eventInput(habit: Habit, id: string, kind: EventKind, time: string, start: string, end: string, now = Math.floor(Date.now() / 1000)): HabitEventInput {
   if (habit.definition.archived) throw new Error('Archived habits cannot accept new events.');

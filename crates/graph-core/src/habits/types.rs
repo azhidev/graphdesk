@@ -49,7 +49,10 @@ pub struct HabitDefinition {
     pub schedule: Option<Schedule>,
     #[serde(default)]
     pub archived: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub native_notifications: bool,
 }
+fn is_false(value: &bool) -> bool { !value }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,6 +88,13 @@ pub struct ActiveReminderPage {
     pub next_transition: Option<i64>,
     pub after: Option<Uuid>,
     pub exhausted: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NativeReminderPage {
+    #[serde(flatten)]
+    pub summary: ActiveReminderPage,
+    pub has_opportunities: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

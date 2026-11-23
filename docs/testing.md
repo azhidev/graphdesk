@@ -6,6 +6,35 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### M10.3.4 — optional native habit notifications
+
+Ubuntu, pinned Rust 1.99.1: 35 Rust Habits tests, 6 Rust migration tests,
+10 SQLite Habits fixtures, and 59 focused Node tests passed. Svelte check and
+production frontend build passed. `cargo check --locked -p graphdesk-desktop
+--tests` type-checked the Rust-only plugin integration and mock IPC tests; it
+does not execute them. The WebKitGTK/Xvfb `--native-notifications` and `--snooze`
+modes of `tests/webview/habits_regression.py` passed with synthetic IPC. The native
+fixture covers focus deferral, native blur event wiring, revalidation and the
+independent Sidebar count. It does not call the real notification service. The
+pending Fedora GNOME/Wayland cases (REM-007–009) are in the
+[manual registry](manual-acceptance.md#m103--in-app-habit-reminders).
+
+Final integration review replaced the 90-item delivery cap with one atomic
+all-page claim; the Rust fixture claims 187 due occurrences at the default
+page size and injects a failure on a later page to verify zero partial claims.
+Focused scheduler fixtures also verify that an incomplete/failed read scan
+never requests dispatch. Desktop IPC checks cover unavailable-service behavior,
+reloading saved notification settings in a fresh app instance, and the
+unreadable-preferences fallback (default UI values, dispatch fails closed).
+Final review: 36 Core Habits tests, 9 desktop Habits and 4 notification-filtered
+tests in each of the default and production-protocol configurations (one desktop
+test overlaps both filters), 10 SQLite fixtures, and 10 focused scheduler tests
+passed. Svelte check and production build passed. The production-built WebView
+fixture passed eight check groups, including a synthetic click routed to Habits
+Due without abandoning an open draft. Its seven screenshots and per-image
+provenance are in `test-artifacts/habits-native-notifications-20261122-161313/manifest.json`.
+They show production UI with synthetic IPC, not desktop notifications.
+
 ### M10.3.3 — Persistent Habit Snooze
 
 Focused verification on Ubuntu 24.04 with Rust 1.99.1 and WebKitGTK 2.52.6.
