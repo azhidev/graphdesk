@@ -2,8 +2,9 @@
 
 The bundled `habits.core` lease exposes `insights {after,period?,now}`,
 `positive_analytics {id,period?,now}`, `negative_analytics {id,period?,now}`,
-`timeliness {event_id}` and `set_timeliness {input}`. There is no analytics
-view, post-completion prompt, background scheduler, or new Tauri command.
+`timeliness {event_id}` and `set_timeliness {input}`. M10.4.2 consumes `insights`
+in the [Habits overview](habits-ui.md#insights--m1042). There is no individual
+analytics view, post-completion prompt, background scheduler, or new Tauri command.
 Analytics does not read or change the reminder ledger, Snooze, or recurrence.
 
 ## Periods and time
@@ -88,7 +89,7 @@ recurrence rule. Void/restore retains the answer and controls whether analytics
 uses it. Neither a response nor a correction changes the completion ID, timestamp,
 or event revision. Completion is independent of the optional later prompt;
 Skip can leave the absent Unknown unchanged. The visible opt-in control, question,
-and answer correction workflow are deferred to M10.4.2–3.
+and answer correction workflow are deferred beyond the M10.4.2 overview.
 
 ## Bounds and consistency
 
@@ -114,3 +115,12 @@ series; narrow the date range when the event/occurrence budget is exceeded. The
 revision limit may require a future query strategy. An exact empty result is
 `complete` with empty buckets/null unavailable metrics, not the same as an
 incomplete result or an IPC/storage error.
+
+The overview retains at most one eight-row page and starts a fresh evaluation
+after a refresh or acknowledged local Habits mutation. Page continuation and
+IPC Retry keep the original period, instant and cursor. Work-limit Retry is an
+explicit first-page refresh, not a promise that repeating the range will work.
+The client does not poll or aggregate pages; definition/event changes made
+elsewhere require a fresh read. Timeliness streaks use the returned nullable
+values: null is Not applicable, zero is a real streak length. The overview has
+no per-event Unknown count and never infers one from a zero streak.

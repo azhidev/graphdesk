@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import type { ExtensionAPI } from '../extensions/contracts';
-  import type { Habit, HabitsRequest, SnoozeGuard } from '../extensions/habits-contracts';
+  import type { Habit, HabitFilter, HabitsRequest, SnoozeGuard } from '../extensions/habits-contracts';
   import { preferences, tr, type SnoozeOption } from '../preferences';
   import { HabitsController } from './controller';
+  import { InsightsController, type InsightsSnapshot } from './insights';
+  import HabitsInsights from './HabitsInsights.svelte';
   import HabitForm from './HabitForm.svelte';
   import EventForm from './EventForm.svelte';
   import SnoozeForm from './SnoozeForm.svelte';
@@ -17,8 +19,12 @@
     onMutation?: (pending: boolean) => void; onRememberSnooze?: (option: SnoozeOption) => void; timeRevision?: number; dueIntent?: number;
   } = $props();
   let revision = $state(0);
-  const filters = ['due', 'all', 'archived'] as const;
+  const filters = ['due', 'all', 'archived', 'insights'] as const;
   const model = new HabitsController(untrack(() => client), () => { revision++; }, pending => onMutation(pending));
+  const insights = new InsightsController(untrack(() => client), value => { insightsSnapshot = value; });
+  let insightsSnapshot = $state.raw<InsightsSnapshot>(insights.snapshot);
+  let showingInsights = $state(false);
+  let refreshListOnReturn = false;
   let lastTimeRevision = untrack(() => timeRevision), lastDueIntent = untrack(() => dueIntent);
   const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, scanning: model.scanning, stopped: model.stopped, pending: model.pending, reconciling: model.reminderReconciliationPending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded, filter: model.filter, pageFilter: model.pageFilter, stale: model.stale }; });
   let guard: HTMLDialogElement;
@@ -34,7 +40,7 @@
   let guardSelection: [number, number | null] | null = null;
   const blocked = $derived(disabled || snapshot.busy || !!snapshot.pending || snapshot.reconciling);
   const rows = $derived(snapshot.pageFilter === snapshot.filter ? snapshot.habits : []);
-  $effect(() => { onGuard((!!form && form !== 'history') || snapshot.busy || !!snapshot.pending || snapshot.reconciling || composing); });
+  $effect(() => { onGuard((!!form && form !== 'history') || (snapshot.busy && !showingInsights) || !!snapshot.pending || snapshot.reconciling || composing); });
   $effect(() => {
     const enabled = !disabled;
     untrack(() => {
@@ -48,15 +54,16 @@
     });
   });
   $effect(() => {
-    const time = timeRevision, due = dueIntent;
+    const time = timeRevision, due = dueIntent, inInsights = showingInsights;
     const idle = !disabled && !snapshot.busy && !snapshot.pending && !form;
     const keepPage = snapshot.stopped || !snapshot.loaded || !!snapshot.error;
     if (!idle) return;
     untrack(() => {
-      const changeFilter = due !== lastDueIntent && model.filter !== 'due';
+      const changeFilter = due !== lastDueIntent && (inInsights || model.filter !== 'due');
       const refresh = time !== lastTimeRevision && !keepPage;
       lastDueIntent = due; lastTimeRevision = time;
-      if (changeFilter) void model.setFilter('due');
+      if (changeFilter) void switchView('due');
+      else if (refresh && inInsights) refreshListOnReturn = true;
       else if (refresh) void model.refresh();
     });
   });
@@ -70,7 +77,28 @@
       else document.getElementById('extension-heading')?.focus();
     });
   });
-  onDestroy(() => { alive = false; initialLoadPending = false; workflow++; model.dispose(); onGuard(false); });
+  onDestroy(() => { alive = false; initialLoadPending = false; workflow++; model.dispose(); insights.dispose(); onGuard(false); });
+  async function switchView(view: HabitFilter | 'insights', trigger?: HTMLButtonElement) {
+    if (disabled || snapshot.pending || snapshot.reconciling || composing || (view === 'insights' ? showingInsights : !showingInsights && view === model.filter)) return;
+    if (form && form !== 'history') { await cancel(); return; }
+    if (form === 'history') {
+      if (snapshot.busy) return;
+      await closeForm(trigger);
+      if (!alive || disabled || form) return;
+    }
+    if (view === 'insights') {
+      if (snapshot.scanning) { refreshListOnReturn = true; model.stop(); }
+      showingInsights = true;
+      insights.setActive(true);
+    } else {
+      showingInsights = false;
+      insights.setActive(false);
+      const reload = refreshListOnReturn || !snapshot.loaded;
+      refreshListOnReturn = false;
+      if (view !== model.filter) await model.setFilter(view);
+      else if (reload) await model.load();
+    }
+  }
   function date(time: number, habit: Habit) {
     try { return zonedLabel(time, habit.definition.schedule?.timezone ?? 'UTC', $preferences.calendar, $preferences.language); } catch { return String(time) + ' UTC'; }
   }
@@ -83,8 +111,8 @@
     await tick();
     if (alive && stamp === workflow && form === kind) document.querySelector<HTMLInputElement>('.habit-surface .surface-body input')?.focus();
   }
-  async function closeForm() {
-    const stamp = ++workflow, target = returnFocus, wasSnooze = form === 'snooze';
+  async function closeForm(focus?: HTMLElement) {
+    const stamp = ++workflow, target = focus ?? returnFocus, wasSnooze = form === 'snooze';
     guard?.close(); form = null; snoozeGuard = undefined; discard = false; reconcile = false; composing = false;
     model.selected = null; model.events = []; revision++;
     if (wasSnooze && target) { snoozeReturn = { target, stamp }; return; }
@@ -114,7 +142,8 @@
   async function save(request?: HabitsRequest) {
     if (disabled || composing) return;
     const stamp = workflow, owner = form;
-    const ok = await model.mutate(request);
+    const ok = await model.mutate(request, !showingInsights);
+    if (alive && ok && showingInsights) { refreshListOnReturn = true; insights.refresh(); }
     if (alive && stamp === workflow && ok && owner && owner !== 'history') await closeForm();
   }
   async function abandon() {
@@ -130,6 +159,7 @@
       // The explicit reconciliation operation alone may abandon retained payloads.
       await model.reconcile();
       if (!alive || stamp !== workflow || model.error) return;
+      if (showingInsights) insights.refresh();
     }
     await closeForm();
   }
@@ -214,11 +244,14 @@
 
 <section class="habits workspace-page" class:with-panel={!!form && (form !== 'event' || expanded || largeEvent || !!snapshot.pending)} aria-busy={snapshot.busy}>
   <header><div><h2 class="workspace-heading" id="extension-heading" tabindex="-1">{$tr('Habits')}</h2><p>{$tr('A small practice, one occurrence at a time.')}</p></div><button class="primary ui-primary" disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></header>
-  {#if !form}{@render feedback()}{/if}
-  {#if snapshot.busy}<p role="status">{$tr(snapshot.scanning ? 'Searching for matching habits…' : snapshot.stopped ? 'Stopping search…' : 'Loading…')}</p>{/if}
-  {#if snapshot.scanning}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
-  {#if snapshot.stopped && !snapshot.busy}<p role="status">{$tr('Search stopped. Continue to resume from the last checked candidate.')}</p>{/if}
-    <nav aria-label={$tr('Habit filters')} class="filters">{#each filters as tab}<button class="ui-quiet" disabled={disabled || !!snapshot.pending} aria-pressed={snapshot.filter === tab} onclick={() => model.setFilter(tab)}>{$tr(tab === 'due' ? 'Due and negative' : tab === 'all' ? 'All active' : 'Archived')}</button>{/each}</nav>
+  {#if !form && (!showingInsights || snapshot.pending || snapshot.reconciling)}{@render feedback()}{/if}
+  {#if snapshot.busy && !showingInsights}<p role="status">{$tr(snapshot.scanning ? 'Searching for matching habits…' : snapshot.stopped ? 'Stopping search…' : 'Loading…')}</p>{/if}
+  {#if snapshot.scanning && !showingInsights}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
+  {#if snapshot.stopped && !snapshot.busy && !showingInsights}<p role="status">{$tr('Search stopped. Continue to resume from the last checked candidate.')}</p>{/if}
+  <nav aria-label={$tr('Habit views')} class="filters">{#each filters as tab}<button class="ui-quiet" disabled={disabled || !!snapshot.pending || snapshot.reconciling} aria-pressed={showingInsights ? tab === 'insights' : snapshot.filter === tab} onclick={e => switchView(tab, e.currentTarget)}>{$tr(tab === 'insights' ? 'Insights' : tab === 'due' ? 'Due and negative' : tab === 'all' ? 'All active' : 'Archived')}</button>{/each}</nav>
+  {#if showingInsights}
+    <HabitsInsights controller={insights} snapshot={insightsSnapshot} disabled={disabled || !!form || !!snapshot.pending || snapshot.reconciling} />
+  {:else}
     {#if snapshot.stale}<p role="status">{$tr('Previous results are stale. Refresh to confirm this filter.')}</p>{/if}
     {#if snapshot.loaded && !snapshot.stale && snapshot.more && !snapshot.busy && !snapshot.stopped}<p role="status">{$tr('Search incomplete. More candidates remain; Continue to check for matches.')}</p>{/if}
     {#if snapshot.loaded && !rows.length && !snapshot.busy && !snapshot.stale && !snapshot.more && !snapshot.error}<div class="empty"><h3>{$tr('No matching habits in this batch. Scan complete.')}</h3><p>{$tr('Create a habit, choose another filter, or browse the next page.')}</p><button disabled={blocked} onclick={() => openForm('habit')}>{$tr('New habit')}</button></div>{/if}
@@ -233,6 +266,7 @@
       <RowMenu {habit} disabled={blocked} canSnooze={!snapshot.stale && !!reminder} snoozed={reminder?.snoozed_until != null} onAction={(action, trigger) => rowAction(action, habit, trigger)} /></div>
     </li>{/each}</ul>
     <footer><p class="hint">{$tr('Graph-wide filters. Matches / candidates per read:')} <bdi>{queryConfig.results_per_page} / {queryConfig.candidates_per_request}</bdi></p><div class="actions"><button disabled={blocked} onclick={() => model.load()}>{$tr('First page / Refresh')}</button>{#if snapshot.more}<button disabled={blocked || (snapshot.stale && !snapshot.stopped)} onclick={() => model.load(true)}>{$tr('Continue')}</button>{/if}</div></footer>
+  {/if}
 </section>
 
 {#if form}

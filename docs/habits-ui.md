@@ -172,12 +172,50 @@ desktop does not forward taps (which depends on the notification server), the
 notification is informational only. Compositors may also decline window focus.
 No mobile scheduling is added.
 
-## Analytics boundary — M10.4.1
+## Insights — M10.4.2
 
-Typed [analytics and timeliness operations](habits-analytics.md) are available
-to the bundled Habits lease. There is no visible Insights view, chart, or
-post-completion question yet. The existing form preserves explicitly saved
-analytics metadata while leaving recurrence and reminders unchanged.
+Insights sits next to Due and negative, All active, and Archived inside Habits.
+The Sidebar reminder continues to open Due. Insights uses compact rows with
+positive/negative and archive labels, saved-zone dates and separate metric
+groups for Fixed Schedule and After Completion. A historically mixed-mode
+habit can show both groups. Fixed counts and rates use finalized windows only;
+streaks are scoped to the chosen period. Negative habits show Time since last
+recorded lapse (including reports before the selected period), or No lapse
+recorded, and the count of recorded lapses in the period. No report implies no
+confirmed success. No graph-wide score or cross-habit aggregate is shown.
+
+Choose 7D, 30D (default for a new lease), 90D, 1Y, or Custom. Custom uses the
+shared civil-date fields with the Gregorian or Jalali preference; Apply
+validates both inclusive endpoints, their order, and the 3,660-day limit.
+Unapplied fields don't change the current results. Changing display calendar
+relabels the same dates; it does not alter the reporting interval. Rust resolves
+each habit's boundaries in its saved IANA zone. Values and elapsed durations
+are localized in English/Persian; mixed names, civil dates and zone IDs are
+direction-isolated. Native buttons expose selection and support keyboard use.
+Opening Custom focuses its first field, Apply returns focus to Custom, and page
+navigation focuses the Insights heading. Draft and uncertain-write guards apply
+to view navigation just as they do to the other Habits workflows.
+
+One requested page replaces the previous page (at most eight rows); no event
+history is downloaded. Loading, empty graph, no eligible metrics, and no
+activity are distinct from a failed read or an incomplete row. Zero results
+remain visible. Incomplete rows show no statistics and suggest a shorter range
+or a manual Retry; other complete rows remain usable. A failed continuation
+keeps the previous page and Retry reuses the failed cursor. Insights reads only
+while visible: entering, applying a period, paging, explicit refresh/retry, or
+an acknowledged local mutation. Obsolete reads cannot install results after a
+period, view, graph, or lease change. No scheduler is added; use Refresh insights
+to update live elapsed times or catch external edits.
+
+The [Rust core](habits-analytics.md) remains authoritative. Individual analytics,
+activity calendars, lapse timelines, and visible timeliness entry/correction
+are deferred. An unavailable on-time streak is not applicable; a zero streak
+is displayed as zero, and unanswered completions remain Unknown, not On time.
+
+Presentation follow-ups: distinguish historical period metrics more clearly
+from current delay and time since the last recorded lapse, and explain why
+both scheduling modes can appear when a definition changes within the period.
+The optional On-time/Late question after completion is also deferred.
 
 ## Boundaries and recovery
 

@@ -6,6 +6,32 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### M10.4.2 — Habits Insights
+
+Run the focused renderer/controller and shared civil-date control checks, then the
+full App compiled with a synthetic IPC fixture entry. The WebKitGTK fixture uses
+disposable in-memory graphs; it checks presentation and lease/request wiring, not
+Rust recurrence, real persistence, physical IME, or native Fedora acceptance.
+
+```sh
+node --test tests/editor/habits-insights.test.mjs tests/editor/habits-analytics-dates.test.mjs tests/editor/habits-ui.test.mjs tests/editor/busy.test.mjs
+npm run check
+npm run build
+xvfb-run -a -s '-screen 0 1500x1100x24 -nolisten tcp' dbus-run-session -- /usr/bin/python3 -B tests/webview/habits_insights.py
+```
+
+The focused Node run passed 29 tests, Svelte check and production build passed,
+and the existing Habits and 420px shared-control WebView regressions passed.
+The production Insights fixture passed 12 check groups on Ubuntu WebKitGTK 2.52.6
+under Xvfb. Its eight captures are listed in
+`test-artifacts/habits-insights-20261123-105528/manifest.json` (ignored locally).
+Each uses synthetic IPC and records viewport, theme, language, and direction.
+Visual review covered row spacing, readable mixed-direction names, the narrow
+Custom form, and the Retry action next to the error/incomplete notice. The fixture
+reported no horizontal overflow. See the [acceptance registry](manual-acceptance.md#m104--habits-analytics)
+for pending native scenarios ANL-002/003. ANL-001 still depends on the deferred
+individual analytics and visible timeliness workflow.
+
 ### M10.4.1 — Habits analytics core
 
 Focused Ubuntu checks with Rust 1.99.1 and real disposable SQLite cover all

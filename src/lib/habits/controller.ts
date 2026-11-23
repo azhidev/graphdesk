@@ -103,7 +103,7 @@ export class HabitsController {
       this.selected = habit; this.events = r.data; this.moreEvents = r.data.length === 20;
     });
   }
-  async mutate(payload?: HabitsRequest) {
+  async mutate(payload?: HabitsRequest, refreshList = true) {
     if (!this.live || !this.enabled || this.busy || this.reconcilingReminder || (!this.pending && !payload)) return false;
     if (this.pending && payload) return false;
     this.pending ??= structuredClone(payload!); this.onMutation(true); this.changed();
@@ -120,7 +120,7 @@ export class HabitsController {
       } else throw new Error('Unexpected Habits response');
       this.pending = null; acknowledged = true; this.reconcilingReminder = false; this.onMutation(false);
     });
-    if (acknowledged) await this.load();
+    if (acknowledged && refreshList) await this.load();
     return acknowledged;
   }
   /** Explicitly abandon a retry, then reload revisions; never overwrite a conflict. */
