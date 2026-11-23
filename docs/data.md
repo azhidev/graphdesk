@@ -25,6 +25,10 @@ rewrite existing habits, events, or Snoozes. Older binaries cannot open schema 9
 The habit opt-in lives in definition JSON (absent means off); privacy and focus
 policy are app-private preferences, not graph data.
 
+Schema 10 adds independent, graph-local [completion timeliness answers](habits-analytics.md#timeliness-storage-and-writes).
+It does not rewrite or infer answers for existing events and has no stored
+analytics aggregates. Older binaries cannot open upgraded schema 10 graphs.
+
 M9 schema 6 stores bundled-extension enablement and bounded JSON documents inside
 each graph, namespaced by graph UUID and extension ID. Disabling retains data;
 copies/backups include it. Older binaries reject schema 6. Extension storage is

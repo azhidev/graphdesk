@@ -172,6 +172,13 @@ desktop does not forward taps (which depends on the notification server), the
 notification is informational only. Compositors may also decline window focus.
 No mobile scheduling is added.
 
+## Analytics boundary — M10.4.1
+
+Typed [analytics and timeliness operations](habits-analytics.md) are available
+to the bundled Habits lease. There is no visible Insights view, chart, or
+post-completion question yet. The existing form preserves explicitly saved
+analytics metadata while leaving recurrence and reminders unchanged.
+
 ## Boundaries and recovery
 
 `src/lib/habits/` owns the renderer, forms, calendar adapter and controllers. The

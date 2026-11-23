@@ -1,7 +1,7 @@
 use super::*;
 
 fn definition() -> HabitDefinition {
-    HabitDefinition { name:"Walk".into(),kind:HabitKind::Positive,schedule:Some(Schedule { anchor:0,every:1,unit:IntervalUnit::Days,mode:RecurrenceMode::Fixed,timezone:Some("UTC".into()) }),archived:false,native_notifications:false }
+    HabitDefinition { name:"Walk".into(),kind:HabitKind::Positive,schedule:Some(Schedule { anchor:0,every:1,unit:IntervalUnit::Days,mode:RecurrenceMode::Fixed,timezone:Some("UTC".into()) }),archived:false,native_notifications:false,due_clock:None,negative_timezone:None }
 }
 fn setup() -> (Graph,HabitCreate) {
     let mut g = Graph::in_memory().unwrap();
@@ -268,7 +268,7 @@ fn snooze_survives_rename_but_not_archival_or_schedule_edit() {
     g.habit_update(id, 3, d).unwrap();
     assert_eq!(active(&g, 100).0, 1);
     let negative = Uuid::new_v4();
-    g.habit_create(HabitCreate { id: negative, definition: HabitDefinition { name: "Avoid".into(), kind: HabitKind::Negative, schedule: None, archived: false, native_notifications: false }}).unwrap();
+    g.habit_create(HabitCreate { id: negative, definition: HabitDefinition { name: "Avoid".into(), kind: HabitKind::Negative, schedule: None, archived: false, native_notifications: false, due_clock:None, negative_timezone:None }}).unwrap();
     let ineligible = SnoozeGuard { habit_id: negative, expected_revision: 0, generation: 0, occurrence: 0 };
     assert!(g.habit_snooze_preview(&ineligible, &SnoozeChoice::Duration { seconds: 900 }, 100).is_err());
 }
@@ -605,7 +605,7 @@ fn pagination_status_ties_voids_future_and_reanchoring() {
 #[test]
 fn negative_status_preserves_explicit_confirmation_and_overlapping_lapse() {
     let (mut g,_) = setup(); let id=Uuid::new_v4();
-    g.habit_create(HabitCreate { id,definition:HabitDefinition { name:"Avoid".into(),kind:HabitKind::Negative,schedule:None,archived:false,native_notifications:false } }).unwrap();
+    g.habit_create(HabitCreate { id,definition:HabitDefinition { name:"Avoid".into(),kind:HabitKind::Negative,schedule:None,archived:false,native_notifications:false,due_clock:None,negative_timezone:None } }).unwrap();
     let empty=g.habit_status(id,100).unwrap().negative.unwrap();
     assert!(empty.confirmation.is_none() && empty.last_lapse.is_none());
     let confirmation=EventInput { id:Uuid::new_v4(),habit_id:id,kind:EventKind::Confirmation,occurred_at:30,period_start:Some(0),period_end:Some(20) };

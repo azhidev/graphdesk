@@ -438,3 +438,9 @@ induce uncertain writes without a separately approved safe setup. See
 | REM-007 / P1 | In a disposable enabled graph, opt in two due positive habits and leave a third off. With names off, launch or activate the graph; inspect notification history, then relaunch and switch back. | One generic startup summary, no opt-out or negative habit delivery and no duplicate on reopen/switch. Check the notification remains visible normally on GNOME. | PENDING — Fedora/Wayland manual verification |
 | REM-008 / P1 | Compare Always and Only when GraphDesk is not focused. While focused under the latter policy, complete or snooze one pending habit and switch to another application. | No focused notification under the latter policy; one revalidated generic catch-up on focus loss. In-app count still updates. An explicit Snooze expiry may notify once again if the habit is still due. | PENDING — Fedora/Wayland manual verification |
 | REM-009 / P2 | Compare a later individual notification with names off/on, then try GNOME notification suppression and normal application close. | No names unless individually opted in; no graph/journal data. OS suppression does not affect the in-app reminder. No new delivery while the app is closed. | PENDING — Fedora/Wayland manual verification |
+
+## M10.4 — Habits analytics
+
+| ID / priority | Scenario | Expected result | Status |
+| --- | --- | --- | --- |
+| ANL-001 / P2 | After the analytics views and timeliness workflow are delivered, use a disposable graph with known Fixed, After Completion, and negative histories on Fedora/Wayland. Compare Gregorian/Jalali ranges, answer/skip a completion question, and void/restore a report. | The views preserve the [core metric definitions](habits-analytics.md), distinguish Unknown/No Lapse Recorded from success, and show incomplete data without partial totals. | PENDING — UI and Fedora/Wayland manual verification |

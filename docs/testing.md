@@ -6,6 +6,31 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### M10.4.1 — Habits analytics core
+
+Focused Ubuntu checks with Rust 1.99.1 and real disposable SQLite cover all
+periods, leap/DST/skipped-day boundaries, historical schedule and archive
+revisions, open vs. finalized windows, duplicate reports, void/restore,
+explicit timeliness CAS, lapse lookback, graph isolation, reopen and large-history
+work limits. Node checks verify Gregorian/Jalali date identity and preservation
+of explicit metadata in the existing form. No analytics view shipped here;
+ANL-001 remains PENDING for later UI and Fedora/Wayland acceptance.
+The Habits Core suite passed 50 tests. Following a fix for numeric period names
+and strict rolling-period decoding, all eight Core analytics tests and both
+default desktop analytics tests passed. The focused SQLite Habits fixtures
+(12), Node form/date checks (17), Svelte check and frontend build passed.
+The production-protocol desktop Habits suite passed all 12 tests with one Cargo
+job after the original compilation was killed by SIGKILL.
+
+```sh
+cargo test --locked -p graph-core habits
+cargo test --locked -j 1 -p graphdesk-desktop --features tauri/custom-protocol habits
+python3 -B -m unittest discover -s tests -p test_habits.py
+node --test tests/editor/habits-analytics-dates.test.mjs tests/editor/habits-ui.test.mjs
+npm run check
+npm run build
+```
+
 ### M10.3.4 — optional native habit notifications
 
 Ubuntu, pinned Rust 1.99.1: 35 Rust Habits tests, 6 Rust migration tests,

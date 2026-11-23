@@ -211,6 +211,156 @@ fn reminders_ipc_is_graph_scoped_and_rederived_on_reopen() {
 }
 
 #[test]
+fn m10_4_analytics_ipc_uses_explicit_time_and_graph_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
+    let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let path = dir.path().join("analytics.db");
+    let opened = invoke(&main, "editor_open", json!({"path":path,"create":true})).unwrap();
+    let token = &opened["token"];
+    let request = |r| invoke(&main, "habits_request", args(token, r));
+    let enable = |token, enabled| invoke(&main, "extension_configure", json!({"session":token,"extensionId":ID,"enabled":enabled})).unwrap();
+
+    let start = 1_704_067_200_i64; // 2024-01-01T00:00:00Z
+    let lapse_at = start + 86_400;
+    let now = lapse_at + 1;
+    let period = json!({"kind":"custom","start":"2024-01-01","end":"2024-01-02"});
+    let insights = json!({"op":"insights","after":null,"period":period,"now":now});
+    assert!(request(insights.clone()).is_err());
+    enable(token, true);
+
+    let positive = Uuid::from_u128(1);
+    let negative = Uuid::from_u128(2);
+    let completion = Uuid::from_u128(3);
+    let lapse = Uuid::from_u128(4);
+    let anchor = crate::habits::server_now().unwrap();
+    request(json!({"op":"create","input":{"id":positive,"definition":{
+        "name":"Walk","kind":"positive","schedule":{"anchor":anchor,"every":1,"unit":"days","timezone":"UTC","mode":"fixed"}
+    }}})).unwrap();
+    request(json!({"op":"create","input":{"id":negative,"definition":{
+        "name":"Avoid","kind":"negative","schedule":null,"negative_timezone":"America/New_York"
+    }}})).unwrap();
+    let recorded = request(json!({"op":"record","input":{
+        "id":completion,"habit_id":positive,"kind":"completion","occurred_at":crate::habits::server_now().unwrap()
+    }})).unwrap();
+    request(json!({"op":"record","input":{"id":lapse,"habit_id":negative,"occurred_at":lapse_at}})).unwrap();
+
+    let positive_read = json!({"op":"positive_analytics","id":positive,"period":period,"now":now});
+    let positive_result = request(positive_read.clone()).unwrap();
+    assert_eq!(positive_result["type"], "positive_analytics");
+    assert_eq!(positive_result["data"]["state"], "complete");
+    let data = &positive_result["data"]["data"];
+    assert_eq!(data["habit_id"], json!(positive));
+    assert_eq!(data["window"], json!({"timezone":"UTC","start_date":"2024-01-01","end_date":"2024-01-02",
+        "start":start,"end":start+2*86_400,"evaluated_at":now}));
+    assert_eq!(data["fixed"], Value::Null); // This evaluation predates the definition.
+    let positive_now = recorded["data"]["recorded_at"].as_i64().unwrap() + 86_400;
+    let finalized = request(json!({"op":"positive_analytics","id":positive,"period":{"kind":"rolling_7"},"now":positive_now})).unwrap();
+    assert_eq!(finalized["data"]["data"]["fixed"]["completed"], 1);
+
+    let mut negative_read = json!({"op":"negative_analytics","id":negative,"period":period,"now":lapse_at-1});
+    let before = request(negative_read.clone()).unwrap();
+    assert_eq!(before["data"]["data"]["last_lapse"], json!({"status":"no_lapse_recorded"}));
+    negative_read["now"] = json!(now);
+    let negative_result = request(negative_read).unwrap();
+    let default_period = request(json!({"op":"negative_analytics","id":negative,"now":now})).unwrap();
+    let rolling_30 = request(json!({"op":"negative_analytics","id":negative,"period":{"kind":"rolling_30"},"now":now})).unwrap();
+    assert_eq!(default_period, rolling_30);
+    assert_eq!(negative_result["type"], "negative_analytics");
+    assert_eq!(negative_result["data"]["state"], "complete");
+    let data = &negative_result["data"]["data"];
+    assert_eq!(data["window"]["timezone"], "America/New_York");
+    assert_eq!(data["last_lapse"], json!({"status":"recorded","event_id":lapse,"occurred_at":lapse_at,"elapsed_seconds":1}));
+    assert!(data["timeline"].as_array().unwrap().contains(&json!({"date":"2024-01-01","count":1})));
+
+    let overview = request(insights.clone()).unwrap();
+    assert_eq!(overview["type"], "insights");
+    assert_eq!(overview["data"]["exhausted"], true);
+    assert_eq!(overview["data"]["items"][0]["analytics"]["kind"], "positive");
+    assert_eq!(overview["data"]["items"][1]["analytics"]["kind"], "negative");
+    let after = request(json!({"op":"insights","after":positive,"period":period,"now":now})).unwrap();
+    let items = after["data"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["habit_id"], json!(negative));
+    assert_eq!(request(json!({"op":"events","habit_id":positive,"limit":10})).unwrap()["data"], json!([recorded["data"]]));
+
+    let mut invalid_period = positive_read.clone();
+    invalid_period["period"]["start"] = json!("2024-02-30");
+    assert_eq!(request(invalid_period).unwrap_err()["code"], "invalid");
+    enable(token, false);
+    assert!(request(insights.clone()).is_err());
+    assert!(request(positive_read.clone()).is_err());
+    enable(token, true);
+    let other = invoke(&main, "editor_open", json!({"path":dir.path().join("other-analytics.db"),"create":true})).unwrap();
+    assert_eq!(request(insights.clone()).unwrap_err()["code"], "stale_session");
+    enable(&other["token"], true);
+    assert_eq!(invoke(&main, "habits_request", args(&other["token"], insights.clone())).unwrap()["data"]["items"], json!([]));
+    let reopened = invoke(&main, "editor_open", json!({"path":path,"create":false})).unwrap();
+    assert_eq!(invoke(&main, "habits_request", args(&reopened["token"], insights)).unwrap(), overview);
+}
+
+#[test]
+fn m10_4_timeliness_ipc_receipt_guards_and_persistence() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
+    let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let path = dir.path().join("timeliness.db");
+    let opened = invoke(&main, "editor_open", json!({"path":path,"create":true})).unwrap();
+    let token = &opened["token"];
+    let request = |r| invoke(&main, "habits_request", args(token, r));
+    let enable = |enabled| invoke(&main, "extension_configure", json!({"session":token,"extensionId":ID,"enabled":enabled})).unwrap();
+    let habit = Uuid::from_u128(1);
+    let event = Uuid::from_u128(2);
+    let read = json!({"op":"timeliness","event_id":event});
+    let set = |event_revision, revision, answer| json!({"op":"set_timeliness","input":{
+        "event_id":event,"expected_event_revision":event_revision,"expected_revision":revision,"answer":answer
+    }});
+    assert!(request(read.clone()).is_err());
+    enable(true);
+    let created = request(json!({"op":"create","input":{"id":habit,"definition":{
+        "name":"Walk","kind":"positive","due_clock":"08:00",
+        "schedule":{"anchor":0,"every":1,"unit":"days","timezone":"UTC","mode":"after_completion"}
+    }}})).unwrap();
+    assert_eq!(created["data"]["definition"]["due_clock"], "08:00:00");
+    let recorded = request(json!({"op":"record","input":{
+        "id":event,"habit_id":habit,"kind":"completion","occurred_at":100
+    }})).unwrap();
+    assert!(recorded["data"]["recorded_at"].as_i64().unwrap() > 100);
+    let status = |event_revision, eligible, revision, answer| json!({"type":"timeliness","data":{
+        "event_id":event,"event_revision":event_revision,"eligible":eligible,"revision":revision,"answer":answer
+    }});
+    assert_eq!(request(read.clone()).unwrap(), status(0, true, 0, "unknown"));
+
+    let untrusted = tauri::WebviewWindowBuilder::new(&app, "untrusted", Default::default()).build().unwrap();
+    for (window, url) in [(&untrusted, "tauri://localhost"), (&main, "https://example.invalid")] {
+        let error = invoke_from(window, "habits_request", args(token, set(0, 0, "on_time")), url).unwrap_err();
+        assert!(error.as_str().unwrap().contains("not allowed"), "{error}");
+    }
+    let mut wrong_api = args(token, set(0, 0, "on_time"));
+    wrong_api["apiVersion"] = json!(2);
+    assert_eq!(invoke(&main, "habits_request", wrong_api).unwrap_err()["code"], "invalid");
+    assert_eq!(request(set(0, 0, "on_time")).unwrap(), json!({"type":"set_timeliness","data":{
+        "event_id":event,"revision":1,"answer":"on_time"
+    }}));
+    assert_eq!(request(set(0, 0, "late")).unwrap_err()["code"], "conflict");
+    assert_eq!(request(read.clone()).unwrap(), status(0, true, 1, "on_time"));
+    let events = request(json!({"op":"events","habit_id":habit,"limit":10})).unwrap();
+    assert_eq!(events["data"], json!([recorded["data"]]));
+
+    request(json!({"op":"correct","event_id":event,"expected_revision":0,"voided":true})).unwrap();
+    assert_eq!(request(set(0, 1, "late")).unwrap_err()["code"], "conflict");
+    assert_eq!(request(set(1, 1, "late")).unwrap_err()["code"], "invalid");
+    assert_eq!(request(read.clone()).unwrap(), status(1, false, 1, "on_time"));
+    enable(false);
+    assert!(request(read.clone()).is_err());
+    assert!(request(set(1, 1, "late")).is_err());
+    enable(true);
+    let reopened = invoke(&main, "editor_open", json!({"path":path,"create":false})).unwrap();
+    assert_eq!(request(set(1, 1, "late")).unwrap_err()["code"], "stale_session");
+    assert_eq!(invoke(&main, "habits_request", args(&reopened["token"], read)).unwrap(), status(1, false, 1, "on_time"));
+}
+
+#[test]
 fn m10_typed_habits_receipt_cas_reopen_and_editor_history() {
     let dir=tempfile::tempdir().unwrap(); let path=dir.path().join("habits.db");
     let app=app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();

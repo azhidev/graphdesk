@@ -51,6 +51,13 @@ pub struct HabitDefinition {
     pub archived: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub native_notifications: bool,
+    /// Explicit local due clock for optional self-reported timeliness. Never
+    /// inferred from an anchor or used to change recurrence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_clock: Option<String>,
+    /// Civil analytics zone for negative habits (legacy absence means UTC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub negative_timezone: Option<String>,
 }
 fn is_false(value: &bool) -> bool { !value }
 

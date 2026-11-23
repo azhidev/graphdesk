@@ -19,6 +19,8 @@ export function definitionInput(d: DefinitionDraft, original: Habit | null): Hab
   return {
     name: d.name.trim(), kind, schedule, archived: original?.definition.archived ?? false,
     ...(kind === 'positive' && d.native_notifications ? { native_notifications: true } : {}),
+    ...(kind === 'positive' && original?.definition.due_clock ? { due_clock: original.definition.due_clock } : {}),
+    ...(kind === 'negative' && original?.definition.negative_timezone ? { negative_timezone: original.definition.negative_timezone } : {}),
   };
 }
 export function eventInput(habit: Habit, id: string, kind: EventKind, time: string, start: string, end: string, now = Math.floor(Date.now() / 1000)): HabitEventInput {

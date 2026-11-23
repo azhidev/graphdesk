@@ -7,6 +7,9 @@ recurrence and timezone semantics remain unchanged. M10.3 adds [reminder
 summaries](#bounded-reminder-summary) and [persistent Snooze](#persistent-snooze)
 to the same graph-scoped protocol.
 
+M10.4.1 adds [graph-local analytics and timeliness metadata](habits-analytics.md)
+without changing the recurrence, event, reminder, or notification contracts.
+
 This phase adds definitions, events, recurrence and a scoped API, **not a dashboard,
 reminders, notifications, background service, streak/analytics engine or Routines**.
 `graphdesk.habits` is bundled using the M9 registry/lifecycle and is disabled per

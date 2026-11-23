@@ -9,7 +9,14 @@ export interface HabitSchedule {
    * existing zone when omitted. Legacy stored definitions without this are UTC. */
   timezone?: string | null;
 }
-export interface HabitDefinition { name: string; kind: HabitKind; schedule: HabitSchedule | null; archived?: boolean; native_notifications?: boolean }
+export interface HabitDefinition {
+  name: string; kind: HabitKind; schedule: HabitSchedule | null; archived?: boolean; native_notifications?: boolean;
+  /** Informational local clock (HH:mm[:ss], returned as HH:mm:ss) for
+   * positive-habit timeliness eligibility, not a schedule deadline. */
+  due_clock?: string | null;
+  /** IANA zone for negative analytics; legacy definitions without a zone use UTC. */
+  negative_timezone?: string | null;
+}
 export interface Habit { id: string; revision: number; definition: HabitDefinition }
 export interface HabitCreate { id: string; definition: HabitDefinition }
 export interface HabitEventInput {
@@ -38,6 +45,55 @@ export interface HabitStatus {
   negative: { confirmation: HabitEvent | null; last_lapse: HabitEvent | null } | null;
   reminder?: ReminderState;
 }
+/** Omitting the period defaults to rolling_30. Custom periods use inclusive
+ * Gregorian YYYY-MM-DD civil dates. */
+export type AnalyticsPeriod =
+  | { kind: 'rolling_7' | 'rolling_30' | 'rolling_90' | 'rolling_year' }
+  | { kind: 'custom'; start: string; end: string };
+export type AnalyticsResult<T> = { state: 'complete'; data: T } | { state: 'incomplete'; reason: 'work_limit' };
+export interface AnalyticsWindow {
+  timezone: string;
+  /** Inclusive Gregorian YYYY-MM-DD civil dates in the habit's zone. */
+  start_date: string; end_date: string;
+  /** Requested UTC bounds; end is exclusive. */
+  start: number; end: number;
+  evaluated_at: number;
+}
+export interface FixedAnalytics {
+  completed: number; missed: number;
+  open: { start: number; end: number; completed: boolean } | null;
+  completion_rate: number | null; current_streak: number; longest_streak: number;
+}
+export interface AfterCompletionAnalytics {
+  completed_cycles: number; average_interval_seconds: number | null; current_delay_seconds: number | null;
+  on_time_streak: number | null; longest_on_time_streak: number | null;
+}
+export interface ActivityDay { date: string; fixed_completed: number; fixed_missed: number; completed_cycles: number }
+export interface PositiveInsight {
+  window: AnalyticsWindow; fixed: FixedAnalytics | null; after_completion: AfterCompletionAnalytics | null;
+}
+export interface PositiveAnalytics extends PositiveInsight { habit_id: string; activity: ActivityDay[] }
+export type LastLapse =
+  | { status: 'no_lapse_recorded' }
+  | { status: 'recorded'; event_id: string; occurred_at: number; elapsed_seconds: number };
+export interface NegativeInsight { window: AnalyticsWindow; last_lapse: LastLapse; lapses_in_range: number }
+export interface NegativeAnalytics {
+  habit_id: string; window: AnalyticsWindow; last_lapse: LastLapse; timeline: { date: string; count: number }[];
+}
+export interface InsightRow {
+  habit_id: string; name: string; archived: boolean;
+  analytics:
+    | { kind: 'positive'; result: AnalyticsResult<PositiveInsight> }
+    | { kind: 'negative'; result: AnalyticsResult<NegativeInsight> };
+}
+export interface InsightsPage { after: string | null; exhausted: boolean; items: InsightRow[] }
+export type TimelinessAnswer = 'on_time' | 'late' | 'unknown';
+export interface TimelinessInput {
+  /** Compare both the event correction revision and the independent answer revision. */
+  event_id: string; expected_event_revision: number; expected_revision: number; answer: TimelinessAnswer;
+}
+export interface TimelinessReceipt { event_id: string; revision: number; answer: TimelinessAnswer }
+export interface TimelinessStatus extends TimelinessReceipt { event_revision: number; eligible: boolean }
 export type HabitsRequest =
   | { op: 'time'; timezone: string; input: { kind: 'civil'; local: string } | { kind: 'instant'; instant: number } }
   | { op: 'create'; input: HabitCreate }
@@ -54,7 +110,12 @@ export type HabitsRequest =
   | { op: 'record'; input: HabitEventInput }
   | { op: 'correct'; event_id: string; expected_revision: number; voided: boolean }
   | { op: 'events'; habit_id: string; before: EventCursor | null; limit: number }
-  | { op: 'status'; id: string; now: number };
+  | { op: 'status'; id: string; now: number }
+  | { op: 'insights'; after: string | null; period?: AnalyticsPeriod; now: number }
+  | { op: 'positive_analytics'; id: string; period?: AnalyticsPeriod; now: number }
+  | { op: 'negative_analytics'; id: string; period?: AnalyticsPeriod; now: number }
+  | { op: 'timeliness'; event_id: string }
+  | { op: 'set_timeliness'; input: TimelinessInput };
 export type HabitsResponse =
   | { type: 'time'; data: TimeConversion }
   | { type: 'habit'; data: Habit }
@@ -68,5 +129,10 @@ export type HabitsResponse =
   | { type: 'snooze'; data: { generation: number } }
   | { type: 'event'; data: HabitEvent }
   | { type: 'events'; data: HabitEvent[] }
-  | { type: 'status'; data: HabitStatus };
+  | { type: 'status'; data: HabitStatus }
+  | { type: 'insights'; data: InsightsPage }
+  | { type: 'positive_analytics'; data: AnalyticsResult<PositiveAnalytics> }
+  | { type: 'negative_analytics'; data: AnalyticsResult<NegativeAnalytics> }
+  | { type: 'timeliness'; data: TimelinessStatus }
+  | { type: 'set_timeliness'; data: TimelinessReceipt };
 export interface TimeConversion { instant: number; local: string; timezone: string; resolution: 'exact' | 'fold' | 'gap' }

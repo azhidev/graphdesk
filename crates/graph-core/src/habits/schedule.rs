@@ -1,4 +1,4 @@
-use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, Timelike};
+use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use jiff::{civil, tz::TimeZone, Timestamp};
 use crate::{Error, Result};
 use super::*;
@@ -31,7 +31,16 @@ pub fn materialize_timezone(definition: &mut HabitDefinition, default: &str) -> 
     if let Some(schedule) = &mut definition.schedule {
         schedule.timezone = Some(validate_timezone(schedule.timezone.as_deref().unwrap_or(default))?);
     }
+    if let Some(zone) = &mut definition.negative_timezone { *zone = validate_timezone(zone)?; }
+    if let Some(clock) = &mut definition.due_clock { *clock = explicit_clock(clock)?; }
     Ok(())
+}
+
+fn explicit_clock(value: &str) -> Result<String> {
+    let format = match value.len() { 5 => "%H:%M", 8 => "%H:%M:%S", _ => return Err(invalid("invalid explicit due clock")) };
+    let clock = NaiveTime::parse_from_str(value, format).map_err(|_| invalid("invalid explicit due clock"))?;
+    if clock.format(format).to_string() != value || clock.nanosecond() != 0 { return Err(invalid("invalid explicit due clock")); }
+    Ok(clock.format("%H:%M:%S").to_string())
 }
 
 fn zone(schedule: &Schedule) -> Result<TimeZone> {
@@ -45,6 +54,11 @@ pub fn validate_time(value: i64) -> Result<()> {
 }
 
 pub fn validate_definition(value: &HabitDefinition) -> Result<()> {
+    if value.kind == HabitKind::Negative && value.due_clock.is_some() || value.kind == HabitKind::Positive && value.negative_timezone.is_some() {
+        return Err(invalid("habit clock or analytics timezone does not match habit category"));
+    }
+    if let Some(clock) = &value.due_clock { explicit_clock(clock)?; }
+    if let Some(zone) = &value.negative_timezone { validate_timezone(zone)?; }
     if value.kind == HabitKind::Negative && value.native_notifications {
         return Err(invalid("negative habits cannot enable native notifications"));
     }
@@ -92,7 +106,7 @@ pub fn validate_event(definition: &HabitDefinition, event: &EventInput, recorded
     Ok(())
 }
 
-fn local_time(base: i64, zone: &TimeZone) -> Result<NaiveDateTime> {
+pub(super) fn local_time(base: i64, zone: &TimeZone) -> Result<NaiveDateTime> {
     let instant = Timestamp::from_second(base).map_err(|_| invalid("habit time outside supported range"))?;
     let value = zone.to_datetime(instant);
     if !(1..=9999).contains(&value.year()) { return Err(invalid("habit local time outside supported years 1..9999")); }
@@ -101,7 +115,7 @@ fn local_time(base: i64, zone: &TimeZone) -> Result<NaiveDateTime> {
         .ok_or_else(|| invalid("invalid habit local time"))
 }
 
-fn resolve_local(value: NaiveDateTime, zone: &TimeZone) -> Result<i64> {
+pub(super) fn resolve_local(value: NaiveDateTime, zone: &TimeZone) -> Result<i64> {
     if !(1..=9999).contains(&value.year()) { return Err(invalid("habit local time outside supported years 1..9999")); }
     let value = civil::DateTime::new(value.year() as i16, value.month() as i8, value.day() as i8,
         value.hour() as i8, value.minute() as i8, value.second() as i8, 0)
@@ -144,7 +158,7 @@ pub fn convert_time(timezone: &str, input: TimeInput) -> Result<TimeConversion> 
 
 /// Always start from the intended base wall time, not a prior DST-adjusted or
 /// clamped occurrence. This prevents both DST-gap and month-end drift.
-fn advance(base: i64, schedule: &Schedule, periods: u64) -> Result<i64> {
+pub(super) fn advance(base: i64, schedule: &Schedule, periods: u64) -> Result<i64> {
     if periods == 0 { return Ok(base); } // Preserve an explicitly anchored fold instant.
     let amount = u64::from(schedule.every).checked_mul(periods).ok_or_else(|| invalid("habit interval overflow"))?;
     let result = if schedule.unit == IntervalUnit::Hours {
@@ -186,7 +200,15 @@ pub fn due_state(schedule: &Schedule, latest_completion: Option<i64>, now: i64) 
         let deadline = match latest_completion { Some(time) => advance(time, schedule, 1)?, None => schedule.anchor };
         return Ok(DueState { due: now >= deadline, occurrence: deadline, next_occurrence: deadline });
     }
-    let period = if schedule.unit == IntervalUnit::Hours {
+    let period = fixed_period(schedule, now);
+    let occurrence = advance(schedule.anchor, schedule, period)?;
+    let next_occurrence = advance(schedule.anchor, schedule, period + 1)?;
+    Ok(DueState { due: latest_completion.is_none_or(|completion| completion < occurrence), occurrence, next_occurrence })
+}
+
+/// Callers must supply a valid Fixed schedule and an instant at/after its anchor.
+pub(super) fn fixed_period(schedule: &Schedule, now: i64) -> u64 {
+    if schedule.unit == IntervalUnit::Hours {
         ((now - schedule.anchor) / (i64::from(schedule.every) * 3600)) as u64
     } else {
         // Boundaries are nondecreasing (a skipped date can coincide with the
@@ -202,10 +224,7 @@ pub fn due_state(schedule: &Schedule, latest_completion: Option<i64>, now: i64) 
             else { high = middle; }
         }
         low
-    };
-    let occurrence = advance(schedule.anchor, schedule, period)?;
-    let next_occurrence = advance(schedule.anchor, schedule, period + 1)?;
-    Ok(DueState { due: latest_completion.is_none_or(|completion| completion < occurrence), occurrence, next_occurrence })
+    }
 }
 
 #[cfg(test)]

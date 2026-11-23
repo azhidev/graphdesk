@@ -132,6 +132,51 @@ class HabitsSchemaTests(unittest.TestCase):
                 self.db.execute(insert, row)
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
+    def test_timeliness_upgrade_rolls_back_without_rewriting_history(self):
+        apply_sql(self.db, "008_habit_snooze.sql")
+        apply_sql(self.db, "009_habit_notifications.sql")
+        event = self.record()
+        self.db.execute("INSERT INTO habit_snoozes(graph_id,habit_id,generation) VALUES(?,?,1)", (self.graph_id, self.habit))
+        self.db.execute("INSERT INTO habit_notification_ledger VALUES(?,?,?,?,?,?,?)",
+                        (self.graph_id, self.habit, 0, 1, str(uuid4()), 1, "attempted"))
+
+        def data():
+            return [self.db.execute(f"SELECT * FROM {table}").fetchall() for table in (
+                "habits", "habit_versions", "habit_events", "habit_snoozes", "habit_notification_ledger")]
+
+        before = data()
+        self.db.execute("BEGIN IMMEDIATE")
+        apply_sql(self.db, "010_habit_timeliness.sql")
+        self.db.execute("ROLLBACK")
+        self.assertIsNone(self.db.execute("SELECT name FROM sqlite_master WHERE name='habit_timeliness'").fetchone())
+        apply_sql(self.db, "010_habit_timeliness.sql")
+        self.assertEqual(data(), before)
+        select = """SELECT t.revision,t.answer FROM habit_events e LEFT JOIN habit_timeliness t
+                    ON (e.graph_id,e.id)=(t.graph_id,t.event_id) WHERE e.graph_id=? AND e.id=?"""
+        self.assertEqual(self.db.execute(select, (self.graph_id, event)).fetchone(), (None, None))
+
+    def test_timeliness_constraints_and_void_restore_keep_answer(self):
+        apply_sql(self.db, "010_habit_timeliness.sql")
+        event = self.record()
+        insert = "INSERT INTO habit_timeliness VALUES(?,?,?,?)"
+        for row in [(str(uuid4()), event, 1, "on_time"), (self.graph_id, str(uuid4()), 1, "unknown"),
+                    (self.graph_id, event, 0, "unknown"), (self.graph_id, event, 9007199254740992, "late"),
+                    (self.graph_id, event, 1.5, "late"), (self.graph_id, event, 1, "on-time")]:
+            with self.subTest(row=row), self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute(insert, row)
+        self.db.execute(insert, (self.graph_id, event, 1, "on_time"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(insert, (self.graph_id, event, 2, "late"))
+        self.db.execute("UPDATE habit_timeliness SET revision=2,answer='unknown'")
+        visible = """SELECT t.revision,t.answer FROM habit_events e LEFT JOIN habit_timeliness t
+                     ON (e.graph_id,e.id)=(t.graph_id,t.event_id) WHERE e.voided=0"""
+        self.db.execute("UPDATE habit_events SET revision=1,voided=1 WHERE id=?", (event,))
+        self.assertIsNone(self.db.execute(visible).fetchone())
+        self.assertEqual(self.db.execute("SELECT revision,answer FROM habit_timeliness").fetchone(), (2, "unknown"))
+        self.db.execute("UPDATE habit_events SET revision=2,voided=0 WHERE id=?", (event,))
+        self.assertEqual(self.db.execute(visible).fetchone(), (2, "unknown"))
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_indexed_status_and_keyset_history(self):
         ids = [self.record(at) for at in (10,10,20,100)]
         self.db.execute("UPDATE habit_events SET voided=1,revision=1 WHERE id=?",(ids[2],))

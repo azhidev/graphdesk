@@ -12,6 +12,10 @@ include!(concat!(env!("OUT_DIR"), "/habits_query_config.rs"));
 mod snooze;
 #[path = "notifications.rs"]
 mod notifications;
+#[path = "analytics_storage.rs"]
+mod analytics_storage;
+#[path = "timeliness.rs"]
+pub(super) mod timeliness;
 
 #[cfg(test)]
 #[path = "storage_tests.rs"]

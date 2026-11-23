@@ -1,5 +1,9 @@
 //! Typed bundled habits protocol; receipt timestamps are server-owned.
-use graph_core::{habits::*, Error};
+use graph_core::{habits::{
+    analytics::{AnalyticsPeriod, AnalyticsResult, InsightsPage, NegativeAnalytics, PositiveAnalytics,
+        TimelinessInput, TimelinessReceipt, TimelinessStatus},
+    *,
+}, Error};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use uuid::Uuid;
@@ -24,10 +28,25 @@ pub(crate) enum HabitsRequest {
     Correct { event_id: Uuid, expected_revision: i64, voided: bool },
     Events { habit_id: Uuid, before: Option<EventCursor>, limit: usize },
     Status { id: Uuid, now: i64 },
+    Insights { after: Option<Uuid>, #[serde(default)] period: AnalyticsPeriod, now: i64 },
+    PositiveAnalytics { id: Uuid, #[serde(default)] period: AnalyticsPeriod, now: i64 },
+    NegativeAnalytics { id: Uuid, #[serde(default)] period: AnalyticsPeriod, now: i64 },
+    Timeliness { event_id: Uuid },
+    SetTimeliness { input: TimelinessInput },
 }
 #[derive(Debug, Serialize)]
 #[serde(tag="type", content="data", rename_all="snake_case")]
-pub(crate) enum HabitsResponse { Habit(Habit), Habits(Vec<Habit>), Page(HabitPage), Reminders(HabitReminderPage), ActiveReminders(ActiveReminderPage), NativeReminders(NativeReminderPage), NativeDispatch(crate::notifications::Dispatch), SnoozePreview(SnoozePreview), Snooze(SnoozeReceipt), Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion) }
+pub(crate) enum HabitsResponse {
+    Habit(Habit), Habits(Vec<Habit>), Page(HabitPage), Reminders(HabitReminderPage),
+    ActiveReminders(ActiveReminderPage), NativeReminders(NativeReminderPage),
+    NativeDispatch(crate::notifications::Dispatch), SnoozePreview(SnoozePreview), Snooze(SnoozeReceipt),
+    Event(HabitEvent), Events(Vec<HabitEvent>), Status(HabitStatus), Time(TimeConversion),
+    Insights(InsightsPage),
+    PositiveAnalytics(AnalyticsResult<PositiveAnalytics>),
+    NegativeAnalytics(AnalyticsResult<NegativeAnalytics>),
+    Timeliness(TimelinessStatus),
+    SetTimeliness(TimelinessReceipt),
+}
 
 pub(crate) fn server_now() -> graph_core::Result<i64> {
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::Invalid("system clock predates Unix epoch".into()))?.as_secs();
@@ -89,6 +108,11 @@ pub(crate) async fn habits_request<R: tauri::Runtime>(app: tauri::AppHandle<R>, 
             HabitsRequest::Correct { event_id,expected_revision,voided } => HabitsResponse::Event(g.editor.habit_correct(event_id,expected_revision,voided)?),
             HabitsRequest::Events { habit_id,before,limit } => HabitsResponse::Events(g.editor.graph().habit_events(habit_id,before,limit)?),
             HabitsRequest::Status { id,now } => HabitsResponse::Status(g.editor.graph().habit_status(id,now)?),
+            HabitsRequest::Insights { after, period, now } => HabitsResponse::Insights(g.editor.graph().habit_insights(after, period, now)?),
+            HabitsRequest::PositiveAnalytics { id, period, now } => HabitsResponse::PositiveAnalytics(g.editor.graph().habit_positive_analytics(id, period, now)?),
+            HabitsRequest::NegativeAnalytics { id, period, now } => HabitsResponse::NegativeAnalytics(g.editor.graph().habit_negative_analytics(id, period, now)?),
+            HabitsRequest::Timeliness { event_id } => HabitsResponse::Timeliness(g.editor.graph().habit_timeliness(event_id)?),
+            HabitsRequest::SetTimeliness { input } => HabitsResponse::SetTimeliness(g.editor.habit_set_timeliness(input)?),
         })
         })
     }).await
@@ -120,6 +144,53 @@ mod tests {
         }
         let response = HabitsResponse::Reminders(HabitReminderPage { due_count: 2, next_transition: Some(100), after: Some(id), exhausted: false });
         assert_eq!(serde_json::to_value(response).unwrap(), json!({"type":"reminders","data":{"due_count":2,"next_transition":100,"after":id,"exhausted":false}}));
+    }
+
+    #[test]
+    fn analytics_and_timeliness_typed_protocol() {
+        let id = Uuid::from_u128(1);
+        let custom = json!({"kind":"custom","start":"1970-01-01","end":"1970-01-02"});
+        for kind in ["rolling_7", "rolling_30", "rolling_90", "rolling_year"] {
+            let request = json!({"op":"insights","after":id,"period":{"kind":kind},"now":0});
+            serde_json::from_value::<HabitsRequest>(request).unwrap_or_else(|error| panic!("rejected {kind}: {error}"));
+        }
+        let set = json!({"op":"set_timeliness","input":{
+            "event_id":id,"expected_event_revision":0,"expected_revision":0,"answer":"on_time"
+        }});
+        for request in [
+            json!({"op":"insights","now":0}),
+            json!({"op":"positive_analytics","id":id,"now":0}),
+            json!({"op":"negative_analytics","id":id,"now":0}),
+            json!({"op":"positive_analytics","id":id,"period":custom,"now":0}),
+            json!({"op":"negative_analytics","id":id,"period":custom,"now":0}),
+            json!({"op":"timeliness","event_id":id}),
+            set.clone(),
+        ] {
+            assert!(serde_json::from_value::<HabitsRequest>(request).is_ok());
+        }
+        let mut extra_input = set.clone();
+        extra_input["input"]["recorded_at"] = json!(0);
+        let mut extra_request = set.clone();
+        extra_request["now"] = json!(0);
+        let mut invalid_answer = set;
+        invalid_answer["input"]["answer"] = json!("automatic");
+        for invalid in [
+            json!({"op":"insights","after":"not-uuid","period":custom,"now":0}),
+            json!({"op":"insights","period":custom,"now":0,"limit":999}),
+            json!({"op":"positive_analytics","id":id,"period":custom}),
+            json!({"op":"positive_analytics","id":id,"period":custom,"now":0.5}),
+            json!({"op":"negative_analytics","id":id,"period":{"kind":"custom","start":"1970-01-01"},"now":0}),
+            json!({"op":"negative_analytics","id":id,"period":{"kind":"rolling_7","start":"1970-01-01"},"now":0}),
+            json!({"op":"timeliness","event_id":"not-uuid"}),
+            json!({"op":"timeliness","event_id":id,"now":0}),
+            extra_input, extra_request, invalid_answer,
+        ] {
+            assert!(serde_json::from_value::<HabitsRequest>(invalid.clone()).is_err(), "accepted {invalid}");
+        }
+        let incomplete = HabitsResponse::PositiveAnalytics(AnalyticsResult::Incomplete { reason: "work_limit" });
+        assert_eq!(serde_json::to_value(incomplete).unwrap(), json!({
+            "type":"positive_analytics","data":{"state":"incomplete","reason":"work_limit"}
+        }));
     }
 
     #[test]

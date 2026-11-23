@@ -88,6 +88,9 @@ impl Editor {
     pub fn habit_correct(&mut self, id: Uuid, revision: i64, voided: bool) -> Result<crate::habits::HabitEvent> {
         self.graph.habit_correct(id, revision, voided)
     }
+    pub fn habit_set_timeliness(&mut self, input: crate::habits::analytics::TimelinessInput) -> Result<crate::habits::analytics::TimelinessReceipt> {
+        self.graph.habit_set_timeliness(input)
+    }
     pub fn habit_snooze(&mut self, request: crate::habits::SnoozeMutation, now: i64) -> Result<crate::habits::SnoozeReceipt> {
         self.graph.habit_snooze(request, now)
     }

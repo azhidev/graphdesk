@@ -11,6 +11,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("habits", include_str!("../migrations/007_habits.sql")),
     ("habit_snooze", include_str!("../migrations/008_habit_snooze.sql")),
     ("habit_notifications", include_str!("../migrations/009_habit_notifications.sql")),
+    ("habit_timeliness", include_str!("../migrations/010_habit_timeliness.sql")),
 ];
 
 #[cfg(test)]

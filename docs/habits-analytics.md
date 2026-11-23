@@ -1,0 +1,116 @@
+# M10.4.1 — Habits analytics core
+
+The bundled `habits.core` lease exposes `insights {after,period?,now}`,
+`positive_analytics {id,period?,now}`, `negative_analytics {id,period?,now}`,
+`timeliness {event_id}` and `set_timeliness {input}`. There is no analytics
+view, post-completion prompt, background scheduler, or new Tauri command.
+Analytics does not read or change the reminder ledger, Snooze, or recurrence.
+
+## Periods and time
+
+Rolling 7/30/90 days end today and include today in the habit's saved IANA
+zone. Rolling 1 year runs from the Gregorian date 12 months before tomorrow
+(month-end clamp) to tomorrow exclusive. It is not a fixed count of seconds or
+necessarily 365 civil days. Omitted period means rolling 30 days. Custom takes
+inclusive Gregorian `start`/`end` civil dates, up to 3,660 days. Both forms become
+`[start midnight, day-after-end midnight)` in the habit's zone, using the same
+Jiff gap/fold policy as recurrence. An entirely skipped civil day can be empty.
+Unsupported years, reversed ranges, and unavailable zones fail explicitly.
+
+Responses include requested civil and UTC bounds and the injected evaluation
+instant `now`. Event metrics never see timestamps after `now`, including after
+clock rollback. Fixed windows must finalize on or before `now`. The reporting
+zone is the saved positive schedule zone or a negative habit's optional
+`negative_timezone`; legacy absence means UTC. Versioned positive recurrence
+continues to run in the zone saved on each version, independent of the reporting
+zone. Gregorian/Jalali are presentation: `analytics-dates.ts` uses the existing
+calendar helpers to translate inputs and label civil keys without changing the
+payload or calendar recurrence. All bucket keys are Gregorian `YYYY-MM-DD`.
+
+## Positive metrics
+
+- **Historical eligibility.** Schedule and archive state come from ordered
+  definition revisions. Each revision takes effect at its audited UTC receipt
+  time, clamped forward to the preceding revision time if the clock regressed.
+  At a shared timestamp the latest revision wins. Renames, notification opt-in,
+  and explicit-clock metadata edits do not restart a schedule. Pre-creation and
+  archived time are excluded; no backlog of missed windows is generated there.
+  A report is attributed by occurrence timestamp to the then-effective schedule,
+  even when backdated later. Its immutable recording revision is used separately
+  to decide whether a timeliness answer was allowed. As usual, current void/restore
+  state governs reads; these are not historical “what the app knew then” snapshots.
+- **Fixed.** Within an active Fixed segment, use the recurrence engine's half-open
+  windows. The first window starts no earlier than the segment start; a natural
+  end must occur within the segment and by the range end and `now`. A window
+  already open at the requested lower bound is not counted. A window cut short
+  by a definition change is excluded, not classified as missed. At least one
+  valid completion makes a finalized eligible window completed; zero makes it
+  missed. Duplicate reports in one window still count once. Rate is completed /
+  (completed + missed), or null for zero denominator. Current streak is the
+  trailing run of completed finalized windows in the selected range; longest is
+  the longest such run in that range. Misses, archive and schedule changes break
+  runs. The live window is separate (start/end/completed), including when it is
+  outside the selection; upcoming and archived habits have no live Fixed window.
+- **After Completion.** A distinct completion instant in an active segment on or
+  after its anchor is one completed cycle, including the first report. Same-second
+  duplicates use the lowest event UUID as the representative. Mean interval is
+  elapsed UTC seconds between successive distinct completions in that segment
+  whose later endpoint is in range (one indexed prior event may supply the earlier
+  endpoint). No interval is fabricated for the first report. Current delay is
+  null while upcoming or not currently in this mode; otherwise it is elapsed
+  seconds past the outstanding deadline, including zero at the boundary. The
+  deadline uses the normal live recurrence and does not use any answers.
+- **On-time streaks.** Only explicit On time answers on the representative event
+  contribute; Late, Unknown, and schedule/archive breaks end a run. Current and
+  longest are range-scoped, and null when there is neither a clock-eligible sample
+  in the range nor an explicit clock on the active After Completion revision.
+  A habit that changed modes can return both metric sets. The sparse calendar
+  groups finalized Fixed starts and After Completion report instants by civil day.
+
+## Negative metrics
+
+**Time Since Last Recorded Lapse** seeks the latest nonvoided lapse at or before
+`now`, regardless of the selected range and including archived history. No
+recorded lapse yields `no_lapse_recorded`, not a success claim. The selected-range
+timeline buckets only recorded, nonvoided lapses; explicit confirmations remain
+in history but are not counted here. Absence of reports is not evidence of success.
+
+## Timeliness storage and writes
+
+Migration 010 adds `habit_timeliness`, a separate graph/event foreign-key table
+with an answer (`on_time`, `late`, `unknown`) and its own revision. An absent
+row is Unknown at revision zero. A correction to Unknown keeps its revision to
+prevent stale writes. The event and answer revisions are checked in one writer
+transaction. A nonvoided completion is eligible only if its recorded positive
+definition has a non-null explicit `due_clock` (canonical `HH:mm:ss`). Legacy
+anchors and default clock fields do not imply opt-in. This is metadata, not a new
+recurrence rule. Void/restore retains the answer and controls whether analytics
+uses it. Neither a response nor a correction changes the completion ID, timestamp,
+or event revision. Completion is independent of the optional later prompt;
+Skip can leave the absent Unknown unchanged. The visible opt-in control, question,
+and answer correction workflow are deferred to M10.4.2–3.
+
+## Bounds and consistency
+
+One habit uses at most 512 definition revisions and 16,384 probes/streamed
+rows (one extra lookahead to detect overflow), with at most one sparse bucket
+per requested day. Fixed seeks directly into the selected range with shared
+recurrence logic, then probes each selected occurrence through the existing
+partial event index; it does not walk centuries of inactive time or load all
+completions. After Completion and negative timelines are ordered index scans
+over the bounded selection; the latest lapse and the AC predecessor use indexed
+endpoint seeks. Space is O(revisions + selected civil days); read work is bounded
+by revision and probe budgets, not the total lifetime event count. There are no
+materialized aggregates, new event indexes, or analytics caches.
+
+`insights` returns up to eight habit rows (including archived, flagged) by UUID
+with a lookahead cursor, without returning day buckets or a graph-wide total.
+Every page is one read snapshot, not a shared snapshot across pages. The caller
+must keep the same evaluation instant and period across pages, discard stale
+lease responses, and start over after a mutation. A native call already started
+may finish its bounded work; no background job keeps running after cancellation.
+On a work limit, that habit returns `incomplete/work_limit` and no totals or
+series; narrow the date range when the event/occurrence budget is exceeded. The
+revision limit may require a future query strategy. An exact empty result is
+`complete` with empty buckets/null unavailable metrics, not the same as an
+incomplete result or an IPC/storage error.
