@@ -6,6 +6,38 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### M10.4.3 — Individual analytics and timeliness
+
+Focused verification passed: 53 Core Habits tests, 12 production-protocol
+desktop Habits tests, 12 SQLite fixtures, 32 Node tests, Svelte check and the
+production frontend build. The Core and desktop suites exercise real graph
+storage, history revisions, DST, analytics bounds and timeliness persistence.
+
+```sh
+cargo test --locked -p graph-core habits
+cargo test --locked -j 1 -p graphdesk-desktop --features tauri/custom-protocol habits
+python3 -B -m unittest discover -s tests -p test_habits.py
+node --test tests/editor/habits-analytics-detail.test.mjs tests/editor/habits-insights.test.mjs tests/editor/habits-analytics-dates.test.mjs tests/editor/habits-ui.test.mjs
+npm run check && npm run build
+xvfb-run -a -s '-screen 0 1500x1100x24 -nolisten tcp' dbus-run-session -- /usr/bin/python3 -B tests/webview/habits_analytics_detail.py
+```
+
+On Ubuntu WebKitGTK 2.52.6 under Xvfb, the production-built detail fixture
+passed 10 check groups and the existing Insights fixture passed 12. Both use
+synthetic IPC. The nine detail captures are listed in
+`test-artifacts/habits-analytics-detail-20261123-115121/manifest.json` (ignored
+locally), including calendar states, mixed modes, current lapse lookback,
+the inline question, history correction, incomplete/error and 420px Persian RTL
+dark. The fixture found no horizontal overflow. This is not native acceptance;
+ANL-001–005 remain pending in the [registry](manual-acceptance.md#m104--habits-analytics).
+
+The final timeliness refinements passed all eight detail Node tests, Svelte
+check, the production frontend build, and all 10 production WebView check
+groups. The fixture verifies that the prompt shows the completion's occurrence
+time rather than its storage time, and that History labels the last confirmed
+answer and the unconfirmed attempt separately. Updated synthetic screenshots:
+`test-artifacts/habits-analytics-detail-20261124-120534/manifest.json`.
+
 ### M10.4.2 — Habits Insights
 
 Run the focused renderer/controller and shared civil-date control checks, then the
@@ -29,8 +61,8 @@ Each uses synthetic IPC and records viewport, theme, language, and direction.
 Visual review covered row spacing, readable mixed-direction names, the narrow
 Custom form, and the Retry action next to the error/incomplete notice. The fixture
 reported no horizontal overflow. See the [acceptance registry](manual-acceptance.md#m104--habits-analytics)
-for pending native scenarios ANL-002/003. ANL-001 still depends on the deferred
-individual analytics and visible timeliness workflow.
+for pending native scenarios ANL-002/003. At the time of this run, ANL-001
+still depended on the individual analytics and timeliness workflow.
 
 ### M10.4.1 — Habits analytics core
 

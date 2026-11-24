@@ -77,12 +77,19 @@ pub struct PositiveInsight {
     pub window: AnalyticsWindow,
     pub fixed: Option<FixedAnalytics>,
     pub after_completion: Option<AfterCompletionAnalytics>,
+    /// Both schedule modes were active inside the evaluated selection.
+    pub mixed_modes: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct PositiveAnalytics {
     #[serde(flatten)] pub insight: PositiveInsight,
     pub habit_id: Uuid,
+    pub name: String,
+    pub archived: bool,
+    pub today: String,
+    /// Reporting-zone date of the live Fixed occurrence's start, if selected.
+    pub open_date: Option<String>,
     pub activity: Vec<ActivityDay>,
 }
 
@@ -97,14 +104,21 @@ pub enum LastLapse {
 pub struct LapseDay { pub date: String, pub count: u32 }
 
 #[derive(Debug, Serialize)]
+pub struct RecordedLapse { pub event_id: Uuid, pub occurred_at: i64 }
+
+#[derive(Debug, Serialize)]
 pub struct NegativeInsight { pub window: AnalyticsWindow, pub last_lapse: LastLapse, pub lapses_in_range: u32 }
 
 #[derive(Debug, Serialize)]
 pub struct NegativeAnalytics {
     pub habit_id: Uuid,
+    pub name: String,
+    pub archived: bool,
     pub window: AnalyticsWindow,
     pub last_lapse: LastLapse,
     pub timeline: Vec<LapseDay>,
+    /// Nonvoided lapses in the evaluated selection, newest first.
+    pub lapses: Vec<RecordedLapse>,
 }
 
 #[derive(Debug, Serialize)]

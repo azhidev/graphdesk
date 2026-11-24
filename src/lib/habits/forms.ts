@@ -1,9 +1,10 @@
 import type { Habit, HabitDefinition, HabitEventInput, HabitKind, HabitSchedule, EventKind } from '../extensions/habits-contracts.ts';
-import { parseInstant } from './time.ts';
+import { localClock, parseInstant } from './time.ts';
 
 export interface DefinitionDraft {
   name: string; kind: HabitKind; anchor: string; every: number; unit: HabitSchedule['unit']; mode: 'fixed' | 'after_completion'; zone: string;
   native_notifications: boolean;
+  dueClock?: string;
 }
 export function definitionInput(d: DefinitionDraft, original: Habit | null): HabitDefinition {
   if (!d.name.trim() || d.name.includes('\0') || new TextEncoder().encode(d.name.trim()).length > 512) throw new Error('Enter a name (up to 512 UTF-8 bytes).');
@@ -16,10 +17,11 @@ export function definitionInput(d: DefinitionDraft, original: Habit | null): Hab
     // validate availability; the WebView's older Intl tzdb is not an authority.
     schedule = { anchor: parseInstant(d.anchor), every: d.every, unit: d.unit, mode: d.mode, timezone: d.zone.trim() };
   }
+  const clock = d.dueClock === undefined ? original?.definition.due_clock : d.dueClock.trim();
   return {
     name: d.name.trim(), kind, schedule, archived: original?.definition.archived ?? false,
     ...(kind === 'positive' && d.native_notifications ? { native_notifications: true } : {}),
-    ...(kind === 'positive' && original?.definition.due_clock ? { due_clock: original.definition.due_clock } : {}),
+    ...(kind === 'positive' && clock ? { due_clock: localClock(clock) } : {}),
     ...(kind === 'negative' && original?.definition.negative_timezone ? { negative_timezone: original.definition.negative_timezone } : {}),
   };
 }

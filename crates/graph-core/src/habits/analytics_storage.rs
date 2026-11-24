@@ -61,6 +61,8 @@ fn positive(conn: &Connection, habit: &Habit, period: &AnalyticsPeriod, now: i64
     let mut after = AfterCompletionAnalytics::default();
     let mut seen_fixed = false;
     let mut seen_after = false;
+    let mut active_fixed = false;
+    let mut active_after = false;
     let mut time_samples = false;
     let mut days = BTreeMap::new();
     let mut work = 0;
@@ -85,9 +87,12 @@ fn positive(conn: &Connection, habit: &Habit, period: &AnalyticsPeriod, now: i64
         let Some(schedule) = &seg.schedule else { continue; };
         let start = seg.start.max(schedule.anchor).max(window.start);
         let end = seg.end.min(event_end);
+        // These flags describe the selection, not the live mode or whether
+        // finalized occurrences/completions happened to be counted.
         match schedule.mode {
             RecurrenceMode::Fixed => {
                 seen_fixed = true;
+                active_fixed |= start < end;
                 let limit = end.min(finalized_end);
                 if start >= limit { continue; }
                 let mut index = fixed_period(schedule, start);
@@ -115,6 +120,7 @@ fn positive(conn: &Connection, habit: &Habit, period: &AnalyticsPeriod, now: i64
             }
             RecurrenceMode::AfterCompletion => {
                 seen_after = true;
+                active_after |= start < end;
                 if start >= end { continue; }
                 let mut previous = latest(conn, habit.id, EventKind::Completion, start - 1, seg.start.max(schedule.anchor))?.map(|e| e.occurred_at);
                 let mut rows = cycles.query(params![id, start, end, (WORK_LIMIT - work + 1) as i64])?;
@@ -164,27 +170,57 @@ fn positive(conn: &Connection, habit: &Habit, period: &AnalyticsPeriod, now: i64
     after.average_interval_seconds = (interval_count != 0).then(|| interval_sum as f64 / f64::from(interval_count));
     after.on_time_streak = time_samples.then_some(on_time);
     after.longest_on_time_streak = time_samples.then_some(longest_on_time);
-    let insight = PositiveInsight { window, fixed: seen_fixed.then_some(fixed), after_completion: seen_after.then_some(after) };
-    Ok(AnalyticsResult::Complete { data: PositiveAnalytics { insight, habit_id: habit.id, activity: days.into_values().collect() } })
+    let open_date = fixed.open.as_ref()
+        .filter(|open| (window.start..window.end).contains(&open.start))
+        .map(|open| local_time(open.start, &zone).map(|time| time.date().to_string()))
+        .transpose()?;
+    let insight = PositiveInsight {
+        window,
+        fixed: seen_fixed.then_some(fixed),
+        after_completion: seen_after.then_some(after),
+        mixed_modes: active_fixed && active_after,
+    };
+    Ok(AnalyticsResult::Complete { data: PositiveAnalytics {
+        insight,
+        habit_id: habit.id,
+        name: habit.definition.name.clone(),
+        archived: habit.definition.archived,
+        today: local_time(now, &zone)?.date().to_string(),
+        open_date,
+        activity: days.into_values().collect(),
+    } })
 }
 
-fn negative(conn: &Connection, habit: &Habit, period: &AnalyticsPeriod, now: i64, calendar: bool) -> Result<AnalyticsResult<(NegativeInsight, Vec<LapseDay>)>> {
+struct NegativeRollup {
+    insight: NegativeInsight,
+    timeline: Vec<LapseDay>,
+    lapses: Vec<RecordedLapse>,
+}
+
+fn negative(conn: &Connection, habit: &Habit, period: &AnalyticsPeriod, now: i64, detail: bool) -> Result<AnalyticsResult<NegativeRollup>> {
     let (window, zone) = period.window(timezone(habit), now)?;
     let last_lapse = match latest(conn, habit.id, EventKind::Lapse, now, FIRST_INSTANT)? {
         Some(event) => LastLapse::Recorded { event_id: event.id, occurred_at: event.occurred_at, elapsed_seconds: now - event.occurred_at },
         None => LastLapse::NoLapseRecorded,
     };
-    let mut stmt = conn.prepare(&format!("SELECT occurred_at FROM habit_events INDEXED BY habit_events_status WHERE graph_id={SCOPE} AND habit_id=?1 AND kind='lapse' AND voided=0 AND occurred_at>=?2 AND occurred_at<?3 ORDER BY occurred_at DESC,id DESC LIMIT ?4"))?;
+    let mut stmt = conn.prepare(&format!("SELECT occurred_at,id FROM habit_events INDEXED BY habit_events_status WHERE graph_id={SCOPE} AND habit_id=?1 AND kind='lapse' AND voided=0 AND occurred_at>=?2 AND occurred_at<?3 ORDER BY occurred_at DESC,id DESC LIMIT ?4"))?;
     let mut rows = stmt.query(params![habit.id.to_string(), window.start, window.end.min(now + 1), WORK_LIMIT as i64 + 1])?;
     let mut days = BTreeMap::new();
+    let mut lapses = Vec::new();
     let mut count = 0;
     while let Some(row) = rows.next()? {
         count += 1;
         if count > WORK_LIMIT { return Ok(incomplete()); }
-        if calendar { *days.entry(local_time(row.get(0)?, &zone)?.date()).or_insert(0) += 1; }
+        if detail {
+            let occurred_at = row.get(0)?;
+            let event_id = crate::parse_id(&row.get::<_, String>(1)?)?;
+            *days.entry(local_time(occurred_at, &zone)?.date()).or_insert(0) += 1;
+            lapses.push(RecordedLapse { event_id, occurred_at });
+        }
     }
     let insight = NegativeInsight { window, last_lapse, lapses_in_range: count as u32 };
-    Ok(AnalyticsResult::Complete { data: (insight, days.into_iter().map(|(date, count)| LapseDay { date: date.to_string(), count }).collect()) })
+    let timeline = days.into_iter().map(|(date, count)| LapseDay { date: date.to_string(), count }).collect();
+    Ok(AnalyticsResult::Complete { data: NegativeRollup { insight, timeline, lapses } })
 }
 
 impl Graph {
@@ -204,7 +240,15 @@ impl Graph {
         let habit = get(&tx, id)?;
         if habit.definition.kind != HabitKind::Negative { return Err(Error::Invalid("negative analytics requires a negative habit".into())); }
         let data = match negative(&tx, &habit, &period, now, true)? {
-            AnalyticsResult::Complete { data: (summary, timeline) } => AnalyticsResult::Complete { data: NegativeAnalytics { habit_id: id, window: summary.window, last_lapse: summary.last_lapse, timeline } },
+            AnalyticsResult::Complete { data } => AnalyticsResult::Complete { data: NegativeAnalytics {
+                habit_id: id,
+                name: habit.definition.name,
+                archived: habit.definition.archived,
+                window: data.insight.window,
+                last_lapse: data.insight.last_lapse,
+                timeline: data.timeline,
+                lapses: data.lapses,
+            } },
             AnalyticsResult::Incomplete { .. } => incomplete(),
         };
         tx.commit()?;
@@ -231,7 +275,7 @@ impl Graph {
                         _ => incomplete(),
                     }),
                     HabitKind::Negative => InsightAnalytics::Negative(match negative(&tx, &habit, &period, now, false)? {
-                        AnalyticsResult::Complete { data: (summary, _) } => AnalyticsResult::Complete { data: summary },
+                        AnalyticsResult::Complete { data } => AnalyticsResult::Complete { data: data.insight },
                         _ => incomplete(),
                     }),
                 };

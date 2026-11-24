@@ -1,11 +1,14 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import type { ExtensionAPI } from '../extensions/contracts';
-  import type { Habit, HabitFilter, HabitsRequest, SnoozeGuard } from '../extensions/habits-contracts';
+  import type { AnalyticsPeriod, Habit, HabitEvent, HabitFilter, HabitsRequest, InsightRow, SnoozeGuard } from '../extensions/habits-contracts';
   import { preferences, tr, type SnoozeOption } from '../preferences';
   import { HabitsController } from './controller';
   import { InsightsController, type InsightsSnapshot } from './insights';
   import HabitsInsights from './HabitsInsights.svelte';
+  import HabitAnalyticsDetail from './HabitAnalyticsDetail.svelte';
+  import { IndividualAnalytics, type DetailState, type DetailTarget } from './individual-analytics';
+  import TimelinessControl from './TimelinessControl.svelte';
   import HabitForm from './HabitForm.svelte';
   import EventForm from './EventForm.svelte';
   import SnoozeForm from './SnoozeForm.svelte';
@@ -24,6 +27,12 @@
   const insights = new InsightsController(untrack(() => client), value => { insightsSnapshot = value; });
   let insightsSnapshot = $state.raw<InsightsSnapshot>(insights.snapshot);
   let showingInsights = $state(false);
+  let detailTarget = $state.raw<DetailTarget | null>(null);
+  let detail = $state.raw<DetailState>({ state: 'loading' });
+  const individual = new IndividualAnalytics(untrack(() => client), value => { detail = value; });
+  let promptEvent = $state.raw<{ event: HabitEvent; habit: Habit } | null>(null);
+  let inspected = $state<string>();
+  let focusInsight = $state<string>();
   let refreshListOnReturn = false;
   let lastTimeRevision = untrack(() => timeRevision), lastDueIntent = untrack(() => dueIntent);
   const snapshot = $derived.by(() => { revision; return { habits: model.habits, events: model.events, selected: model.selected, statuses: model.statuses, busy: model.busy, scanning: model.scanning, stopped: model.stopped, pending: model.pending, reconciling: model.reminderReconciliationPending, error: model.error, more: model.more, moreEvents: model.moreEvents, loaded: model.loaded, filter: model.filter, pageFilter: model.pageFilter, stale: model.stale }; });
@@ -41,6 +50,14 @@
   const blocked = $derived(disabled || snapshot.busy || !!snapshot.pending || snapshot.reconciling);
   const rows = $derived(snapshot.pageFilter === snapshot.filter ? snapshot.habits : []);
   $effect(() => { onGuard((!!form && form !== 'history') || (snapshot.busy && !showingInsights) || !!snapshot.pending || snapshot.reconciling || composing); });
+  $effect(() => {
+    const id = focusInsight;
+    if (id && showingInsights && !detailTarget && !insightsSnapshot.loading) {
+      focusInsight = undefined;
+      // Don't steal focus if the user interacted before the refreshed page arrived.
+      if (document.activeElement === document.getElementById('extension-heading')) document.getElementById(`analytics-${id}`)?.focus();
+    }
+  });
   $effect(() => {
     const enabled = !disabled;
     untrack(() => {
@@ -77,22 +94,54 @@
       else document.getElementById('extension-heading')?.focus();
     });
   });
-  onDestroy(() => { alive = false; initialLoadPending = false; workflow++; model.dispose(); insights.dispose(); onGuard(false); });
+  onDestroy(() => { alive = false; initialLoadPending = false; workflow++; model.dispose(); insights.dispose(); individual.cancel(); onGuard(false); });
+  function refreshAnalytics() {
+    if (!alive || !showingInsights) return;
+    if (detailTarget) individual.load(detailTarget, insights.snapshot.period);
+    else insights.refresh();
+  }
+  function openAnalytics(row: InsightRow) {
+    if (disabled || form || snapshot.pending || snapshot.reconciling) return;
+    focusInsight = undefined; promptEvent = null;
+    insights.suspendForDetail();
+    detailTarget = { id: row.habit_id, kind: row.analytics.kind, name: row.name };
+    refreshAnalytics();
+  }
+  async function backToInsights() {
+    if (disabled || form || !detailTarget) return;
+    focusInsight = detailTarget.id;
+    individual.cancel(); detail = { state: 'loading' }; detailTarget = null;
+    document.getElementById('extension-heading')?.focus({ preventScroll: true });
+    insights.setActive(true);
+  }
+  function selectDetailPeriod(period: AnalyticsPeriod) {
+    const before = insights.snapshot.period;
+    insights.select(period);
+    if (insights.snapshot.period !== before) refreshAnalytics();
+  }
+  function dismissPrompt() {
+    if (document.activeElement?.closest('.timeliness-control.prompt')) document.getElementById('extension-heading')?.focus({ preventScroll: true });
+    promptEvent = null;
+  }
   async function switchView(view: HabitFilter | 'insights', trigger?: HTMLButtonElement) {
-    if (disabled || snapshot.pending || snapshot.reconciling || composing || (view === 'insights' ? showingInsights : !showingInsights && view === model.filter)) return;
+    if (disabled || snapshot.pending || snapshot.reconciling || composing) return;
+    if (view === 'insights' && showingInsights) { if (detailTarget) await backToInsights(); return; }
+    if (!showingInsights && view === model.filter) return;
     if (form && form !== 'history') { await cancel(); return; }
     if (form === 'history') {
       if (snapshot.busy) return;
       await closeForm(trigger);
       if (!alive || disabled || form) return;
     }
+    promptEvent = null;
     if (view === 'insights') {
       if (snapshot.scanning) { refreshListOnReturn = true; model.stop(); }
       showingInsights = true;
       insights.setActive(true);
     } else {
       showingInsights = false;
-      insights.setActive(false);
+      insights.forgetView();
+      individual.cancel(); detail = { state: 'loading' }; detailTarget = null; focusInsight = undefined;
       const reload = refreshListOnReturn || !snapshot.loaded;
       refreshListOnReturn = false;
       if (view !== model.filter) await model.setFilter(view);
@@ -105,6 +154,7 @@
   async function openForm(kind: 'habit' | 'event' | 'snooze', habit: Habit | null = null, trigger?: HTMLElement, full = false) {
     if (blocked) return;
     if (form && form !== 'history') { await cancel(); return; }
+    promptEvent = null;
     const stamp = ++workflow;
     returnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     editing = habit; form = kind; discard = false; expanded = full; largeEvent = false;
@@ -114,7 +164,7 @@
   async function closeForm(focus?: HTMLElement) {
     const stamp = ++workflow, target = focus ?? returnFocus, wasSnooze = form === 'snooze';
     guard?.close(); form = null; snoozeGuard = undefined; discard = false; reconcile = false; composing = false;
-    model.selected = null; model.events = []; revision++;
+    inspected = undefined; model.selected = null; model.events = []; revision++;
     if (wasSnooze && target) { snoozeReturn = { target, stamp }; return; }
     await tick(); if (!alive || stamp !== workflow) return;
     if (target?.isConnected && !target.matches(':disabled')) target.focus(); else document.getElementById('extension-heading')?.focus();
@@ -141,10 +191,14 @@
   }
   async function save(request?: HabitsRequest) {
     if (disabled || composing) return;
-    const stamp = workflow, owner = form;
-    const ok = await model.mutate(request, !showingInsights);
-    if (alive && ok && showingInsights) { refreshListOnReturn = true; insights.refresh(); }
-    if (alive && stamp === workflow && ok && owner && owner !== 'history') await closeForm();
+    const stamp = workflow, owner = form, habit = editing;
+    let completion: HabitEvent | undefined;
+    const ok = await model.mutate(request, !showingInsights, event => { completion = event; });
+    if (alive && ok && showingInsights) { refreshListOnReturn = true; refreshAnalytics(); }
+    if (!alive || stamp !== workflow || !ok) return;
+    if (owner && owner !== 'history') await closeForm();
+    if (alive && completion && habit?.id === completion.habit_id && workflow === stamp + (owner && owner !== 'history' ? 1 : 0)) promptEvent = { event: completion, habit };
+    if (alive && request?.op === 'correct' && request.voided && promptEvent?.event.id === request.event_id) promptEvent = null;
   }
   async function abandon() {
     // This is an explicit acknowledgement that the original operation may have
@@ -159,16 +213,17 @@
       // The explicit reconciliation operation alone may abandon retained payloads.
       await model.reconcile();
       if (!alive || stamp !== workflow || model.error) return;
-      if (showingInsights) insights.refresh();
+      refreshAnalytics();
     }
     await closeForm();
   }
   async function openDetails(habit: Habit, trigger?: HTMLElement) {
     if (blocked) return;
     if (form && form !== 'history') { await cancel(); return; }
+    promptEvent = null;
     const stamp = ++workflow;
     returnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    form = 'history'; editing = habit; expanded = true;
+    inspected = undefined; form = 'history'; editing = habit; expanded = true;
     model.selected = null; model.events = []; model.moreEvents = false; revision++;
     await model.details(habit); await tick();
     if (alive && stamp === workflow && form === 'history' && snapshot.selected?.id === habit.id) document.getElementById('habit-detail-heading')?.focus();
@@ -235,6 +290,10 @@
       <ul>{#each snapshot.events as event (event.id)}<li class:voided={event.voided}>
         <div><strong>{$tr(event.kind)}</strong>{#if event.voided} · {$tr('Voided')}{/if}<br /><bdi>{date(event.occurred_at, habit)}</bdi>
           {#if event.period_start !== null && event.period_end !== null}<p>{$tr('Period start (inclusive)')}: <bdi>{date(event.period_start, habit)}</bdi><br />{$tr('Period end (exclusive)')}: <bdi>{date(event.period_end, habit)}</bdi></p>{/if}
+          {#if event.kind === 'completion'}
+            <div class="history-timeliness"><button type="button" disabled={blocked} aria-expanded={inspected === event.id} onclick={() => { inspected = inspected === event.id ? undefined : event.id; if (promptEvent?.event.id === event.id) promptEvent = null; }} >{$tr('Timeliness')}</button></div>
+            {#if inspected === event.id}{#key event.revision}<TimelinessControl {client} {event} disabled={blocked} onSaved={refreshAnalytics} onClose={() => inspected = undefined} />{/key}{/if}
+          {/if}
         </div><button disabled={blocked} onclick={() => save({ op: 'correct', event_id: event.id, expected_revision: event.revision, voided: !event.voided })}>{$tr(event.voided ? 'Restore' : 'Void')}</button>
       </li>{/each}</ul>
       <div class="actions"><button disabled={blocked} onclick={() => model.details(habit)}>{$tr('Latest events')}</button>{#if snapshot.moreEvents}<button disabled={blocked} onclick={() => model.details(habit, true)}>{$tr('Older events')}</button>{/if}</div>
@@ -249,8 +308,16 @@
   {#if snapshot.scanning && !showingInsights}<button onclick={() => model.stop()}>{$tr('Stop search')}</button>{/if}
   {#if snapshot.stopped && !snapshot.busy && !showingInsights}<p role="status">{$tr('Search stopped. Continue to resume from the last checked candidate.')}</p>{/if}
   <nav aria-label={$tr('Habit views')} class="filters">{#each filters as tab}<button class="ui-quiet" disabled={disabled || !!snapshot.pending || snapshot.reconciling} aria-pressed={showingInsights ? tab === 'insights' : snapshot.filter === tab} onclick={e => switchView(tab, e.currentTarget)}>{$tr(tab === 'insights' ? 'Insights' : tab === 'due' ? 'Due and negative' : tab === 'all' ? 'All active' : 'Archived')}</button>{/each}</nav>
+  {#if promptEvent && !form}{#key promptEvent.event.id}
+    <TimelinessControl {client} event={promptEvent.event} prompt={{ habitName: promptEvent.habit.definition.name, completionTime: date(promptEvent.event.occurred_at, promptEvent.habit) }} disabled={blocked} onClose={dismissPrompt} onSaved={refreshAnalytics} />
+  {/key}{/if}
   {#if showingInsights}
-    <HabitsInsights controller={insights} snapshot={insightsSnapshot} disabled={disabled || !!form || !!snapshot.pending || snapshot.reconciling} />
+    {@const unavailable = disabled || !!form || !!snapshot.pending || snapshot.reconciling}
+    {#if detailTarget}
+      <HabitAnalyticsDetail target={detailTarget} {detail} period={insightsSnapshot.period} disabled={unavailable} onSelect={selectDetailPeriod} onBack={backToInsights} onRefresh={refreshAnalytics} />
+    {:else}
+      <HabitsInsights controller={insights} snapshot={insightsSnapshot} disabled={unavailable} onDetail={openAnalytics} />
+    {/if}
   {:else}
     {#if snapshot.stale}<p role="status">{$tr('Previous results are stale. Refresh to confirm this filter.')}</p>{/if}
     {#if snapshot.loaded && !snapshot.stale && snapshot.more && !snapshot.busy && !snapshot.stopped}<p role="status">{$tr('Search incomplete. More candidates remain; Continue to check for matches.')}</p>{/if}
@@ -312,6 +379,7 @@
   .empty p { color: var(--muted); }
   .uncertain { background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-control); padding: 12px; margin-block: 12px; }
   .voided { color: var(--muted); }
+  .history-timeliness { margin-block-start: 5px; }
   .voided button, footer button { color: var(--ink); }
   dialog { width: 440px; padding: 24px; max-height: calc(100dvh - 32px); overflow-y: auto; }
   .row-actions { display: flex; flex: none; align-items: center; gap: 8px; }

@@ -1,10 +1,10 @@
-# M10.4.1 — Habits analytics core
+# M10.4 — Habits analytics
 
 The bundled `habits.core` lease exposes `insights {after,period?,now}`,
 `positive_analytics {id,period?,now}`, `negative_analytics {id,period?,now}`,
-`timeliness {event_id}` and `set_timeliness {input}`. M10.4.2 consumes `insights`
-in the [Habits overview](habits-ui.md#insights--m1042). There is no individual
-analytics view, post-completion prompt, background scheduler, or new Tauri command.
+`timeliness {event_id}` and `set_timeliness {input}`. The [Habits overview and
+individual views](habits-ui.md#insights--m1042) use these same operations;
+there is no new command, migration, or analytics scheduler for M10.4.3.
 Analytics does not read or change the reminder ledger, Snooze, or recurrence.
 
 ## Periods and time
@@ -65,16 +65,24 @@ payload or calendar recurrence. All bucket keys are Gregorian `YYYY-MM-DD`.
   contribute; Late, Unknown, and schedule/archive breaks end a run. Current and
   longest are range-scoped, and null when there is neither a clock-eligible sample
   in the range nor an explicit clock on the active After Completion revision.
-  A habit that changed modes can return both metric sets. The sparse calendar
-  groups finalized Fixed starts and After Completion report instants by civil day.
+  The `mixed_modes` flag requires active, anchored segments of both modes inside
+  the evaluated selection; a live metric alone does not establish a historical
+  change. The sparse calendar groups finalized Fixed starts and After Completion
+  report instants by civil day. The live Fixed window is separately reported by its
+  actual start/end instants; it appears on the start date only when that instant
+  is in range, and is never added to the finalized counts. Multiple events or
+  occurrences on a day are represented by their respective authoritative counts.
 
 ## Negative metrics
 
 **Time Since Last Recorded Lapse** seeks the latest nonvoided lapse at or before
 `now`, regardless of the selected range and including archived history. No
 recorded lapse yields `no_lapse_recorded`, not a success claim. The selected-range
-timeline buckets only recorded, nonvoided lapses; explicit confirmations remain
-in history but are not counted here. Absence of reports is not evidence of success.
+timeline returns recorded, nonvoided lapse identities and instants newest first
+(event UUID breaks ties), plus sparse daily counts. Explicit confirmations remain
+in history but are not counted here. Elapsed time and current delay use the
+evaluation instant, not the selected end date. Absence of reports is not evidence
+of success.
 
 ## Timeliness storage and writes
 
@@ -87,9 +95,11 @@ definition has a non-null explicit `due_clock` (canonical `HH:mm:ss`). Legacy
 anchors and default clock fields do not imply opt-in. This is metadata, not a new
 recurrence rule. Void/restore retains the answer and controls whether analytics
 uses it. Neither a response nor a correction changes the completion ID, timestamp,
-or event revision. Completion is independent of the optional later prompt;
-Skip can leave the absent Unknown unchanged. The visible opt-in control, question,
-and answer correction workflow are deferred beyond the M10.4.2 overview.
+or event revision. The UI offers the optional question only after an acknowledged
+completion and a matching eligible, revision-zero status from `timeliness`.
+Skip or leaving writes nothing. History reads one selected event's status on
+demand, then submits both revisions on correction. A failed or uncertain answer
+requires a fresh read before another write; no automatic replay occurs.
 
 ## Bounds and consistency
 
@@ -100,8 +110,9 @@ recurrence logic, then probes each selected occurrence through the existing
 partial event index; it does not walk centuries of inactive time or load all
 completions. After Completion and negative timelines are ordered index scans
 over the bounded selection; the latest lapse and the AC predecessor use indexed
-endpoint seeks. Space is O(revisions + selected civil days); read work is bounded
-by revision and probe budgets, not the total lifetime event count. There are no
+endpoint seeks. Space is O(revisions + selected civil days + selected lapse rows
+for negative detail), within the same work budget; there is no second event scan.
+Read work does not scale with the total lifetime event count. There are no
 materialized aggregates, new event indexes, or analytics caches.
 
 `insights` returns up to eight habit rows (including archived, flagged) by UUID
@@ -124,3 +135,10 @@ The client does not poll or aggregate pages; definition/event changes made
 elsewhere require a fresh read. Timeliness streaks use the returned nullable
 values: null is Not applicable, zero is a real streak length. The overview has
 no per-event Unknown count and never infers one from a zero streak.
+
+Individual detail retains one result and renders at most 35 civil labels or 20
+lapse events at a time. Paging walks the entire successful selection without
+silently truncating it. Empty civil labels are presentation placeholders, not
+predictions of the recurrence engine. Exact grouping and identities are from
+Rust; timestamp labels reuse WebView timezone/calendar formatting (UTC fallback
+if unavailable). No polling refreshes elapsed values or observes external edits.

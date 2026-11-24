@@ -2,11 +2,14 @@ import { asciiDigits, calendarDate, calendarFields, dateNumber, dateLabel, type 
 import { translate } from '../i18n.ts';
 
 export interface CivilFields { year: string; month: string; day: string; clock: string }
+export function localClock(value: string): string {
+  const clock = asciiDigits(value.trim());
+  if (!/^\d{2}:\d{2}(?::\d{2})?$/.test(clock) || Number(clock.slice(0, 2)) > 23 || Number(clock.slice(3, 5)) > 59 || (clock.length === 8 && Number(clock.slice(6)) > 59)) throw new Error('Enter a valid time.');
+  return clock.length === 5 ? clock + ':00' : clock;
+}
 export function civilInput(fields: CivilFields, calendar: Calendar): string {
   const day = calendarDate({ year: dateNumber(fields.year), month: dateNumber(fields.month), day: dateNumber(fields.day) }, calendar);
-  const clock = asciiDigits(fields.clock.trim());
-  if (!/^\d{2}:\d{2}(?::\d{2})?$/.test(clock) || Number(clock.slice(0, 2)) > 23 || Number(clock.slice(3, 5)) > 59 || (clock.length === 8 && Number(clock.slice(6)) > 59)) throw new Error('Enter a valid time.');
-  return `${day}T${clock.length === 5 ? clock + ':00' : clock}`;
+  return `${day}T${localClock(fields.clock)}`;
 }
 export function civilFields(local: string, calendar: Calendar): CivilFields {
   const fields = calendarFields(local.slice(0, 10), calendar);

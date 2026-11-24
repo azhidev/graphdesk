@@ -103,7 +103,7 @@ export class HabitsController {
       this.selected = habit; this.events = r.data; this.moreEvents = r.data.length === 20;
     });
   }
-  async mutate(payload?: HabitsRequest, refreshList = true) {
+  async mutate(payload?: HabitsRequest, refreshList = true, onCompletion?: (event: HabitEvent) => void) {
     if (!this.live || !this.enabled || this.busy || this.reconcilingReminder || (!this.pending && !payload)) return false;
     if (this.pending && payload) return false;
     this.pending ??= structuredClone(payload!); this.onMutation(true); this.changed();
@@ -117,6 +117,9 @@ export class HabitsController {
       } else if (r.type === 'event') {
         if (this.selected?.id === r.data.habit_id) this.events = [r.data, ...this.events.filter(e => e.id !== r.data.id)].sort((a,b) => b.occurred_at - a.occurred_at || b.id.localeCompare(a.id)).slice(0, 20);
         this.moreEvents ||= this.events.length === 20;
+        const request = this.pending;
+        if (request?.op === 'record' && request.input.kind === 'completion' && r.data.kind === 'completion' && !r.data.voided &&
+            r.data.id === request.input.id && r.data.habit_id === request.input.habit_id) onCompletion?.(r.data);
       } else throw new Error('Unexpected Habits response');
       this.pending = null; acknowledged = true; this.reconcilingReminder = false; this.onMutation(false);
     });
