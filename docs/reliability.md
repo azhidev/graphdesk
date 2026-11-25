@@ -105,6 +105,14 @@ after storage failure and under power/hardware failure, text can still be lost.
 See current [architecture](architecture.md) and [data](data.md), with actual results
 in [testing](testing.md). Historical Milestone 3 evidence below remains historical.
 
+Desktop Batch 3 exposes this same first-note path as inline autosave; no date
+lookup or focus creates a journal. Finalized nonblank text is captured before
+the submit attempt. A timed-out or unconfirmed submission retains the captured
+version and retries only the same intended UUID/content; cleanup also waits
+for the matching authoritative outline read. This is not a guarantee against
+failure of the independent capture itself. Explicit restart recovery still
+requires review; see [the Batch 3 record](editor-batch3.md).
+
 ## Approved implementation (2026-10-24)
 
 The user approved reliability hardening and selected **app-private storage separate

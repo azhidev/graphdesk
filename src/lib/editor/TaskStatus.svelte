@@ -93,7 +93,7 @@
 
 <button bind:this={trigger} class="task-status" class:compact class:block-actions={!!onOpen} class:collapsed type="button" use:busyControl={busy}
   aria-label={`${onOpen ? `${$tr('Block actions')} · ` : ''}${$tr('Task status')}: ${$tr(label)}`}
-  title={`${onOpen ? `${$tr('Block actions')} (Ctrl/Cmd+.) · ` : ''}${$tr('Task status')}: ${$tr(label)}`}
+  title={`${onOpen ? `${$tr('Block actions')} (Ctrl/Cmd+.) · ` : ''}${$tr('Task status')}: ${$tr(label)}${onOpen && status === null ? ` · ${$tr('Create TODO while editing: Ctrl+Enter')}` : ''}`}
   aria-keyshortcuts={onOpen ? 'Control+. Meta+.' : undefined}
   aria-haspopup="menu" aria-expanded={onOpen ? contextExpanded : opened} aria-controls={onOpen ? contextId : id}
   onpointerdown={event => { if (event.button === 0) event.preventDefault(); }}

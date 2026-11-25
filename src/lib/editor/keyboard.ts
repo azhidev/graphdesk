@@ -3,11 +3,12 @@ export interface KeyContext {
   isComposing: boolean; keyCode?: number; code?: string; start: number; end: number; length: number;
   nested: boolean; task?: boolean;
 }
-export type Intent = 'split' | 'indent' | 'outdent' | 'up' | 'down' | 'reorder_up' | 'reorder_down' | 'remove_empty' | 'remove_empty_forward' | 'undo' | 'redo' | 'escape';
+export type Intent = 'split' | 'quick_task' | 'indent' | 'outdent' | 'up' | 'down' | 'reorder_up' | 'reorder_down' | 'remove_empty' | 'remove_empty_forward' | 'undo' | 'redo' | 'escape';
 
 /** Text movement, selection, bidi and composition are left to the native input. */
 export function keyIntent(e: KeyContext): Intent | null {
   if (e.isComposing || e.keyCode === 229) return null;
+  if (e.key === 'Enter' && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) return 'quick_task';
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     const key = shortcutLetter(e.key, e.code);
     if (key === 'z') return e.shiftKey ? 'redo' : 'undo';

@@ -99,3 +99,34 @@ test('a definite writer rejection retains the capture and blanking the draft nev
   assert.equal(editor.pageId, null); assert.equal(f.stored.length, 0); assert.equal(f.privateCopy, undefined);
   assert.equal(calls.filter(c => c[0] === 'rejected').length, 1);
 });
+
+test('Ctrl+Enter is editor-only; modified, Meta and composing chords keep previous meaning', () => {
+  const e = { key:'Enter', ctrlKey:true, altKey:false, metaKey:false, shiftKey:false, isComposing:false, start:0,end:0,length:0,nested:false };
+  assert.equal(keyIntent(e), 'quick_task');
+  assert.equal(appShortcut(e, { modal:false, composing:false, busy:false, session:true }), null);
+  assert.equal(historyDirection(e,false), null);
+  for (const extra of [{altKey:true}, {shiftKey:true}, {metaKey:true}, {isComposing:true}, {keyCode:229}]) assert.equal(keyIntent({...e,...extra}), null);
+  assert.equal(keyIntent({...e,ctrlKey:false}), 'split');
+});
+
+test('quick task waits for text, preserves caret and children, and never replays an uncertain write', async () => {
+  const child = block('child','descendant','b'); const f = fixture([block('b','old'), child]);
+  const { editor, transport, calls } = f; const save = Promise.withResolvers(); const apply = transport.apply;
+  transport.apply = async (...args) => {
+    if (args[2].kind === 'save_text') await save.promise;
+    const r = await apply(...args);
+    if (args[2].kind === 'task') return new Promise(() => {});
+    return r;
+  };
+  await editor.load(page.id); editor.activate('b'); const focus = editor.focus;
+  editor.remember('b',{start:1,end:1}); editor.setDraft('b','new');
+  const conversion = assert.rejects(editor.quickTask('b'), /Task change acknowledgement timed out/);
+  await turn(); assert.equal(calls.some(c => c[0] === 'apply'), false);
+  await editor.quickTask('b'); save.resolve(); await conversion;
+  assert.equal(editor.needsReconciliation,true); assert.equal(editor.blocks[0].task_status,null);
+  await assert.rejects(editor.load('other'), /acknowledgement/);
+  await editor.retry(); await editor.quickTask('b');
+  assert.equal(editor.blocks[0].task_status,'todo'); assert.equal(editor.blocks[0].content,'new');
+  assert.deepEqual(editor.blocks[1],child); assert.equal(editor.focus,focus);
+  assert.deepEqual(calls.filter(c=>c[0]==='apply').map(c=>[c[1],c[3].kind]), [['graph-a','save_text'],['graph-a','task']]);
+});

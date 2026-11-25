@@ -257,7 +257,7 @@ export const messages = {
   'Incoming backlinks': 'پیوندهای ورودی', 'Backlinks': 'پیوندهای ورودی', 'No incoming links.': 'پیوند ورودی وجود ندارد.',
   'No notes for this day yet. Browsing dates does not create a journal.': 'این روز هنوز یادداشتی ندارد. مرور تاریخ‌ها روزانه‌ای ایجاد نمی‌کند.',
   'Add a note': 'افزودن یادداشت', 'Select a page, open a journal, or capture a note for today.': 'صفحه‌ای انتخاب کنید، روزانه‌ای باز کنید یا یادداشتی برای امروز بنویسید.',
-  'Write a note…': 'یادداشتی بنویسید…',
+  'Write a note…': 'یادداشتی بنویسید…', 'Create TODO while editing: Ctrl+Enter': 'ساخت کار در حال ویرایش: Ctrl+Enter',
   'Workspace': 'فضای کار', 'Plain-text block editor · Undo and collapse state are session-local. Acknowledged saves survive restart.': 'ویرایشگر بلوکی متن ساده · واگرد و حالت جمع‌شدن موقتی هستند. ذخیره‌های تأییدشده پس از بازگشایی باقی می‌مانند.',
   'Review local recovery drafts': 'بررسی پیش‌نویس‌های بازیابی محلی',
   'Review recovery drafts': 'بررسی پیش‌نویس‌های بازیابی',

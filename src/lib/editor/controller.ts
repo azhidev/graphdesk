@@ -61,6 +61,7 @@ export class EditorController {
   private noteFirstAt: number | null = null;
   private noteCommit?: Promise<void>;
   private noteInstalled?: (page: Page) => void;
+  private quickTaskUncertain: { id: string; page: string; session: string } | null = null;
 
   private transport: EditorTransport;
   private changed: (scope?: 'draft') => void;
@@ -73,7 +74,8 @@ export class EditorController {
 
   get dirty(): boolean { return this.drafts.size > 0 || !!this.pendingNote?.content || !!this.pendingNote?.submitted; }
   /** Presentation only: a failed request still requires the existing Retry reconciliation. */
-  get needsReconciliation(): boolean { return !!this.error && (this.uncertain.size > 0 || !!this.pendingNote?.submitted); }
+  get needsReconciliation(): boolean { return !!this.error && (this.uncertain.size > 0 || !!this.pendingNote?.submitted || !!this.quickTaskUncertain); }
+  get awaitingQuickTask(): boolean { return !!this.quickTaskUncertain; }
   /** Graph handoff also guards a complete composition cycle during candidate IO. */
   departureStamp(): string { return JSON.stringify([this.session, this.compositionEpoch, this.generation]); }
   assertDeparture(stamp: string): void {
@@ -224,7 +226,7 @@ export class EditorController {
       if (((this.working || this.pendingNote.submitted) && !this.composing) || this.pendingNote.content === content) return;
       this.generation++; this.pendingNote.input(content); this.scheduleNote(); return;
     }
-    if ((this.working && !this.composing) || !this.block(id)) return;
+    if (((this.working || this.awaitingQuickTask) && !this.composing) || !this.block(id)) return;
     const now = Date.now();
     let group = this.groups.get(id);
     if (!group || now - group.at > this.timing.groupGap) group = { id: crypto.randomUUID(), at: now };
@@ -320,11 +322,11 @@ export class EditorController {
     this.tail = next.then(() => {}, () => {});
     return next;
   }
-  private async acknowledge<T>(request: Promise<T>): Promise<T> {
+  private async acknowledge<T>(request: Promise<T>, message = 'Text save acknowledgement timed out. Draft retained; Retry compares persisted state.'): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([request, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Text save acknowledgement timed out. Draft retained; Retry compares persisted state.')), this.timing.ackTimeout ?? 10000);
+        timer = setTimeout(() => reject(new Error(message)), this.timing.ackTimeout ?? 10000);
       })]);
     } finally { if (timer) clearTimeout(timer); }
   }
@@ -394,6 +396,7 @@ export class EditorController {
     this.guardComposition();
     if (this.working) return;
     if (this.pendingNote) { this.error = ''; await this.flush(); return; }
+    if (this.quickTaskUncertain) { await this.reconcileQuickTask(); return; }
     await this.tail;
     this.guardComposition();
     if (this.uncertain.size) {
@@ -449,7 +452,7 @@ export class EditorController {
 
   async discardAndReload(): Promise<void> {
     this.guardComposition();
-    if (this.pendingNote) return;
+    if (this.pendingNote || this.quickTaskUncertain) return;
     const epoch = this.compositionEpoch;
     await this.tail;
     this.guardComposition(epoch);
@@ -475,16 +478,49 @@ export class EditorController {
     await this.action({ kind: 'delete_empty_leaf', id, forward, expected_task: row.block.task_status });
   }
 
-  async action(action: EditAction | { kind: 'undo' | 'redo' }, selection?: Selection): Promise<void> {
+  async quickTask(id: string): Promise<void> {
+    if (this.working || this.composing || this.error || this.activeId !== id || this.pendingNote || this.block(id)?.task_status !== null) return;
+    await this.action({ kind: 'task', id, expected: null, status: 'todo' }, this.selection(id), true);
+  }
+
+  private async reconcileQuickTask(): Promise<void> {
+    const attempted = this.quickTaskUncertain;
+    if (!attempted || this.working || this.session !== attempted.session || this.pageId !== attempted.page) return;
+    const epoch = this.compositionEpoch;
+    this.working = true; this.changed();
+    try {
+      const outline = await this.transport.page(attempted.session, attempted.page);
+      this.guardComposition(epoch);
+      this.blocks = outline.blocks; this.revisions = outline.revisions;
+      this.canUndo = outline.can_undo; this.canRedo = outline.can_redo; this.cachedRows = null;
+      if (!this.block(attempted.id) && this.activeId === attempted.id) { this.activeId = null; this.focus = null; }
+      this.quickTaskUncertain = null; this.error = '';
+    } finally { this.working = false; this.changed(); }
+  }
+
+  async action(action: EditAction | { kind: 'undo' | 'redo' }, selection?: Selection, quickTask = false): Promise<void> {
     this.guardComposition();
     const epoch = this.compositionEpoch;
     if (this.working) return;
     this.working = true; this.changed();
     try {
       await this.flush();
-      const result = await this.enqueue(() => { this.guardComposition(epoch); return action.kind === 'undo' || action.kind === 'redo'
-        ? this.transport.history(...this.context(), action.kind === 'redo')
-        : this.transport.apply(...this.context(), action as EditAction, null); });
+      const result = await this.enqueue(async () => {
+        this.guardComposition(epoch);
+        if (action.kind === 'undo' || action.kind === 'redo') return this.transport.history(...this.context(), action.kind === 'redo');
+        const [session, page] = this.context();
+        const write = this.transport.apply(session, page, action as EditAction, null);
+        if (!quickTask || action.kind !== 'task') return write;
+        try { return await this.acknowledge(write, 'Task change acknowledgement timed out. Retry checks the persisted task without repeating the change.'); }
+        catch (error) {
+          // Typed validation/storage errors are acknowledged rejections. A
+          // transport failure may be a committed mutation; never replay it.
+          if (!(typeof error === 'object' && error && 'code' in error && ['invalid', 'stale_session', 'busy', 'storage'].includes(String(error.code)))) {
+            this.quickTaskUncertain = { session, page, id: action.id };
+          }
+          throw error;
+        }
+      });
       this.apply(result); this.groups.clear();
       if (result.focus_id) {
         // History/moves may reveal a node inside a collapsed subtree.
@@ -494,7 +530,7 @@ export class EditorController {
         this.cachedRows = null;
         const caret = action.kind === 'split' || action.kind === 'append' || action.kind === 'delete_empty_leaf' ? { start: 0, end: 0 }
           : selection ?? this.selection(result.focus_id);
-        this.activate(result.focus_id, caret);
+        if (!quickTask) this.activate(result.focus_id, caret);
       } else if (this.activeId && !this.blocks.some(b => b.id === this.activeId)) { this.activeId = null; this.focus = null; }
     } catch (error) { this.error = errorMessage(error); throw error; }
     finally { this.working = false; this.changed(); }

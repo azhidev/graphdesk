@@ -102,10 +102,14 @@
       keyCode: event.keyCode, code: event.code, start: input.selectionStart, end: input.selectionEnd,
       length: input.value.length, nested: row.block.parent_id !== null, task: row.block.task_status !== null });
     if (!intent) return;
-    if (provisional && intent !== 'split' && intent !== 'escape') return;
+    if (provisional && intent !== 'split' && intent !== 'escape' && intent !== 'quick_task') return;
     event.preventDefault();
     if (intent === 'escape') { document.getElementById('editor-toolbar')?.focus(); return; }
     if (busy || editor.working || readOnly) return;
+    if (intent === 'quick_task') {
+      if (!event.repeat && !event.getModifierState('AltGraph') && !provisional) void editor.quickTask(row.block.id).catch(report);
+      return;
+    }
     if (intent === 'up' || intent === 'down') { editor.navigate(row.block.id, intent === 'up' ? -1 : 1); return; }
     if (intent === 'remove_empty' || intent === 'remove_empty_forward') {
       void editor.deleteEmptyLeaf(row.block.id, intent === 'remove_empty_forward').catch(report); return;
@@ -164,7 +168,7 @@
   {:else}<TaskStatus status={row.block.task_status} busy={busy || composing} collapsed={row.hasChildren && collapsed} compact onOpen={(_, last) => openActions(last)} {contextId} {contextExpanded} />{/if}
   {#if active}
     <textarea bind:this={input} value={localText} {...direction} aria-label={$tr('Block text')} readonly={busy || readOnly} rows="1"
-      placeholder={provisional ? $tr('Write a note…') : undefined}
+      placeholder={provisional ? $tr('Write a note…') : undefined} aria-keyshortcuts={provisional ? undefined : 'Control+Enter'}
       aria-autocomplete="list" aria-controls={selected ? listId : undefined} aria-activedescendant={selected ? `${listId}-${selected.id}` : undefined}
       oninput={() => { if (input) { dismissed = false; editor.setDraft(row.block.id, input.value); localText = input.value; remember(); resize(); } }}
       onkeydown={event => { if (event.key === 'Enter' && !event.repeat) acceptedEnter = false; contextKey(event); if (!event.defaultPrevented) keydown(event); }}

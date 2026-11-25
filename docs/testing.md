@@ -6,6 +6,10 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+Desktop stabilization Batch 3: [Writing experience and focused evidence](editor-batch3.md)
+includes production WebView/SQLite first-note crash recovery and task mutation.
+The native acceptance gates are unchanged.
+
 Desktop stabilization Batch 2: see the [editor behavior record](editor-batch2.md)
 for focused checks, production WebView captures and the remaining Fedora/Wayland
 verification. Batch 1 acceptance remains deferred.

@@ -406,13 +406,22 @@ fallbacks apply only to non-Latin shortcut keys and never during composition/Alt
 The first-note controller shares the existing private RecoveryStore and independent
 worker. A pending note has graph identity, canonical date, stable draft identity,
 intended block UUID and a versioned finalized snapshot. It has no fake page identity
-and does not enter canonical search before explicit submission. Capture uses the
+and does not enter canonical search before submission. Capture uses the
 same 700-ms target, preedit exclusion, 14-day expiry and visible failure boundary.
 Restoration is explicit into the form. Submission uses a single Rust journal/block
 transaction and the same intended UUID on retries. Existing matching initial state
 reconciles; changed revision/content, wrong ownership or a deletion tombstone fails
 closed. An acknowledgement timeout does not cancel SQLite work or license a second
 append. Recovery cleanup is conditional and occurs only after acknowledged success.
+
+Desktop Batch 3 changes normal entry, not the transaction: today and other
+dates are read-only lookups until there is finalized, nonblank text. A
+provisional row uses the intended block UUID in the same keyed native editor;
+it is not added to the acknowledged outline. Debounced autosave or a guarded
+flush uses `editor_submit_note`, validates the loaded outline against the
+receipt, and adopts it without replacing the textarea. Explicit review of a
+restored private note still uses the comparison flow above. See
+[the editor behavior record](editor-batch3.md) for entry and shortcut details.
 
 Minimal app-local preferences remember only language, calendar and search mode.
 Defaults are English/Gregorian/original; choices are independent of graphs and one

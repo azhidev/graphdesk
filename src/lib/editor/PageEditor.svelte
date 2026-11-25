@@ -24,7 +24,7 @@
     protection: editor.protection, protectionError: editor.protectionError, conflicts: editor.conflicts,
     dirty: editor.dirty,
     composing: editor.composing, pending: editor.pendingNote,
-    readOnly: !!editor.pendingNote?.submitted,
+    readOnly: editor.awaitingQuickTask || !!editor.pendingNote?.submitted,
     session: editor.session, pageId: editor.pageId,
   }; });
   const rowsView = $derived.by(() => { rowsRevision; return {
