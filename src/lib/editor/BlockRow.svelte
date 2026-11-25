@@ -6,7 +6,7 @@
   import type { EditorController, Focus } from './controller';
   import type { Page } from './types';
   import { blockMenuShortcut } from './blockMenu';
-  import { completion, suggestions, insertReference } from '../references';
+  import { openReference, suggestions, insertReference } from '../references';
   import { tr } from '../preferences';
   import { busyControl } from '../busyControl';
   import { textDirection } from '../textDirection';
@@ -20,25 +20,59 @@
   let input: HTMLTextAreaElement | undefined = $state();
   let appliedFocus = 0;
   const direction = textDirection();
-  let caret = $state(0);
+  const listId = $props.id();
+  let focused = $state(false);
+  let cursor = $state({ start: 0, end: 0 });
+  let dismissed = $state(false);
+  let highlighted = $state<{ start: number; query: string; id: string } | null>(null);
+  let list: HTMLDivElement | undefined = $state();
+  let above = $state(false);
   let localText = $state(untrack(() => text));
   // A draft is local to its native input; acknowledged changes and activation
   // still reconcile against the controller's latest draft (including late saves).
   $effect(() => { text; active; localText = editor.text(row.block.id); });
-  const match = $derived(active && !editor.composing ? completion(localText, caret) : null);
+  const match = $derived(active && focused && !dismissed && !busy && !composing ? openReference(localText, cursor.start, cursor.end) : null);
+  // The existing graph-scoped page inventory is synchronous: no per-keystroke
+  // IPC can race a later query, blur, or graph switch.
   const choices = $derived(match ? suggestions(pages, match.query) : []);
-  function complete(title: string) {
-    if (!input || editor.composing) return;
-    const result = insertReference(input.value, caret, title);
+  const selected = $derived((match && highlighted?.start === match.start && highlighted.query === match.query
+    ? choices.find(page => page.id === highlighted?.id) : undefined) ?? choices[0]);
+  function complete(id: string) {
+    if (!input || editor.working || editor.composing || document.activeElement !== input) return;
+    const current = openReference(input.value, input.selectionStart, input.selectionEnd);
+    const page = choices.find(page => page.id === id);
+    if (!current || !page || current.start !== match?.start || current.query !== match.query || input.value !== localText) return;
+    const result = insertReference(input.value, input.selectionStart, page.title);
+    dismiss();
+    input.value = result.content;
+    input.setSelectionRange(result.caret, result.caret);
     editor.setDraft(row.block.id, result.content);
     localText = result.content;
-    editor.activate(row.block.id, { start: result.caret, end: result.caret });
+    remember(); resize();
   }
+  function dismiss() { dismissed = true; highlighted = null; }
   function resize() { if (input) { input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px`; } }
   function remember() {
-    if (input) caret = input.selectionStart;
-    if (input) editor.remember(row.block.id, { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection });
+    if (!input) return;
+    const start = input.selectionStart, end = input.selectionEnd;
+    if (cursor.start !== start || cursor.end !== end) cursor = { start, end };
+    if (highlighted) {
+      const current = openReference(input.value, start, end);
+      if (!current || current.start !== highlighted.start || current.query !== highlighted.query) highlighted = null;
+    }
+    editor.remember(row.block.id, { start, end, direction: input.selectionDirection });
   }
+  $effect(() => {
+    if (!list || !selected || !input) return;
+    const edge = input.getBoundingClientRect();
+    const viewport = input.closest('.content')?.getBoundingClientRect();
+    above = (viewport?.bottom ?? innerHeight) - edge.bottom < list.offsetHeight && edge.top - (viewport?.top ?? 0) > (viewport?.bottom ?? innerHeight) - edge.bottom;
+    const option = list.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (option && option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
+    else if (option && option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+    }
+  });
   function report(error: unknown) { /* Controller errors remain visible with retained drafts. */ console.warn('Editor operation failed', error); }
   let margin: HTMLDivElement;
   function openActions(last = false) {
@@ -46,11 +80,23 @@
     if (trigger && !busy && !editor.composing) onActions?.(row.block.id, trigger, last);
   }
   function contextKey(event: KeyboardEvent) {
-    if (!editor.composing && blockMenuShortcut(event)) { event.preventDefault(); event.stopPropagation(); openActions(); }
+    if (!event.isComposing && event.keyCode !== 229 && !editor.composing && blockMenuShortcut(event)) { event.preventDefault(); event.stopPropagation(); openActions(); }
   }
   function keydown(event: KeyboardEvent) {
     if (!input) return;
     remember();
+    if (!event.isComposing && !editor.composing && event.keyCode !== 229 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && match && selected) {
+      if (event.key === 'Escape' || event.key === 'Enter' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (event.key === 'Escape') dismiss();
+        else if (event.key === 'Enter') { if (!event.repeat) { acceptedEnter = true; complete(selected.id); } }
+        else {
+          const index = choices.indexOf(selected) + (event.key === 'ArrowUp' ? -1 : 1);
+          highlighted = { ...match, id: choices[Math.max(0, Math.min(choices.length - 1, index))].id };
+        }
+        return;
+      }
+    }
     const intent = keyIntent({ key: event.key, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey,
       metaKey: event.metaKey, altKey: event.altKey, isComposing: event.isComposing || editor.composing,
       keyCode: event.keyCode, code: event.code, start: input.selectionStart, end: input.selectionEnd,
@@ -58,14 +104,18 @@
     if (!intent) return;
     event.preventDefault();
     if (intent === 'escape') { document.getElementById('editor-toolbar')?.focus(); return; }
+    if (busy || editor.working) return;
     if (intent === 'up' || intent === 'down') { editor.navigate(row.block.id, intent === 'up' ? -1 : 1); return; }
     if (intent === 'remove_empty' && editor.blocks.length === 1) return;
+    // Holding Enter after accepting a reference must not split it on repeat.
+    if (intent === 'split' && event.repeat && acceptedEnter) return;
     const selection = editor.selection(row.block.id);
     if (intent === 'split') void editor.action({ kind: 'split', id: row.block.id, start: selection.start, end: selection.end }).catch(report);
     else if (intent === 'undo' || intent === 'redo') void editor.action({ kind: intent }).catch(report);
     else if (intent === 'reorder_up' || intent === 'reorder_down') void editor.action({ kind: 'reorder', id: row.block.id, direction: intent === 'reorder_up' ? -1 : 1 }, selection).catch(report);
     else void editor.action({ kind: intent, id: row.block.id }, selection).catch(report);
   }
+  let acceptedEnter = false;
   $effect(() => { text; active; if (input) resize(); });
   $effect(() => {
     if (!input) return;
@@ -91,7 +141,7 @@
       const request = focus; appliedFocus = request.serial;
       void tick().then(() => {
         if (!input || editor.focus?.serial !== request.serial) return;
-        input.focus({ preventScroll: true }); input.setSelectionRange(request.start, request.end, request.direction);
+        input.focus({ preventScroll: true }); input.setSelectionRange(request.start, request.end, request.direction); remember();
         resize();
         const viewport = input.closest<HTMLElement>('.content');
         if (viewport && needsReveal(input.getBoundingClientRect(), viewport.getBoundingClientRect())) {
@@ -110,16 +160,28 @@
   <TaskStatus status={row.block.task_status} busy={busy || composing} compact onOpen={(_, last) => openActions(last)} {contextId} {contextExpanded} />
   {#if active}
     <textarea bind:this={input} value={localText} {...direction} aria-label={$tr('Block text')} readonly={busy} rows="1"
-      oninput={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; remember(); resize(); } }}
-      onkeydown={event => { contextKey(event); if (!event.defaultPrevented) keydown(event); }} onselect={remember} onclick={remember} onkeyup={remember}
-      onblur={event => { remember(); if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.block-actions-menu,.page-actions-menu'))) editor.leave(row.block.id); }}
-      oncompositionstart={() => editor.composition(true)}
-      oncompositionend={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; } editor.composition(false); }}
+      aria-autocomplete="list" aria-controls={selected ? listId : undefined} aria-activedescendant={selected ? `${listId}-${selected.id}` : undefined}
+      oninput={() => { if (input) { dismissed = false; editor.setDraft(row.block.id, input.value); localText = input.value; remember(); resize(); } }}
+      onkeydown={event => { if (event.key === 'Enter' && !event.repeat) acceptedEnter = false; contextKey(event); if (!event.defaultPrevented) keydown(event); }}
+      onselect={remember} onclick={remember} onkeyup={remember} onpointerup={remember}
+      onfocus={() => { focused = true; remember(); }}
+      onblur={event => { focused = false; acceptedEnter = false; dismiss(); remember(); if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.block-actions-menu,.page-actions-menu'))) editor.leave(row.block.id); }}
+      oncompositionstart={() => { dismiss(); editor.composition(true); }}
+      oncompositionend={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; } dismissed = false; remember(); editor.composition(false); }}
       onbeforeinput={(event) => {
         if (!event.isComposing && !editor.composing && ['historyUndo', 'historyRedo'].includes(event.inputType)) {
           event.preventDefault(); void editor.action({ kind: event.inputType === 'historyUndo' ? 'undo' : 'redo' }).catch(report);
         }
       }}></textarea>
+    {#if selected}
+      <div bind:this={list} class="reference-suggestions" class:above id={listId} role="listbox" aria-label={$tr('Page suggestions')}>
+        {#each choices as page (page.id)}
+          <div role="option" aria-selected={selected.id === page.id} id={`${listId}-${page.id}`}>
+            <button type="button" tabindex="-1" onpointerdown={event => { if (event.button === 0) event.preventDefault(); }} onclick={() => complete(page.id)}><bdi>{page.title}</bdi></button>
+          </div>
+        {/each}
+      </div>
+    {/if}
   {:else}
     <!-- This button presents document text, not an unavailable mutation. Keep it
       readable/focusable during IPC; aria-disabled plus the click guard blocks
@@ -130,13 +192,6 @@
       onclick={() => { if (!busy) editor.activate(row.block.id); }}>{localText}{#if !localText || localText.endsWith('\n')}{'\u200b'}{/if}</button>
   {/if}
 </div>
-{#if match && choices.length}
-  <div role="group" aria-label={$tr('Page suggestions')}>
-    {#each choices as page (page.id)}
-      <button disabled={busy} onmousedown={e => e.preventDefault()} onclick={() => complete(page.title)}><bdi>{page.title}</bdi></button>
-    {/each}
-  </div>
-{/if}
 
 <style>
   .block-row { position: relative; display: grid; grid-template-columns: 24px 28px minmax(0, 1fr); align-items: start; gap: 4px; min-width: 0;
@@ -155,4 +210,11 @@
   .block-content.empty::after { content: attr(aria-label); position: absolute; inset-inline: 2px; top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; pointer-events: none; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   textarea:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+  .reference-suggestions { position: absolute; z-index: 2; inset-inline-start: 60px; inset-block-start: 100%; width: max-content;
+    min-width: min(180px, calc(100% - 60px)); max-width: calc(100% - 60px); max-height: 12rem; overflow: auto;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 3px; }
+  .reference-suggestions.above { inset-block-start: auto; inset-block-end: 100%; }
+  .reference-suggestions button { display: block; width: 100%; border: 0; padding: 3px 8px; font: inherit; text-align: start;
+    background: transparent; color: var(--ink); overflow-wrap: anywhere; cursor: pointer; }
+  .reference-suggestions [aria-selected='true'] button { background: var(--selected); color: var(--accent-ink); }
 </style>

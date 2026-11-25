@@ -32,6 +32,39 @@ try {
   assert('one editing surface, no row caret stripe, stable resting/editor box', document.querySelectorAll('.block-row textarea').length === 1 &&
     getComputedStyle(row('j0'), '::before').content === 'none' && box.width === restBox.width && box.height === restBox.height);
   assert('keyboard focus has a layout-neutral native outline', getComputedStyle(input).outlineStyle === 'solid');
+  function enter(value) {
+    input.value = value; input.setSelectionRange(value.length, value.length);
+    input.dispatchEvent(new InputEvent('input', { bubbles:true }));
+  }
+  function select(start, end = start) {
+    input.setSelectionRange(start, end, 'backward');
+    input.dispatchEvent(new Event('select', { bubbles:true }));
+  }
+  const mixed = 'یادداشت English [[Small';
+  enter(mixed); await until(() => selected() === 'Small observations');
+  assert('active suggestion is connected to the focused RTL textbox', input.getAttribute('aria-activedescendant') === popup().querySelector('[aria-selected=true]').id && getComputedStyle(input).direction === 'rtl');
+  select(0, 3); await until(() => !popup());
+  assert('selection closes the popup without moving the native selection', input.selectionStart === 0 && input.selectionEnd === 3 && input.selectionDirection === 'backward');
+  select(mixed.length); await until(popup);
+  document.querySelector('.page-actions').focus(); await until(() => !popup());
+  assert('blur dismisses without stealing focus or changing text', document.activeElement.matches('.page-actions') && input.value === mixed);
+  input.focus(); enter(mixed);
+  await until(popup);
+  input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles:true }));
+  await until(() => !popup());
+  assert('composition Enter and Alt+Left are not consumed', key('Enter', { isComposing:true }) && key('ArrowLeft', { altKey:true, keyCode:229 }));
+  enter('یادداشت English [[missing');
+  assert('preedit kept only in native input while composing', !popup() && f.stored()[0].content !== input.value);
+  input.dispatchEvent(new CompositionEvent('compositionend', { bubbles:true }));
+  await tick(); assert('empty results remain dismissed', !popup());
+  enter(mixed); await until(popup);
+  assert('Enter is consumed by completion, including held repeat', !key('Enter') && !key('Enter', { repeat:true }));
+  await until(() => !popup());
+  assert('same textarea retains focus and exact UTF-16 caret after acceptance', document.activeElement === input && input.value === 'یادداشت English [[Small observations]]' && input.selectionStart === input.value.length);
+  assert('acceptance never dispatched split', !editCalls().some(c => c.args.action.kind === 'split'));
+  key('Enter'); await until(() => row('split-block'));
+  assert('the next ordinary Enter still splits', editCalls().some(c => c.args.action.kind === 'split'));
+
   window.__result = { checks };
 } catch (error) {
   window.__result = { error: String(error), stack: error.stack, checks };
