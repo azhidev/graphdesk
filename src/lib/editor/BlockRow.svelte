@@ -142,7 +142,6 @@
   .block-row { position: relative; display: grid; grid-template-columns: 24px 28px minmax(0, 1fr); align-items: start; gap: 4px; min-width: 0;
     margin-inline-start: min(calc(var(--depth) * var(--editor-indent)), max(0px, calc(100% - 180px))); margin-block: 3px; }
   .block-row.nested::after { content: ''; position: absolute; inset-inline-start: -6px; top: 0; bottom: -3px; width: 1px; background: var(--line); pointer-events: none; }
-  .block-row:focus-within::before { content: ''; position: absolute; inset-inline-start: 58px; top: 7px; width: 2px; height: 16px; background: var(--focus); pointer-events: none; }
   .bullet, .disclosure { width: 24px; height: 28px; text-align: center; line-height: var(--editor-line-height); color: var(--soft); padding: 2px 0; margin: 0; user-select: none; }
   .disclosure { background: transparent; border: 0; cursor: pointer; font: inherit; font-size: 13px; }
   :global(html[dir='rtl']) .disclosure[aria-expanded='false'] { transform: scaleX(-1); }
@@ -151,10 +150,9 @@
   textarea, .block-content { display: block; width: 100%; min-width: 0; font: inherit; line-height: inherit; padding: 2px; margin: 0; border: 0; border-radius: 0;
     white-space: pre-wrap; overflow-wrap: anywhere; text-align: var(--editor-text-align, left); unicode-bidi: plaintext; background: transparent; color: var(--ink); }
   textarea { resize: none; overflow: hidden; border: 0; outline: 0; background: transparent; color: var(--ink); }
-  textarea:focus-visible { outline: none; }
   .block-content { position: relative; cursor: text; }
   .block-content:hover:not(:disabled) { background: transparent; }
-  .block-content:focus-visible { outline: none; }
   .block-content.empty::after { content: attr(aria-label); position: absolute; inset-inline: 2px; top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; pointer-events: none; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  textarea:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 </style>
