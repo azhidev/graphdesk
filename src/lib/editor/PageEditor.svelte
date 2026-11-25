@@ -3,6 +3,7 @@
   import BlockActions from './BlockActions.svelte';
   import PageHeader from './PageHeader.svelte';
   import type { BlockMenuItem } from './blockMenu';
+  import type { Row } from './outline';
   import type { EditorController } from './controller';
   import type { Page, DeletePreview, TaskState } from './types';
   import { tick } from 'svelte';
@@ -19,16 +20,18 @@
   } = $props();
   const view = $derived.by(() => { revision; return {
     busy: editor.working || disabled, status: editor.status, error: editor.error,
-    canUndo: editor.canUndo || editor.dirty, canRedo: editor.canRedo,
+    canUndo: !editor.pendingNote && (editor.canUndo || editor.dirty), canRedo: !editor.pendingNote && editor.canRedo,
     protection: editor.protection, protectionError: editor.protectionError, conflicts: editor.conflicts,
     dirty: editor.dirty,
-    composing: editor.composing,
+    composing: editor.composing, pending: editor.pendingNote,
+    readOnly: !!editor.pendingNote?.submitted,
     session: editor.session, pageId: editor.pageId,
   }; });
   const rowsView = $derived.by(() => { rowsRevision; return {
     rows: editor.rows(), active: editor.activeId, focus: editor.focus,
     busy: editor.working || disabled,
   }; });
+  const emptyPage: Row = { block: { id:'empty-page', page_id:'', parent_id:null, position:0, content:'', task_status:null }, depth:0, hasChildren:false };
   let previousActive: string | null = null;
   $effect(() => {
     if (view.busy) return;
@@ -143,7 +146,7 @@
   {#if view.error}<section class="save-problem" aria-label={$tr('Current save')}>
     <ErrorNotice message={view.error} />
     <button class="safe-action" use:busyControl={view.busy || view.composing} onclick={() => run(editor.retry())}>{$tr('Retry saves / clear error')}</button>
-    <details><summary>{$tr('Destructive actions')}</summary><button class="danger" use:busyControl={view.busy || view.composing} onclick={() => discardDrafts.showModal()}>{$tr('Discard unsaved drafts and reload')}</button></details>
+    {#if !view.readOnly && !view.pending}<details><summary>{$tr('Destructive actions')}</summary><button class="danger" use:busyControl={view.busy || view.composing} onclick={() => discardDrafts.showModal()}>{$tr('Discard unsaved drafts and reload')}</button></details>{/if}
   </section>{/if}
   {#if view.protectionError}<section aria-label={$tr('Recovery failed')}>
     <ErrorNotice message={view.protectionError} />
@@ -170,13 +173,15 @@
   <button onclick={() => answer(false)}>{$tr('Cancel')}</button>
   <button onclick={() => answer(true)}>{$tr('Delete {count} block(s)', { count: confirmation?.count ?? 0 })}</button>
 </dialog>
-{#if !rowsView.rows.length}
-  <button disabled={view.busy} onclick={() => run(editor.action({ kind: 'append' }))}>{$tr('Add first block')}</button>
-{:else}
   <div class="outline" role="group" aria-label={$tr('Page blocks')} aria-busy={view.busy}>
+    {#if !rowsView.rows.length}
+      <BlockRow row={emptyPage} {editor} {pages} text="" active={false} busy={view.busy} composing={view.composing} collapsed={false} focus={null}
+        provisional onActivate={() => run(editor.action({ kind:'append' }))} />
+    {/if}
     {#each rowsView.rows as row (row.block.id)}
       <BlockRow {row} {editor} {pages} text={editor.text(row.block.id)} active={rowsView.active === row.block.id}
         busy={rowsView.busy} composing={view.composing} collapsed={editor.collapsed.has(row.block.id)} focus={rowsView.focus}
+        provisional={view.pending?.blockId === row.block.id} readOnly={view.readOnly}
         onActions={showActions} {contextId} contextExpanded={menuTarget?.id === row.block.id} />
       <div class="block-references" style:--depth={Math.min(row.depth, 20)}>
         {#each references.filter(r => r.source_block_id === row.block.id) as reference (reference.title_key)}
@@ -186,7 +191,6 @@
       </div>
     {/each}
   </div>
-{/if}
 
 <style>
   button { font: inherit; padding: 5px 8px; cursor: pointer; }

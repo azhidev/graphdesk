@@ -5,7 +5,6 @@
   import { api, editorApi, recoveryApi, noteApi, preferencesApi, type Page } from './lib/api';
   import { EditorController, errorMessage } from './lib/editor/controller';
   import PageEditor from './lib/editor/PageEditor.svelte';
-  import PageHeader from './lib/editor/PageHeader.svelte';
   import { savePresentation } from './lib/editor/savePresentation';
   import { textDirection } from './lib/textDirection';
   import RecoveryPanel from './lib/editor/RecoveryPanel.svelte';
@@ -381,7 +380,7 @@
     await landToday();
   }
   async function landToday() {
-    try { await navigation.visit({ kind: 'journal', date: localDate() }, d => openJournal(d.kind === 'journal' ? d.date : localDate(), true)); landingError = false; }
+    try { await navigation.visit({ kind: 'journal', date: localDate() }, d => openJournal(d.kind === 'journal' ? d.date : localDate())); landingError = false; }
     catch (e) { landingError = true; throw e; }
     finally { navRevision++; }
   }
@@ -428,7 +427,8 @@
   function rememberLocation() {
     if (view === 'tasks') navigation.replace({ kind: 'tasks', status: taskStatus, page: taskPage });
     else if (view === 'extension') navigation.replace({ kind: 'extension', ...extensionTarget });
-    else if (selected) navigation.replace(destination(selected, editor.activeId ?? undefined));
+    else if (selected) navigation.replace(destination(selected, editor.pendingNote ? undefined : editor.activeId ?? undefined));
+    else if (previewDate) navigation.replace({ kind:'journal', date:previewDate });
     navRevision++;
   }
   async function loadDestination(target: Destination) {
@@ -520,18 +520,14 @@
     if(renameReturn?.isConnected){renameReturn.focus({preventScroll:true});if(renameReturn instanceof HTMLTextAreaElement&&renameSelection)renameReturn.setSelectionRange(...renameSelection);}
   }
   async function focusPage() { await tick(); document.getElementById('page-heading')?.focus(); }
-  async function openJournal(date: string, create = false) {
+  async function openJournal(date: string) {
     await editor.flush();
-    let page: Page | null;
-    try { page = create ? await api.journal(session!, date) : await api.findJournal(session!, date); }
-    catch (e) {
-      if (errorMessage(e).includes('UNIQUE constraint failed: pages.title_key')) {
-        throw new Error('A page already uses this date title. Rename that page before creating this journal.');
-      }
-      throw e;
-    }
+    const stamp = editor.departureStamp();
+    const page = await api.findJournal(session!, date);
+    editor.assertDeparture(stamp);
     if (page) { await editor.load(page.id); rememberPage(page); }
     else { await editor.unload(); selected = null; previewDate = date; view = 'notes'; }
+    editor.previewNote(date, noteApi, installed => { rememberPage(installed); void refreshRecovery(); });
     journalDate = date; await focusPage();
   }
   async function journal(date: string) {
@@ -542,14 +538,15 @@
     await run(async () => {
       departureAllowed(); rememberLocation();
       if (narrow && sidebarOverlay) { sidebarOverlay = false; await tick(); }
-      await navigation.visit({ kind: 'journal', date }, () => openJournal(date, true));
+      await navigation.visit({ kind: 'journal', date }, () => openJournal(date));
+      if (editor.pendingNote) { editor.activate(editor.pendingNote.blockId); return; }
       const empty = editor.blocks.find(b => !b.parent_id && !b.content && !b.task_status && !editor.blocks.some(child => child.parent_id === b.id));
       if (empty) editor.reveal(empty.id);
       else await editor.action({ kind: 'append' });
     }, 'Preparing capture…');
   }
   async function startFirstNote(date: string, record?: PendingNote) {
-    if (locked || editor.composing) return;
+    if (locked || editor.composing || editor.dirty || editor.error) return;
     firstNoteReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     firstNote = new FirstNoteController(session!, date, noteApi, () => noteRevision++, record);
     firstNoteDate = date; noteRevision++; confirmCancelNote = false; error = ''; noteComparison = null;
@@ -832,7 +829,7 @@
       {/if}
     </div>
     {#if session}<div class="header-end">
-      {#if selected}<span class:problem={saveView.problem} class:pending={saveView.pending} class="header-status" role="status" aria-live="off" title={`${$tr(saveView.label)}${editor.protectionError ? ` · ${$tr('Recovery failed')}` : ''}`}><span class="status-dot" aria-hidden="true"></span><span>{$tr(saveView.label)}</span></span>{/if}
+      {#if selected || previewDate}<span class:problem={saveView.problem} class:pending={saveView.pending} class="header-status" role="status" aria-live="off" title={`${$tr(saveView.label)}${editor.protectionError ? ` · ${$tr('Recovery failed')}` : ''}`}><span class="status-dot" aria-hidden="true"></span><span>{$tr(saveView.label)}</span></span>{/if}
       <span class="header-divider" aria-hidden="true"></span>
       <nav class="history-nav" aria-label={$tr('Navigation history')}>
         <button class="icon-button" aria-label={$tr('Back')} disabled={!history.back} use:busyControl={locked} onclick={() => moveHistory(-1)} title="Alt+←"><svg class="icon direction-icon" aria-hidden="true"><use href="#shell-left" /></svg></button>
@@ -863,7 +860,7 @@
     <section aria-label={$tr('Pending journal notes')}>
       <h2>{$tr('Pending journal notes')}</h2><p>{$tr('Restore never submits automatically. Compare persisted content before submitting again.')}</p>
       {#each pendingNotes as note (note.id)}
-        <p><bdi>{presentDate(note.journal_date)}</bdi> <button disabled={locked} onclick={() => startFirstNote(note.journal_date, note)}>{$tr('Restore first-note form')}</button></p>
+        <p><bdi>{presentDate(note.journal_date)}</bdi> <button disabled={locked || saveView.pending || saveView.problem} onclick={() => startFirstNote(note.journal_date, note)}>{$tr('Restore first-note form')}</button></p>
       {/each}
     </section>
   {/if}
@@ -962,10 +959,10 @@
       {/if}
       <div hidden={view !== 'notes'} class="notes-view" aria-busy={locked}>
       <section class="page-document workspace-page" aria-label={$tr('Page content')}>
-        {#if selected}
+        {#if selected || previewDate}
           {#if !handoff}<PageEditor {editor} {revision} {rowsRevision} {pages} references={links.references} referencesBusy={linksPending || !!linksError} onReference={followReference} disabled={busy}
-            title={selected.journal_date && selected.title === selected.journal_date ? headingDate(selected.journal_date) : pageLabel(selected)} journalDay={selected.journal_date}
-            onJournal={journal} onRename={showRename} recoveryCount={recoveryRecords.length} onRecovery={()=>void recoveryPanel?.show()} />{/if}
+            title={selected ? (selected.journal_date && selected.title === selected.journal_date ? headingDate(selected.journal_date) : pageLabel(selected)) : headingDate(previewDate!)} journalDay={selected ? selected.journal_date : previewDate}
+            onJournal={journal} onRename={selected ? showRename : undefined} recoveryCount={recoveryRecords.length} onRecovery={()=>void recoveryPanel?.show()} />{/if}
           <section class="backlinks" aria-label={$tr('Incoming backlinks')}>
             <h3>{$tr('Backlinks')}</h3>
             {#if linksError}<ErrorNotice message={linksError} />{/if}
@@ -974,10 +971,6 @@
               <li><button use:busyControl={locked || linksPending || !!linksError} onclick={() => selectHit({ id: block.id, page_id: block.page_id, kind: 'block', text: block.content })}><bdi>{contextLabel(block.page_id)}</bdi>: <bdi>{block.content}</bdi></button></li>
             {/each}</ul>
           </section>
-        {:else if previewDate}
-          <PageHeader title={headingDate(previewDate)} day={previewDate} busy={locked || composing} onJournal={journal} />
-          <p>{$tr('No notes for this day yet. Browsing dates does not create a journal.')}</p>
-          <button disabled={locked} onclick={() => startFirstNote(previewDate!)}>{$tr('Add a note')}</button>
         {:else}<p>{$tr('Select a page, open a journal, or capture a note for today.')}</p>{/if}
       </section>
       </div>

@@ -1,5 +1,7 @@
 import type { Block, EditAction, EditResult, EditorTransport, DeletePreview, RecoveryTransport } from './types.ts';
 import { visibleRows, type Row } from './outline.ts';
+import { FirstNoteController, type NoteTransport } from '../firstNote.ts';
+import type { Page, Outline } from './types.ts';
 
 interface Draft { content: string; generation: number; firstAt: number; group: string }
 export interface Selection { start: number; end: number; direction?: 'forward' | 'backward' | 'none' }
@@ -32,7 +34,7 @@ export class EditorController {
   // generation. A capture (including a successful put) cannot resolve this failure.
   private cleanupFailures = new Map<string, [string, string, number]>();
   get protectionError(): string {
-    return (this.captureFailures.size
+    return this.pendingNote?.error || (this.captureFailures.size
       ? 'Recovery storage failed — unsaved text is not protected. Keep the app open and retry recovery.' : '') || (this.cleanupFailures.size
       ? 'Recovery cleanup failed — an older snapshot may appear on reopen.' : '');
   }
@@ -53,6 +55,12 @@ export class EditorController {
   private cachedRows: Row[] | null = null;
   private indexedBlocks: Block[] | null = null;
   private blocksById = new Map<string, Block>();
+  pendingNote: FirstNoteController | null = null;
+  private inlineRow: Row | null = null;
+  private noteTimer?: ReturnType<typeof setTimeout>;
+  private noteFirstAt: number | null = null;
+  private noteCommit?: Promise<void>;
+  private noteInstalled?: (page: Page) => void;
 
   private transport: EditorTransport;
   private changed: (scope?: 'draft') => void;
@@ -63,9 +71,9 @@ export class EditorController {
     this.recovery = recovery;
   }
 
-  get dirty(): boolean { return this.drafts.size > 0; }
+  get dirty(): boolean { return this.drafts.size > 0 || !!this.pendingNote?.content || !!this.pendingNote?.submitted; }
   /** Presentation only: a failed request still requires the existing Retry reconciliation. */
-  get needsReconciliation(): boolean { return !!this.error && this.uncertain.size > 0; }
+  get needsReconciliation(): boolean { return !!this.error && (this.uncertain.size > 0 || !!this.pendingNote?.submitted); }
   /** Graph handoff also guards a complete composition cycle during candidate IO. */
   departureStamp(): string { return JSON.stringify([this.session, this.compositionEpoch, this.generation]); }
   assertDeparture(stamp: string): void {
@@ -79,7 +87,64 @@ export class EditorController {
     if (!this.dirty) return 'No pending text drafts';
     return [...this.drafts].every(([id, d]) => this.captured.get(id) === d.generation) ? 'Draft recovery snapshot stored locally' : 'Recovery snapshot pending';
   }
-  rows(): Row[] { return this.cachedRows ??= visibleRows(this.blocks, this.collapsed); }
+  rows(): Row[] { return this.inlineRow ? [this.inlineRow] : (this.cachedRows ??= visibleRows(this.blocks, this.collapsed)); }
+  previewNote(date: string, transport: NoteTransport, installed: (page: Page) => void): void {
+    if (!this.session || this.blocks.length || this.pendingNote) return;
+    const note = new FirstNoteController(this.session, date, transport, () => this.changed('draft'), undefined, 700, this.timing.ackTimeout);
+    this.pendingNote = note;
+    this.inlineRow = { block: { id: note.blockId, page_id: this.pageId ?? '', parent_id: null, position: 0, content: '', task_status: null }, depth: 0, hasChildren: false };
+    this.noteInstalled = installed;
+    this.changed();
+  }
+  private stopNoteTimer() { if (this.noteTimer) clearTimeout(this.noteTimer); this.noteTimer = undefined; }
+  private clearNotePreview() {
+    this.stopNoteTimer(); this.noteFirstAt = null; this.pendingNote = null; this.inlineRow = null; this.noteInstalled = undefined;
+  }
+  private scheduleNote() {
+    this.stopNoteTimer();
+    if (!this.pendingNote?.content.trim() || this.composing || this.error) { this.noteFirstAt = null; return; }
+    this.noteFirstAt ??= Date.now();
+    this.noteTimer = setTimeout(() => {
+      this.noteTimer = undefined;
+      void this.savePendingNote().catch(() => {});
+    }, Math.max(0, Math.min(this.timing.debounce, this.timing.maxWait - (Date.now() - this.noteFirstAt))));
+  }
+  private savePendingNote(): Promise<void> {
+    if (this.noteCommit) return this.noteCommit;
+    const note = this.pendingNote;
+    if (!note) return Promise.resolve();
+    if (note.stamp === '0:0' && !note.submitted && !this.error) return Promise.resolve();
+    const wasWorking = this.working;
+    this.working = true; this.changed();
+    const work = async () => {
+      try {
+        this.guardComposition(); this.stopNoteTimer(); this.noteFirstAt = null;
+        if (this.error) throw new Error(this.error);
+        if (!note.content.trim() && !note.submitted) {
+          if (note.stamp !== '0:0') await note.discard();
+          return;
+        }
+        let outline: Outline | undefined;
+        const result = await note.submit(async receipt => {
+          if (this.session !== note.session || this.pendingNote !== note) throw new Error('The graph session changed. Reopen its recovery list.');
+          const loaded = await this.transport.page(note.session, receipt.page.id);
+          const block = loaded.blocks.find(b => b.id === note.blockId);
+          if (!block || block.content !== receipt.block.content || loaded.revisions?.[block.id] !== receipt.revision) {
+            throw new Error('The persisted note differs. Copy the retained text if needed; it will not be overwritten.');
+          }
+          outline = loaded;
+        });
+        const loaded = outline!;
+        this.pageId = result.page.id; this.blocks = loaded.blocks; this.revisions = loaded.revisions;
+        this.canUndo = loaded.can_undo; this.canRedo = loaded.can_redo; this.cachedRows = null;
+        const installed = this.noteInstalled;
+        // Preserve the virtual row key, current native selection and focus serial.
+        this.clearNotePreview(); installed?.(result.page);
+      } catch (error) { this.error = errorMessage(error); throw error; }
+      finally { this.noteCommit = undefined; if (!wasWorking) this.working = false; this.changed(); }
+    };
+    return this.noteCommit = Promise.resolve().then(work);
+  }
   /** All acknowledged block changes replace the array; drafts never invalidate this index. */
   private block(id: string): Block | undefined {
     if (this.indexedBlocks !== this.blocks) {
@@ -88,7 +153,7 @@ export class EditorController {
     }
     return this.blocksById.get(id);
   }
-  text(id: string): string { return this.drafts.get(id)?.content ?? this.block(id)?.content ?? ''; }
+  text(id: string): string { return id === this.pendingNote?.blockId ? this.pendingNote.content : this.drafts.get(id)?.content ?? this.block(id)?.content ?? ''; }
   selection(id: string): Selection { return this.selections.get(id) ?? { start: this.text(id).length, end: this.text(id).length }; }
   remember(id: string, selection: Selection): void { this.selections.set(id, selection); }
   activate(id: string, selection = this.selection(id)): void {
@@ -111,7 +176,7 @@ export class EditorController {
 
   reset(session: string): void {
     if (this.dirty || this.saving || this.working || this.composing) throw new Error('Flush before changing graph');
-    this.clearTimers(); this.groups.clear(); this.selections.clear();
+    this.clearTimers(); this.clearNotePreview(); this.groups.clear(); this.selections.clear();
     this.session = session; this.pageId = null; this.blocks = []; this.collapsed.clear();
     this.activeId = null; this.focus = null; this.canUndo = false; this.canRedo = false;
     this.error = ''; this.cachedRows = null; this.changed();
@@ -133,7 +198,7 @@ export class EditorController {
       if (!this.session) throw new Error('Open a graph first');
       const result = await this.transport.page(this.session, pageId);
       this.guardComposition(epoch);
-      this.pageId = pageId; this.blocks = result.blocks;
+      this.clearNotePreview(); this.pageId = pageId; this.blocks = result.blocks;
       this.revisions = result.revisions ?? {}; this.conflicts = []; this.uncertain.clear();
       this.canUndo = result.can_undo; this.canRedo = result.can_redo;
       this.activeId = null; this.focus = null; this.groups.clear(); this.cachedRows = null;
@@ -148,13 +213,17 @@ export class EditorController {
     this.working = true; this.changed();
     try {
       await this.flush(); this.guardComposition(epoch);
-      this.pageId = null; this.blocks = []; this.revisions = {};
+      this.clearNotePreview(); this.pageId = null; this.blocks = []; this.revisions = {};
       this.activeId = null; this.focus = null; this.canUndo = false; this.canRedo = false;
       this.cachedRows = null; this.groups.clear();
     } finally { this.working = false; this.changed(); }
   }
 
   setDraft(id: string, content: string): void {
+    if (id === this.pendingNote?.blockId) {
+      if (((this.working || this.pendingNote.submitted) && !this.composing) || this.pendingNote.content === content) return;
+      this.generation++; this.pendingNote.input(content); this.scheduleNote(); return;
+    }
     if ((this.working && !this.composing) || !this.block(id)) return;
     const now = Date.now();
     let group = this.groups.get(id);
@@ -167,11 +236,14 @@ export class EditorController {
   composition(active: boolean): void {
     if (active && !this.composing) this.compositionEpoch++;
     this.composing = active;
-    if (active) this.clearTimers(); else { for (const id of this.drafts.keys()) this.schedule(id); this.scheduleCapture(); }
+    if (this.pendingNote && this.activeId === this.pendingNote.blockId) this.pendingNote.composition(active);
+    if (active) { this.clearTimers(); this.stopNoteTimer(); }
+    else { for (const id of this.drafts.keys()) this.schedule(id); this.scheduleCapture(); this.scheduleNote(); }
     this.changed();
   }
 
   leave(id: string): void {
+    if (id === this.pendingNote?.blockId) return;
     this.groups.delete(id);
     if (!this.composing) void this.save(id).catch(() => {});
   }
@@ -234,6 +306,7 @@ export class EditorController {
    */
   async retryRecovery(): Promise<void> {
     this.guardComposition();
+    if (this.pendingNote) { await this.pendingNote.flush(); return; }
     await this.capture();
     this.guardComposition();
     const work = this.captureTail.then(async () => {
@@ -301,6 +374,7 @@ export class EditorController {
   async flush(): Promise<void> {
     this.guardComposition();
     const epoch = this.compositionEpoch;
+    if (this.pendingNote) { await this.savePendingNote(); this.guardComposition(epoch); }
     this.clearTimers();
     await this.tail;
     this.guardComposition(epoch);
@@ -319,6 +393,7 @@ export class EditorController {
   async retry(): Promise<void> {
     this.guardComposition();
     if (this.working) return;
+    if (this.pendingNote) { this.error = ''; await this.flush(); return; }
     await this.tail;
     this.guardComposition();
     if (this.uncertain.size) {
@@ -374,6 +449,7 @@ export class EditorController {
 
   async discardAndReload(): Promise<void> {
     this.guardComposition();
+    if (this.pendingNote) return;
     const epoch = this.compositionEpoch;
     await this.tail;
     this.guardComposition(epoch);

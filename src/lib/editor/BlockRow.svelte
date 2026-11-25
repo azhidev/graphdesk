@@ -11,10 +11,10 @@
   import { busyControl } from '../busyControl';
   import { textDirection } from '../textDirection';
   import TaskStatus from './TaskStatus.svelte';
-  let { row, editor, text, active, busy, composing, collapsed, focus, pages, onActions, contextId, contextExpanded = false }: {
+  let { row, editor, text, active, busy, composing, collapsed, focus, pages, provisional = false, readOnly = false, onActivate, onActions, contextId, contextExpanded = false }: {
     row: Row; editor: EditorController; text: string; active: boolean;
     busy: boolean; composing: boolean; collapsed: boolean; focus: Focus | null;
-    pages: Page[];
+    pages: Page[]; provisional?: boolean; readOnly?: boolean; onActivate?: () => void;
     onActions?: (id: string, trigger: HTMLButtonElement, last?: boolean) => void; contextId?: string; contextExpanded?: boolean;
   } = $props();
   let input: HTMLTextAreaElement | undefined = $state();
@@ -31,14 +31,14 @@
   // A draft is local to its native input; acknowledged changes and activation
   // still reconcile against the controller's latest draft (including late saves).
   $effect(() => { text; active; localText = editor.text(row.block.id); });
-  const match = $derived(active && focused && !dismissed && !busy && !composing ? openReference(localText, cursor.start, cursor.end) : null);
+  const match = $derived(active && focused && !dismissed && !busy && !readOnly && !composing ? openReference(localText, cursor.start, cursor.end) : null);
   // The existing graph-scoped page inventory is synchronous: no per-keystroke
   // IPC can race a later query, blur, or graph switch.
   const choices = $derived(match ? suggestions(pages, match.query) : []);
   const selected = $derived((match && highlighted?.start === match.start && highlighted.query === match.query
     ? choices.find(page => page.id === highlighted?.id) : undefined) ?? choices[0]);
   function complete(id: string) {
-    if (!input || editor.working || editor.composing || document.activeElement !== input) return;
+    if (!input || editor.working || editor.composing || readOnly || document.activeElement !== input) return;
     const current = openReference(input.value, input.selectionStart, input.selectionEnd);
     const page = choices.find(page => page.id === id);
     if (!current || !page || current.start !== match?.start || current.query !== match.query || input.value !== localText) return;
@@ -102,15 +102,16 @@
       keyCode: event.keyCode, code: event.code, start: input.selectionStart, end: input.selectionEnd,
       length: input.value.length, nested: row.block.parent_id !== null, task: row.block.task_status !== null });
     if (!intent) return;
+    if (provisional && intent !== 'split' && intent !== 'escape') return;
     event.preventDefault();
     if (intent === 'escape') { document.getElementById('editor-toolbar')?.focus(); return; }
-    if (busy || editor.working) return;
+    if (busy || editor.working || readOnly) return;
     if (intent === 'up' || intent === 'down') { editor.navigate(row.block.id, intent === 'up' ? -1 : 1); return; }
     if (intent === 'remove_empty' || intent === 'remove_empty_forward') {
       void editor.deleteEmptyLeaf(row.block.id, intent === 'remove_empty_forward').catch(report); return;
     }
     // Holding Enter after accepting a reference must not split it on repeat.
-    if (intent === 'split' && event.repeat && acceptedEnter) return;
+    if (intent === 'split' && (event.repeat && acceptedEnter || provisional && !input.value.trim())) return;
     const selection = editor.selection(row.block.id);
     if (intent === 'split') void editor.action({ kind: 'split', id: row.block.id, start: selection.start, end: selection.end }).catch(report);
     else if (intent === 'undo' || intent === 'redo') void editor.action({ kind: intent }).catch(report);
@@ -159,9 +160,11 @@
     <button class="disclosure" aria-label={$tr(collapsed ? 'Expand children' : 'Collapse children')} aria-expanded={!collapsed}
       use:busyControl={busy} onkeydown={contextKey} onclick={() => { if (!busy) void editor.toggle(row.block.id).catch(report); }}>{collapsed ? '▸' : '▾'}</button>
   {:else}<span class="bullet" aria-hidden="true"></span>{/if}
-  <TaskStatus status={row.block.task_status} busy={busy || composing} collapsed={row.hasChildren && collapsed} compact onOpen={(_, last) => openActions(last)} {contextId} {contextExpanded} />
+  {#if provisional}<span class="provisional-dot" aria-hidden="true">•</span>
+  {:else}<TaskStatus status={row.block.task_status} busy={busy || composing} collapsed={row.hasChildren && collapsed} compact onOpen={(_, last) => openActions(last)} {contextId} {contextExpanded} />{/if}
   {#if active}
-    <textarea bind:this={input} value={localText} {...direction} aria-label={$tr('Block text')} readonly={busy} rows="1"
+    <textarea bind:this={input} value={localText} {...direction} aria-label={$tr('Block text')} readonly={busy || readOnly} rows="1"
+      placeholder={provisional ? $tr('Write a note…') : undefined}
       aria-autocomplete="list" aria-controls={selected ? listId : undefined} aria-activedescendant={selected ? `${listId}-${selected.id}` : undefined}
       oninput={() => { if (input) { dismissed = false; editor.setDraft(row.block.id, input.value); localText = input.value; remember(); resize(); } }}
       onkeydown={event => { if (event.key === 'Enter' && !event.repeat) acceptedEnter = false; contextKey(event); if (!event.defaultPrevented) keydown(event); }}
@@ -171,7 +174,7 @@
       oncompositionstart={() => { dismiss(); editor.composition(true); }}
       oncompositionend={() => { if (input) { editor.setDraft(row.block.id, input.value); localText = input.value; } dismissed = false; remember(); editor.composition(false); }}
       onbeforeinput={(event) => {
-        if (!event.isComposing && !editor.composing && ['historyUndo', 'historyRedo'].includes(event.inputType)) {
+        if (!provisional && !event.isComposing && !editor.composing && ['historyUndo', 'historyRedo'].includes(event.inputType)) {
           event.preventDefault(); void editor.action({ kind: event.inputType === 'historyUndo' ? 'undo' : 'redo' }).catch(report);
         }
       }}></textarea>
@@ -190,8 +193,8 @@
       activation without applying native disabled styling to the whole outline. -->
     <button class="block-content" class:empty={!localText} {...direction} aria-disabled={busy}
       onkeydown={contextKey}
-      aria-label={localText ? undefined : $tr('Empty block — click to edit')}
-      onclick={() => { if (!busy) editor.activate(row.block.id); }}>{localText}{#if !localText || localText.endsWith('\n')}{'\u200b'}{/if}</button>
+      aria-label={localText ? undefined : $tr(provisional ? 'Write a note…' : 'Empty block — click to edit')}
+      onclick={() => { if (!busy) { if (onActivate) onActivate(); else editor.activate(row.block.id); } }}>{localText}{#if !localText || localText.endsWith('\n')}{'\u200b'}{/if}</button>
   {/if}
 </div>
 
@@ -210,6 +213,8 @@
   .block-content { position: relative; cursor: text; }
   .block-content:hover:not(:disabled) { background: transparent; }
   .block-content.empty::after { content: attr(aria-label); position: absolute; inset-inline: 2px; top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; pointer-events: none; }
+  textarea::placeholder { color: var(--muted); font-size: 12px; opacity: 1; }
+  .provisional-dot { text-align: center; color: var(--muted); line-height: 28px; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   textarea:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
   .reference-suggestions { position: absolute; z-index: 2; inset-inline-start: 60px; inset-block-start: 100%; width: max-content;
