@@ -92,7 +92,10 @@
     if (block.task_status === 'cancelled') taskItems.push({ key:'legacy', label:$tr('CANCELLED'), checked:true, disabled:true });
     const current = taskItems.find(item => item.checked)!.label;
     const result: BlockMenuItem[] = [{ key:'task-status', label:`${$tr('Task status')}: ${current}`, children:taskItems }];
-    if (menuRow.hasChildren) result.push({ key:'collapse', label:$tr(editor.collapsed.has(block.id) ? 'Expand children' : 'Collapse children'), separated:true });
+    if (menuRow.hasChildren) {
+      const collapsed = editor.collapsed.has(block.id);
+      result.push({ key:'collapse', label:`${$tr(collapsed ? 'Expand children' : 'Collapse children')} · Ctrl+Shift+${collapsed ? ']' : '['}`, separated:true });
+    }
     result.push(
       { key:'indent', label:$tr('Indent'), disabled:index <= 0, separated:true },
       { key:'outdent', label:$tr('Outdent'), disabled:!block.parent_id },

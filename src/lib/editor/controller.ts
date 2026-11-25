@@ -536,15 +536,15 @@ export class EditorController {
     finally { this.working = false; this.changed(); }
   }
 
-  async toggle(id: string): Promise<void> {
+  async toggle(id: string, collapse = !this.collapsed.has(id)): Promise<void> {
     this.guardComposition();
     const epoch = this.compositionEpoch;
-    if (this.working) return;
+    if (this.working || this.collapsed.has(id) === collapse || !this.rows().some(row => row.block.id === id && row.hasChildren)) return;
     this.working = true; this.changed();
     try {
       await this.flush();
       this.guardComposition(epoch);
-      if (this.collapsed.has(id)) this.collapsed.delete(id); else this.collapsed.add(id);
+      if (collapse) this.collapsed.add(id); else this.collapsed.delete(id);
       this.cachedRows = null;
       if (this.activeId && !this.rows().some(row => row.block.id === this.activeId)) this.activate(id);
     } finally { this.working = false; this.changed(); }

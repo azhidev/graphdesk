@@ -106,6 +106,10 @@
     event.preventDefault();
     if (intent === 'escape') { document.getElementById('editor-toolbar')?.focus(); return; }
     if (busy || editor.working || readOnly) return;
+    if (intent === 'collapse' || intent === 'expand') {
+      if (!event.repeat && !event.getModifierState('AltGraph') && !selected) void editor.toggle(row.block.id, intent === 'collapse').catch(report);
+      return;
+    }
     if (intent === 'quick_task') {
       if (!event.repeat && !event.getModifierState('AltGraph') && !provisional) void editor.quickTask(row.block.id).catch(report);
       return;
@@ -162,6 +166,7 @@
 <div bind:this={margin} class="block-row" class:editing={active} class:nested={row.depth > 1} style:--depth={Math.min(row.depth, 20)} data-block-id={row.block.id}>
   {#if row.hasChildren}
     <button class="disclosure" aria-label={$tr(collapsed ? 'Expand children' : 'Collapse children')} aria-expanded={!collapsed}
+      title={`${$tr(collapsed ? 'Expand children' : 'Collapse children')} · Ctrl+Shift+${collapsed ? ']' : '['}`}
       use:busyControl={busy} onkeydown={contextKey} onclick={() => { if (!busy) void editor.toggle(row.block.id).catch(report); }}>{collapsed ? '▸' : '▾'}</button>
   {:else}<span class="bullet" aria-hidden="true"></span>{/if}
   {#if provisional}<span class="provisional-dot" aria-hidden="true">•</span>

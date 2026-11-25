@@ -37,6 +37,19 @@ scan for arbitrary infixes (the trigram minimum is three). Very common terms can
 still have large postings. Long inputs over 1,024 UTF-8 bytes are ignored.
 This is not fuzzy matching and does not add spelling correction.
 
+## Keyboard
+
+**Ctrl+Shift+[** collapses and **Ctrl+Shift+]** expands in the focused block
+textarea. The audit left Ctrl+Up/Down to native paragraph navigation and found
+no overlapping GraphDesk bindings for the bracket chords. Physical bracket
+codes work in either text direction without changing existing history or task
+shortcuts. Leaf, repeated and already-satisfied requests are no-ops. Pending
+work, IME and an active reference list do not change the outline. Both chords
+use the disclosure/menu operation and existing session-local collapse state.
+A still-visible active block keeps its native selection; collapsing a parent
+through another control moves a hidden active descendant to that parent. The
+Batch 3 halo follows the same state. See the disclosure tooltip/block menu.
+
 ## VM benchmark
 
 Ubuntu 24.04, bundled SQLite, Rust debug Core test, isolated copy of the existing

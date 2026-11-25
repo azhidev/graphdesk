@@ -101,7 +101,7 @@ below. No editor issue is implemented in Batch 1.
 | EDIT-003 | Enter should choose the first valid page suggestion. |
 | EDIT-004 | Forward Delete on an empty block should safely bring the next block upward; preserve structural deletion guards. |
 | EDIT-005 | Batch 3 implemented a minimal halo on the existing collapsed block glyph; related to WP2-005. |
-| EDIT-006 | Keyboard shortcuts for Collapse/Expand, after checking existing shortcut conflicts; related to WP2-005. |
+| EDIT-006 | Batch 4 implemented Ctrl+Shift+[ / Ctrl+Shift+] in the active block editor; related to WP2-005. |
 | EDIT-007 | Batch 3 implemented inline first-note autosave with lazy journal creation and the existing pending-note recovery (REL-01). |
 | EDIT-008 | Batch 4 implemented ranked phrase, prefix and indexed substring search for English/Persian. |
 | EDIT-009 | Batch 3 implemented Ctrl+Enter to mark the active ordinary block TODO; the existing task menu is unchanged. |
