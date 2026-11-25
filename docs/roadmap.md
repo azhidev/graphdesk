@@ -103,7 +103,7 @@ below. No editor issue is implemented in Batch 1.
 | EDIT-005 | Batch 3 implemented a minimal halo on the existing collapsed block glyph; related to WP2-005. |
 | EDIT-006 | Keyboard shortcuts for Collapse/Expand, after checking existing shortcut conflicts; related to WP2-005. |
 | EDIT-007 | Batch 3 implemented inline first-note autosave with lazy journal creation and the existing pending-note recovery (REL-01). |
-| EDIT-008 | Partial/substring search for Persian and English; preserve Unicode and keyboard selection. |
+| EDIT-008 | Batch 4 implemented ranked phrase, prefix and indexed substring search for English/Persian. |
 | EDIT-009 | Batch 3 implemented Ctrl+Enter to mark the active ordinary block TODO; the existing task menu is unchanged. |
 | EDIT-010 | Intermittent Alt+Left/Right navigation although toolbar buttons work. |
 | EDIT-011 | Backspace on an empty task block triggers backend metadata validation; ordinary empty blocks delete correctly. Preserve task data and structural undo (REL-01/03). |
@@ -111,7 +111,8 @@ below. No editor issue is implemented in Batch 1.
 REC-001–003 are the [Batch 1 recovery issues](reliability.md#desktop-stabilization-batch-1--rec-001003),
 tracked under REL-01/02 rather than replacing SAFE-001/002.
 See [Batch 3](editor-batch3.md) for implementation and guest evidence, not
-native acceptance or a release-gate change. EDIT-006 and EDIT-008 remain deferred.
+native acceptance or a release-gate change. See [Batch 4](editor-batch4.md) for the
+remaining editor changes and verification limits.
 
 ## Original M10.3 planning proposal — FEAT-103A
 

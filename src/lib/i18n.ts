@@ -1,6 +1,8 @@
 /** English source keys are centralized and checked at call sites. Notes are never translated. */
 export type Language = 'en' | 'fa';
 export const messages = {
+  'Original spelling': 'املای اصلی',
+  'Words or partial words · ↑/↓ choose · Enter opens · Esc closes': 'واژه‌ها یا بخشی از آن‌ها · ↑/↓ انتخاب · Enter باز کردن · Esc بستن',
   'Desktop notification delivery is unavailable. Check your system notification settings. In-app reminders still work.': 'ارسال اعلان دسکتاپ در دسترس نیست. تنظیمات اعلان سیستم را بررسی کنید. یادآورهای درون برنامه همچنان فعال‌اند.',
   'Saving': 'ذخیره‌سازی', 'Pending': 'در انتظار', 'Composing': 'ورود متن',
   'Save failed': 'ذخیره ناموفق', 'Unconfirmed': 'تأیید نشده',

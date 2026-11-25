@@ -149,9 +149,9 @@
   $effect(() => {
     acknowledgedBlocks; pages;
     $preferences.search_mode;
-    const token = session, text = query, composing = searchComposing;
+    const token = session, text = query, composing = searchComposing, open = searchOpen;
     untrack(() => {
-      if (token && !composing) void search.query(token, text);
+      if (token && !composing && open) void search.query(token, text);
       else search.reset();
       resultIndex = 0;
     });
@@ -644,7 +644,7 @@
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
     }
-    if (event.key === 'Escape' && sidebarOverlay && !document.querySelector('dialog[open]') && !event.isComposing && event.keyCode !== 229 && !searchComposing && !editor.composing) {
+    if (event.key === 'Escape' && sidebarOverlay && event.target !== searchInput && !document.querySelector('dialog[open]') && !event.isComposing && event.keyCode !== 229 && !searchComposing && !editor.composing) {
       event.preventDefault(); event.stopPropagation(); void closeOverlay();
     }
   }
@@ -760,7 +760,7 @@
     <label>{$tr('Theme')}<select id="settings-theme" value={$preferences.theme} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('theme', e.currentTarget)}><option value="system">{$tr('System')}</option><option value="light">{$tr('Light')}</option><option value="dark">{$tr('Dark')}</option></select></label>
     <label>{$tr('Language')}<select value={$preferences.language} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('language', e.currentTarget)}><option value="en">English</option><option value="fa">فارسی</option></select></label>
     <label>{$tr('Calendar')}<select value={$preferences.calendar} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('calendar', e.currentTarget)}><option value="gregorian">{$tr('Gregorian')}</option><option value="jalali">{$tr('Jalali')}</option></select></label>
-    <label>{$tr('Search mode')}<select value={$preferences.search_mode} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('search_mode', e.currentTarget)}><option value="original">{$tr('Original phrase search')}</option><option value="persian">{$tr('Persian-friendly')}</option></select></label>
+    <label>{$tr('Search mode')}<select value={$preferences.search_mode} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('search_mode', e.currentTarget)}><option value="original">{$tr('Original spelling')}</option><option value="persian">{$tr('Persian-friendly')}</option></select></label>
   </div>
   <details class="graph-options"><summary>{$tr('Recent graphs')}</summary>
     <label><input type="checkbox" checked={registry.remember} disabled={locked || !registryReady} onchange={async e => { const input = e.currentTarget; await registrySettings(input.checked, false); input.checked = registry.remember; }} />{$tr('Remember recent graphs')}</label>
@@ -878,7 +878,7 @@
           oncompositionstart={() => searchComposing = true} oncompositionend={() => searchComposing = false}
           aria-describedby="search-help" />
           {#if query}<button class="clear-search" aria-label={$tr('Clear search')} title={$tr('Clear search')} disabled={searchComposing} onclick={clearSearch}>×</button>{/if}</div>
-          <p id="search-help" class="hint">{$tr('Phrase search · ↑/↓ choose · Enter opens · Esc clears')}</p>
+          <p id="search-help" class="hint">{$tr('Words or partial words · ↑/↓ choose · Enter opens · Esc closes')}</p>
           {#if results.pending}<p role="status">{$tr('Searching…')}</p>{/if}
           {#if results.error}<ErrorNotice message={results.error} />{/if}
           {#if !query.trim()}<p class="search-empty">{$tr('Search pages and blocks')}</p>

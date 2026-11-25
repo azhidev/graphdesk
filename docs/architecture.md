@@ -128,6 +128,11 @@ rather than exposing FTS syntax. Original search preserves existing token behavi
 the optional Persian-friendly mode adds Yeh/Kaf/digit normalization and treats ZWNJ
 as a boundary, as described below. Neither mode promises stemming or transliteration.
 Search is a rebuildable index, never an independent source of truth.
+Desktop Batch 4 combines the existing `unicode61` phrase indexes with
+schema-11 contentless trigrams. SQLite triggers maintain derived postings in
+the same transaction as the original rows. Desktop IPC still scopes searches
+to the active graph session; results carry canonical text and UUIDs. See
+[Batch 4](editor-batch4.md) for rank tiers, normalization and limits.
 
 ## Security and validation boundary
 

@@ -9,7 +9,7 @@ use crate::{ActiveGraph, AppState};
 #[tauri::command]
 pub(crate) async fn editor_search(session: Uuid, text: String, persian: Option<bool>, state: State<'_, AppState>) -> Result<Vec<graph_core::SearchHit>, EditorError> {
     let state = state.inner().clone();
-    blocking(move || with_session(&state, session, |g| g.editor.graph().search_mode(&text, persian.unwrap_or(false)))).await
+    blocking(move || with_session(&state, session, |g| g.editor.graph().search_partial(&text, persian.unwrap_or(false)))).await
 }
 
 #[tauri::command]

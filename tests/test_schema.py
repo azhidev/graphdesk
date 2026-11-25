@@ -57,6 +57,23 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("INSERT INTO pages(id,title,title_key) VALUES(?,?,?)", (id_, title, title.lower()))
         return id_
 
+    def test_substring_index_backfill_and_transactional_trigger_maintenance(self):
+        self.db.execute("INSERT INTO blocks(id,page_id,position,content) VALUES(?,?,0,?)",
+                        (str(uuid4()), self.page, "Development برنامه‌ريزي"))
+        apply_sql(self.db, "011_substring_search.sql")
+        def matches(term):
+            return self.db.execute("SELECT rowid FROM blocks_trigram WHERE blocks_trigram MATCH ?", (term,)).fetchall()
+        self.assertEqual(len(matches('"velop"')), 1)
+        self.assertEqual(len(matches('"ریزی"')), 1)
+        self.db.execute("BEGIN")
+        self.db.execute("UPDATE blocks SET content='Replacement'")
+        self.assertEqual(matches('"velop"'), [])
+        self.assertEqual(len(matches('"place"')), 1)
+        self.db.execute("ROLLBACK")
+        self.assertEqual(len(matches('"velop"')), 1)
+        self.db.execute("DELETE FROM pages WHERE id=?", (self.page,))
+        self.assertEqual(matches('"velop"'), [])
+
     def test_inline_bindings_foreign_keys_uniqueness_and_cascades(self):
         source = self.block()
         target = self.add_page("Target")

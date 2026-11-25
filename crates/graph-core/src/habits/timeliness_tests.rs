@@ -130,8 +130,12 @@ fn timeliness_migration_upgrades_version_nine_without_backfill() -> Result<()> {
     g.extension_configure(EXTENSION, true)?;
     let habit = g.habit_create(positive(RecurrenceMode::Fixed, None))?;
     let old = g.habit_record(completion(habit.id), 10)?;
-    // Remove only the unused v10 addition to construct a disposable v9 graph.
-    g.conn.execute_batch("DROP TABLE habit_timeliness; DELETE FROM schema_migrations WHERE version=10;")?;
+    // Remove unused additions after v9 to construct a disposable v9 graph.
+    g.conn.execute_batch("DROP TABLE habit_timeliness;
+        DROP TRIGGER pages_trigram_insert; DROP TRIGGER pages_trigram_update; DROP TRIGGER pages_trigram_delete;
+        DROP TRIGGER blocks_trigram_insert; DROP TRIGGER blocks_trigram_update; DROP TRIGGER blocks_trigram_delete;
+        DROP TABLE pages_trigram; DROP TABLE blocks_trigram;
+        DELETE FROM schema_migrations WHERE version >= 10;")?;
     drop(g);
 
     assert!(Graph::inspect_identity(&path, true).is_err());

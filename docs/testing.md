@@ -6,6 +6,10 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+Desktop stabilization Batch 4: [search, keyboard and benchmark evidence](editor-batch4.md)
+covers the v11 upgrade and production WebView with real IPC. Native acceptance
+is unchanged.
+
 Desktop stabilization Batch 3: [Writing experience and focused evidence](editor-batch3.md)
 includes production WebView/SQLite first-note crash recovery and task mutation.
 The native acceptance gates are unchanged.

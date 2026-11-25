@@ -29,6 +29,11 @@ Schema 10 adds independent, graph-local [completion timeliness answers](habits-a
 It does not rewrite or infer answers for existing events and has no stored
 analytics aggregates. Older binaries cannot open upgraded schema 10 graphs.
 
+Schema 11 adds derived FTS5 substring postings for page titles and block text.
+It does not rewrite canonical text or recovery data. The normal explicit-open
+upgrade backfills the index transactionally; older binaries cannot open the
+upgraded graph. See [Batch 4](editor-batch4.md) for storage measurements.
+
 M9 schema 6 stores bundled-extension enablement and bounded JSON documents inside
 each graph, namespaced by graph UUID and extension ID. Disabling retains data;
 copies/backups include it. Older binaries reject schema 6. Extension storage is
