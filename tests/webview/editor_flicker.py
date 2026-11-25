@@ -1,7 +1,7 @@
 """Current full-App DOM probe; synthetic IPC, not native Rust/Fedora acceptance.
 
 Run: xvfb-run -a -s '-screen 0 1300x1000x24 -nolisten tcp' dbus-run-session --
-     /usr/bin/python3 tests/webview/editor_flicker.py [3|5000] [width] [editor|extensions|habits|batch2]
+     /usr/bin/python3 tests/webview/editor_flicker.py [3|5000] [width] [editor|extensions|habits|batch2|batch3]
 Widths below 760 run isolated control checks, not full-App navigation assertions.
 Uses existing Vite and PyGObject/WebKitGTK; no sandbox overrides or real data.
 """
@@ -24,7 +24,7 @@ assert size in (3, 5000)
 width = int(sys.argv[2]) if len(sys.argv) > 2 else 1300
 assert 320 <= width <= 1300
 suite = sys.argv[3] if len(sys.argv) > 3 else 'editor'
-assert suite in ('editor', 'extensions', 'habits', 'batch2')
+assert suite in ('editor', 'extensions', 'habits', 'batch2', 'batch3')
 server_script = """
 import { createServer } from 'vite';
 const server = await createServer({
@@ -32,6 +32,7 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: ['jalaali-js'] },
   plugins: [{
     name: 'editor-fixture',
+    configResolved(config) { config.server.watch = null; },
     configureServer(server) {
       server.middlewares.use('/__editor-flicker', (_, response) => {
         response.setHeader('Content-Type', 'text/html');
@@ -46,8 +47,8 @@ if suite == 'extensions':
     server_script = server_script.replace('/tests/webview/editor_flicker.mjs', '/tests/webview/extensions.mjs')
 elif suite == 'habits':
     server_script = server_script.replace('/tests/webview/editor_flicker.mjs', '/tests/webview/habits.mjs')
-elif suite == 'batch2':
-    server_script = server_script.replace('/tests/webview/editor_flicker.mjs', '/tests/webview/editor_batch2.mjs')
+elif suite in ('batch2', 'batch3'):
+    server_script = server_script.replace('/tests/webview/editor_flicker.mjs', f'/tests/webview/editor_{suite}.mjs')
 with tempfile.TemporaryFile(mode='w+') as log:
     server = subprocess.Popen(['node', '--input-type=module', '-e', server_script], cwd=root,
                               stdout=log, stderr=subprocess.STDOUT, start_new_session=True)

@@ -5,8 +5,8 @@
   import type { TaskState } from './types';
   import { blockMenuShortcut } from './blockMenu';
 
-  let { status, busy, onChange, compact = false, onOpen, contextExpanded = false, contextId }: {
-    status: TaskState | null; busy: boolean; onChange?: (status: TaskState | null) => void; compact?: boolean;
+  let { status, busy, onChange, compact = false, collapsed = false, onOpen, contextExpanded = false, contextId }: {
+    status: TaskState | null; busy: boolean; onChange?: (status: TaskState | null) => void; compact?: boolean; collapsed?: boolean;
     onOpen?: (trigger: HTMLButtonElement, last?: boolean) => void; contextExpanded?: boolean; contextId?: string;
   } = $props();
   const id = $props.id();
@@ -91,7 +91,7 @@
   </svg>
 {/snippet}
 
-<button bind:this={trigger} class="task-status" class:compact class:block-actions={!!onOpen} type="button" use:busyControl={busy}
+<button bind:this={trigger} class="task-status" class:compact class:block-actions={!!onOpen} class:collapsed type="button" use:busyControl={busy}
   aria-label={`${onOpen ? `${$tr('Block actions')} · ` : ''}${$tr('Task status')}: ${$tr(label)}`}
   title={`${onOpen ? `${$tr('Block actions')} (Ctrl/Cmd+.) · ` : ''}${$tr('Task status')}: ${$tr(label)}`}
   aria-keyshortcuts={onOpen ? 'Control+. Meta+.' : undefined}
@@ -136,6 +136,7 @@
   .compact .status-label, .compact .chevron { display: none; }
   .action-dot { font-size: 16px; line-height: 18px; }
   .block-actions { position: relative; }
+  .block-actions.collapsed::after { content: ''; position: absolute; inset: 3px; border: 1px solid var(--muted); opacity: .65; border-radius: 50%; pointer-events: none; }
   .action-affordance { position: absolute; inset: 0; display: grid; place-items: center; visibility: hidden; font-size: 18px; line-height: 18px; }
   .block-actions:hover .action-dot, .block-actions:focus-visible .action-dot,
   .block-actions:hover .status-icon, .block-actions:focus-visible .status-icon { visibility: hidden; }

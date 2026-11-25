@@ -159,7 +159,7 @@
     <button class="disclosure" aria-label={$tr(collapsed ? 'Expand children' : 'Collapse children')} aria-expanded={!collapsed}
       use:busyControl={busy} onkeydown={contextKey} onclick={() => { if (!busy) void editor.toggle(row.block.id).catch(report); }}>{collapsed ? '▸' : '▾'}</button>
   {:else}<span class="bullet" aria-hidden="true"></span>{/if}
-  <TaskStatus status={row.block.task_status} busy={busy || composing} compact onOpen={(_, last) => openActions(last)} {contextId} {contextExpanded} />
+  <TaskStatus status={row.block.task_status} busy={busy || composing} collapsed={row.hasChildren && collapsed} compact onOpen={(_, last) => openActions(last)} {contextId} {contextExpanded} />
   {#if active}
     <textarea bind:this={input} value={localText} {...direction} aria-label={$tr('Block text')} readonly={busy} rows="1"
       aria-autocomplete="list" aria-controls={selected ? listId : undefined} aria-activedescendant={selected ? `${listId}-${selected.id}` : undefined}
