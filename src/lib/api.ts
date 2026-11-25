@@ -33,13 +33,13 @@ export const noteApi = {
 
 export const recoveryApi: RecoveryTransport & {
   list(session: string): Promise<RecoveryDraft[]>;
-  remove(session: string, id: string, content: string, updatedAt: number): Promise<void>;
+  remove(session: string, blockId: string, ids: string[]): Promise<void>;
   inventory(): Promise<number>;
 } = {
-  put: (session, pageId, blockId, base, revision, content) => invoke('recovery_put', { session, pageId, blockId, base, revision, content }),
-  clear: (session, blockId, content) => invoke('recovery_clear', { session, blockId, content }),
+  put: (session, pageId, blockId, base, revision, content, generation) => invoke('recovery_put', { session, pageId, blockId, base, revision, content, generation }),
+  clear: (session, blockId, generation) => invoke('recovery_clear', { session, blockId, generation }),
   list: session => invoke('recovery_list', { session }),
-  remove: (session, id, content, updatedAt) => invoke('recovery_remove', { session, id, content, updatedAt }),
+  remove: (session, blockId, ids) => invoke('recovery_remove', { session, blockId, ids }),
   inventory: () => invoke('recovery_inventory'),
 };
 

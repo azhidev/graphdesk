@@ -1,142 +1,165 @@
 <script lang="ts">
-  import type { Block, RecoveryDraft } from './types';
-  import { editorApi, recoveryApi } from '../api';
+  import type { RecoveryDraft } from './types';
+  import { recoveryDifference, type RecoveryGroup } from './recoveryReview';
   import { errorMessage } from './controller';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { tr } from '../preferences';
   import ErrorNotice from '../ErrorNotice.svelte';
   import { textDirection } from '../textDirection';
   import { busyControl } from '../busyControl';
-  let { session, records, disabled, onChanged, onRecover, unsavedVersion = () => null }: {
-    session: string; records: RecoveryDraft[]; disabled: boolean;
+
+  let { groups, disabled, autoOpen, onChanged, onResolve, unsavedVersion = () => null }: {
+    groups: RecoveryGroup[]; disabled: boolean; autoOpen: boolean;
     onChanged: () => Promise<void>;
-    onRecover: (draft: RecoveryDraft, block: Block, revision: number) => Promise<void>;
+    onResolve: (group: RecoveryGroup, draft: RecoveryDraft | null) => Promise<void>;
     unsavedVersion?: (draft: RecoveryDraft) => { content: string | null } | null;
   } = $props();
-  let comparison: { draft: RecoveryDraft; block: Block | null; revision: number } | null = $state(null);
-  const unsaved = $derived.by(() => comparison ? unsavedVersion(comparison.draft) : null);
-  let busy = $state(false), error = $state('');
-  let review: HTMLDialogElement;
+  let groupId = $state(''), draftId = $state('');
+  const group = $derived(groups.find(g => g.blockId === groupId) ?? groups[0]);
+  const draft = $derived(group?.choices.find(d => d.id === draftId) ?? group?.choices[0]);
+  const unsaved = $derived(draft ? unsavedVersion(draft) : null);
+  const diff = $derived(group?.block && draft ? recoveryDifference(group.block.content, draft.content) : null);
+  let busy = $state(false), error = $state(''), dismissed = $state(false);
+  let review: HTMLDialogElement, confirm: HTMLDialogElement;
+  let confirmation = $state<{ group: RecoveryGroup; draft: RecoveryDraft | null } | null>(null);
   let returnFocus: HTMLElement | null = null;
-  let dismissed = $state(false);
-  let previousRecords: RecoveryDraft[] = [];
+  let openedOnStartup = false;
+
   $effect(() => {
-    if (records.some(record => !previousRecords.some(previous => previous.id === record.id && previous.updated_at === record.updated_at && previous.content === record.content))) dismissed = false;
-    previousRecords = records;
+    if (autoOpen && !disabled && !openedOnStartup) {
+      openedOnStartup = true;
+      if (groups.length) untrack(() => void show(false));
+    }
   });
-  export async function show() {
-    if (!records.length || review.open) return;
+  function focusHeading() { document.getElementById('recovery-heading')?.focus(); }
+  export async function show(refreshFirst = true) {
+    if ((!groups.length && !error) || review.open || disabled) return;
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    review.showModal(); await tick(); document.getElementById('recovery-heading')?.focus();
+    review.showModal(); await tick(); focusHeading();
+    if (refreshFirst) await refresh();
   }
-  function closeReview() {
-    if (discard.open || busy) return;
-    review.close(); comparison = null;
-    if (returnFocus?.isConnected) returnFocus.focus();
-    else (document.getElementById('review-recovery') ?? document.getElementById('page-heading'))?.focus();
+  function later() {
+    if (confirm.open || busy) return;
+    review.close();
+    if (returnFocus?.isConnected && returnFocus !== document.body && returnFocus.getClientRects().length) returnFocus.focus();
+    else document.getElementById('page-heading')?.focus();
   }
-  let discard: HTMLDialogElement;
-  let discarding: RecoveryDraft | null = $state(null);
-  async function compare(draft: RecoveryDraft) {
-    if(disabled || busy)return;
-    busy = true; error = '';
+  function ask(restore: boolean) {
+    if (disabled || busy || !group?.block || group.revision === null || (restore && !draft)) return;
+    confirmation = { group, draft: restore ? draft : null }; confirm.showModal();
+  }
+  function cancelConfirm() { confirm.close(); confirmation = null; }
+  async function resolve() {
+    if (disabled || busy || !confirmation) return;
+    const choice = confirmation;
+    cancelConfirm(); busy = true;
     try {
-      const page = await editorApi.page(session, draft.page_id);
-      comparison = { draft, block: page.blocks.find(b => b.id === draft.block_id) ?? null, revision: page.revisions[draft.block_id] ?? 0 };
-    } catch { comparison = { draft, block: null, revision: 0 }; error = 'Cannot read the original block. Its draft remains available to select and copy; no structure will be recreated.'; }
-    finally { busy = false; await tick(); document.getElementById(`recovery-compare-${draft.id}`)?.focus(); }
-  }
-  async function closeComparison() {
-    const id = comparison?.draft.id; comparison = null;
-    await tick(); document.getElementById(`recovery-compare-${id}`)?.focus();
-  }
-  async function recover() {
-    if (!comparison?.block || disabled || busy) return;
-    busy = true; error = '';
-    try { await onRecover(comparison.draft, comparison.block, comparison.revision); comparison = null; await onChanged(); await tick(); if (!records.length) { busy = false; closeReview(); } else document.querySelector<HTMLElement>('.recovery-list button')?.focus(); }
-    catch (e) { error = errorMessage(e); }
+      await onResolve(choice.group, choice.draft);
+      error = '';
+      await onChanged(); await tick();
+      busy = false;
+      if (!groups.length) later(); else focusHeading();
+    } catch (e) { error = errorMessage(e); }
     finally { busy = false; }
   }
-  async function remove() {
-    if(disabled || busy)return;
-    const draft = discarding;
-    discard.close(); discarding = null;
-    if (!draft) return;
-    busy = true; error = '';
-    try { await recoveryApi.remove(session, draft.id, draft.content, draft.updated_at); comparison = null; await onChanged(); await tick(); if (!records.length) { busy = false; closeReview(); } else document.querySelector<HTMLElement>('.recovery-list button')?.focus(); }
-    catch (e) { error = errorMessage(e); }
-    finally { busy = false; }
+  async function refresh() {
+    if (disabled || busy) return;
+    busy = true;
+    try { await onChanged(); } finally { busy = false; }
   }
 </script>
 
-{#if records.length}
-  {#if !dismissed || error}<div class="recovery-notice" role="status"><span>{$tr(error ? 'Recovery needs attention' : 'Older recovery snapshots')} (<bdi>{records.length}</bdi>)</span>
-    <button onclick={show}>{$tr('Review drafts')}</button><button aria-label={$tr('Dismiss recovery notice')} onclick={() => dismissed = true}>×</button>
-  </div>{/if}
+{#if (groups.length && !dismissed) || error}
+  <div class="recovery-notice" role="status"><span>{$tr('Recovery needs attention')} {#if groups.length}(<bdi>{groups.length}</bdi>){/if}</span>
+    <button use:busyControl={disabled} onclick={() => void show()}>{$tr('Review drafts')}</button>
+    {#if !error}<button aria-label={$tr('Dismiss recovery notice')} onclick={() => dismissed = true}>×</button>{/if}
+  </div>
 {/if}
-<dialog bind:this={review} class="recovery-review" aria-labelledby="recovery-heading" oncancel={event => { event.preventDefault(); closeReview(); }}>
-  <div class="review-heading"><h2 id="recovery-heading" tabindex="-1">{$tr('Recoverable text drafts')} (<bdi>{records.length}</bdi>)</h2><button aria-label={$tr('Close recovery review')} use:busyControl={busy} onclick={closeReview}>×</button></div>
+<dialog bind:this={review} class="recovery-review" aria-labelledby="recovery-heading" oncancel={event => { event.preventDefault(); later(); }}>
+  <div class="review-heading"><h2 id="recovery-heading" tabindex="-1">{$tr('Recoverable text drafts')} (<bdi>{groups.length}</bdi>)</h2></div>
+  <p class="hint">{$tr('Compare before recovering.')}</p>
+  {#if groups.length > 1}
+    <label>{$tr('Block')} <select value={group?.blockId} onchange={e => { groupId = e.currentTarget.value; draftId = ''; }}>
+      {#each groups as item (item.blockId)}<option value={item.blockId}>{item.blockId.slice(0, 8)} · {item.choices.length}</option>{/each}
+    </select></label>
+  {:else if group}<p class="hint">{$tr('Block')} <bdi>{group.blockId.slice(0, 8)}</bdi></p>{/if}
+  {#if group && draft}
+    <section class="comparison" aria-label={$tr('Compare recovery draft')}>
+      <div class="versions">
+        <label>{$tr('Persisted version')}
+          {#if group.revision !== null}<small>{$tr('Text revision')} <bdi>{group.revision}</bdi> · {$tr('Read at')} <bdi>{new Date(group.checkedAt!).toLocaleString()}</bdi></small>{/if}
+          <textarea readonly {...textDirection()} value={group.block?.content ?? $tr('Original block unavailable')}></textarea>
+        </label>
+        <label>{$tr('Recovery version')}
+          <small>{$tr('Base revision')} <bdi>{draft.revision}</bdi> · {$tr('Captured at')} <bdi>{new Date(draft.updated_at * 1000).toLocaleString()}</bdi>
+            {#if draft.generation != null} · {$tr('Edit generation')} <bdi>{draft.generation}</bdi>{/if}
+          </small>
+          <textarea readonly {...textDirection()} value={draft.content}></textarea>
+        </label>
+      </div>
+      {#if diff}
+        <div class="difference" aria-label={$tr('Changed text')}>
+          {#if diff[0]}<p>{$tr('Only in persisted span')}: <del dir="auto">{diff[0]}</del></p>{/if}
+          {#if diff[1]}<p>{$tr('Only in recovery span')}: <ins dir="auto">{diff[1]}</ins></p>{/if}
+        </div>
+      {/if}
+      {#if unsaved}
+        {#if unsaved.content !== null}<label class="unsaved-version">{$tr('Your unsaved version')}<textarea readonly {...textDirection()} value={unsaved.content}></textarea></label>
+        {:else}<p class="hint unsaved-note">{$tr('Unsaved text on the open page is separate from this snapshot.')}</p>{/if}
+      {/if}
+      {#if group.choices.length > 1}
+        {#key group.blockId}<details class="earlier"><summary>{$tr('Earlier snapshots')} (<bdi>{group.choices.length - 1}</bdi>)</summary>
+          {#each group.choices as copy (copy.id)}
+            <button aria-pressed={copy.id === draft.id} onclick={() => draftId = copy.id}>
+              <bdi>{new Date(copy.updated_at * 1000).toLocaleString()}</bdi> · {$tr('Base revision')} <bdi>{copy.revision}</bdi>
+            </button>
+          {/each}
+        </details>{/key}
+      {/if}
+    </section>
+  {/if}
   <details class="recovery-details"><summary>{$tr('Recovery details')}</summary>
-    <p>{$tr('Older local snapshots — separate from current save status')}</p>
     <p>{$tr('Stored only on this computer, outside your graph. Unresolved snapshots expire after 14 days. Compare before recovering; no structure is replayed.')}</p>
     <p>{$tr('Recover replaces only the displayed block text, if its revision has not changed. Both versions remain available until you resolve this choice.')}</p>
   </details>
-  {#if records.length}
-    <div class="recovery-list">{#each records as draft (draft.id)}
-      <div class="draft-row">
-        <span>{$tr('Block')} <bdi dir="ltr">{draft.block_id.slice(0, 8)}</bdi> · <bdi>{new Date(draft.updated_at * 1000).toLocaleString()}</bdi></span>
-        <button id={`recovery-compare-${draft.id}`} use:busyControl={disabled || busy} onclick={() => compare(draft)}>{$tr('Compare / Recover')}</button>
-        <details class="discard-actions"><summary>{$tr('Destructive actions')}</summary><button class="danger" use:busyControl={disabled || busy} onclick={() => { if(!disabled&&!busy){discarding = draft; discard.showModal();} }}>{$tr('Discard recovery draft…')}</button></details>
-      </div>
-    {/each}</div>
-    {#if comparison}
-      <section class="comparison" aria-label={$tr('Compare recovery draft')}>
-        <p class="comparison-hint">{$tr('Compare before recovering.')}</p>
-        <div class="versions"><label>{$tr('Persisted version')}<textarea readonly {...textDirection()} value={comparison.block?.content ?? $tr('Original block unavailable')}></textarea></label>
-        <label>{$tr('Recovery version')}<textarea readonly {...textDirection()} value={comparison.draft.content}></textarea></label></div>
-        {#if unsaved}
-          {#if unsaved.content !== null}<label class="unsaved-version">{$tr('Your unsaved version')}<textarea readonly {...textDirection()} value={unsaved.content}></textarea></label>
-          {:else}<p class="unsaved-note">{$tr('Unsaved text on the open page is separate from this snapshot.')}</p>{/if}
-        {/if}
-        <div class="comparison-actions"><button class="safe-action" disabled={!comparison.block} use:busyControl={disabled || busy} onclick={recover}>{$tr('Recover this text')}</button>
-        <button use:busyControl={busy} onclick={closeComparison}>{$tr('Close comparison')}</button></div>
-      </section>
-    {/if}
-  {/if}
   {#if error}<ErrorNotice message={error} />{/if}
+  <div class="comparison-actions">
+    <button use:busyControl={busy} onclick={later}>{$tr('Later')}</button>
+    {#if group}
+      <button class="safe-action" disabled={!group.block || group.revision === null} use:busyControl={disabled || busy} onclick={() => ask(false)}>{$tr('Keep current version')}</button>
+      <button disabled={!group.block || group.revision === null} use:busyControl={disabled || busy} onclick={() => ask(true)}>{$tr('Restore selected recovery version')}</button>
+    {/if}
+    <button use:busyControl={disabled || busy} onclick={refresh}>{$tr('Refresh comparison')}</button>
+  </div>
 </dialog>
-<dialog bind:this={discard} aria-labelledby="discard-recovery-heading" oncancel={() => discarding = null}>
-  <h3 id="discard-recovery-heading">{$tr('Discard this recovery draft?')}</h3>
-  <p>{$tr('This permanently removes the selected recovery copy, not the persisted block. It cannot be undone.')}</p>
-  <button onclick={() => { discard.close(); discarding = null; }}>{$tr('Cancel')}</button>
-  <button class="danger" use:busyControl={disabled || busy} onclick={remove}>{$tr('Discard recovery draft')}</button>
+<dialog bind:this={confirm} aria-labelledby="confirm-recovery-heading" oncancel={() => confirmation = null}>
+  <h3 id="confirm-recovery-heading">{$tr(confirmation?.draft ? 'Restore selected recovery version?' : 'Discard the reviewed recovery copies?')}</h3>
+  {#if confirmation?.draft}<p>{$tr('This replaces the persisted block text shown in the comparison.')}</p>{/if}
+  <p>{$tr('This permanently removes the reviewed recovery copies for this block, including earlier versions. Other blocks are not affected.')}</p>
+  <button onclick={cancelConfirm}>{$tr('Cancel')}</button>
+  <button class="danger" use:busyControl={disabled || busy} onclick={resolve}>{$tr(confirmation?.draft ? 'Confirm restore' : 'Confirm keep')}</button>
 </dialog>
 
 <style>
-  .recovery-notice { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 780px; margin-inline: auto; padding: 5px 12px; border-inline-start: 2px solid var(--warning); color: var(--muted); font-size: 12px; }
-  .recovery-notice span { flex: 1; min-width: 180px; }
-  button { font: inherit; padding: 5px 9px; }
-  .recovery-notice button:last-child { border: 0; background: transparent; font-size: 18px; line-height: 1; }
-  .recovery-review { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; padding: 24px; }
-  .review-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .review-heading h2 { margin: 0; font-size: 20px; }
-  .review-heading button { border: 0; background: transparent; font-size: 22px; }
-  .recovery-details, .comparison p { color: var(--muted); font-size: 12px; }
-  .recovery-details { margin-block:12px; }.recovery-details summary { cursor:pointer; }
-  .recovery-list { max-height: 26vh; overflow-y: auto; }
-  .draft-row { display: flex; gap: 5px 12px; flex-wrap: wrap; align-items: center; padding-block: 10px; border-block-end: 1px solid var(--line); }
-  .draft-row span { flex: 1; min-width: 180px; color: var(--muted); font-size: 12px; }
-  .discard-actions { flex-basis:100%; color:var(--muted); font-size:12px; }
-  .discard-actions summary { cursor:pointer; }.discard-actions button { margin-block-start:8px; }
-  .comparison { border-block-start: 1px solid var(--line); margin-block-start: 16px; padding-block-start: 14px; }
-  label { display: grid; gap: 5px; margin-block: 10px; font-size: 12px; font-weight: 630; }
-  .versions { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; }.versions label { min-width:0; }
-  textarea { display:block; box-sizing:border-box; width:100%; block-size:160px; min-height:100px; max-height:30vh; overflow:auto; padding:8px; font:inherit; font-weight:400; line-height:1.6; }
-  .unsaved-version, .unsaved-note { border-inline-start:2px solid var(--warning); padding-inline-start:10px; }
-  .comparison-actions { display:flex; flex-wrap:wrap; gap:8px; margin-block-start:12px; }.safe-action { background:var(--selected); color:var(--accent-ink); font-weight:600; }.danger { color:var(--danger); }
+  .recovery-notice { display:flex; align-items:center; gap:8px; flex-wrap:wrap; max-width:780px; margin-inline:auto; padding:5px 12px; border-inline-start:2px solid var(--warning); color:var(--muted); font-size:12px; }
+  .recovery-notice span { flex:1; }
+  button { font:inherit; padding:5px 9px; }
+  .recovery-review { box-sizing:border-box; width:min(680px, calc(100vw - 24px)); max-height:calc(100vh - 32px); overflow:auto; padding:20px; }
+  .review-heading h2 { margin:0; font-size:20px; }
+  .hint, small, .recovery-details, .earlier, .difference { color:var(--muted); font-size:12px; }
+  small { font-weight:400; }
+  details { margin-block:10px; } summary { cursor:pointer; }
+  .earlier button { margin:5px; } .earlier button[aria-pressed="true"] { border-color:var(--accent-ink); }
+  label { display:grid; gap:5px; margin-block:8px; font-size:13px; font-weight:630; }
+  .versions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  textarea { display:block; box-sizing:border-box; width:100%; block-size:120px; min-height:80px; max-height:30vh; overflow:auto; padding:8px; font:inherit; font-weight:400; line-height:1.6; }
+  .difference p { margin-block:4px; overflow-wrap:anywhere; }
+  del, ins { white-space:pre-wrap; unicode-bidi:isolate; } del { color:var(--danger); } ins { color:var(--accent-ink); }
+  .unsaved-version { border-inline-start:2px solid var(--warning); padding-inline-start:10px; }
+  .comparison-actions { display:flex; flex-wrap:wrap; gap:8px; margin-block-start:12px; }
+  .safe-action { background:var(--selected); color:var(--accent-ink); font-weight:600; } .danger { color:var(--danger); }
   @media(max-width:600px) {
-    .recovery-review { padding:16px; }.versions { grid-template-columns:minmax(0,1fr); gap:0; }.review-heading h2 { font-size:17px; }
-    textarea { block-size:120px; }.comparison { margin-block-start:12px; padding-block-start:8px; }
-    .comparison-hint { margin-block:0 8px; }.comparison-actions { position:sticky; bottom:0; padding-block:10px 0; background:var(--surface); }
+    .recovery-review { padding:14px; } .versions { grid-template-columns:minmax(0,1fr); gap:0; }
+    .review-heading h2 { font-size:17px; } textarea { block-size:88px; }
   }
 </style>

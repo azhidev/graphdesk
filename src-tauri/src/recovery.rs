@@ -63,8 +63,10 @@ async fn run<R: tauri::Runtime, T: Send + 'static>(app: tauri::AppHandle<R>, sta
 
 #[tauri::command]
 pub(crate) async fn recovery_put<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, RecoveryState>, session: Uuid,
-    page_id: Uuid, block_id: Uuid, base: String, revision: i64, content: String) -> Result<RecoveryDraft, RecoveryError> {
-    run(app, state.inner().clone(), session, move |store, graph| store.put(graph, page_id, block_id, &base, revision, &content, now())).await
+    page_id: Uuid, block_id: Uuid, base: String, revision: i64, content: String, generation: i64) -> Result<RecoveryDraft, RecoveryError> {
+    run(app, state.inner().clone(), session, move |store, graph| {
+        store.put(graph, page_id, block_id, session, generation, &base, revision, &content, now())
+    }).await
 }
 
 #[tauri::command]
@@ -73,13 +75,13 @@ pub(crate) async fn recovery_list<R: tauri::Runtime>(app: tauri::AppHandle<R>, s
 }
 
 #[tauri::command]
-pub(crate) async fn recovery_remove<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, RecoveryState>, session: Uuid, id: Uuid, content: String, updated_at: i64) -> Result<(), RecoveryError> {
-    run(app, state.inner().clone(), session, move |store, graph| store.remove_matching(graph, id, &content, updated_at)).await
+pub(crate) async fn recovery_remove<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, RecoveryState>, session: Uuid, block_id: Uuid, ids: Vec<Uuid>) -> Result<(), RecoveryError> {
+    run(app, state.inner().clone(), session, move |store, graph| store.remove(graph, block_id, &ids)).await
 }
 
 #[tauri::command]
-pub(crate) async fn recovery_clear<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, RecoveryState>, session: Uuid, block_id: Uuid, content: String) -> Result<(), RecoveryError> {
-    run(app, state.inner().clone(), session, move |store, graph| store.clear_matching(graph, block_id, &content)).await
+pub(crate) async fn recovery_clear<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, RecoveryState>, session: Uuid, block_id: Uuid, generation: i64) -> Result<(), RecoveryError> {
+    run(app, state.inner().clone(), session, move |store, graph| store.clear(graph, block_id, session, generation)).await
 }
 
 #[tauri::command]
@@ -133,9 +135,9 @@ pub(crate) async fn recovery_inventory<R: tauri::Runtime>(app: tauri::AppHandle<
             if path.extension().and_then(|s| s.to_str()) != Some("sqlite3") { continue; }
             let Some(graph) = path.file_stem().and_then(|s| s.to_str()).and_then(|s| Uuid::parse_str(s).ok()) else { continue; };
             let mut store = RecoveryStore::open(path).map_err(failure)?;
-            let drafts = store.list(graph, now()).map_err(failure)?;
+            let has_drafts = store.has_drafts(graph, now()).map_err(failure)?;
             let notes = store.notes(graph, now()).map_err(failure)?;
-            if !drafts.is_empty() || !notes.is_empty() { count += 1; }
+            if has_drafts || !notes.is_empty() { count += 1; }
         }
         Ok(count)
     }).await.map_err(failure)?

@@ -207,14 +207,13 @@ app open, copy important text, and retry. Composition/preedit is deliberately no
 captured or saved until finalized. The one-second capture target assumes a responsive
 event loop and healthy local recovery storage, not a hard durability deadline.
 
-On reopening, choose **Compare / Recover** to see persisted and recovery text.
-**Recover this text** explicitly replaces the displayed block text under both
-expected-content and revision guards. If it changed after comparison, read/compare
-again; neither version is silently overwritten. Equal text is reconciled without a
-duplicate content write. A successful acknowledgement clears only exact matching
-recovery content. A failed cleanup leaves the copy available again. Discarding a
-recovery copy requires confirmation and rejects a stale capture rather than deleting
-a newer one. **Review local recovery drafts** refreshes the list during a session.
+On reopening, unresolved versions are grouped by graph and block in a recovery
+comparison. **Later** leaves them available for review. **Keep current version**
+or **Restore selected recovery version** requires confirmation and checks the
+displayed text revision before resolving the reviewed copies. If it changed,
+refresh and compare again. Identical versions do not prompt and startup does
+not delete them based on the comparison read. Failed or uncertain application
+does not delete copies; cleanup targets only the reviewed immutable snapshot IDs.
 Text-save responses time out after ten seconds; timeout does not cancel a running
 SQLite operation or automatically replay it. Retry reads actual persisted text and
 revision, preserves newer drafts and reconciles an already-committed save without
@@ -222,9 +221,14 @@ another content write. For a live save conflict, compare both versions before ch
 displayed persisted text with the retained local draft. No automatic structural
 replay, persistent undo, or background export is performed.
 
-Snapshots of one base/revision coalesce to its latest text; other unresolved base
-versions are retained for review. They expire at age 14 days according to local
-wall-clock time since capture. Listing/capture/startup performs expiry; reads do not
+Private store schema 3 preserves historical rows and keeps one current capture
+per graph/block/session stream. Save acknowledgement clears only captures in
+that stream through the acknowledged edit generation. Older rows with unknown
+lineage are preserved for review regardless of length or base revision. Older
+desktop builds that only understand private schema 2 cannot read the upgraded
+store; the canonical graph schema is unchanged. Do not delete the private file
+to downgrade. Copies expire at age 14 days according to local wall-clock time
+since capture. Listing prunes expired copies; reads do not
 extend retention. No daemon runs while the app is closed, so expired bytes in unused
 files remain until the next cleanup. SQLite `secure_delete` is enabled, but removal
 is not a forensic secure-erasure guarantee for WAL, filesystems, backups or snapshots.

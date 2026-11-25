@@ -3,7 +3,7 @@
 //! The caller chooses one app-private local file per graph and creates its private
 //! parent directory. This module never creates/chmods parents or opens graph data.
 //! Times are UTC Unix seconds. Unresolved versions are retained until explicit
-//! removal, an exact-content acknowledgement, or 14 days after their last `put`.
+//! removal, generation-scoped acknowledgement, or 14 days after capture.
 //! Expiry is performed by `list`; reads never refresh it. An unused store therefore
 //! retains expired rows until it is listed again.
 //!
@@ -20,7 +20,7 @@ use crate::{Error, Result};
 
 const RETENTION_SECONDS: i64 = 14 * 24 * 60 * 60;
 const APPLICATION_ID: i64 = 0x47524452; // GRDR; deliberately not a graph database.
-const STORE_VERSION: i64 = 2;
+const STORE_VERSION: i64 = 3;
 const NOTES_SQL: &str = "CREATE TABLE pending_journal_notes (
     id TEXT PRIMARY KEY NOT NULL,
     graph_id TEXT NOT NULL,
@@ -36,7 +36,7 @@ const GENERATION_SQL: &str = "CREATE TABLE pending_note_generation (
     singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
     version INTEGER NOT NULL CHECK(version >= 0)
 ) STRICT";
-const TABLE_SQL: &str = "CREATE TABLE recovery_drafts (
+const LEGACY_TABLE_SQL: &str = "CREATE TABLE recovery_drafts (
     id TEXT PRIMARY KEY NOT NULL,
     graph_id TEXT NOT NULL,
     page_id TEXT NOT NULL,
@@ -47,8 +47,24 @@ const TABLE_SQL: &str = "CREATE TABLE recovery_drafts (
     updated_at INTEGER NOT NULL,
     UNIQUE (graph_id, block_id, base, revision)
 ) STRICT";
+const TABLE_SQL: &str = "CREATE TABLE recovery_drafts (
+    id TEXT PRIMARY KEY NOT NULL,
+    graph_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    block_id TEXT NOT NULL,
+    base TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    stream_id TEXT,
+    generation INTEGER,
+    CHECK((stream_id IS NULL AND generation IS NULL) OR
+          (stream_id IS NOT NULL AND generation IS NOT NULL AND generation > 0))
+) STRICT";
 const INDEX_SQL: &str =
     "CREATE INDEX recovery_drafts_expiry ON recovery_drafts(graph_id, updated_at, id)";
+const STREAM_INDEX_SQL: &str = "CREATE UNIQUE INDEX recovery_drafts_stream
+    ON recovery_drafts(graph_id, block_id, stream_id) WHERE stream_id IS NOT NULL";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RecoveryDraft {
@@ -60,6 +76,7 @@ pub struct RecoveryDraft {
     pub revision: i64,
     pub content: String,
     pub updated_at: i64,
+    pub generation: Option<i64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -92,6 +109,7 @@ impl fmt::Debug for RecoveryDraft {
             .field("revision", &self.revision)
             .field("content", &"[redacted]")
             .field("updated_at", &self.updated_at)
+            .field("generation", &self.generation)
             .finish()
     }
 }
@@ -205,34 +223,47 @@ impl RecoveryStore {
         Ok(Self { conn })
     }
 
-    /// Durably capture a version. Only the same graph/block/base/revision is
-    /// coalesced; other unresolved versions survive. Success means commit, not a
-    /// canonical graph save. Failed writes leave the previous capture intact.
+    /// Durably capture the newest edit for this graph, block and session. A
+    /// replacement gets a fresh ID, even if its text did not change. Reordered
+    /// or retried requests never change a live snapshot of the same or newer
+    /// generation. Neither other sessions nor legacy rows are coalesced.
     #[allow(clippy::too_many_arguments)]
     pub fn put(
         &mut self,
         graph: Uuid,
         page: Uuid,
         block: Uuid,
+        stream: Uuid,
+        generation: i64,
         base: &str,
         revision: i64,
         content: &str,
         now: i64,
     ) -> Result<RecoveryDraft> {
-        if revision < 0 { return Err(Error::Invalid("invalid recovery text revision".into())); }
+        if revision < 0 || generation <= 0 {
+            return Err(Error::Invalid("invalid recovery text revision or generation".into()));
+        }
+        let (graph, block, stream) = (graph.to_string(), block.to_string(), stream.to_string());
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(cutoff) = now.checked_sub(RETENTION_SECONDS) {
-            tx.execute("DELETE FROM recovery_drafts WHERE graph_id=?1 AND updated_at<=?2", params![graph.to_string(), cutoff])?;
+        let current = tx.query_row(
+            "SELECT id, graph_id, page_id, block_id, base, revision, content, updated_at, generation
+             FROM recovery_drafts WHERE graph_id=?1 AND block_id=?2 AND stream_id=?3",
+            params![graph, block, stream],
+            read_draft,
+        ).optional()?;
+        if let Some(current) = current {
+            if current.generation >= Some(generation) {
+                return Ok(current);
+            }
+            tx.execute("DELETE FROM recovery_drafts WHERE id=?1", [current.id.to_string()])?;
         }
         let draft = tx.query_row(
             "INSERT INTO recovery_drafts
-             (id, graph_id, page_id, block_id, base, revision, content, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(graph_id, block_id, base, revision) DO UPDATE SET
-                 page_id=excluded.page_id, content=excluded.content, updated_at=excluded.updated_at
-             RETURNING id, graph_id, page_id, block_id, base, revision, content, updated_at",
-            params![Uuid::new_v4().to_string(), graph.to_string(), page.to_string(),
-                block.to_string(), base, revision, content, now],
+             (id, graph_id, page_id, block_id, base, revision, content, updated_at, stream_id, generation)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             RETURNING id, graph_id, page_id, block_id, base, revision, content, updated_at, generation",
+            params![Uuid::new_v4().to_string(), graph, page.to_string(), block,
+                base, revision, content, now, stream, generation],
             read_draft,
         )?;
         tx.commit()?;
@@ -252,7 +283,7 @@ impl RecoveryStore {
         }
         let drafts = {
             let mut stmt = tx.prepare(
-                "SELECT id, graph_id, page_id, block_id, base, revision, content, updated_at
+                "SELECT id, graph_id, page_id, block_id, base, revision, content, updated_at, generation
                  FROM recovery_drafts WHERE graph_id=?1 ORDER BY updated_at DESC, id DESC",
             )?;
             let rows = stmt.query_map([graph.to_string()], read_draft)?;
@@ -262,33 +293,39 @@ impl RecoveryStore {
         Ok(drafts)
     }
 
-    /// Explicit discard, scoped to the owning graph. Missing rows are harmless.
-    pub fn remove(&mut self, graph: Uuid, id: Uuid) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM recovery_drafts WHERE graph_id=?1 AND id=?2",
-            params![graph.to_string(), id.to_string()],
-        )?;
+    /// Startup inventory reports live drafts without pruning persisted rows.
+    pub fn has_drafts(&self, graph: Uuid, now: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM recovery_drafts WHERE graph_id=?1 AND (?2 IS NULL OR updated_at>?2))",
+            params![graph.to_string(), now.checked_sub(RETENTION_SECONDS)],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Remove exactly the reviewed snapshots. An absent ID (including one
+    /// superseded by a new generation) is harmless. No partial removals commit.
+    pub fn remove(&mut self, graph: Uuid, block: Uuid, ids: &[Uuid]) -> Result<()> {
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (graph, block) = (graph.to_string(), block.to_string());
+        {
+            let mut stmt = tx.prepare("DELETE FROM recovery_drafts WHERE graph_id=?1 AND block_id=?2 AND id=?3")?;
+            for id in ids {
+                stmt.execute(params![graph, block, id.to_string()])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
-    /// UI discard must not remove a newer snapshot that reused this row ID.
-    pub fn remove_matching(&mut self, graph: Uuid, id: Uuid, content: &str, updated_at: i64) -> Result<()> {
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let removed = tx.execute("DELETE FROM recovery_drafts WHERE graph_id=?1 AND id=?2 AND content=?3 AND updated_at=?4",
-            params![graph.to_string(), id.to_string(), content, updated_at])?;
-        if removed == 0 && tx.query_row("SELECT EXISTS(SELECT 1 FROM recovery_drafts WHERE graph_id=?1 AND id=?2)",
-            params![graph.to_string(), id.to_string()], |r| r.get::<_, bool>(0))? {
-            return Err(Error::Conflict("recovery draft changed; refresh before discarding".into()));
+    /// A save acknowledges this stream and block through `generation`, regardless
+    /// of text. A late save cannot clear a newer capture or another stream.
+    pub fn clear(&mut self, graph: Uuid, block: Uuid, stream: Uuid, generation: i64) -> Result<()> {
+        if generation <= 0 {
+            return Err(Error::Invalid("invalid recovery generation".into()));
         }
-        tx.commit()?; Ok(())
-    }
-
-    /// Clear only captures whose exact content has been acknowledged/discarded.
-    /// A late acknowledgement must not delete a newer, different capture.
-    pub fn clear_matching(&mut self, graph: Uuid, block: Uuid, content: &str) -> Result<()> {
         self.conn.execute(
-            "DELETE FROM recovery_drafts WHERE graph_id=?1 AND block_id=?2 AND content=?3",
-            params![graph.to_string(), block.to_string(), content],
+            "DELETE FROM recovery_drafts WHERE graph_id=?1 AND block_id=?2 AND stream_id=?3 AND generation<=?4",
+            params![graph.to_string(), block.to_string(), stream.to_string(), generation],
         )?;
         Ok(())
     }
@@ -310,19 +347,23 @@ fn initialize(conn: &mut Connection) -> Result<()> {
     };
     let empty = version == 0 && identity == 0 && objects.is_empty();
     if !empty {
+        let table_sql = if version == STORE_VERSION { TABLE_SQL } else { LEGACY_TABLE_SQL };
         let mut expected = vec![
-            ("table".to_owned(), "recovery_drafts".to_owned(), TABLE_SQL.to_owned()),
+            ("table".to_owned(), "recovery_drafts".to_owned(), table_sql.to_owned()),
             ("index".to_owned(), "recovery_drafts_expiry".to_owned(), INDEX_SQL.to_owned()),
         ];
-        if version == STORE_VERSION {
+        if matches!(version, 2 | STORE_VERSION) {
             expected.extend([
                 ("table".into(), "pending_journal_notes".into(), NOTES_SQL.into()),
                 ("index".into(), "pending_journal_notes_expiry".into(), NOTES_INDEX_SQL.into()),
                 ("table".into(), "pending_note_generation".into(), GENERATION_SQL.into()),
             ]);
-            expected.sort_by(|a, b| a.1.cmp(&b.1));
         }
-        if identity != APPLICATION_ID || !matches!(version, 1 | STORE_VERSION) || objects != expected {
+        if version == STORE_VERSION {
+            expected.push(("index".into(), "recovery_drafts_stream".into(), STREAM_INDEX_SQL.into()));
+        }
+        expected.sort_by(|a, b| a.1.cmp(&b.1));
+        if identity != APPLICATION_ID || !matches!(version, 1 | 2 | STORE_VERSION) || objects != expected {
             return Err(Error::Migration("unknown recovery store identity, version or schema".into()));
         }
     }
@@ -334,17 +375,32 @@ fn initialize(conn: &mut Connection) -> Result<()> {
     if empty {
         tx.execute_batch(TABLE_SQL)?;
         tx.execute_batch(INDEX_SQL)?;
+        tx.execute_batch(STREAM_INDEX_SQL)?;
         tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+    } else if matches!(version, 1 | 2) {
+        // Rebuild to remove the old table-level uniqueness constraint. Give all
+        // old rows null stream/generation and keep their IDs and text verbatim.
+        tx.execute_batch("ALTER TABLE recovery_drafts RENAME TO recovery_drafts_legacy")?;
+        tx.execute_batch(TABLE_SQL)?;
+        tx.execute_batch(
+            "INSERT INTO recovery_drafts(id,graph_id,page_id,block_id,base,revision,content,updated_at)
+             SELECT id,graph_id,page_id,block_id,base,revision,content,updated_at FROM recovery_drafts_legacy;
+             DROP TABLE recovery_drafts_legacy",
+        )?;
+        tx.execute_batch(INDEX_SQL)?;
+        tx.execute_batch(STREAM_INDEX_SQL)?;
     }
     if empty || version == 1 {
         tx.execute_batch(NOTES_SQL)?;
         tx.execute_batch(NOTES_INDEX_SQL)?;
         tx.execute_batch(GENERATION_SQL)?;
         tx.execute("INSERT INTO pending_note_generation VALUES(1,0)", [])?;
-        tx.pragma_update(None, "user_version", STORE_VERSION)?;
     }
     let generation: Option<i64> = tx.query_row("SELECT version FROM pending_note_generation WHERE singleton=1", [], |r| r.get(0)).optional()?;
     if generation.is_none() { return Err(Error::Migration("missing pending note generation".into())); }
+    if version != STORE_VERSION {
+        tx.pragma_update(None, "user_version", STORE_VERSION)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -377,6 +433,7 @@ fn read_draft(row: &rusqlite::Row<'_>) -> rusqlite::Result<RecoveryDraft> {
         revision: row.get(5)?,
         content: row.get(6)?,
         updated_at: row.get(7)?,
+        generation: row.get(8)?,
     })
 }
 
@@ -400,7 +457,7 @@ mod tests {
             #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
             drop(options.open(&path).unwrap());
             let conn = Connection::open(&path).unwrap();
-            conn.execute_batch(TABLE_SQL).unwrap();
+            conn.execute_batch(LEGACY_TABLE_SQL).unwrap();
             conn.execute_batch(INDEX_SQL).unwrap();
             conn.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
             conn.pragma_update(None, "user_version", 1).unwrap();
@@ -413,6 +470,7 @@ mod tests {
             assert_eq!(store.list(graph, 101).unwrap()[0].id, draft_id);
             let draft = &store.list(graph, 101).unwrap()[0];
             assert_eq!((&*draft.base, draft.revision, &*draft.content), ("base", 7, "retained 😀"));
+            assert_eq!(draft.generation, None);
             store.note_put(graph, note_id, block, "2024-02-29", "پیش\u{200c}نویس 😀\n", 101).unwrap()
         };
         let mut store = RecoveryStore::open(&path).unwrap();
@@ -422,6 +480,69 @@ mod tests {
         assert_eq!(recovered.content, note.content);
         assert!(!format!("{recovered:?}").contains("پیش"));
         assert_eq!(store.list(graph, 102).unwrap()[0].id, draft_id);
+    }
+
+    fn create_v2(conn: &Connection) {
+        for sql in [LEGACY_TABLE_SQL, INDEX_SQL, NOTES_SQL, NOTES_INDEX_SQL, GENERATION_SQL] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
+        conn.pragma_update(None, "user_version", 2).unwrap();
+    }
+
+    #[test]
+    fn v2_upgrade_preserves_all_drafts_notes_and_note_generation() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let (graph, page, block) = ids();
+        let (first, second, note, stream) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        {
+            let conn = Connection::open(file.path()).unwrap();
+            create_v2(&conn);
+            conn.execute("INSERT INTO pending_note_generation VALUES(1,42)", []).unwrap();
+            conn.execute("INSERT INTO pending_journal_notes VALUES(?1,?2,?3,'2024-02-29','pending',42,200)",
+                params![note.to_string(), graph.to_string(), block.to_string()]).unwrap();
+            for (id, revision, updated_at) in [(first, 7, 100), (second, 8, 200)] {
+                conn.execute("INSERT INTO recovery_drafts VALUES(?1,?2,?3,?4,'base',?5,'retained 😀',?6)",
+                    params![id.to_string(), graph.to_string(), page.to_string(), block.to_string(), revision, updated_at]).unwrap();
+            }
+        }
+        let captured = {
+            let mut store = RecoveryStore::open(file.path()).unwrap();
+            assert_eq!(store.conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 3);
+            assert!(!store.has_drafts(graph, 200 + RETENTION_SECONDS).unwrap());
+            assert!(store.has_drafts(graph, 200 + RETENTION_SECONDS - 1).unwrap());
+            let drafts = store.list(graph, 201).unwrap();
+            assert_eq!(drafts.len(), 2);
+            for (draft, expected) in drafts.iter().zip([(second, 8, 200), (first, 7, 100)]) {
+                assert_eq!((draft.id, draft.revision, draft.updated_at), expected);
+                assert_eq!((draft.graph_id, draft.page_id, draft.block_id), (graph, page, block));
+                assert_eq!((draft.base.as_str(), draft.content.as_str(), draft.generation), ("base", "retained 😀", None));
+            }
+            let notes = store.notes(graph, 201).unwrap();
+            assert_eq!((notes[0].id, notes[0].version, notes[0].content.as_str()), (note, 42, "pending"));
+            assert_eq!(store.note_put(graph, note, block, "2024-02-29", "edited", 201).unwrap().version, 43);
+            let acknowledged = store.put(graph, page, block, stream, 1, "base", 7, "retained 😀", 201).unwrap();
+            store.clear(graph, block, stream, 1).unwrap();
+            assert_eq!(store.list(graph, 201).unwrap().len(), 2);
+            let captured = store.put(graph, page, block, stream, 2, "base", 7, "retained 😀", 202).unwrap();
+            assert_ne!(acknowledged.id, captured.id);
+            captured
+        };
+        let mut store = RecoveryStore::open(file.path()).unwrap();
+        store.remove(graph, block, &[first, second]).unwrap();
+        assert_eq!(store.list(graph, 203).unwrap()[0].id, captured.id);
+        assert_eq!(store.notes(graph, 203).unwrap()[0].version, 43);
+    }
+
+    #[test]
+    fn v2_failed_upgrade_rolls_back_table_rebuild() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_v2(&conn); // Missing note generation fails after the draft table rebuild.
+        conn.execute("INSERT INTO recovery_drafts VALUES('id','graph','page','block','base',0,'retained',100)", []).unwrap();
+        assert!(initialize(&mut conn).is_err());
+        assert_eq!(conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 2);
+        assert_eq!(conn.query_row("SELECT sql FROM sqlite_schema WHERE name='recovery_drafts'", [], |r| r.get::<_, String>(0)).unwrap(), LEGACY_TABLE_SQL);
+        assert_eq!(conn.query_row("SELECT content FROM recovery_drafts", [], |r| r.get::<_, String>(0)).unwrap(), "retained");
     }
 
     #[test]
@@ -456,7 +577,7 @@ mod tests {
     #[test]
     fn v1_unknown_schema_is_not_upgraded_and_failed_upgrade_rolls_back() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(TABLE_SQL).unwrap();
+        conn.execute_batch(LEGACY_TABLE_SQL).unwrap();
         conn.execute_batch(INDEX_SQL).unwrap();
         conn.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
         conn.pragma_update(None, "user_version", 1).unwrap();
@@ -482,7 +603,7 @@ mod tests {
             let sync: i64 = store.conn.pragma_query_value(None, "synchronous", |r| r.get(0)).unwrap();
             let secure: i64 = store.conn.pragma_query_value(None, "secure_delete", |r| r.get(0)).unwrap();
             assert_eq!((mode.as_str(), sync, secure), ("wal", 2, 1));
-            store.put(graph, page, block, base, 7, content, 100).unwrap()
+            store.put(graph, page, block, Uuid::new_v4(), 1, base, 7, content, 100).unwrap()
         };
         let mut store = RecoveryStore::open(&path).unwrap();
         let rows = store.list(graph, 101).unwrap();
@@ -497,60 +618,79 @@ mod tests {
     }
 
     #[test]
-    fn coalesces_only_identical_base_and_revision() {
+    fn one_immutable_snapshot_per_stream_and_only_newer_generations_replace() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = RecoveryStore::open(dir.path().join("drafts.db")).unwrap();
         let (graph, page, block) = ids();
-        let first = store.put(graph, page, block, "base one", 1, "older", 100).unwrap();
-        let second = store.put(graph, page, block, "base two", 1, "unresolved", 101).unwrap();
-        let third = store.put(graph, page, block, "base one", 2, "other revision", 102).unwrap();
-        let updated = store.put(graph, page, block, "base one", 1, "newest", 103).unwrap();
-        assert_eq!(first.id, updated.id);
-        assert_ne!(second.id, updated.id);
-        assert_ne!(third.id, updated.id);
+        let stream = Uuid::new_v4();
+        let first = store.put(graph, page, block, stream, 1, "base", 1, "older", 100).unwrap();
+        let other = store.put(graph, page, block, Uuid::new_v4(), 1, "base", 1, "unresolved", 101).unwrap();
+        let updated = store.put(graph, page, block, stream, 3, "new base", 2, "newest", 102).unwrap();
+        assert_ne!(first.id, updated.id);
+        assert_ne!(other.id, updated.id);
+        for generation in [2, 3] {
+            let ignored = store.put(graph, page, block, stream, generation, "base", 1, "late", 103).unwrap();
+            assert_eq!((ignored.id, ignored.updated_at, ignored.revision, ignored.content.as_str()),
+                (updated.id, 102, 2, "newest"));
+        }
+        assert!(store.put(graph, page, block, stream, 0, "base", 1, "invalid", 103).is_err());
+        assert!(store.put(graph, page, block, stream, 4, "base", -1, "invalid", 103).is_err());
         let rows = store.list(graph, 104).unwrap();
-        assert_eq!(rows.len(), 3);
-        assert_eq!(rows[0].id, first.id);
-        assert_eq!(rows[0].content, "newest");
-        assert!(rows.iter().any(|r| r.id == second.id && r.content == "unresolved"));
-        assert!(rows.iter().any(|r| r.id == third.id && r.content == "other revision"));
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [updated.id, other.id]);
     }
 
     #[test]
-    fn cleanup_is_exact_and_graph_block_scoped() {
+    fn cleanup_is_generation_graph_block_and_stream_scoped() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = RecoveryStore::open(dir.path().join("drafts.db")).unwrap();
         let (graph, page, block) = ids();
         let other_graph = Uuid::new_v4();
         let other_block = Uuid::new_v4();
-        let current = store.put(graph, page, block, "base", 1, "old", 100).unwrap();
-        store.put(graph, page, block, "base", 1, "new", 101).unwrap();
-        store.put(graph, page, block, "other base", 2, "old", 100).unwrap();
-        store.put(other_graph, page, block, "base", 1, "old", 100).unwrap();
-        store.put(graph, page, other_block, "base", 1, "old", 100).unwrap();
-        store.clear_matching(graph, block, "old").unwrap();
-        let rows = store.list(graph, 102).unwrap();
-        assert_eq!(rows.len(), 2);
-        assert!(rows.iter().any(|r| r.id == current.id && r.content == "new"));
-        assert_eq!(store.list(other_graph, 102).unwrap().len(), 1);
-        store.remove(other_graph, current.id).unwrap();
-        assert_eq!(store.list(graph, 102).unwrap().len(), 2);
-        store.remove(graph, current.id).unwrap();
-        store.remove(graph, current.id).unwrap();
-        assert_eq!(store.list(graph, 102).unwrap()[0].block_id, other_block);
+        let stream = Uuid::new_v4();
+        let current = store.put(graph, page, block, stream, 3, "base", 1, "same", 100).unwrap();
+        let older = store.put(graph, page, block, Uuid::new_v4(), 1, "base", 1, "same", 101).unwrap();
+        let foreign = store.put(other_graph, page, block, stream, 3, "base", 1, "same", 102).unwrap();
+        let unrelated = store.put(graph, page, other_block, stream, 3, "base", 1, "same", 103).unwrap();
+        assert!(store.clear(graph, block, stream, 0).is_err());
+        store.clear(graph, block, stream, 2).unwrap();
+        assert!(store.list(graph, 104).unwrap().iter().any(|row| row.id == current.id));
+        store.clear(graph, block, stream, 4).unwrap();
+        store.clear(graph, block, stream, 4).unwrap();
+        let rows = store.list(graph, 104).unwrap();
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [unrelated.id, older.id]);
+        assert_eq!(store.list(other_graph, 104).unwrap()[0].id, foreign.id);
     }
 
     #[test]
-    fn stale_discard_cannot_delete_a_newer_capture() {
+    fn exact_removal_is_atomic_and_cannot_delete_unreviewed_captures() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = RecoveryStore::open(dir.path().join("drafts.db")).unwrap();
         let (graph, page, block) = ids();
-        let first = store.put(graph, page, block, "base", 1, "first", 100).unwrap();
-        store.put(graph, page, block, "base", 1, "newer", 100).unwrap();
-        assert!(store.remove_matching(graph, first.id, "first", 100).is_err());
-        assert_eq!(store.list(graph, 101).unwrap()[0].content, "newer");
-        store.remove_matching(graph, first.id, "newer", 100).unwrap();
-        assert!(store.list(graph, 101).unwrap().is_empty());
+        let stream = Uuid::new_v4();
+        let first = store.put(graph, page, block, stream, 1, "base", 1, "same", 100).unwrap();
+        let second = store.put(graph, page, block, Uuid::new_v4(), 1, "base", 1, "second", 100).unwrap();
+        let third = store.put(graph, page, block, Uuid::new_v4(), 1, "base", 1, "third", 100).unwrap();
+        let newer = store.put(graph, page, block, stream, 2, "base", 1, "same", 100).unwrap();
+        assert_ne!(first.id, newer.id);
+        let foreign = store.put(Uuid::new_v4(), page, block, stream, 2, "base", 1, "foreign", 100).unwrap();
+        let unrelated = store.put(graph, page, Uuid::new_v4(), stream, 2, "base", 1, "other", 100).unwrap();
+        store.conn.execute_batch(
+            "CREATE TEMP TRIGGER fail_remove BEFORE DELETE ON recovery_drafts WHEN OLD.content='third'
+             BEGIN SELECT RAISE(ABORT, 'injected removal failure'); END",
+        ).unwrap();
+        let reviewed = [first.id, second.id, third.id, foreign.id, unrelated.id];
+        assert!(store.remove(graph, block, &reviewed).is_err());
+        let rows = store.list(graph, 101).unwrap();
+        assert_eq!(rows.len(), 4);
+        assert!(rows.iter().any(|row| row.id == second.id));
+        store.conn.execute_batch("DROP TRIGGER fail_remove").unwrap();
+        store.remove(graph, block, &reviewed).unwrap();
+        store.remove(graph, block, &reviewed).unwrap();
+        let rows = store.list(graph, 101).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().any(|row| row.id == newer.id));
+        assert!(rows.iter().any(|row| row.id == unrelated.id));
+        assert_eq!(store.list(foreign.graph_id, 101).unwrap()[0].id, foreign.id);
     }
 
     #[test]
@@ -560,18 +700,19 @@ mod tests {
         let (graph, page, block) = ids();
         let other = Uuid::new_v4();
         let unrelated_graph = Uuid::new_v4();
+        let stream = Uuid::new_v4();
         let mut store = RecoveryStore::open(&path).unwrap();
-        let discarded = store.put(graph, page, block, "base", 1, "discard", 100).unwrap();
-        let recovered = store.put(graph, page, other, "base", 1, "recover", 101).unwrap();
-        let acknowledged = store.put(graph, page, block, "saved", 2, "saved text", 102).unwrap();
-        let unrelated = store.put(unrelated_graph, page, block, "base", 1, "retain", 103).unwrap();
+        let discarded = store.put(graph, page, block, Uuid::new_v4(), 1, "base", 1, "discard", 100).unwrap();
+        let recovered = store.put(graph, page, other, stream, 2, "base", 1, "recover", 101).unwrap();
+        let acknowledged = store.put(graph, page, block, stream, 3, "saved", 2, "saved text", 102).unwrap();
+        let unrelated = store.put(unrelated_graph, page, block, stream, 1, "base", 1, "retain", 103).unwrap();
         let before = store.list(graph, 104).unwrap();
         assert_eq!(before.iter().map(|d| (d.id, d.updated_at)).collect::<Vec<_>>(),
             vec![(acknowledged.id, 102), (recovered.id, 101), (discarded.id, 100)]);
 
-        store.remove_matching(graph, discarded.id, &discarded.content, discarded.updated_at).unwrap();
-        store.clear_matching(graph, other, &recovered.content).unwrap();
-        store.clear_matching(graph, block, &acknowledged.content).unwrap();
+        store.remove(graph, block, &[discarded.id]).unwrap();
+        store.remove(graph, other, &[recovered.id]).unwrap();
+        store.clear(graph, block, stream, 3).unwrap();
         assert!(store.list(graph, 104).unwrap().is_empty());
         drop(store); // A normal close must not depend on the previous connection.
 
@@ -580,7 +721,7 @@ mod tests {
         assert_eq!(reopened.list(unrelated_graph, 105).unwrap()[0].id, unrelated.id);
         assert_eq!(reopened.conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
         // A fresh edit must have a new identity; it is not a resurrected row.
-        let fresh = reopened.put(graph, page, block, "saved text", 3, "next edit", 106).unwrap();
+        let fresh = reopened.put(graph, page, block, Uuid::new_v4(), 1, "saved text", 3, "next edit", 106).unwrap();
         assert!(!before.iter().any(|old| old.id == fresh.id));
         assert_eq!(reopened.list(graph, 107).unwrap()[0].updated_at, 106);
     }
@@ -591,14 +732,15 @@ mod tests {
         let mut store = RecoveryStore::open(dir.path().join("drafts.db")).unwrap();
         let (graph, page, block) = ids();
         let other_graph = Uuid::new_v4();
-        store.put(graph, page, block, "base", 1, "draft", 100).unwrap();
-        store.put(other_graph, page, block, "base", 1, "other graph", 100).unwrap();
+        let stream = Uuid::new_v4();
+        store.put(graph, page, block, stream, 1, "base", 1, "draft", 100).unwrap();
+        store.put(other_graph, page, block, stream, 1, "base", 1, "other graph", 100).unwrap();
         assert_eq!(store.list(graph, 100 + RETENTION_SECONDS - 1).unwrap()[0].updated_at, 100);
         assert!(store.list(graph, 100 + RETENTION_SECONDS).unwrap().is_empty());
         // Expiration only affects the requested graph, even if another has expired.
         let count: i64 = store.conn.query_row("SELECT count(*) FROM recovery_drafts", [], |r| r.get(0)).unwrap();
         assert_eq!(count, 1);
-        store.put(graph, page, block, "base", 1, "edge", i64::MIN).unwrap();
+        store.put(graph, page, block, stream, 2, "base", 1, "edge", i64::MIN).unwrap();
         assert_eq!(store.list(graph, i64::MIN).unwrap().len(), 1);
         assert!(store.list(graph, i64::MIN + RETENTION_SECONDS).unwrap().is_empty());
     }
@@ -608,24 +750,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = RecoveryStore::open(dir.path().join("drafts.db")).unwrap();
         let (graph, page, block) = ids();
-        let original = store.put(graph, page, block, "base", 1, "captured", 100).unwrap();
+        let stream = Uuid::new_v4();
+        let original = store.put(graph, page, block, stream, 1, "base", 1, "captured", 100).unwrap();
         store.conn.execute_batch(
-            "CREATE TEMP TRIGGER fail_capture BEFORE UPDATE ON recovery_drafts
+            "CREATE TEMP TRIGGER fail_capture BEFORE INSERT ON recovery_drafts
              BEGIN SELECT RAISE(ABORT, 'injected capture failure'); END;",
         ).unwrap();
-        assert!(store.put(graph, page, block, "base", 1, "uncaptured", 101).is_err());
+        assert!(store.put(graph, page, block, stream, 2, "base", 1, "uncaptured", 101).is_err());
         let rows = store.list(graph, 101).unwrap();
         assert_eq!((rows[0].id, rows[0].content.as_str(), rows[0].updated_at), (original.id, "captured", 100));
         store.conn.execute_batch("DROP TRIGGER fail_capture").unwrap();
 
         // A bad unexpired row fails decoding after DELETE ran: the expired row
         // must still survive because cleanup and the read share a transaction.
-        let bad = store.put(graph, page, Uuid::new_v4(), "base", 1, "recent", 100 + RETENTION_SECONDS - 1).unwrap();
+        let bad = store.put(graph, page, Uuid::new_v4(), stream, 3, "base", 1, "recent", 100 + RETENTION_SECONDS - 1).unwrap();
         store.conn.execute("UPDATE recovery_drafts SET page_id='invalid' WHERE id=?1", [bad.id.to_string()]).unwrap();
         assert!(store.list(graph, 100 + RETENTION_SECONDS).is_err());
         let count: i64 = store.conn.query_row("SELECT count(*) FROM recovery_drafts", [], |r| r.get(0)).unwrap();
         assert_eq!(count, 2);
-        store.remove(graph, bad.id).unwrap();
+        store.remove(graph, bad.block_id, &[bad.id]).unwrap();
         assert!(store.list(graph, 100 + RETENTION_SECONDS).unwrap().is_empty());
     }
 
@@ -635,16 +778,17 @@ mod tests {
         let path = dir.path().join("drafts.db");
         let mut store = RecoveryStore::open(&path).unwrap();
         let (graph, page, block) = ids();
-        let original = store.put(graph, page, block, "base", 1, "captured", 100).unwrap();
+        let stream = Uuid::new_v4();
+        let original = store.put(graph, page, block, stream, 1, "base", 1, "captured", 100).unwrap();
         store.conn.pragma_update(None, "query_only", "ON").unwrap();
-        assert!(store.put(graph, page, block, "base", 1, "uncaptured", 101).is_err());
-        assert!(store.remove(graph, original.id).is_err());
-        assert!(store.clear_matching(graph, block, "captured").is_err());
+        assert!(store.put(graph, page, block, stream, 2, "base", 1, "uncaptured", 101).is_err());
+        assert!(store.remove(graph, block, &[original.id]).is_err());
+        assert!(store.clear(graph, block, stream, 1).is_err());
         assert!(store.list(graph, 100 + RETENTION_SECONDS).is_err());
         store.conn.pragma_update(None, "query_only", "OFF").unwrap();
         let writer = Connection::open(&path).unwrap();
         writer.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let error = store.put(graph, page, block, "base", 1, "blocked", 102).unwrap_err();
+        let error = store.put(graph, page, block, stream, 2, "base", 1, "blocked", 102).unwrap_err();
         assert!(matches!(error, Error::Database(rusqlite::Error::SqliteFailure(ref e, _))
             if e.code == rusqlite::ErrorCode::DatabaseBusy));
         writer.execute_batch("ROLLBACK").unwrap();
@@ -656,14 +800,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("drafts.db");
         let (graph, page, block) = ids();
+        let stream = Uuid::new_v4();
         let original = {
             let mut store = RecoveryStore::open(&path).unwrap();
-            let original = store.put(graph, page, block, "base", 1, "captured", 100).unwrap();
+            let original = store.put(graph, page, block, stream, 1, "base", 1, "captured", 100).unwrap();
             let pages: i64 = store.conn.pragma_query_value(None, "page_count", |r| r.get(0)).unwrap();
             store.conn.pragma_update(None, "max_page_count", pages + 2).unwrap();
             // Database-local page cap, not disk exhaustion. Allocation is 128 KiB.
             let large = "x".repeat(128 * 1024);
-            let error = store.put(graph, page, block, "base", 1, &large, 101).unwrap_err();
+            let error = store.put(graph, page, block, stream, 2, "base", 1, &large, 101).unwrap_err();
             assert!(matches!(error, Error::Database(rusqlite::Error::SqliteFailure(ref e, _))
                 if e.code == rusqlite::ErrorCode::DiskFull));
             let rows = store.list(graph, 102).unwrap();
@@ -673,7 +818,7 @@ mod tests {
         };
         let mut store = RecoveryStore::open(&path).unwrap();
         assert_eq!(store.list(graph, 103).unwrap()[0].id, original.id);
-        store.put(graph, page, block, "base", 1, "retry", 104).unwrap();
+        store.put(graph, page, block, stream, 2, "base", 1, "retry", 104).unwrap();
         assert_eq!(store.list(graph, 105).unwrap()[0].content, "retry");
     }
 
@@ -699,7 +844,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), before);
         {
             let conn = Connection::open(&path).unwrap();
-            conn.execute_batch("PRAGMA user_version=2; DROP INDEX recovery_drafts_expiry").unwrap();
+            conn.execute_batch("PRAGMA user_version=3; DROP INDEX recovery_drafts_stream").unwrap();
         }
         assert!(RecoveryStore::open(&path).is_err());
         std::fs::write(&path, b"not a SQLite database").unwrap();
@@ -717,7 +862,7 @@ mod tests {
         let parent_mode = std::fs::metadata(dir.path()).unwrap().permissions().mode();
         let mut store = RecoveryStore::open(&path).unwrap();
         let (graph, page, block) = ids();
-        store.put(graph, page, block, "base", 1, "captured", 100).unwrap();
+        store.put(graph, page, block, Uuid::new_v4(), 1, "base", 1, "captured", 100).unwrap();
         for file in [&path, &dir.path().join("drafts.db-wal"), &dir.path().join("drafts.db-shm")] {
             assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);
         }

@@ -454,8 +454,8 @@ function reliableFixture() {
   };
   const snapshots = new Map();
   const recovery = {
-    async put(_s,_p,id,base,rev,content) { snapshots.set(`${id}:${rev}`,{base,content}); return {}; },
-    async clear(_s,id,content) { for (const [key,value] of snapshots) if(key.startsWith(`${id}:`) && value.content===content) snapshots.delete(key); },
+    async put(s,_p,id,base,rev,content,generation) { snapshots.set(`${s}:${id}`,{base,rev,content,generation}); return {}; },
+    async clear(s,id,generation) { const key=`${s}:${id}`; if(snapshots.get(key)?.generation<=generation) snapshots.delete(key); },
   };
   const editor = new EditorController(transport,()=>{}, {debounce:10000,maxWait:20000,groupGap:1000}, recovery);
   editor.reset('session');
@@ -468,6 +468,46 @@ test('lost save acknowledgement reconciles revision and keeps newer draft withou
   f.editor.setDraft('a','newer'); await f.editor.retry();
   assert.deepEqual(f.writes,['committed','newer']); assert.equal(f.editor.text('a'),'newer');
   assert.equal(f.editor.revisions.a,2); assert.equal(f.editor.dirty,false); assert.equal(f.snapshots.size,0);
+});
+
+test('acknowledging a later generation retires an earlier capture, even when the texts differ', async () => {
+  const f = reliableFixture(); await f.editor.load('page');
+  const apply = f.transport.apply;
+  let ack;
+  f.transport.apply = async (...args) => {
+    const result = await apply(...args);
+    ack?.();
+    return result;
+  };
+  for (const [captured, saved] of [
+    ['this', 'this is'], ['this is test', 'this is test for'],
+    ['this is test for recovery', 'this is test for recovery mode'],
+    ['a longer value that was never saved', 'short'],
+  ]) {
+    f.editor.setDraft('a', captured); await f.editor.capture();
+    assert.equal(f.snapshots.size, 1);
+    f.editor.setDraft('a', saved);
+    const committed = new Promise(resolve => { ack = resolve; });
+    f.editor.leave('a'); await committed;
+    // Wait for scheduled operations without forcing capture of the sent text.
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.editor.text('a'), saved);
+    assert.equal(f.snapshots.size, 0, 'older content from this edit stream was superseded');
+  }
+});
+
+test('reverting to cached text cannot retire a protected draft when the persisted revision changed', async () => {
+  const f = reliableFixture(); await f.editor.load('page');
+  f.editor.setDraft('a', 'protected text'); await f.editor.capture();
+  f.external('concurrent change');
+  f.editor.setDraft('a', 'old');
+  await assert.rejects(f.editor.flush(), /conflict/);
+  assert.equal([...f.snapshots.values()][0].content, 'protected text');
+  assert.deepEqual(f.writes, []);
+  await assert.rejects(f.editor.retry(), /Compare/);
+  await f.editor.resolveConflict('a');
+  assert.deepEqual(f.writes, ['old']);
+  assert.equal(f.snapshots.size, 0);
 });
 
 test('ambiguous response plus concurrent/ABA changes requires explicit comparison and guarded replacement', async () => {
@@ -519,13 +559,12 @@ test('multi-block captures clear after delayed acknowledgement and editor reload
     },
   };
   const recovery = {
-    async put(_session, _page, id, base, revision, content) {
-      const key = `${id}:${base}:${revision}`;
-      const previous = snapshots.get(key);
-      snapshots.set(key, {id: previous?.id ?? ++serial, content, updated_at: ++serial});
+    async put(session, _page, id, _base, _revision, content, generation) {
+      snapshots.set(`${session}:${id}`, {id: ++serial, content, generation, updated_at: serial});
     },
-    async clear(_session, id, content) {
-      for (const [key, record] of snapshots) if (key.startsWith(`${id}:`) && record.content === content) snapshots.delete(key);
+    async clear(session, id, generation) {
+      const key = `${session}:${id}`;
+      if (snapshots.get(key)?.generation <= generation) snapshots.delete(key);
     },
   };
   const editor = new EditorController(transport, () => {}, {debounce: 10000, maxWait: 20000, groupGap: 1000}, recovery);
@@ -535,7 +574,7 @@ test('multi-block captures clear after delayed acknowledgement and editor reload
   assert.equal(before.length, 2);
   const saving = editor.flush(); await waiting;
   editor.setDraft('a', 'final A'); await editor.capture();
-  assert.equal(snapshots.size, 2); // The newer text coalesces on the same base/revision.
+  assert.equal(snapshots.size, 2); // The newer text supersedes only this stream's earlier snapshot.
   release(); await saving;
   assert.equal(editor.status, 'Saved'); assert.equal(snapshots.size, 0);
   editor.reset('reopened'); await editor.load('page');

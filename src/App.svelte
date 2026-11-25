@@ -9,7 +9,8 @@
   import { savePresentation } from './lib/editor/savePresentation';
   import { textDirection } from './lib/textDirection';
   import RecoveryPanel from './lib/editor/RecoveryPanel.svelte';
-  import type { RecoveryDraft, Block } from './lib/editor/types';
+  import type { RecoveryDraft } from './lib/editor/types';
+  import { recoveryGroups, resolveRecoveryChoice, type RecoveryGroup } from './lib/editor/recoveryReview';
   import { localDate, dateLabel, dateHeading, displayPageTitle } from './lib/dates';
   import CalendarPicker from './lib/CalendarPicker.svelte';
   import { defaults, preferences, tr, type Preferences, type SnoozeOption } from './lib/preferences';
@@ -227,26 +228,34 @@
     revision += 1; // Toolbar, recovery and navigation state update for every draft.
     if (scope !== 'draft') rowsRevision += 1; // Row props update only for acknowledged/structural changes.
   }, undefined, recoveryApi);
-  let recoveryRecords = $state<RecoveryDraft[]>([]);
+  let recoveryRecords = $state<RecoveryGroup[]>([]);
+  let recoveryGraph = '';
+  let autoReview = $state(false);
   let recoveryPanel = $state<{ show: () => Promise<void> }>();
   let recoveryError = $state('');
   let inventory = $state(0);
   async function refreshRecovery() {
     if (!session) return;
-    const token = session;
-    try { const [blocks, notes] = await Promise.all([recoveryApi.list(token), noteApi.list(token)]); if (token !== session) return; recoveryRecords = blocks; pendingNotes = notes; recoveryError = ''; }
+    const token = session, graph = recoveryGraph;
+    try {
+      const [blocks, notes] = await Promise.all([recoveryApi.list(token), noteApi.list(token)]);
+      const groups = await recoveryGroups(graph, blocks, page => editorApi.page(token, page));
+      if (token !== session) return;
+      recoveryRecords = groups; pendingNotes = notes; recoveryError = '';
+    }
     catch (e) { if (token === session) recoveryError = errorMessage(e); }
   }
-  async function recover(draft: RecoveryDraft, block: Block, textRevision: number) {
-    if (locked) throw new Error('Wait for the current operation');
+  async function resolveRecovery(group: RecoveryGroup, draft: RecoveryDraft | null) {
+    const token = session;
+    if (!token || locked || group.graphId !== recoveryGraph) throw new Error('Wait for the current operation');
     busy = true;
     try {
       await editor.flush();
-      // Equality is already reconciled, requiring no duplicate graph write.
-      await editorApi.apply(session!, draft.page_id, { kind: 'save_text', id: draft.block_id,
-        expected: block.content, revision: textRevision, content: draft.content }, null);
-      await recoveryApi.clear(session!, draft.block_id, draft.content);
-      if (selected?.id === draft.page_id) await editor.load(draft.page_id);
+      if (session !== token || group.graphId !== recoveryGraph) throw new Error('The graph session changed. Reopen its recovery list.');
+      await resolveRecoveryChoice(token, recoveryGraph, group, draft, {
+        ...recoveryApi, apply: editorApi.apply,
+        reload: async page => { if (selected?.id === page) await editor.load(page); },
+      });
     } finally { busy = false; }
   }
   const locked = $derived.by(() => { revision; return busy || editor.working; });
@@ -358,7 +367,8 @@
           journalDate = localDate();
           taskStatus = 'active'; taskPage = ''; title = ''; renameTitle = '';
           search.reset(); query = ''; searchComposing = false;
-          recoveryRecords = []; pendingNotes = []; recoveryError = ''; landingError = false;
+          recoveryRecords = []; recoveryGraph = result.graph_id; autoReview = !source;
+          pendingNotes = []; recoveryError = ''; landingError = false;
           navigation.reset(result.token); navRevision++; installed = true;
           void extensions.attach(result.token, result.graph_id);
         },
@@ -834,7 +844,7 @@
   </section>{/if}
   {#if landingError}<p role="alert">{$tr('Graph opened, but today could not be loaded. Retry Today or switch graphs.')} <button disabled={locked} onclick={() => run(landToday, 'Opening journal…')}>{$tr('Retry Today')}</button></p>{/if}
   {#if session}
-    {#key session}<RecoveryPanel bind:this={recoveryPanel} {session} records={recoveryRecords} disabled={locked} onChanged={refreshRecovery} onRecover={recover} {unsavedVersion} />{/key}
+    {#key session}<RecoveryPanel bind:this={recoveryPanel} autoOpen={autoReview} groups={recoveryRecords} disabled={locked || composing} onChanged={refreshRecovery} onResolve={resolveRecovery} {unsavedVersion} />{/key}
   {/if}
   {#if session && pendingNotes.length}
     <section aria-label={$tr('Pending journal notes')}>

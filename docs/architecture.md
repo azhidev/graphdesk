@@ -305,15 +305,17 @@ app-private store is independent of the graph and uses no new dependency. A sepa
 worker/mutex/connection avoids graph writer-lock interference. Snapshot requests are
 serialized separately from graph commands and coalesced per finalized text draft,
 targeting 700 ms. Acknowledged capture and canonical save are distinct states;
-errors remain visible. Cleanup is exact-content conditional, so a late acknowledgement
-cannot erase a newer different snapshot. Explicit discard also checks the compared
-content/time. Other unresolved base versions survive until explicit resolution or
-14-day expiry. Startup inventories only private recovery files, not graph paths.
+errors remain visible. Cleanup is conditional on the graph, block, session stream
+and acknowledged edit generation, so a late acknowledgement cannot erase a newer
+capture or another session's copy. Legacy snapshots lack that lineage and are
+retained until explicit resolution or 14-day expiry. Startup inventories only
+private recovery files, not graph paths.
 
-Recovery UI displays both versions before explicit text replacement. It validates
-the displayed block text/revision again before applying and clears private content
-only after graph acknowledgement. Cross-database cleanup is intentionally not atomic:
-a crash can leave an already-applied copy, which is safely compared/reconciled again.
+Recovery UI groups copies by graph and block, displays the persisted and selected
+versions, and requires confirmation before replacement. It validates the displayed
+block text/revision again and removes only the reviewed immutable capture IDs
+after graph acknowledgement. Cross-database cleanup is intentionally not atomic:
+a crash can leave a copy, which is safely compared again rather than replayed.
 No graph search, graph backup/export, telemetry, or log includes recovery text.
 Privacy, copied-graph identity, expiry and loss-window limits are in [data](data.md).
 

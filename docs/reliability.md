@@ -1,5 +1,61 @@
 # Reliability hardening — Milestone 3
 
+## Desktop stabilization Batch 1 — REC-001–003
+
+**REC-001: verified failure mechanism at `ca2eea7`.** The controller independently
+captures finalized text and acknowledges canonical writes. A capture can protect
+an earlier edit generation; a newer generation can then save before being
+captured. Cleanup used the acknowledged **text** as the delete predicate and
+silently succeeded when that exact payload was absent. A later edit on the new
+base/revision could leave another row. A deterministic controller regression
+failed at the old behavior (`this` captured, `this is` acknowledged, one row
+left). The same sequence can leave progressively shorter copies beside
+`this is test for recovery mode`; the inverse sequence shows that shorter text
+can be the intended save. Previous recovery explicitly used the revision of
+the currently displayed block (not the draft's base) to replace it, with no
+second confirmation. Both SQLite stores could be healthy throughout.
+
+The owner's four Fedora copies were not inspected. Legacy rows do not encode
+save lineage, and a lower base revision, earlier capture time or shorter text
+does not prove obsolescence. This reproduces **unresolved copies surviving an
+acknowledged save**, not SAFE-002's separate report of **resolved** copies
+returning after normal exit. Confirming that recurrence still requires exact
+before/after IDs from a disposable test.
+
+**REC-002:** A private capture belongs to one graph, block and session edit
+stream. A canonical acknowledgement (or the existing exact content + successor
+revision reconciliation) retires only that stream through its submitted edit
+generation. It does not retire a later generation, a legacy row or a previous
+session's independent copy. A revert with a protected/possibly protected draft
+uses a revision-checked no-op, not cached equality. Capture and cleanup use the
+independent private store, not a graph-writing transaction. If the process dies
+after a canonical commit but before private cleanup, a divergent row still
+needs review; the app cannot reconstruct a lost acknowledgement from text
+length or timestamps. Revoked tokens cannot retry on another graph. Empty
+captures do not clear failed cleanup warnings. Existing 14-day retention applies.
+
+**REC-003:** Startup shows one comparison per affected block of the opened
+graph. Identical text needs no decision; the read-only comparison does not
+delete copies based on a potentially stale read. Later/Escape leaves copies
+intact. Keep and Restore require confirmation. Both validate the displayed
+canonical revision and text when available; Restore cannot recreate a missing
+block. Reviewed immutable capture IDs are removed together only after a
+successful choice; newer/unreviewed captures are not affected. Changed or
+unreadable sources remain copyable. An uncertain restore leaves alternatives
+in private storage; refresh and compare again before choosing. Persisted
+metadata shows its text revision and when it was read, not a guessed save time.
+
+### Native follow-up (recommended, not requested)
+
+On a rebuilt Fedora/Wayland desktop and an isolated disposable profile, use
+SAFE-001 to confirm uninterrupted saved typing and a forced restart with a
+shorter unsaved version. Verify the grouped dialog, Later, a confirmed Keep,
+and (in a separate trial) a confirmed Restore; compare exact canonical text
+and private IDs before/after repeated restarts. Do not inject faults into
+personal data. SAFE-002's historical identity investigation remains separate.
+Check keyboard focus, narrow Persian RTL and Light/Dark on the rebuilt app;
+synthetic transports and Ubuntu/Xvfb cannot accept the native flows.
+
 ## Known issue: Fedora recovery drafts after restart (P3 — deferred)
 
 **Status: Open / Not reproduced.** During native Fedora UI Foundation evaluation,

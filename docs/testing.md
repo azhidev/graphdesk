@@ -538,6 +538,29 @@ private recovery drafts; the full native Fedora trial is in
 
 ### Recovery recurrence investigation — disposable data only
 
+For desktop Batch 1, see [REC-001–003](reliability.md#desktop-stabilization-batch-1--rec-001003).
+`python3 tests/webview/smoke.py --recovery-batch1 --artifacts test-artifacts/recovery-batch1`
+uses the compiled desktop with production assets, real IPC, an isolated profile
+and SQLite, on Xvfb. It supersedes the older `--reliability` recovery UI geometry
+below for the grouped resolver. The separate `tests/webview/recovery_components.py`
+fixture (Xvfb/private D-Bus) compiles the actual App with synthetic IPC, checks
+keyboard and comparison behavior and captures desktop Light and narrow Persian
+Dark. Neither confirms Fedora/Wayland, IME, accessibility, or power-loss safety.
+
+Batch 1 evidence on Ubuntu 24.04 / WebKitGTK 2.52.6 / Rust 1.99.1: **17
+recovery Core, 48 SQLite/schema and 51 focused Node tests passed**. The frontend
+check/build passed. The production-asset `--recovery-batch1` run passed with
+real IPC and SQLite: capture under a writer lock, SIGKILL, grouped startup review,
+Later, confirmed Keep and historical Restore, and repeated restart without
+returning resolved IDs. Captures: `test-artifacts/recovery-batch1-final-verified/`.
+The standard optimized desktop build and desktop mock-IPC test build were
+killed during compilation in this guest. The production-asset smoke used
+`cargo rustc --offline --locked -j 1 --release -p graphdesk-desktop --features
+tauri/custom-protocol -- -C opt-level=0 -C debuginfo=0 -C codegen-units=256`
+after `npm run build`. Two unrelated workspace-polish assertions also fail on
+the untouched base. The busy fixture hit watcher limits in the broad run but
+passed standalone (five checks); this is not a clean full-suite claim.
+
 `--reliability` now tests production IPC with three additional synthetic
 multi-block private snapshots: after normal exit it records IDs/timestamps,
 restarts, confirms all are still listed, confirms each discard in the UI,

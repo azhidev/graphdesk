@@ -22,11 +22,11 @@ export interface EditResult {
 }
 export interface RecoveryDraft {
   id: string; graph_id: string; page_id: string; block_id: string;
-  base: string; revision: number; content: string; updated_at: number;
+  base: string; revision: number; content: string; updated_at: number; generation?: number | null;
 }
 export interface RecoveryTransport {
-  put(session: string, pageId: string, blockId: string, base: string, revision: number, content: string): Promise<RecoveryDraft>;
-  clear(session: string, blockId: string, content: string): Promise<void>;
+  put(session: string, pageId: string, blockId: string, base: string, revision: number, content: string, generation: number): Promise<RecoveryDraft>;
+  clear(session: string, blockId: string, generation: number): Promise<void>;
 }
 export interface EditorTransport {
   page(session: string, pageId: string): Promise<Outline>;

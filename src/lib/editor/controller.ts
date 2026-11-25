@@ -27,17 +27,19 @@ export class EditorController {
   canUndo = false;
   canRedo = false;
   revisions: Record<string, number> = {};
-  private captureError = '';
+  private captureFailures = new Map<string, number>();
   // Conditional cleanup is scoped to the original session, block and acknowledged
-  // content. A capture (including a successful put) cannot resolve this failure.
-  private cleanupFailures = new Map<string, [string, string, string]>();
+  // generation. A capture (including a successful put) cannot resolve this failure.
+  private cleanupFailures = new Map<string, [string, string, number]>();
   get protectionError(): string {
-    return this.captureError || (this.cleanupFailures.size
+    return (this.captureFailures.size
+      ? 'Recovery storage failed — unsaved text is not protected. Keep the app open and retry recovery.' : '') || (this.cleanupFailures.size
       ? 'Recovery cleanup failed — an older snapshot may appear on reopen.' : '');
   }
   conflicts: { block: Block; revision: number }[] = [];
-  private uncertain = new Map<string, { content: string; revision: number }>();
+  private uncertain = new Map<string, { content: string; revision: number; generation: number }>();
   private captured = new Map<string, number>();
+  private capturing = new Set<string>();
   private captureTimer?: ReturnType<typeof setTimeout>;
   private captureTail = Promise.resolve();
   private recovery?: RecoveryTransport;
@@ -113,7 +115,7 @@ export class EditorController {
     this.session = session; this.pageId = null; this.blocks = []; this.collapsed.clear();
     this.activeId = null; this.focus = null; this.canUndo = false; this.canRedo = false;
     this.error = ''; this.cachedRows = null; this.changed();
-    this.revisions = {}; this.uncertain.clear(); this.conflicts = []; this.captured.clear(); this.captureError = '';
+    this.revisions = {}; this.uncertain.clear(); this.conflicts = []; this.captured.clear();
   }
 
   private guardComposition(epoch?: number): void {
@@ -193,31 +195,38 @@ export class EditorController {
     const work = this.captureTail.then(async () => {
       if (this.composing) return;
       for (const [id, draft] of [...this.drafts]) {
+        if (this.composing) return;
+        if (this.drafts.get(id)?.generation !== draft.generation) continue;
         if (this.captured.get(id) === draft.generation) continue;
         const block = this.block(id);
         if (!block) continue;
-        if (block.content === draft.content && !this.uncertain.has(id)) { this.captured.set(id, draft.generation); continue; }
+        if (block.content === draft.content && !this.uncertain.has(id)) continue;
+        const key = JSON.stringify([this.session, id]);
+        this.capturing.add(key);
         try {
-          await this.recovery!.put(...this.context(), id, block.content, this.revisions[id] ?? 0, draft.content);
-          this.captured.set(id, draft.generation); this.captureError = '';
-        } catch { this.captureError = 'Recovery storage failed — unsaved text is not protected. Keep the app open and retry recovery.'; throw new Error(this.captureError); }
-        finally { this.changed(); }
+          await this.recovery!.put(...this.context(), id, block.content, this.revisions[id] ?? 0, draft.content, draft.generation);
+          this.captured.set(id, draft.generation); this.captureFailures.delete(key);
+        } catch { this.captureFailures.set(key, draft.generation); throw new Error(this.protectionError); }
+        finally { this.capturing.delete(key); this.changed(); }
       }
-      this.captureError = ''; this.changed();
     });
     this.captureTail = work.catch(() => {}); return work;
   }
-  private clearRecovery(id: string, content: string): void {
+  private clearRecovery(id: string, generation: number): void {
     if (!this.recovery) return;
     const session = this.session!;
-    this.captureTail = this.captureTail.then(() => this.cleanup(session, id, content));
+    this.captureTail = this.captureTail.then(() => this.cleanup(session, id, generation));
   }
-  private async cleanup(session: string, id: string, content: string): Promise<void> {
-    const key = JSON.stringify([session, id, content]);
+  private async cleanup(session: string, id: string, generation: number): Promise<void> {
+    const key = JSON.stringify([session, id]);
+    if ((this.captureFailures.get(key) ?? Infinity) <= generation) this.captureFailures.delete(key);
     try {
-      await this.recovery!.clear(session, id, content);
-      this.cleanupFailures.delete(key);
-    } catch { this.cleanupFailures.set(key, [session, id, content]); }
+      await this.recovery!.clear(session, id, generation);
+      if ((this.cleanupFailures.get(key)?.[2] ?? 0) <= generation) this.cleanupFailures.delete(key);
+      if (this.session === session && (this.captured.get(id) ?? Infinity) <= generation) this.captured.delete(id);
+    } catch {
+      if ((this.cleanupFailures.get(key)?.[2] ?? 0) <= generation) this.cleanupFailures.set(key, [session, id, generation]);
+    }
     finally { this.changed(); }
   }
   /** Explicit UI retry only; scheduled/no-op captures never retry cleanup.
@@ -269,14 +278,20 @@ export class EditorController {
       if (!draft) return;
       const block = this.block(id);
       if (!block) throw new Error('Draft block is missing; reload explicitly to discard');
-      if (block.content === draft.content) { this.drafts.delete(id); this.uncertain.delete(id); this.clearRecovery(id, draft.content); this.changed(); return; }
+      // A local equality check must not authorize dropping an older snapshot.
+      // If a capture exists (or its write is uncertain), validate even a revert
+      // with the same revision-guarded no-op used for other canonical saves.
+      const key = JSON.stringify([this.session, id]);
+      if (block.content === draft.content && !this.captured.has(id) && !this.captureFailures.has(key) && !this.capturing.has(key)) {
+        this.drafts.delete(id); this.changed(); return;
+      }
       this.saving = true; this.changed();
       try {
         const revision = this.revisions[id] ?? 0;
-        this.uncertain.set(id, { content: draft.content, revision });
+        this.uncertain.set(id, { content: draft.content, revision, generation: draft.generation });
         const result = await this.acknowledge(this.transport.apply(...this.context(), { kind: 'save_text', id, expected: block.content, revision, content: draft.content }, draft.group));
         this.apply(result);
-        this.uncertain.delete(id); this.clearRecovery(id, draft.content);
+        this.uncertain.delete(id); this.clearRecovery(id, draft.generation);
         if (this.drafts.get(id)?.generation === draft.generation) this.drafts.delete(id);
       } catch (error) { this.error = errorMessage(error); throw error; }
       finally { this.saving = false; this.changed(); }
@@ -316,7 +331,7 @@ export class EditorController {
         const revision = remote.revisions?.[id] ?? 0;
         if (stored && ((stored.content === sent.content && revision === sent.revision + 1)
             || (stored.content === old?.content && revision === sent.revision))) {
-          if (stored.content === sent.content && revision === sent.revision + 1) this.clearRecovery(id, sent.content);
+          if (stored.content === sent.content && revision === sent.revision + 1) this.clearRecovery(id, sent.generation);
           this.blocks = this.blocks.map(b => b.id === id ? stored : b); this.revisions[id] = revision; this.cachedRows = null;
           this.uncertain.delete(id);
         } else if (stored) this.conflicts.push({ block: stored, revision });
