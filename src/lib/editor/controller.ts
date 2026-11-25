@@ -389,6 +389,16 @@ export class EditorController {
     } finally { this.working = false; this.changed(); }
   }
 
+  async deleteEmptyLeaf(id: string, forward: boolean): Promise<void> {
+    if (this.working || this.composing || this.activeId !== id || this.text(id) || this.blocks.length <= 1) return;
+    const rows = this.rows();
+    const index = rows.findIndex(row => row.block.id === id);
+    const row = rows[index];
+    if (!row || row.hasChildren) return;
+    if (forward && (!rows[index + 1] || rows[index + 1].block.parent_id !== row.block.parent_id)) return;
+    await this.action({ kind: 'delete_empty_leaf', id, forward, expected_task: row.block.task_status });
+  }
+
   async action(action: EditAction | { kind: 'undo' | 'redo' }, selection?: Selection): Promise<void> {
     this.guardComposition();
     const epoch = this.compositionEpoch;
@@ -406,7 +416,7 @@ export class EditorController {
         const seen = new Set<string>();
         while (parent && !seen.has(parent)) { seen.add(parent); this.collapsed.delete(parent); parent = this.blocks.find(b => b.id === parent)?.parent_id; }
         this.cachedRows = null;
-        const caret = action.kind === 'split' || action.kind === 'append' ? { start: 0, end: 0 }
+        const caret = action.kind === 'split' || action.kind === 'append' || action.kind === 'delete_empty_leaf' ? { start: 0, end: 0 }
           : selection ?? this.selection(result.focus_id);
         this.activate(result.focus_id, caret);
       } else if (this.activeId && !this.blocks.some(b => b.id === this.activeId)) { this.activeId = null; this.focus = null; }

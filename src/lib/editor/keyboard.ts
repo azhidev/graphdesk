@@ -1,9 +1,9 @@
 export interface KeyContext {
   key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean;
   isComposing: boolean; keyCode?: number; code?: string; start: number; end: number; length: number;
-  nested: boolean;
+  nested: boolean; task?: boolean;
 }
-export type Intent = 'split' | 'indent' | 'outdent' | 'up' | 'down' | 'reorder_up' | 'reorder_down' | 'remove_empty' | 'undo' | 'redo' | 'escape';
+export type Intent = 'split' | 'indent' | 'outdent' | 'up' | 'down' | 'reorder_up' | 'reorder_down' | 'remove_empty' | 'remove_empty_forward' | 'undo' | 'redo' | 'escape';
 
 /** Text movement, selection, bidi and composition are left to the native input. */
 export function keyIntent(e: KeyContext): Intent | null {
@@ -30,8 +30,9 @@ export function keyIntent(e: KeyContext): Intent | null {
   if (e.key === 'ArrowDown' && e.end === e.length) return 'down';
   if (e.key === 'Backspace' && e.start === 0) {
     if (e.length) return 'up';
-    return e.nested ? 'outdent' : 'remove_empty';
+    return e.nested && !e.task ? 'outdent' : 'remove_empty';
   }
+  if (e.key === 'Delete' && e.length === 0 && e.start === 0) return 'remove_empty_forward';
   return null;
 }
 

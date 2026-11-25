@@ -24,6 +24,7 @@ pub enum EditAction {
     Outdent { id: Uuid },
     Reorder { id: Uuid, direction: i32 },
     RemoveEmpty { id: Uuid },
+    DeleteEmptyLeaf { id: Uuid, forward: bool, expected_task: Option<crate::TaskStatus> },
     Delete { id: Uuid, token: Uuid },
 }
 
@@ -424,15 +425,40 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
         let previous = siblings(conn, page, None)?.last().map(|s| parse_id(s)).transpose()?;
         return Ok((previous, Some(insert(conn, page, None, "")?)));
     }
+    if let EditAction::DeleteEmptyLeaf { id, forward, expected_task } = &action {
+        let id = *id;
+        // Keyboard deletion never authorizes a subtree or arbitrary metadata
+        // removal. Recheck the current snapshot, even after the UI flushed text.
+        let unchanged = Ok((None, None));
+        let Some(record) = records.get(&id) else { return unchanged; };
+        let block = &record.block;
+        if !block.content.is_empty() || block.task_status.as_deref() != expected_task.map(crate::TaskStatus::as_str)
+            || !record.properties.is_empty() || !record.references.is_empty() || !record.inline.is_empty()
+            || records.values().any(|r| r.block.parent_id == Some(id)) || records.len() <= 1
+            || (!forward && block.parent_id.is_some() && expected_task.is_none())
+        {
+            return unchanged;
+        }
+        let ids = siblings(conn, page, block.parent_id)?;
+        let index = ids.iter().position(|s| s == &id.to_string()).expect("original sibling");
+        let target = if *forward { ids.get(index + 1) }
+            else { index.checked_sub(1).and_then(|i| ids.get(i)).or_else(|| {
+                if block.parent_id.is_none() { ids.get(index + 1) } else { None }
+            }) };
+        let focus = target.map(|s| parse_id(s)).transpose()?.or(if *forward { None } else { block.parent_id });
+        let Some(focus) = focus else { return unchanged; };
+        delete_rows(conn, records, &[id])?;
+        return Ok((Some(id), Some(focus)));
+    }
     let id = match &action {
-        EditAction::Append | EditAction::SaveText { .. } => unreachable!(),
+        EditAction::Append | EditAction::SaveText { .. } | EditAction::DeleteEmptyLeaf { .. } => unreachable!(),
         EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::Split { id, .. } | EditAction::Indent { id }
         | EditAction::Outdent { id } | EditAction::Reorder { id, .. } | EditAction::RemoveEmpty { id } | EditAction::Delete { id, .. } => *id,
     };
     let original = block(records, id)?;
     let mut focus = id;
     match action {
-        EditAction::Append | EditAction::SaveText { .. } => unreachable!(),
+        EditAction::Append | EditAction::SaveText { .. } | EditAction::DeleteEmptyLeaf { .. } => unreachable!(),
         EditAction::Delete { .. } => {
             let ids = subtree_ids(records, id)?;
             let roots = siblings(conn, page, original.parent_id)?;

@@ -11,6 +11,7 @@ export type EditAction =
   | { kind: 'task'; id: string; expected: TaskState | null; status: TaskState | null }
   | { kind: 'split'; id: string; start: number; end: number }
   | { kind: 'indent' | 'outdent' | 'remove_empty'; id: string }
+  | { kind: 'delete_empty_leaf'; id: string; forward: boolean; expected_task: TaskState | null }
   | { kind: 'reorder'; id: string; direction: number };
 export interface DeletePreview { token: string; count: number; requires_confirmation: boolean }
 export type DeleteAction = { kind: 'delete'; id: string; token: string };

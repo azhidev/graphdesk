@@ -100,13 +100,15 @@
     const intent = keyIntent({ key: event.key, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey,
       metaKey: event.metaKey, altKey: event.altKey, isComposing: event.isComposing || editor.composing,
       keyCode: event.keyCode, code: event.code, start: input.selectionStart, end: input.selectionEnd,
-      length: input.value.length, nested: row.block.parent_id !== null });
+      length: input.value.length, nested: row.block.parent_id !== null, task: row.block.task_status !== null });
     if (!intent) return;
     event.preventDefault();
     if (intent === 'escape') { document.getElementById('editor-toolbar')?.focus(); return; }
     if (busy || editor.working) return;
     if (intent === 'up' || intent === 'down') { editor.navigate(row.block.id, intent === 'up' ? -1 : 1); return; }
-    if (intent === 'remove_empty' && editor.blocks.length === 1) return;
+    if (intent === 'remove_empty' || intent === 'remove_empty_forward') {
+      void editor.deleteEmptyLeaf(row.block.id, intent === 'remove_empty_forward').catch(report); return;
+    }
     // Holding Enter after accepting a reference must not split it on repeat.
     if (intent === 'split' && event.repeat && acceptedEnter) return;
     const selection = editor.selection(row.block.id);

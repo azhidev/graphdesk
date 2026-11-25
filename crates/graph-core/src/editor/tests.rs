@@ -627,6 +627,67 @@ fn remove_empty_is_safe_root_leaf_only_and_reversible() -> Result<()> {
 }
 
 #[test]
+fn keyboard_empty_leaf_deletion_preserves_following_subtree_and_task_history() -> Result<()> {
+    let (mut e, page, parent) = setup("parent")?;
+    let empty = e.graph_mut().create_block(page, Some(parent), "")?.id;
+    let next = e.graph_mut().create_block(page, Some(parent), "فارسی / English")?.id;
+    let child = e.graph_mut().create_block(page, Some(next), "unchanged")?.id;
+    e.graph_mut().set_task_status(next, Some(TaskStatus::Doing))?;
+    e.graph_mut().set_block_property(next, "keep", &serde_json::json!(42))?;
+    e.graph_mut().add_reference(child, page)?;
+    let before = snapshot(&e.graph.conn, page)?;
+    let forward = e.apply(page, EditAction::DeleteEmptyLeaf { id: empty, forward: true, expected_task: None }, None)?;
+    assert_eq!(forward.removed, vec![empty]);
+    assert_eq!(forward.focus_id, Some(next));
+    assert!(forward.changed.is_empty());
+    let mut after = before.clone(); after.remove(&empty);
+    assert_eq!(snapshot(&e.graph.conn, page)?, after);
+    assert_eq!(e.history(page, false)?.focus_id, Some(empty));
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    assert_eq!(e.history(page, true)?.focus_id, Some(next));
+    assert_eq!(snapshot(&e.graph.conn, page)?, after);
+    e.history(page, false)?;
+
+    e.apply(page, EditAction::Task { id: empty, expected: None, status: Some(TaskStatus::Todo) }, None)?;
+    let with_task = snapshot(&e.graph.conn, page)?;
+    let backward = e.apply(page, EditAction::DeleteEmptyLeaf { id: empty, forward: false, expected_task: Some(TaskStatus::Todo) }, None)?;
+    assert_eq!(backward.focus_id, Some(parent));
+    assert_eq!(backward.removed, vec![empty]);
+    assert!(e.graph.tasks(crate::TaskFilter::Active, None, 100, 0)?.iter().all(|task| task.id != empty));
+    e.history(page, false)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, with_task);
+    assert!(e.graph.tasks(crate::TaskFilter::Active, None, 100, 0)?.iter().any(|task| task.id == empty));
+    e.history(page, true)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, after);
+    Ok(())
+}
+
+#[test]
+fn keyboard_empty_leaf_deletion_rechecks_metadata_topology_and_boundaries() -> Result<()> {
+    for guard in ["last", "content", "whitespace", "child", "property", "reference", "stale task", "no sibling"] {
+        let (mut e, page, id) = setup("")?;
+        if guard != "last" && guard != "no sibling" { e.graph_mut().create_block(page, None, "next")?; }
+        match guard {
+            "content" => e.graph_mut().update_block(id, "changed")?,
+            "whitespace" => e.graph_mut().update_block(id, " ")?,
+            "child" => { e.graph_mut().create_block(page, Some(id), "child")?; }
+            "property" => e.graph_mut().set_block_property(id, "keep", &serde_json::json!(true))?,
+            "reference" => e.graph_mut().add_reference(id, page)?,
+            "stale task" => e.graph_mut().set_task_status(id, Some(TaskStatus::Doing))?,
+            "no sibling" => { let parent = e.graph_mut().create_block(page, None, "parent")?.id; e.graph_mut().move_block(id, Some(parent), 0)?; }
+            "last" => e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?,
+            _ => {}
+        }
+        let before = snapshot(&e.graph.conn, page)?;
+        let result = e.apply(page, EditAction::DeleteEmptyLeaf { id, forward: guard != "last", expected_task: if guard == "last" { Some(TaskStatus::Todo) } else { None } }, None)?;
+        assert!(result.removed.is_empty() && result.focus_id.is_none(), "{guard}");
+        assert_eq!(snapshot(&e.graph.conn, page)?, before, "{guard}");
+        assert_eq!(e.history_state(page), (false, false));
+    }
+    Ok(())
+}
+
+#[test]
 fn saves_group_only_consecutively_persist_and_invalidate_redo() -> Result<()> {
     let (mut e, page, id) = setup("a")?;
     let second = e.graph_mut().create_block(page, None, "x")?.id;
