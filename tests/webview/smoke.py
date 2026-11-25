@@ -47,6 +47,7 @@ def main():
     parser.add_argument('--inside', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--reliability', action='store_true', help='Exercise private recovery after forced termination')
     parser.add_argument('--recovery-batch1', action='store_true', help='Exercise the grouped recovery resolver with production IPC')
+    parser.add_argument('--editor-batch2', action='store_true', help='Exercise native editor behaviors with production IPC')
     parser.add_argument('--daily', action='store_true', help='Daily workflow suite (the default)')
     parser.add_argument('--persian', action='store_true', help='Bilingual calendar/search and pending-note crash recovery')
     parser.add_argument('--navigation', action='store_true', help='Native graph dialogs, registry, single instance and navigation')
@@ -115,6 +116,7 @@ def main():
                                     '--inside', '--artifacts', str(args.artifacts.resolve()),
                                     *(['--reliability'] if args.reliability else []),
                                     *(['--recovery-batch1'] if args.recovery_batch1 else []),
+                                    *(['--editor-batch2'] if args.editor_batch2 else []),
                                     *(['--persian'] if args.persian else []),
                                     *(['--navigation'] if args.navigation else []),
                                     *(['--shell'] if args.shell else []),
@@ -215,6 +217,10 @@ def main():
     try:
         if args.recovery_batch1:
             from recovery_batch1 import run
+            run(work, start, close, click, paste, xdo, pump, shot, app=lambda: app)
+            return
+        if args.editor_batch2:
+            from editor_batch2 import run
             run(work, start, close, click, paste, xdo, pump, shot, app=lambda: app)
             return
         if args.perf:

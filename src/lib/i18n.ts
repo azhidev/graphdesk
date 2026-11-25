@@ -223,7 +223,7 @@ export const messages = {
   'This graph needs an explicit open. Automatic reopening never upgrades old or unsupported graph formats.': 'این گراف باید صریحاً باز شود. باز کردن خودکار، قالب قدیمی یا پشتیبانی‌نشده را ارتقا نمی‌دهد.',
   'Finish or cancel the first-note form before switching graphs.': 'پیش از تغییر گراف، فرم نخستین یادداشت را کامل کنید یا انصراف دهید.',
   'Keyboard shortcuts': 'میان‌برهای صفحه‌کلید',
-  'Ctrl/Cmd+K: search · Ctrl/Cmd+P: pages · Ctrl/Cmd+O: open graph · Ctrl/Cmd+Shift+J: capture · Ctrl+Tab: switch graph · Alt+←/→: history outside text fields': 'Ctrl/Cmd+K: جست‌وجو · Ctrl/Cmd+P: صفحه‌ها · Ctrl/Cmd+O: باز کردن گراف · Ctrl/Cmd+Shift+J: یادداشت · Ctrl+Tab: تغییر گراف · Alt+←/→: تاریخچه بیرون از فیلدهای متن',
+  'Ctrl/Cmd+K: search · Ctrl/Cmd+P: pages · Ctrl/Cmd+O: open graph · Ctrl/Cmd+Shift+J: capture · Ctrl+Tab: switch graph · Alt+←/→: history': 'Ctrl/Cmd+K: جست‌وجو · Ctrl/Cmd+P: صفحه‌ها · Ctrl/Cmd+O: باز کردن گراف · Ctrl/Cmd+Shift+J: یادداشت · Ctrl+Tab: تغییر گراف · Alt+←/→: تاریخچه',
   'Today': 'امروز', 'Journal': 'روزانه', 'Tasks': 'کارها', 'Search': 'جست‌وجو', 'Capture today': 'یادداشت امروز',
   'Previous day': 'روز قبل', 'Next day': 'روز بعد', 'Journal navigation': 'پیمایش روزانه',
   'Settings': 'تنظیمات', 'Theme': 'پوسته', 'System': 'سیستم', 'Light': 'روشن', 'Dark': 'تیره', 'Language': 'زبان', 'Calendar': 'گاه‌شماری',

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NavigationHistory, filterPages } from '../../src/lib/navigation.ts';
 import { GraphSwitch } from '../../src/lib/graphSwitch.ts';
-import { appShortcut } from '../../src/lib/appShortcuts.ts';
+import { appShortcut, historyDirection } from '../../src/lib/appShortcuts.ts';
 import { EditorController } from '../../src/lib/editor/controller.ts';
 
 const page = (id, block) => ({ kind: 'page', id, block });
@@ -57,8 +57,8 @@ test('quick pages match raw/display labels, Persian, mixed scripts and NFC, with
 });
 
 const key = (key, extra = {}) => ({ key, code: '', shiftKey: false, ctrlKey: true, metaKey: false, altKey: false, isComposing: false, ...extra });
-const context = { modal: false, composing: false, busy: false, editable: false, session: true };
-test('app shortcuts preserve composition, AltGr, modal controls and native editable-field movement', () => {
+const context = { modal: false, composing: false, busy: false, session: true };
+test('app shortcuts preserve composition, AltGr, modal controls and native movement', () => {
   for (const [letter, action] of [['k', 'search'], ['p', 'pages'], ['o', 'open']]) assert.equal(appShortcut(key(letter), context), action);
   assert.equal(appShortcut(key('j', { shiftKey: true }), context), 'capture');
   assert.equal(appShortcut(key('ح', { code: 'KeyP' }), context), 'pages');
@@ -66,9 +66,13 @@ test('app shortcuts preserve composition, AltGr, modal controls and native edita
   for (const extra of [{ altKey: true }, { isComposing: true }, { keyCode: 229 }, { repeat: true }, { defaultPrevented: true }, { getModifierState: modifier => modifier === 'AltGraph' }]) assert.equal(appShortcut(key('p', extra), context), null);
   for (const extra of [{ modal: true }, { composing: true }, { busy: true }]) assert.equal(appShortcut(key('p'), { ...context, ...extra }), null);
   const back = key('ArrowLeft', { ctrlKey: false, altKey: true });
-  assert.equal(appShortcut(back, context), 'back');
-  assert.equal(appShortcut(back, { ...context, editable: true }), null);
-  assert.equal(appShortcut(back, { ...context, session: false }), null);
+  assert.equal(appShortcut(back, context), null, 'history is handled only in capture');
+  assert.equal(historyDirection(back, false), -1);
+  assert.equal(historyDirection({ ...back, key: 'ArrowRight' }, false), 1);
+  assert.equal(historyDirection(back, true), null);
+  for (const extra of [{ altKey: false }, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }, { getModifierState: () => true }]) {
+    assert.equal(historyDirection({ ...back, ...extra }, false), null);
+  }
   assert.equal(appShortcut(key('o'), { ...context, session: false }), 'open');
 });
 

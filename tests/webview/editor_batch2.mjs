@@ -65,6 +65,21 @@ try {
   key('Enter'); await until(() => row('split-block'));
   assert('the next ordinary Enter still splits', editCalls().some(c => c.args.action.kind === 'split'));
 
+  const journal = heading();
+  [...document.querySelectorAll('.page-list button')].find(b => b.textContent.includes('Dense writing notes')).click();
+  await until(() => heading() === 'Dense writing notes');
+  row('d0').querySelector('.block-content').click(); await until(() => document.activeElement === row('d0').querySelector('textarea'));
+  assert('Alt+Left is claimed from a textarea', !key('ArrowLeft', { altKey:true }));
+  await until(() => heading() === journal && !document.querySelector('.notes-view').matches('[aria-busy=true]'));
+  key('k', { ctrlKey:true }); await until(() => document.activeElement.id === 'search');
+  assert('Alt+Right is claimed from the search field', !key('ArrowRight', { altKey:true }));
+  await until(() => heading() === 'Dense writing notes' && !document.querySelector('.notes-view').matches('[aria-busy=true]'));
+  key('p', { ctrlKey:true }); await until(() => document.querySelector('dialog[open]'));
+  key('ArrowLeft', { altKey:true }); await tick();
+  assert('modal remains open and history does not move', !!document.querySelector('dialog[open]') && heading() === 'Dense writing notes');
+  key('Escape'); await until(() => !document.querySelector('dialog[open]'));
+  key('ArrowLeft', { altKey:true }); await until(() => heading() === journal);
+  assert('history works again after modal close', heading() === journal);
   window.__result = { checks };
 } catch (error) {
   window.__result = { error: String(error), stack: error.stack, checks };

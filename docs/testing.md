@@ -6,6 +6,10 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+Desktop stabilization Batch 2: see the [editor behavior record](editor-batch2.md)
+for focused checks, production WebView captures and the remaining Fedora/Wayland
+verification. Batch 1 acceptance remains deferred.
+
 ### M10.4.3 — Individual analytics and timeliness
 
 Focused verification passed: 53 Core Habits tests, 12 production-protocol

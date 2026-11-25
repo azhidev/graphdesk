@@ -19,7 +19,7 @@
   import OperationStatus from './lib/OperationStatus.svelte';
   import { busyControl } from './lib/busyControl';
   import { FirstNoteController, type PendingNote, type NoteState } from './lib/firstNote';
-  import { appShortcut } from './lib/appShortcuts';
+  import { appShortcut, historyDirection } from './lib/appShortcuts';
   import { NavigationHistory, type Destination } from './lib/navigation';
   import { graphApi, type GraphRegistry, type RecentGraph } from './lib/graphs';
   import { graphDisplayName, graphLabels, mergeGraphs, cycleCursor } from './lib/graphList';
@@ -467,7 +467,14 @@
     });
   }
   async function moveHistory(delta: -1 | 1) {
-    await run(async () => { departureAllowed(); rememberLocation(); await navigation.move(delta, loadDestination); });
+    if (document.querySelector('dialog[open]') || !(delta === -1 ? navigation.canBack : navigation.canForward)) return;
+    await run(async () => {
+      departureAllowed(); rememberLocation(); switching = false;
+      const wasOverlay = narrow && sidebarOverlay;
+      if (wasOverlay) { sidebarOverlay = false; await tick(); }
+      try { await navigation.move(delta, loadDestination); }
+      catch (error) { if (wasOverlay) sidebarOverlay = true; throw error; }
+    });
   }
   async function select(page: Page) {
     await run(() => navigate(destination(page)));
@@ -583,19 +590,17 @@
     await run(() => navigate({ kind: 'tasks', status: taskStatus, page: taskPage }));
   }
   async function shortcut(event: KeyboardEvent) {
-    const target = event.target instanceof HTMLElement ? event.target : null;
     const action = appShortcut(event, { modal: !!document.querySelector('dialog[open]'), composing: searchComposing || graphComposing || editor.composing,
-      busy: locked || !prefsReady || !registryReady, editable: !!target && (target.isContentEditable || !!target.closest('input, textarea, select')), session: !!session });
+      busy: locked || !prefsReady || !registryReady, session: !!session });
     if (!action) return;
     event.preventDefault();
     if (action === 'search') await openSearch();
     else if (action === 'capture') await capture();
     else if (action === 'pages') await goPages();
     else if (action === 'open') await pick(false);
-    else await moveHistory(action === 'back' ? -1 : 1);
   }
   function searchKeys(event: KeyboardEvent) {
-    if (event.isComposing || searchComposing || event.keyCode === 229) return;
+    if (event.isComposing || searchComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       resultIndex = Math.max(0, Math.min(results.hits.length - 1, resultIndex + (event.key === 'ArrowDown' ? 1 : -1)));
@@ -610,6 +615,14 @@
     searchInput?.focus();
   }
   function overlayKeys(event: KeyboardEvent) {
+    const delta = historyDirection(event, graphComposing || searchComposing || editor.composing);
+    if (delta !== null && session) {
+      // Claim delivered history chords before text controls or popovers; never
+      // allow the WebView's history default to bypass the graph departure guards.
+      event.preventDefault(); event.stopPropagation();
+      if (!event.repeat && prefsReady && registryReady) void moveHistory(delta);
+      return;
+    }
     const intent = graphKey(event, { session: !!session, open: switching,
       blocked: locked || !!document.querySelector('dialog[open]:not(#graph-switch-popover)'),
       composing: graphComposing || searchComposing || editor.composing });
@@ -782,7 +795,7 @@
   {#if prefsError}<ErrorNotice message={prefsError} />{/if}
   {#if session}<ExtensionSettings host={extensions} states={extensionState.states} loading={extensionState.loading} error={extensionState.error}
     disabled={locked || !!firstNoteDate || composing || habitsBlocked} onRetry={() => { const graph = sessionGraphs.find(graph => graph.path === activePath); if (session && graph) void extensions.attach(session, graph.graph_id); }} />{/if}
-  <div class="settings-footer"><details><summary>{$tr('Keyboard shortcuts')}</summary><p>{$tr('Ctrl/Cmd+K: search · Ctrl/Cmd+P: pages · Ctrl/Cmd+O: open graph · Ctrl/Cmd+Shift+J: capture · Ctrl+Tab: switch graph · Alt+←/→: history outside text fields')}</p></details><button class="settings-done" onclick={closeSettings}>{$tr('Done')}</button></div>
+  <div class="settings-footer"><details><summary>{$tr('Keyboard shortcuts')}</summary><p>{$tr('Ctrl/Cmd+K: search · Ctrl/Cmd+P: pages · Ctrl/Cmd+O: open graph · Ctrl/Cmd+Shift+J: capture · Ctrl+Tab: switch graph · Alt+←/→: history')}</p></details><button class="settings-done" onclick={closeSettings}>{$tr('Done')}</button></div>
 </dialog>
 
 <dialog bind:this={firstNoteDialog} aria-labelledby="first-note-heading" oncancel={event => { event.preventDefault(); cancelFirstNote(); }}>
