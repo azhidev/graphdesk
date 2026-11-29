@@ -24,6 +24,7 @@ export interface EditResult {
 export interface RecoveryDraft {
   id: string; graph_id: string; page_id: string; block_id: string;
   base: string; revision: number; content: string; updated_at: number; generation?: number | null;
+  retained?: boolean;
 }
 export interface RecoveryTransport {
   put(session: string, pageId: string, blockId: string, base: string, revision: number, content: string, generation: number): Promise<RecoveryDraft>;

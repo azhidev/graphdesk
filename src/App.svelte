@@ -9,7 +9,7 @@
   import { textDirection } from './lib/textDirection';
   import RecoveryPanel from './lib/editor/RecoveryPanel.svelte';
   import type { RecoveryDraft } from './lib/editor/types';
-  import { recoveryGroups, resolveRecoveryChoice, type RecoveryGroup } from './lib/editor/recoveryReview';
+  import { acknowledgeRecovery, recoveryChoice, recoveryGroups, keepRecoveryChoice, type RecoveryChoice, type RecoveryGroup } from './lib/editor/recoveryReview';
   import { localDate, dateLabel, dateHeading, displayPageTitle } from './lib/dates';
   import CalendarPicker from './lib/CalendarPicker.svelte';
   import { defaults, preferences, tr, type Preferences, type SnoozeOption } from './lib/preferences';
@@ -228,34 +228,94 @@
     if (scope !== 'draft') rowsRevision += 1; // Row props update only for acknowledged/structural changes.
   }, undefined, recoveryApi);
   let recoveryRecords = $state<RecoveryGroup[]>([]);
+  let recoveryHistory = $state<RecoveryGroup[]>([]);
   let recoveryGraph = '';
-  let autoReview = $state(false);
-  let recoveryPanel = $state<{ show: () => Promise<void> }>();
+  let recoveryPanel = $state<{ show: (history?: boolean) => Promise<void> }>();
   let recoveryError = $state('');
+  let recoveryRead = 0;
+  let recoveryUndo = $state<{ token: string; choice: RecoveryChoice; until: number } | null>(null);
+  let recoverySeconds = $state(10);
+  $effect(() => {
+    if (!recoveryUndo) return;
+    const until = recoveryUndo.until;
+    const timer = setInterval(() => {
+      recoverySeconds = Math.max(0, Math.ceil((until - performance.now()) / 1000));
+      if (!recoverySeconds) recoveryUndo = null;
+    }, 100);
+    return () => clearInterval(timer);
+  });
   let inventory = $state(0);
   async function refreshRecovery() {
     if (!session) return;
-    const token = session, graph = recoveryGraph;
+    const token = session, graph = recoveryGraph, request = ++recoveryRead;
     try {
-      const [blocks, notes] = await Promise.all([recoveryApi.list(token), noteApi.list(token)]);
-      const groups = await recoveryGroups(graph, blocks, page => editorApi.page(token, page));
-      if (token !== session) return;
-      recoveryRecords = groups; pendingNotes = notes; recoveryError = '';
+      let cleanupWarning = '';
+      const [blocks, notes] = await Promise.all([recoveryApi.list(token, true).catch(async () => {
+        const copies = await recoveryApi.list(token);
+        cleanupWarning = 'Recovery cleanup failed — an older snapshot may appear on reopen.';
+        return copies;
+      }), noteApi.list(token)]);
+      const result = await recoveryGroups(graph, blocks, page => editorApi.page(token, page));
+      const unresolvedNotes: PendingNote[] = [];
+      for (const note of notes) {
+        try {
+          const state = await noteApi.state(token, note.block_id);
+          if (state.block?.content === note.content && state.revision !== null) {
+            const originalJournal = await api.findJournal(token, note.journal_date);
+            if (state.block.page_id === originalJournal?.id) {
+              if (state.revision === 0) await noteApi.remove(token, note.id, note.version);
+              continue; // Exact text is already saved; only the initial revision proves submission.
+            }
+          }
+        } catch { cleanupWarning = 'Some persisted versions could not be read. Recovery copies are retained.'; }
+        unresolvedNotes.push(note);
+      }
+      if (token !== session || request !== recoveryRead) return;
+      recoveryRecords = result.groups; recoveryHistory = result.history; pendingNotes = unresolvedNotes;
+      recoveryError = result.readFailed ? 'Some persisted versions could not be read. Recovery copies are retained.' : cleanupWarning;
     }
-    catch (e) { if (token === session) recoveryError = errorMessage(e); }
+    catch (e) { if (token === session && request === recoveryRead) recoveryError = errorMessage(e); }
   }
-  async function resolveRecovery(group: RecoveryGroup, draft: RecoveryDraft | null) {
-    const token = session;
-    if (!token || locked || group.graphId !== recoveryGraph) throw new Error('Wait for the current operation');
+  async function recoveryOperation(token: string, graph: string, operation: () => Promise<void>) {
+    if (token !== session || graph !== recoveryGraph) throw new Error('The graph session changed. Reopen its recovery list.');
+    if (locked || firstNoteDate || editor.composing || habitsBlocked) throw new Error('Wait for the current operation');
+    const stamp = editor.departureStamp();
     busy = true;
     try {
+      await tick(); // Make the native editor read-only before any asynchronous write.
       await editor.flush();
-      if (session !== token || group.graphId !== recoveryGraph) throw new Error('The graph session changed. Reopen its recovery list.');
-      await resolveRecoveryChoice(token, recoveryGraph, group, draft, {
-        ...recoveryApi, apply: editorApi.apply,
-        reload: async page => { if (selected?.id === page) await editor.load(page); },
-      });
+      editor.assertDeparture(stamp);
+      if (session !== token || graph !== recoveryGraph) throw new Error('The graph session changed. Reopen its recovery list.');
+      await operation();
     } finally { busy = false; }
+  }
+  async function resolveRecovery(group: RecoveryGroup, draft: RecoveryDraft | null) {
+    const token = session!;
+    await recoveryOperation(token, group.graphId, async () => {
+      if (!draft) {
+        await keepRecoveryChoice(token, recoveryGraph, group, { ...recoveryApi, apply: editorApi.apply });
+        if (recoveryUndo?.choice.block_id === group.blockId && group.snapshots.some(copy => copy.id === recoveryUndo?.choice.snapshot_id)) recoveryUndo = null;
+      } else {
+        const choice = recoveryChoice(recoveryGraph, group, draft);
+        const result = await acknowledgeRecovery(recoveryApi.apply(token, choice));
+        recoverySeconds = 10;
+        recoveryUndo = { token, choice: { ...choice, snapshot_id: result.backup_id, expected: draft.content, revision: result.revision }, until: performance.now() + 10000 };
+        if (selected?.id === choice.page_id) await editor.load(choice.page_id);
+      }
+    });
+  }
+  async function undoRecovery() {
+    const undo = recoveryUndo;
+    if (!undo || performance.now() >= undo.until || locked || composing) return;
+    if (editor.dirty) { error = 'Undo was not applied because there are unsaved edits. The previous version is in Recovery history.'; return; }
+    recoveryUndo = null;
+    try {
+      await recoveryOperation(undo.token, undo.choice.graph_id, async () => {
+        await acknowledgeRecovery(recoveryApi.apply(undo.token, undo.choice));
+        if (selected?.id === undo.choice.page_id) await editor.load(undo.choice.page_id);
+      });
+    } catch (e) { error = errorMessage(e); }
+    if (session === undo.token) await refreshRecovery();
   }
   const locked = $derived.by(() => { revision; return busy || editor.working; });
   const composing = $derived.by(() => { revision; return editor.composing; });
@@ -366,7 +426,7 @@
           journalDate = localDate();
           taskStatus = 'active'; taskPage = ''; title = ''; renameTitle = '';
           search.reset(); query = ''; searchComposing = false;
-          recoveryRecords = []; recoveryGraph = result.graph_id; autoReview = !source;
+          recoveryRecords = []; recoveryHistory = []; recoveryGraph = result.graph_id; recoveryUndo = null;
           pendingNotes = []; recoveryError = ''; landingError = false;
           navigation.reset(result.token); navRevision++; installed = true;
           void extensions.attach(result.token, result.graph_id);
@@ -733,6 +793,7 @@
 
 <svelte:window onkeydown={shortcut} onkeydowncapture={overlayKeys} onclick={outsideGraphSwitch} />
 <svg class="icon-defs" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="shell-recovery" viewBox="0 0 20 20"><path d="M3 4v5h5M3.3 9a7 7 0 1 1 1.9 6M10 6.5v4l2.5 1.5"/></symbol>
   <symbol id="shell-panel" viewBox="0 0 20 20"><rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="M7.5 3v14"/></symbol>
   <symbol id="shell-journal" viewBox="0 0 20 20"><rect x="3.25" y="3.25" width="13.5" height="13.5" rx="2"/><path d="M3.5 7.5h13M7 2v3M13 2v3M7 11h2.5"/></symbol>
   <symbol id="shell-tasks" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="m6.5 10 2.3 2.2 4.7-4.7"/></symbol>
@@ -829,6 +890,7 @@
       {/if}
     </div>
     {#if session}<div class="header-end">
+      {#if recoveryRecords.length || pendingNotes.length}<button id="review-recovery" class="icon-button" use:busyControl={locked || composing || !!firstNoteDate} aria-label={$tr('Review recovery drafts')} title={$tr('Review recovery drafts')} aria-haspopup="dialog" onclick={() => void recoveryPanel?.show()}><svg class="icon" aria-hidden="true"><use href="#shell-recovery" /></svg></button>{/if}
       {#if selected || previewDate}<span class:problem={saveView.problem} class:pending={saveView.pending} class="header-status" role="status" aria-live="off" title={`${$tr(saveView.label)}${editor.protectionError ? ` · ${$tr('Recovery failed')}` : ''}`}><span class="status-dot" aria-hidden="true"></span><span>{$tr(saveView.label)}</span></span>{/if}
       <span class="header-divider" aria-hidden="true"></span>
       <nav class="history-nav" aria-label={$tr('Navigation history')}>
@@ -847,22 +909,20 @@
   <OperationStatus label={operation} scope={operationScope} region="shell" />
   {#if error && (view !== 'notes' || error !== editor.error)}<ErrorNotice message={error} />{/if}
   {#if startupError}<ErrorNotice message={startupError} />{/if}
-  {#if recoveryError}<ErrorNotice message={recoveryError} />{/if}
+  {#if recoveryError}<ErrorNotice message={recoveryError} />{#if session}<button use:busyControl={locked} onclick={refreshRecovery}>{$tr('Retry recovery inspection')}</button>{/if}{/if}
   {#if prefsError}<ErrorNotice message={prefsError} />{/if}
   {#if registryError}<section aria-label={$tr('Graph registry')}><ErrorNotice message={registryError} />
     <button disabled={locked} onclick={() => registrySettings(false, false)}>{$tr('Reset remembered paths (turn off)')}</button>
   </section>{/if}
   {#if landingError}<p role="alert">{$tr('Graph opened, but today could not be loaded. Retry Today or switch graphs.')} <button disabled={locked} onclick={() => run(landToday, 'Opening journal…')}>{$tr('Retry Today')}</button></p>{/if}
   {#if session}
-    {#key session}<RecoveryPanel bind:this={recoveryPanel} autoOpen={autoReview} groups={recoveryRecords} disabled={locked || composing} onChanged={refreshRecovery} onResolve={resolveRecovery} {unsavedVersion} />{/key}
+    {#key session}<RecoveryPanel bind:this={recoveryPanel} groups={recoveryRecords} history={recoveryHistory} notes={pendingNotes} disabled={locked || composing || !!firstNoteDate || habitsBlocked} onChanged={refreshRecovery} onResolve={resolveRecovery} {unsavedVersion} dateLabel={presentDate} onRestoreNote={note => startFirstNote(note.journal_date, note)} />{/key}
   {/if}
-  {#if session && pendingNotes.length}
-    <section aria-label={$tr('Pending journal notes')}>
-      <h2>{$tr('Pending journal notes')}</h2><p>{$tr('Restore never submits automatically. Compare persisted content before submitting again.')}</p>
-      {#each pendingNotes as note (note.id)}
-        <p><bdi>{presentDate(note.journal_date)}</bdi> <button disabled={locked || saveView.pending || saveView.problem} onclick={() => startFirstNote(note.journal_date, note)}>{$tr('Restore first-note form')}</button></p>
-      {/each}
-    </section>
+  {#if recoveryUndo}
+    <div class="recovery-toast"><span role="status">{$tr('Recovery version applied')}</span>
+      <button use:busyControl={locked || composing || !!firstNoteDate || habitsBlocked} onclick={undoRecovery}>{$tr('Undo')}</button>
+      <span aria-hidden="true"><bdi>{recoverySeconds}</bdi> s</span>
+    </div>
   {/if}
   </div>
   {#if session}
@@ -938,7 +998,7 @@
         </div>
         {/if}
         <div class="sidebar-bottom">
-          {#if recoveryRecords.length || recoveryError}<button id="review-recovery" use:busyControl={locked} onclick={() => { if (!locked) void (recoveryRecords.length ? recoveryPanel?.show() : refreshRecovery()); }}>{$tr('Review recovery drafts')} {#if recoveryRecords.length}<bdi>({recoveryRecords.length})</bdi>{/if}</button>{/if}
+          {#if recoveryHistory.length}<button use:busyControl={locked || composing || !!firstNoteDate} onclick={async () => { await closeOverlay(); await recoveryPanel?.show(true); }}>{$tr('Recovery history')}</button>{/if}
           <button onclick={revealSettings}><svg class="icon" aria-hidden="true"><use href="#shell-settings" /></svg>{$tr('Settings')}</button>
         </div>
       </aside>
@@ -962,7 +1022,7 @@
         {#if selected || previewDate}
           {#if !handoff}<PageEditor {editor} {revision} {rowsRevision} {pages} references={links.references} referencesBusy={linksPending || !!linksError} onReference={followReference} disabled={busy}
             title={selected ? (selected.journal_date && selected.title === selected.journal_date ? headingDate(selected.journal_date) : pageLabel(selected)) : headingDate(previewDate!)} journalDay={selected ? selected.journal_date : previewDate}
-            onJournal={journal} onRename={selected ? showRename : undefined} recoveryCount={recoveryRecords.length} onRecovery={()=>void recoveryPanel?.show()} />{/if}
+            onJournal={journal} onRename={selected ? showRename : undefined} />{/if}
           <section class="backlinks" aria-label={$tr('Incoming backlinks')}>
             <h3>{$tr('Backlinks')}</h3>
             {#if linksError}<ErrorNotice message={linksError} />{/if}
@@ -1008,6 +1068,11 @@
   :global([dir='rtl']) .direction-icon { transform: scaleX(-1); }
   .graph-chooser-surface { width: min(36rem, calc(100% - 32px)); max-height: calc(100vh - 110px); overflow-y: auto; margin: auto; padding-block: 16px; flex: none; }
   .shell-notices { max-height: 28vh; overflow-y: auto; padding-inline: var(--space-4); }
+  .recovery-toast { position: fixed; z-index: 5; inset-block-end: 16px; inset-inline-end: 16px;
+    display: flex; align-items: center; gap: 10px; max-inline-size: calc(100vw - 32px);
+    padding: 8px 12px; background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius-control); font-size: 13px; }
+  .recovery-toast bdi { font-variant-numeric: tabular-nums; }
   .shell-notices > :global(*) { margin-block: var(--space-2); }
   .workspace { position: relative; display: grid; grid-template-columns: 254px minmax(0, 1fr); flex: 1; min-height: 0; }
   .workspace.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
