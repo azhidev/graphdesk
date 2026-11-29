@@ -13,7 +13,40 @@ const pages = new Map([
   ]],
   ['Small observations', [{ text:'Not everything needs a category. A page can begin with one useful sentence.', depth:0 }, {text:'از همین‌جا شروع کن. The draft stays here when you return to the journal.', depth:1}]],
   ['The shape of a day', [{text:'A small collection of moments, not a dashboard of outcomes.',depth:0}, {text:'Morning light · a conversation · a sentence worth keeping.',depth:1}]],
+  ['Dense outline', [
+    {text:'Writing surface · implementation notes',depth:0},
+    {text:'Keep native selection and input ownership in the paragraph.',depth:1},
+    {text:'Focus must not change width, font metrics or wrapping.',depth:2},
+    {text:'Separate structural indentation from text direction.',depth:2},
+    {text:'یک نکته: English identifiers مثل \u2066parseInput()\u2069 باید خوانا بمانند؛ نسخهٔ \u20662.4 (draft)\u2069 را مقایسه کن.',depth:2},
+    {text:'Review the compact menu with the team.',depth:1,task:true,done:false},
+    {text:'Navigation · intentional, not persistent',depth:0},
+    {text:'Open from Navigate or Ctrl+\\; close with Escape.',depth:1},
+    {text:'Restore the original caret and backward selection.',depth:2},
+    {text:'Follow [[Small observations]] without losing this draft.',depth:2},
+    {text:'Use semantic buttons and visible keyboard focus.',depth:1},
+    {text:'No focus-only row background or inline action toolbar.',depth:2},
+    {text:'Mixed-script examples / نمونه‌های دوزبانه',depth:0},
+    {text:'English stays left-to-right under a Persian interface: foo(bar), v2.4, [draft].',depth:1},
+    {text:'متن فارسی با نام API و عدد ۱۲۳؛ \u2066(status: pending)\u2069 به متن اصلی تعلق دارد.',depth:1},
+    {text:'A multiline note can stay one native paragraph.\nسطر بعدی هم بخشی از همان یادداشت است؛ do not reorder the underlying string.',depth:2},
+    {text:'نمونهٔ طولانی: بررسی می‌کنیم که ترکیب فارسی و \u2066English punctuation (a → b)\u2069 در نمایش باریک، بدون بریدگی و جابه‌جایی ناخواسته قابل خواندن باشد.',depth:2},
+    {text:'Draft trust · no invisible failure',depth:0},
+    {text:'Pending is not an acknowledgement.',depth:1},
+    {text:'Failed and uncertain states retain the current draft.',depth:1},
+    {text:'Compare saved sample and draft; never apply silently.',depth:2},
+    {text:'Dismiss details without dismissing the unresolved warning.',depth:2},
+    {text:'Check narrow comparison text and the safe action.',depth:1,task:true,done:false},
+    {text:'Prototype boundaries',depth:0},
+    {text:'Session-local text only. Reload loses edits.',depth:1},
+    {text:'No disk, IPC, real graph or persistence claim.',depth:2},
+    {text:'No structural split, reorder or block deletion.',depth:2},
+    {text:'No production acceptance from this visual study.',depth:1},
+    {text:'Return to the sentence before adding another tool.',depth:0},
+  ]],
 ]);
+// Immutable, same-paragraph baseline samples; not storage or recovery snapshots.
+const savedSamples = new WeakMap([...pages.values()].flat().map(block => [block, block.text]));
 const fa = {
  navigation:'راه‌یابی', notebook:'دفتر روزانه', close:'بستن', oneGraph:'یک گراف ساختگی · بدون دسترسی به فایل',
  navHint:'Escape شما را به محل نوشتن برمی‌گرداند. Ctrl+\\ راه‌یابی را باز می‌کند.',
@@ -22,11 +55,12 @@ const fa = {
  nativeLimit:'فقط تایپ، انتخاب متن و ورودی چندخطی بومی. Enter سطر تازه و Tab جابه‌جایی تمرکز است. موتور طرح‌واره، ذخیره و بازیابی واقعی، جست‌وجو یا تأیید IME نداریم.',
  paragraph:'این بند', actionHint:'Ctrl+. ابزار این بند را باز می‌کند. Ctrl+Enter پیوند زیر مکان‌نما را باز می‌کند. Escape به متن برمی‌گردد.',
  outlineLimit:'ساختار بندها نمایشی است؛ شکستن، تورفتگی، جابه‌جایی و حذف بند پیاده نشده‌اند.',
- endnote:'کمی جا برای فکر بعدی.', draftDetails:'جزئیات پیش‌نویس', comparison:'مقایسه کنید؛ بازنویسی نکنید', older:'نسخهٔ ساختگی قدیمی‌تر (فقط خواندنی)', current:'متن فعلی نشست (فقط خواندنی)', keep:'نگه‌داشتن متن فعلی · پایان شبیه‌سازی', resolve:'شبیه‌سازی تأیید · نگه‌داشتن متن',
+ endnote:'کمی جا برای فکر بعدی.', draftDetails:'جزئیات پیش‌نویس', back:'بازگشت به نوشتن', trustHint:'فقط شبیه‌سازی · بدون ذخیره یا بازیابی واقعی.', older:'نسخهٔ ذخیره‌شده · ساختگی، فقط خواندنی', current:'پیش‌نویس فعلی · فقط خواندنی', keep:'نگه‌داشتن پیش‌نویس · پایان شبیه‌سازی', resolve:'شبیه‌سازی تأیید · نگه‌داشتن متن',
 };
 const en = Object.fromEntries([...document.querySelectorAll('[data-copy]')].map(el => [el.dataset.copy, el.textContent]));
 let page = 'journal', language = 'en', calendar = 'gregory', theme = 'light', simulation = 'ready';
 let activeRow = 0, composition = false, modalReturn = null;
+let menuAnchor = null, menuReturn = null;
 const positions = new Map();
 const translate = (english, persian) => language === 'fa' ? persian : english;
 function dateLabel() {
@@ -37,6 +71,7 @@ function remember(input) { positions.set(input, [input.selectionStart, input.sel
 function editAt(index) { const input = document.querySelectorAll('.writing')[index]; input?.focus(); return input; }
 function openDialog(id, origin = document.activeElement) {
   if (document.querySelector('dialog[open]')) return;
+  if (menuOpen()) closeMenu(false);
   if (origin?.matches('.writing')) remember(origin);
   modalReturn = origin;
   const dialog = $(`#${id}`);
@@ -64,6 +99,7 @@ function updateHeading() {
   }
 }
 function navigate(key) {
+  if (menuOpen()) closeMenu(false);
   const dialog = document.querySelector('dialog[open]'); if (dialog) closeDialog(dialog, false);
   page = key; activeRow = 0; renderWriting(); updateHeading(); editAt(0);
 }
@@ -77,28 +113,57 @@ function renderWriting() {
       check.onchange = () => { block.done = check.checked; row.classList.toggle('done', block.done); updateSafety(); }; margin.append(check);
     }
     const button = document.createElement('button'); button.className = 'marker'; button.textContent = '·'; button.setAttribute('aria-label', translate(`Actions for paragraph ${index + 1}`, `ابزار بند ${index + 1}`)); button.title = translate('Paragraph actions · Ctrl+.', 'ابزار بند · Ctrl+.'); button.setAttribute('aria-haspopup','dialog');
-    button.onclick = () => { activeRow = index; blockActions(button); }; margin.append(button);
+    button.setAttribute('aria-controls','actions'); button.setAttribute('aria-expanded','false'); button.setAttribute('aria-haspopup','menu');
+    button.addEventListener('pointerdown', event => { if (event.button === 0) event.preventDefault(); });
+    button.onclick = () => { activeRow = index; if (menuOpen() && menuAnchor === button) closeMenu(); else blockActions(button); }; margin.append(button);
     const input = document.createElement('textarea'); input.className = 'writing'; input.rows = 1; input.dir = 'auto'; input.value = block.text; input.spellcheck = false;
     input.setAttribute('aria-label', translate(`Paragraph ${index + 1}`, `بند ${index + 1}`)); input.placeholder = translate('Write something…', 'چیزی بنویسید…');
     input.onfocus = () => { activeRow = index; };
-    input.oninput = () => { block.text = input.value; size(input); updateSafety(); };
+    input.oninput = () => { block.text = input.value; remember(input); size(input); updateSafety(); };
     input.onselect = () => remember(input);
+    input.onblur = () => remember(input);
     input.addEventListener('compositionstart', () => { composition = true; });
     input.addEventListener('compositionend', () => { composition = false; block.text = input.value; size(input); });
     row.append(margin, input); $('#outline').append(row); size(input);
   });
 }
 function links(text) { return [...text.matchAll(/\[\[([^\]\n]+)\]\]/g)]; }
+function menuOpen() { return $('#actions').matches(':popover-open'); }
+function restoreFocus(target) {
+  if (!target?.isConnected) return;
+  target.focus({preventScroll:true});
+  if (positions.has(target)) target.setSelectionRange(...positions.get(target));
+}
+function closeMenu(restore = true) {
+  $('#actions').hidePopover(); menuAnchor?.setAttribute('aria-expanded','false');
+  const target=menuReturn; menuReturn=null; menuAnchor=null;
+  if (restore) restoreFocus(target);
+}
+function positionMenu() {
+  if (!menuOpen()) return;
+  const menu=$('#actions'), anchor=menuAnchor.getBoundingClientRect(), width=menu.offsetWidth, height=menu.offsetHeight;
+  const x=innerWidth<=700 ? (innerWidth-width)/2 : (document.documentElement.dir==='rtl' ? anchor.right+6 : anchor.left-width-6);
+  const y=innerWidth<=700 ? innerHeight-height-12 : anchor.top;
+  menu.style.left=`${Math.max(12, Math.min(x,innerWidth-width-12))}px`;
+  menu.style.top=`${Math.max(12, Math.min(y,innerHeight-height-12))}px`;
+}
 function blockActions(origin) {
-  const block = pages.get(page)[activeRow]; $('#block-excerpt').textContent = block.text || translate('Empty paragraph', 'بند خالی');
+  if (menuOpen()) closeMenu(false);
+  const input=document.querySelectorAll('.writing')[activeRow];
+  const returnTarget=document.activeElement===input || positions.has(input) ? input : origin;
+  if (returnTarget===input) remember(input);
+  const block = pages.get(page)[activeRow];
   $('#task-action').textContent = block.task ? translate('Make ordinary text', 'تبدیل به متن معمولی') : translate('Make a task', 'تبدیل به کار');
   $('#link-actions').replaceChildren();
   for (const match of links(block.text)) {
-    const button = document.createElement('button'); button.textContent = translate('Open ', 'باز کردن ') + `[[${match[1]}]]`;
+    const button = document.createElement('button'); button.setAttribute('role','menuitem'); button.textContent = translate('Open ', 'باز کردن ') + `[[${match[1]}]]`;
     button.disabled = !pages.has(match[1]); if (button.disabled) button.title = 'Only the two seeded pages are available';
     button.onclick = () => navigate(match[1]); $('#link-actions').append(button);
   }
-  openDialog('actions', origin);
+  menuAnchor=input.closest('.row').querySelector('.marker'); menuReturn=returnTarget;
+  menuAnchor.setAttribute('aria-expanded','true');
+  $('#actions').setAttribute('aria-label', translate(`Paragraph ${activeRow+1} actions`, `ابزار بند ${activeRow+1}`));
+  $('#actions').showPopover(); positionMenu(); $('#task-action').focus({preventScroll:true});
 }
 const messages = {
  ready: ['Session draft · not saved to disk', 'پیش‌نویس نشست · روی دیسک ذخیره نشده'],
@@ -118,8 +183,11 @@ function updateSafety() {
 }
 function trust(origin) {
   $('#comparison').hidden = simulation !== 'recovery'; $('#resolve').hidden = simulation === 'recovery' || simulation === 'ready';
-  $('#older').value = 'A walk before opening the inbox. [Older synthetic sample — not a disk snapshot]';
-  $('#current').value = pages.get(page)[activeRow]?.text || pages.get(page)[0].text;
+  $('#keep-current').hidden = simulation !== 'recovery';
+  const block=pages.get(page)[activeRow] ?? pages.get(page)[0];
+  $('#older').value = savedSamples.get(block);
+  $('#current').value = block.text;
+  if (simulation === 'recovery') $('#trust-state').textContent=translate('Compare before deciding. Nothing is applied automatically.', 'پیش از تصمیم مقایسه کنید؛ چیزی خودکار اعمال نمی‌شود.');
   openDialog('trust', origin);
 }
 function presentation() {
@@ -140,8 +208,16 @@ for (const dialog of document.querySelectorAll('dialog')) {
 }
 $('#task-action').onclick = () => {
   const index=activeRow, block=pages.get(page)[index]; block.task=!block.task; block.done=false;
-  closeDialog($('#actions'),false); renderWriting(); editAt(index); updateSafety();
+  const selection=positions.get(document.querySelectorAll('.writing')[index]);
+  closeMenu(false); renderWriting(); const input=editAt(index); if(selection) input.setSelectionRange(...selection); updateSafety();
 };
+$('#menu-dismiss').onclick = () => closeMenu();
+document.addEventListener('pointerdown', event => {
+  if (menuOpen() && !$('#actions').contains(event.target) && !menuAnchor.contains(event.target)) closeMenu(false);
+});
+document.addEventListener('focusin', event => {
+  if (menuOpen() && !$('#actions').contains(event.target) && event.target!==menuAnchor) closeMenu(false);
+});
 $('#language').onchange = event => { language=event.target.value; presentation(); };
 $('#calendar').onchange = event => { calendar=event.target.value; updateHeading(); };
 $('#theme').onchange = event => { theme=event.target.value; presentation(); };
@@ -149,6 +225,18 @@ $('#simulation').onchange = event => { simulation=event.target.value; updateSafe
 for (const id of ['resolve','keep-current']) $(`#${id}`).onclick = () => { simulation='ready'; $('#simulation').value='ready'; updateSafety(); closeDialog($('#trust')); };
 document.addEventListener('keydown', event => {
   if (event.isComposing || composition || event.keyCode === 229) return;
+  if (menuOpen()) {
+    if (event.key==='Escape') { event.preventDefault(); closeMenu(); return; }
+    if (event.key==='Tab') { closeMenu(); return; }
+    const items=[...$('#actions').querySelectorAll('[role="menuitem"]:not(:disabled)')];
+    if (['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
+      event.preventDefault(); let index=items.indexOf(document.activeElement);
+      index=event.key==='Home' ? 0 : event.key==='End' ? items.length-1 : (index+(event.key==='ArrowDown' ? 1 : -1)+items.length)%items.length;
+      items[index].focus(); return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key==='.') { event.preventDefault(); closeMenu(); return; }
+    return;
+  }
   const open = document.querySelector('dialog[open]');
   if (event.key === 'Escape' && !open && event.target.matches('.writing')) { event.preventDefault(); remember(event.target); event.target.closest('.row').querySelector('.marker').focus(); return; }
   if (!(event.ctrlKey || event.metaKey)) return;
@@ -163,5 +251,6 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Enter') { const match=links(event.target.value).find(m => event.target.selectionStart>=m.index && event.target.selectionStart<=m.index+m[0].length); if(match && pages.has(match[1])) { event.preventDefault(); navigate(match[1]); } }
   }
 });
-addEventListener('resize', () => document.querySelectorAll('.writing').forEach(size));
+addEventListener('resize', () => { document.querySelectorAll('.writing').forEach(size); positionMenu(); });
+addEventListener('scroll', positionMenu, true);
 renderWriting(); presentation();

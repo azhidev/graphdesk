@@ -32,14 +32,11 @@
     <p class="small" data-copy="navHint">Escape returns you to where you were writing. Ctrl+\ opens navigation.</p>
   </dialog>
 
-  <dialog id="actions" aria-labelledby="actions-heading" class="action-sheet">
-    <div class="dialog-heading"><h2 id="actions-heading" data-copy="paragraph">Paragraph</h2><button data-close data-copy="close">Close</button></div>
-    <p id="block-excerpt" dir="auto"></p>
-    <button id="task-action"></button>
-    <div id="link-actions"></div>
-    <p class="small" data-copy="actionHint">Ctrl+. opens these actions. Ctrl+Enter opens a page link under the caret. Escape returns to your text.</p>
-    <p class="small" data-copy="outlineLimit">Outline structure is a specimen: split, nest, reorder and block deletion are not implemented.</p>
-  </dialog>
+  <div id="actions" popover="manual" role="menu" aria-label="Paragraph actions">
+    <button id="task-action" role="menuitem"></button>
+    <div id="link-actions" role="none"></div>
+    <button id="menu-dismiss" role="menuitem" data-copy="back">Back to writing</button>
+  </div>
 
   <dialog id="preview" aria-labelledby="preview-heading">
     <div class="dialog-heading"><h2 id="preview-heading" data-copy="previewHeading">Preview controls</h2><button data-close data-copy="close">Close</button></div>
@@ -53,10 +50,15 @@
 
   <dialog id="trust" aria-labelledby="trust-heading">
     <div class="dialog-heading"><h2 id="trust-heading" data-copy="draftDetails">Draft details</h2><button data-close data-copy="close">Close</button></div>
-    <p data-copy="disclosure">Standalone synthetic prototype. Text lives only in this tab; reload loses it. No graph, IPC, preferences or disk saves.</p>
-    <p id="trust-state"></p>
-    <section id="comparison" hidden><h3 data-copy="comparison">Compare, don't overwrite</h3><label><span data-copy="older">Older synthetic snapshot (read only)</span><textarea id="older" readonly dir="auto"></textarea></label><label><span data-copy="current">Current session text (read only)</span><textarea id="current" readonly dir="auto"></textarea></label><button id="keep-current" data-copy="keep">Keep current text · resolve simulation</button></section>
-    <button id="resolve" data-copy="resolve">Simulate acknowledgement · keep text</button>
+    <div id="trust-body">
+      <p class="small" data-copy="trustHint">Simulation only · no disk saves or real recovery.</p>
+      <p id="trust-state"></p>
+      <section id="comparison" hidden aria-label="Recovery comparison">
+        <label class="version saved"><span data-copy="older">Saved version · simulated, read only</span><textarea id="older" readonly dir="auto"></textarea></label>
+        <label class="version current"><span data-copy="current">Current draft · read only</span><textarea id="current" readonly dir="auto"></textarea></label>
+      </section>
+    </div>
+    <div class="trust-actions"><button id="keep-current" data-copy="keep" hidden>Keep current draft · resolve simulation</button><button id="resolve" data-copy="resolve">Simulate acknowledgement · keep text</button></div>
   </dialog>
 </body>
 </html>
