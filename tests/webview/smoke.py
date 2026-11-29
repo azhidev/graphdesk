@@ -47,6 +47,7 @@ def main():
     parser.add_argument('--inside', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--reliability', action='store_true', help='Exercise private recovery after forced termination')
     parser.add_argument('--recovery-batch1', action='store_true', help='Exercise the grouped recovery resolver with production IPC')
+    parser.add_argument('--m12-1', action='store_true', help='Exercise quiet recovery and editor shortcuts with production IPC')
     parser.add_argument('--editor-batch2', action='store_true', help='Exercise native editor behaviors with production IPC')
     parser.add_argument('--editor-batch3', action='store_true', help='Exercise inline writing and task creation with production IPC')
     parser.add_argument('--editor-batch4', action='store_true', help='Exercise partial search and outline shortcuts with production IPC')
@@ -118,6 +119,7 @@ def main():
                                     '--inside', '--artifacts', str(args.artifacts.resolve()),
                                     *(['--reliability'] if args.reliability else []),
                                     *(['--recovery-batch1'] if args.recovery_batch1 else []),
+                                    *(['--m12-1'] if args.m12_1 else []),
                                     *(['--editor-batch2'] if args.editor_batch2 else []),
                                     *(['--editor-batch3'] if args.editor_batch3 else []),
                                     *(['--editor-batch4'] if args.editor_batch4 else []),
@@ -219,6 +221,10 @@ def main():
         xdo('key', 'ctrl+k', 'ctrl+a'); paste(text); pump(.5)
 
     try:
+        if args.m12_1:
+            from editor_interactions import run
+            run(work, start, close, click, paste, xdo, pump, shot, app=lambda: app)
+            return
         if args.recovery_batch1:
             from recovery_batch1 import run
             run(work, start, close, click, paste, xdo, pump, shot, app=lambda: app)
