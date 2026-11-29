@@ -225,6 +225,41 @@ impl Editor {
     }
 
     pub fn apply(&mut self, page_id: Uuid, action: EditAction, group: Option<Uuid>) -> Result<EditResult> {
+        self.apply_with_preservation(page_id, action, group, || Ok(()))
+    }
+
+    /// Recovery must commit its independent private backup before the graph can
+    /// commit. A failed graph commit can leave an extra backup, never lost text.
+    pub fn recover_text(&mut self, page: Uuid, id: Uuid, expected: String, revision: i64,
+        content: String, preserve: impl FnOnce() -> Result<()>) -> Result<EditResult> {
+        self.apply_with_preservation(page, EditAction::SaveText { id, expected, revision, content }, None, preserve)
+    }
+
+    /// Recheck a capture whose exact text appears to be durably committed at
+    /// the next revision. A graph writer cannot race the private cleanup.
+    pub fn retire_recovery_echoes(&mut self, drafts: &[crate::recovery::RecoveryDraft],
+        mut retire: impl FnMut(Uuid, &[Uuid]) -> Result<()>) -> Result<()> {
+        let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut committed = tx.prepare(
+                "SELECT EXISTS(SELECT 1 FROM blocks b JOIN block_revisions r ON r.block_id=b.id
+                 WHERE b.id=?1 AND b.page_id=?2 AND r.revision=?3 AND b.content=?4)")?;
+            let mut redundant = BTreeMap::<Uuid, Vec<Uuid>>::new();
+            for draft in drafts.iter().filter(|d| !d.retained && d.generation.is_some() && d.content != d.base) {
+                let Some(revision) = draft.revision.checked_add(1) else { continue; };
+                if committed.query_row(params![draft.block_id.to_string(), draft.page_id.to_string(), revision, draft.content], |r| r.get::<_, bool>(0))? {
+                    redundant.entry(draft.block_id).or_default().push(draft.id);
+                }
+            }
+            for (block, ids) in redundant { retire(block, &ids)?; }
+        }
+        // No graph data was written.
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn apply_with_preservation(&mut self, page_id: Uuid, action: EditAction, group: Option<Uuid>,
+        preserve: impl FnOnce() -> Result<()>) -> Result<EditResult> {
         let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.history.check_version(&tx)?;
         let action = if let EditAction::SaveText { id, expected, revision, content } = action {
@@ -273,6 +308,7 @@ impl Editor {
             + self.history.container_bytes() + 8192 > MAX_BYTES {
             return Err(Error::Invalid("deletion exceeds the session undo budget; delete a smaller subtree".into()));
         }
+        if !entry.delta.is_empty() { preserve()?; }
         tx.commit()?;
         // History changes only after commit, including coalescing and redo invalidation.
         if !entry.delta.is_empty() {

@@ -418,6 +418,48 @@ fn serde_contract_and_stable_page_read() -> Result<()> {
 }
 
 #[test]
+fn recovery_preservation_failure_rolls_back_text_revision_and_history() -> Result<()> {
+    let (mut editor, page, id) = setup("prior")?;
+    let before = editor.note_state(id)?.revision.unwrap();
+    let failed = editor.recover_text(page, id, "prior".into(), before, "replacement".into(), || {
+        Err(Error::Invalid("private store unavailable".into()))
+    });
+    assert!(failed.is_err());
+    let current = editor.note_state(id)?;
+    assert_eq!(current.block.unwrap().content, "prior");
+    assert_eq!(current.revision, Some(before));
+    assert_eq!(editor.history_state(page), (false, false));
+    assert!(matches!(editor.recover_text(page, id, "prior".into(), before + 1, "replacement".into(), || {
+        panic!("stale revisions must not preserve or mutate")
+    }), Err(Error::Conflict(_))));
+    Ok(())
+}
+
+#[test]
+fn recovery_retirement_requires_exact_text_page_and_next_revision() -> Result<()> {
+    use crate::recovery::RecoveryStore;
+    let (mut editor, page, id) = setup("base")?;
+    let dir = tempfile::tempdir()?;
+    let mut store = RecoveryStore::open(dir.path().join("private.sqlite3"))?;
+    let graph = editor.graph().id()?;
+    let revision = editor.note_state(id)?.revision.unwrap();
+    let echo = store.put(graph, page, id, Uuid::new_v4(), 1, "base", revision, "saved", 1)?;
+    let divergent = store.put(graph, page, id, Uuid::new_v4(), 1, "base", revision, "unsaved", 2)?;
+    let wrong_page = store.put(graph, Uuid::new_v4(), id, Uuid::new_v4(), 1, "base", revision, "saved", 3)?;
+    let later_revision = store.put(graph, page, id, Uuid::new_v4(), 1, "base", revision + 1, "saved", 4)?;
+    let drafts = store.list(graph, 5)?;
+    editor.retire_recovery_echoes(&drafts, |_, _| panic!("no canonical write yet"))?;
+    editor.apply(page, EditAction::SaveText { id, expected:"base".into(), revision, content:"saved".into() }, None)?;
+    editor.retire_recovery_echoes(&drafts, |block, ids| {
+        assert_eq!(ids, [echo.id]); store.remove(graph, block, ids)
+    })?;
+    drop(store);
+    let mut store = RecoveryStore::open(dir.path().join("private.sqlite3"))?;
+    assert_eq!(store.list(graph, 5)?.iter().map(|d| d.id).collect::<Vec<_>>(), [later_revision.id, wrong_page.id, divergent.id]);
+    Ok(())
+}
+
+#[test]
 fn text_delta_conflict_page_scope_and_noops() -> Result<()> {
     let (mut e, page, id) = setup("before")?;
     let other = e.graph_mut().create_page("Other")?.id;
