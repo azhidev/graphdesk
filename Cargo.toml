@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/graph-core", "src-tauri"]
+members = ["crates/graph-core", "crates/graph-ffi", "src-tauri"]
 default-members = ["crates/graph-core"]
 resolver = "2"
 
