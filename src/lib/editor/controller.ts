@@ -478,9 +478,23 @@ export class EditorController {
     await this.action({ kind: 'delete_empty_leaf', id, forward, expected_task: row.block.task_status });
   }
 
+  async moveSibling(id: string, direction: -1 | 1, selection = this.selection(id)): Promise<void> {
+    if (this.working || this.composing || this.error || this.pendingNote) return;
+    const block = this.block(id);
+    if (!block) return;
+    const siblings = this.rows().filter(row => row.block.parent_id === block.parent_id);
+    const index = siblings.findIndex(row => row.block.id === id);
+    if (index < 0 || !siblings[index + direction]) return;
+    await this.action({ kind: 'reorder', id, direction }, selection);
+  }
+
   async quickTask(id: string): Promise<void> {
-    if (this.working || this.composing || this.error || this.activeId !== id || this.pendingNote || this.block(id)?.task_status !== null) return;
-    await this.action({ kind: 'task', id, expected: null, status: 'todo' }, this.selection(id), true);
+    if (this.working || this.composing || this.error || this.activeId !== id || this.pendingNote) return;
+    const current = this.block(id)?.task_status;
+    // Legacy CANCELLED remains readable and explicitly changeable through the menu.
+    if (current === undefined || current === 'cancelled') return;
+    const next = current === null ? 'todo' : current === 'todo' ? 'doing' : current === 'doing' ? 'done' : null;
+    await this.action({ kind: 'task', id, expected: current, status: next }, this.selection(id), true);
   }
 
   private async reconcileQuickTask(): Promise<void> {

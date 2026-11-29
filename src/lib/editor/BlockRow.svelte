@@ -99,7 +99,7 @@
     }
     const intent = keyIntent({ key: event.key, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey,
       metaKey: event.metaKey, altKey: event.altKey, isComposing: event.isComposing || editor.composing,
-      keyCode: event.keyCode, code: event.code, start: input.selectionStart, end: input.selectionEnd,
+      keyCode: event.keyCode, code: event.code, altGraph: event.getModifierState('AltGraph'), start: input.selectionStart, end: input.selectionEnd,
       length: input.value.length, nested: row.block.parent_id !== null, task: row.block.task_status !== null });
     if (!intent) return;
     if (provisional && intent !== 'split' && intent !== 'escape' && intent !== 'quick_task') return;
@@ -111,7 +111,7 @@
       return;
     }
     if (intent === 'quick_task') {
-      if (!event.repeat && !event.getModifierState('AltGraph') && !provisional) void editor.quickTask(row.block.id).catch(report);
+      if (!event.repeat && !provisional && !selected) void editor.quickTask(row.block.id).catch(report);
       return;
     }
     if (intent === 'up' || intent === 'down') { editor.navigate(row.block.id, intent === 'up' ? -1 : 1); return; }
@@ -123,7 +123,9 @@
     const selection = editor.selection(row.block.id);
     if (intent === 'split') void editor.action({ kind: 'split', id: row.block.id, start: selection.start, end: selection.end }).catch(report);
     else if (intent === 'undo' || intent === 'redo') void editor.action({ kind: intent }).catch(report);
-    else if (intent === 'reorder_up' || intent === 'reorder_down') void editor.action({ kind: 'reorder', id: row.block.id, direction: intent === 'reorder_up' ? -1 : 1 }, selection).catch(report);
+    else if (intent === 'reorder_up' || intent === 'reorder_down') {
+      if (!event.repeat && !selected) void editor.moveSibling(row.block.id, intent === 'reorder_up' ? -1 : 1, selection).catch(report);
+    }
     else void editor.action({ kind: intent, id: row.block.id }, selection).catch(report);
   }
   let acceptedEnter = false;
@@ -173,7 +175,7 @@
   {:else}<TaskStatus status={row.block.task_status} busy={busy || composing} collapsed={row.hasChildren && collapsed} compact onOpen={(_, last) => openActions(last)} {contextId} {contextExpanded} />{/if}
   {#if active}
     <textarea bind:this={input} value={localText} {...direction} aria-label={$tr('Block text')} readonly={busy || readOnly} rows="1"
-      placeholder={provisional ? $tr('Write a note…') : undefined} aria-keyshortcuts={provisional ? undefined : 'Control+Enter'}
+      aria-keyshortcuts={provisional ? undefined : 'Control+Enter Alt+ArrowUp Alt+ArrowDown Alt+Shift+ArrowUp Alt+Shift+ArrowDown'}
       aria-autocomplete="list" aria-controls={selected ? listId : undefined} aria-activedescendant={selected ? `${listId}-${selected.id}` : undefined}
       oninput={() => { if (input) { dismissed = false; editor.setDraft(row.block.id, input.value); localText = input.value; remember(); resize(); } }}
       onkeydown={event => { if (event.key === 'Enter' && !event.repeat) acceptedEnter = false; contextKey(event); if (!event.defaultPrevented) keydown(event); }}
@@ -200,9 +202,9 @@
     <!-- This button presents document text, not an unavailable mutation. Keep it
       readable/focusable during IPC; aria-disabled plus the click guard blocks
       activation without applying native disabled styling to the whole outline. -->
-    <button class="block-content" class:empty={!localText} {...direction} aria-disabled={busy}
+    <button class="block-content" {...direction} aria-disabled={busy}
       onkeydown={contextKey}
-      aria-label={localText ? undefined : $tr(provisional ? 'Write a note…' : 'Empty block — click to edit')}
+      aria-label={localText ? undefined : $tr('Empty block — click to edit')}
       onclick={() => { if (!busy) { if (onActivate) onActivate(); else editor.activate(row.block.id); } }}>{localText}{#if !localText || localText.endsWith('\n')}{'\u200b'}{/if}</button>
   {/if}
 </div>
@@ -218,14 +220,13 @@
      line metrics match textarea scrollHeight without per-row rest measurements. */
   textarea, .block-content { display: block; width: 100%; min-width: 0; font: inherit; line-height: inherit; padding: 2px; margin: 0; border: 0; border-radius: 0;
     white-space: pre-wrap; overflow-wrap: anywhere; text-align: var(--editor-text-align, left); unicode-bidi: plaintext; background: transparent; color: var(--ink); }
-  textarea { resize: none; overflow: hidden; border: 0; outline: 0; background: transparent; color: var(--ink); }
+  textarea { resize: none; overflow: hidden; box-shadow: none; }
   .block-content { position: relative; cursor: text; }
   .block-content:hover:not(:disabled) { background: transparent; }
-  .block-content.empty::after { content: attr(aria-label); position: absolute; inset-inline: 2px; top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; pointer-events: none; }
-  textarea::placeholder { color: var(--muted); font-size: 12px; opacity: 1; }
   .provisional-dot { text-align: center; color: var(--muted); line-height: 28px; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  textarea:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+  /* The native caret signals text focus; buttons retain their own focus ring. */
+  textarea:focus-visible { outline: none; }
   .reference-suggestions { position: absolute; z-index: 2; inset-inline-start: 60px; inset-block-start: 100%; width: max-content;
     min-width: min(180px, calc(100% - 60px)); max-width: calc(100% - 60px); max-height: 12rem; overflow: auto;
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 3px; }

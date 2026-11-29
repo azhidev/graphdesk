@@ -1,13 +1,13 @@
 export interface KeyContext {
   key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean;
-  isComposing: boolean; keyCode?: number; code?: string; start: number; end: number; length: number;
+  isComposing: boolean; altGraph?: boolean; keyCode?: number; code?: string; start: number; end: number; length: number;
   nested: boolean; task?: boolean;
 }
 export type Intent = 'split' | 'quick_task' | 'collapse' | 'expand' | 'indent' | 'outdent' | 'up' | 'down' | 'reorder_up' | 'reorder_down' | 'remove_empty' | 'remove_empty_forward' | 'undo' | 'redo' | 'escape';
 
 /** Text movement, selection, bidi and composition are left to the native input. */
 export function keyIntent(e: KeyContext): Intent | null {
-  if (e.isComposing || e.keyCode === 229) return null;
+  if (e.isComposing || e.keyCode === 229 || e.altGraph) return null;
   if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) {
     if (e.code === 'BracketLeft' || (!e.code && e.key === '{')) return 'collapse';
     if (e.code === 'BracketRight' || (!e.code && e.key === '}')) return 'expand';
@@ -20,8 +20,9 @@ export function keyIntent(e: KeyContext): Intent | null {
     return null;
   }
   if (e.altKey) {
-    if (e.shiftKey && e.key === 'ArrowUp') return 'reorder_up';
-    if (e.shiftKey && e.key === 'ArrowDown') return 'reorder_down';
+    // Preserve the original Alt+Shift aliases; neither chord overlaps Alt+Left/Right history.
+    if (!e.ctrlKey && !e.metaKey && e.key === 'ArrowUp') return 'reorder_up';
+    if (!e.ctrlKey && !e.metaKey && e.key === 'ArrowDown') return 'reorder_down';
     return null;
   }
   if (e.key === 'Escape') return 'escape';

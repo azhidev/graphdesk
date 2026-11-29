@@ -125,7 +125,7 @@ test('quick task waits for text, preserves caret and children, and never replays
   await editor.quickTask('b'); save.resolve(); await conversion;
   assert.equal(editor.needsReconciliation,true); assert.equal(editor.blocks[0].task_status,null);
   await assert.rejects(editor.load('other'), /acknowledgement/);
-  await editor.retry(); await editor.quickTask('b');
+  await editor.retry();
   assert.equal(editor.blocks[0].task_status,'todo'); assert.equal(editor.blocks[0].content,'new');
   assert.deepEqual(editor.blocks[1],child); assert.equal(editor.focus,focus);
   assert.deepEqual(calls.filter(c=>c[0]==='apply').map(c=>[c[1],c[3].kind]), [['graph-a','save_text'],['graph-a','task']]);

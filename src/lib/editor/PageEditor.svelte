@@ -13,10 +13,10 @@
   import { busyControl } from '../busyControl';
   import { textDirection } from '../textDirection';
   let { editor, revision, rowsRevision, disabled = false, pages, references, referencesBusy = false, onReference,
-    title = 'Page', journalDay = null, onJournal, onRename, recoveryCount = 0, onRecovery }: {
+    title = 'Page', journalDay = null, onJournal, onRename }: {
     editor: EditorController; revision: number; rowsRevision: number; disabled?: boolean; pages: Page[];
     references: InlineReference[]; referencesBusy?: boolean; onReference: (reference: InlineReference) => void;
-    title?: string; journalDay?: string | null; onJournal?: (day: string) => void; onRename?: () => void; recoveryCount?: number; onRecovery?: () => void;
+    title?: string; journalDay?: string | null; onJournal?: (day: string) => void; onRename?: () => void;
   } = $props();
   const view = $derived.by(() => { revision; return {
     busy: editor.working || disabled, status: editor.status, error: editor.error,
@@ -64,7 +64,6 @@
       {key:'undo',label:`${$tr('Undo')} · Ctrl/Cmd Z`,disabled:!view.canUndo},
       {key:'redo',label:`${$tr('Redo')} · Ctrl/Cmd Shift Z`,disabled:!view.canRedo},
     ];
-    if (recoveryCount) items.push({key:'recovery',label:`${$tr('Review recovery drafts')} (${recoveryCount})`});
     items.push({key:'shortcuts',label:$tr('Keyboard shortcuts'),separated:true});
     return items;
   });
@@ -73,7 +72,6 @@
     if (!item || item.disabled || disabled || editor.working || editor.composing) return;
     if (key==='undo'||key==='redo') run(editor.action({kind:key}));
     else if(key==='rename') onRename?.();
-    else if(key==='recovery') onRecovery?.();
     else if(key==='shortcuts') shortcuts.showModal();
   }
   const contextId = $props.id();
@@ -99,8 +97,8 @@
     result.push(
       { key:'indent', label:$tr('Indent'), disabled:index <= 0, separated:true },
       { key:'outdent', label:$tr('Outdent'), disabled:!block.parent_id },
-      { key:'up', label:$tr('Move up'), disabled:index <= 0 },
-      { key:'down', label:$tr('Move down'), disabled:index === siblings.length - 1 },
+      { key:'up', label:`${$tr('Move up')} · Alt+↑`, disabled:index <= 0 },
+      { key:'down', label:`${$tr('Move down')} · Alt+↓`, disabled:index === siblings.length - 1 },
     );
     for (const reference of references.filter(r => r.source_block_id === block.id)) result.push({
       key:`reference:${reference.title_key}`, label:`${$tr(reference.target_page_id ? 'Open referenced page' : 'Create referenced page')} [[${reference.label}]]`,
@@ -128,7 +126,7 @@
     } else if (key === 'collapse') run(editor.toggle(id));
     else if (key === 'delete') run(remove(id));
     else if (key === 'indent' || key === 'outdent') run(editor.action({ kind:key, id }, selection));
-    else if (key === 'up' || key === 'down') run(editor.action({ kind:'reorder', id, direction:key === 'up' ? -1 : 1 }, selection));
+    else if (key === 'up' || key === 'down') run(editor.moveSibling(id, key === 'up' ? -1 : 1, selection));
     else if (key.startsWith('reference:') && !view.dirty && !referencesBusy) {
       const reference = references.find(r => r.source_block_id === id && `reference:${r.title_key}` === key);
       if (reference) onReference(reference);
@@ -140,7 +138,7 @@
 </script>
 
 <PageHeader {title} day={journalDay} context={`${view.session}:${view.pageId}`} busy={view.busy || view.composing} items={pageItems} onAction={pageAction} {onJournal} />
-<dialog bind:this={shortcuts} aria-label={$tr('Keyboard shortcuts')}><h3>{$tr('Keyboard shortcuts')}</h3><p>{$tr('Enter: split · Shift+Enter: newline · Tab / Shift+Tab: nest · Alt+Shift+↑/↓: reorder · Escape: leave text editor. Changes autosave.')}</p><button onclick={()=>shortcuts.close()}>{$tr('Done')}</button></dialog>
+<dialog bind:this={shortcuts} aria-label={$tr('Keyboard shortcuts')}><h3>{$tr('Keyboard shortcuts')}</h3><p>{$tr('Enter: split · Shift+Enter: newline · Tab / Shift+Tab: nest · Alt+↑/↓: reorder · Ctrl+Enter: cycle task status · Escape: leave text editor. Changes autosave.')}</p><button onclick={()=>shortcuts.close()}>{$tr('Done')}</button></dialog>
 <BlockActions bind:this={blockMenu} id={contextId} items={menuItems} busy={view.busy || view.composing}
   onChoose={chooseAction} onClose={() => menuTarget = null} />
 {#if view.error || view.protectionError || view.conflicts.length}
