@@ -212,27 +212,35 @@ app open, copy important text, and retry. Composition/preedit is deliberately no
 captured or saved until finalized. The one-second capture target assumes a responsive
 event loop and healthy local recovery storage, not a hard durability deadline.
 
-On reopening, unresolved versions are grouped by graph and block in a recovery
-comparison. **Later** leaves them available for review. **Keep current version**
-or **Restore selected recovery version** requires confirmation and checks the
-displayed text revision before resolving the reviewed copies. If it changed,
-refresh and compare again. Identical versions do not prompt and startup does
-not delete them based on the comparison read. Failed or uncertain application
-does not delete copies; cleanup targets only the reviewed immutable snapshot IDs.
+On reopening, a header icon appears only for unresolved versions, grouped by
+block, or pending first notes. Closing review leaves the copies untouched.
+**Keep current version** requires confirmation before deleting the reviewed copies.
+**Restore selected recovery version** checks the displayed text and revision and
+durably saves the displaced text in the private store before committing the graph
+write. It does not discard other versions. Undo in the ten-second toast is an
+independent, revision-guarded restore; it cannot overwrite an intervening text edit.
+After expiry or restart, both versions remain reviewable via **Recovery history**
+in the sidebar. Identical unresolved versions do not prompt. A tracked capture
+is retired only when its exact text is already persisted on the same block and
+page at the next revision, checked under the graph writer lock. Legacy or otherwise
+ambiguous copies are not deleted based on the comparison read. Failed or uncertain application never
+authorizes deletion. Refresh and compare again before retrying.
 Text-save responses time out after ten seconds; timeout does not cancel a running
 SQLite operation or automatically replay it. Retry reads actual persisted text and
 revision, preserves newer drafts and reconciles an already-committed save without
 another content write. For a live save conflict, compare both versions before choosing to replace the
 displayed persisted text with the retained local draft. No automatic structural
-replay, persistent undo, or background export is performed.
+replay, persistent structural undo, or background export is performed.
 
-Private store schema 3 preserves historical rows and keeps one current capture
+Private store schema 4 adds explicit recovery history without rewriting captures.
+The existing capture table still keeps one current capture
 per graph/block/session stream. Save acknowledgement clears only captures in
 that stream through the acknowledged edit generation. Older rows with unknown
 lineage are preserved for review regardless of length or base revision. Older
-desktop builds that only understand private schema 2 cannot read the upgraded
+desktop builds that only understand private schema 3 cannot read the upgraded
 store; the canonical graph schema is unchanged. Do not delete the private file
-to downgrade. Copies expire at age 14 days according to local wall-clock time
+to downgrade. Explicit recovery history is retained until reviewed and discarded.
+Unresolved drafts expire at age 14 days according to local wall-clock time
 since capture. Listing prunes expired copies; reads do not
 extend retention. No daemon runs while the app is closed, so expired bytes in unused
 files remain until the next cleanup. SQLite `secure_delete` is enabled, but removal

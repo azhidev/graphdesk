@@ -6,7 +6,8 @@ and historical execution records stay in their linked documents; their older
 Seeded on 2026-11-13 from repository evidence and explicit owner feedback. No
 tests were executed during this documentation migration. The native event batch
 HAB-007/HAB-008/HAB-010 (R1) and standalone writing-prototype design review (R2)
-are awaiting owner feedback. R2 does not accept any production implementation.
+are awaiting owner feedback (R2 now refers to the refined prototype below).
+R2 does not accept any production implementation.
 
 ## Recording and selecting checks
 
@@ -177,7 +178,7 @@ portal warnings remain undiagnosed limitations, not new defects or acceptance.
 
 ## R2 — standalone writing-first design review
 
-Request date: **2026-11-13**, not an owner execution/result date. Review target:
+Initial request date: **2026-11-13**, not an owner execution/result date. Initial review target:
 prototype source commit `cd44e9a46d425ea8b98a0217868e62f7c3385c54`, entry point
 `prototypes/writing-first/index.html`. **Synthetic browser prototype only**;
 not compiled production UI, native Fedora acceptance, an editor migration or
@@ -194,18 +195,19 @@ with Passed / Failed / Blocked (or explicit approval/rejection), actual review
 date, prototype commit, browser/OS/viewport and observations/evidence. Clarify
 partial feedback; do not infer approval from synthetic checks.
 
-For all three rows: mode **Human** (subjective visual/interaction approval);
-tested revision/environment/result date/evidence **not yet owner-reported**.
-No scenario failure or blocker established; all are requested, not passed.
-The source commit above is the intended review build, not an owner execution claim.
+For all three rows: mode **Human** (subjective visual/interaction approval).
+The owner has approved the overall direction and requested specific revisions;
+review execution date, browser/environment and explicit per-ID pass/fail were
+not supplied. Do not infer full scenario passes. The initial source above and
+agent checks below remain historical; the current target is the refinement below.
 
 | ID / area | Purpose and reproducible steps | Priority / reason | Status | Failure/blocker/retest details |
 | --- | --- | --- | --- | --- |
-| WRITE-001 / writing hierarchy | [Request 1](../prototypes/writing-first/README.md#limits-and-owner-review-request): compare rest/edit, type/select multiline text; judge reading width, rhythm, stable indentation and small margin focus instead of a row panel. | P2: central interaction direction rejected; core design gate | Awaiting feedback | New prototype review; no previous production pass invalidated. |
-| WRITE-002 / contextual organization | [Request 2](../prototypes/writing-first/README.md#limits-and-owner-review-request): pointer/keyboard paragraph actions and navigation, Escape/selection return, task and seeded page links; judge discoverability and intentional modal disclosure. | P2: supporting workflows must not compete with writing | Awaiting feedback | Deliberate source-link syntax and no outlining engine; approval needed, not inferred from working controls. |
-| WRITE-003 / RTL and trust | [Request 3](../prototypes/writing-first/README.md#limits-and-owner-review-request): narrow Persian/dark and independent calendar; simulate pending/failed/uncertain/recovery, inspect comparison and persistent warnings. | P1: quiet design must not hide unresolved data-safety states | Awaiting feedback | All storage/recovery states simulated; real IME and accessibility remain unaccepted. |
+| WRITE-001 / writing hierarchy | [Request 1](../prototypes/writing-first/README.md#limits-and-owner-review-request): compare journal/dense-outline rest/edit; judge tighter rhythm, nested guides and aligned checkbox/dot without activation reflow. | P2: core writing design gate | Awaiting feedback | Refined review: owner approved direction but requested denser typography/hierarchy. Retest reason: changed metrics/spacing; no production pass invalidated. |
+| WRITE-002 / contextual organization | [Request 2](../prototypes/writing-first/README.md#limits-and-owner-review-request): anchored pointer/keyboard menu, arrows/Tab/Escape/selection return, navigation, tasks and source links. | P2: supporting workflows must not compete with writing | Awaiting feedback | Refined review: owner found Paragraph dialog too large. Retest reason: replaced it with a compact nonmodal menu and narrow sheet. |
+| WRITE-003 / RTL and trust | [Request 3](../prototypes/writing-first/README.md#limits-and-owner-review-request): content-led bidi independent of UI; narrow saved-sample/draft comparison, scrolling, safe action and persistent warnings. | P1: quiet design must not hide unresolved data-safety states | Awaiting feedback | Refined review: owner requested natural mixed scripts and less dense recovery. Retest reason: alignment/comparison changed; still simulated, not production safety. |
 
-Agent-only supporting evidence, **2026-11-13**, source commit above: JS syntax
+Historical agent-only supporting evidence, **2026-11-13**, initial source commit above: JS syntax
 PASS, **48 focused prototype browser checks PASS**, WebKitGTK 2.52.6 under Ubuntu
 24.04/Xvfb, existing xdotool XTest plus DOM setup/assertions; not native owner
 interaction. Six representative images inspected (first three final captures
@@ -216,7 +218,43 @@ The README inventories paths and explains initial corrected checks/limitations.
 Generated artifacts/partial runs and older prototypes are preserved; no images
 or synthetic successes close production/native/manual acceptance.
 
-Await these three review results before another design batch or integration.
+### Owner feedback and refinement — 2026-11-13
+
+Evidence source: owner's Writing-first Prototype Refinement request in this
+conversation. Overall minimal writing-first direction **approved**; not a
+per-scenario Passed result. Owner requested (WRITE-001) less vertical space and
+clearer dense hierarchy, (WRITE-002) replacing the oversized Paragraph dialog
+with a compact anchored menu, and (WRITE-003) UI-independent content direction
+plus a quieter, readable narrow recovery comparison. Actual owner execution
+date/environment/tested source were not supplied; 2026-11-13 is the feedback
+record/resubmission date, **not an inferred execution date**. Previous request
+and 48-check evidence remain above, not overwritten as new acceptance.
+
+These three affected prototype checks required re-review for the concrete
+impact reasons recorded in their rows. Refined implementation is now requested
+as **Awaiting feedback** for the same three IDs only, using the updated README
+batch. Intended review source: uncommitted `prototypes/writing-first/` working
+tree based on `423df29` (no new commit/staging authorized); exact runtime source
+SHA-256 and actual viewports in the local ignored manifest:
+`prototypes/writing-first/screenshots/review-20261113-145532-519f0e/manifest.json`.
+No owner execution/result date or revised-version acceptance reported yet.
+
+Agent evidence: JavaScript syntax PASS; **72 focused browser checks PASS**,
+2026-11-13, Ubuntu WebKitGTK 2.52.6/Xvfb, existing XTest input plus DOM assertions.
+Seven new images inspected: desktop rest/edit/menu/navigation/dense at 1300×900;
+Persian/dark editing and recovery at 390×844. Dense wrapping also checked at
+320px. Tests cover exact rest/edit geometry, native typing/undo/redo and RTL
+selection/cursor, pointer/keyboard menu restoration, viewport collision,
+independent calendars, all simulated save states and same-block read-only
+comparison with a visible safe action. Automated assertions/image inspection
+are not owner approval, native IME/accessibility or production data safety.
+
+Seeded ambiguous technical runs use explicitly authored Unicode LRI/PDI;
+native text is not silently rewritten or run-isolated. Arbitrary unisolated
+pasted code and real input-method behavior remain limitations for owner review.
+Only this standalone prototype review was revised. **Habits/R1, production and
+all unrelated acceptance results are unchanged.** No integration authorized.
+Await revised WRITE-001/002/003 feedback before further design work.
 
 ## WRITE-P1 — production slice native follow-up
 
@@ -448,3 +486,25 @@ induce uncertain writes without a separately approved safe setup. See
 | ANL-003 / P2 | On Fedora/Wayland, use two disposable graphs with distinct habit names. Exercise Insights by keyboard in English light and narrow Persian RTL dark; try leaving an unsaved habit form, follow the Sidebar reminder to Due, and switch graphs or disable/re-enable Habits during an Insights read. | Names and date fields remain readable and focus visible without horizontal overflow; draft guards and Due navigation still work. No stale or cross-graph results appear after a view or lease change. | PENDING — Fedora/Wayland manual verification |
 | ANL-004 / P2 | In a disposable graph with dated Fixed, After Completion and negative records, open details from Insights on Fedora/Wayland. Page dates and lapses by keyboard, switch period/calendar, return to Insights, and repeat at a narrow width in Persian dark. Include archived and mixed-mode habits. | Period and focus are preserved on Back where the row remains. Open/future dates are never missed; cycle counts and valid lapse times match history; current elapsed values are distinct from the selected period. No overlap or clipped RTL controls. | PENDING — Fedora/Wayland manual verification |
 | ANL-005 / P2 | On Fedora/Wayland in a disposable graph, complete one habit with and one without an explicit due clock. Skip, answer, and correct eligible completions through History; void/restore one and reopen the graph. | Only acknowledged eligible completion prompts. Skip is Unknown, corrections keep the original event/time and recurrence, and the saved answer is excluded while voided. The inline question does not trap focus or block leaving. | PENDING — Fedora/Wayland manual verification |
+
+## Desktop stabilization Batch 1 — owner observations
+
+Owner report supplied for desktop base `ca2eea732c54759fb052da47d040c4d5c14cace1`,
+Fedora GNOME/Wayland. Execution date, binary hash, Fedora/WebKit version and
+quantitative measurement details not supplied. This is scoped owner feedback,
+not an execution record for unrun formal scenarios.
+
+- Reported satisfactory: startup speed and visual stability, idle resource
+  usage, typing responsiveness and Persian/English bidirectional text; normal
+  persistence and restart; outliner operations and Undo/Redo; graph switching
+  and session restoration; first journal note persistence; Persian/English
+  search and keyboard result selection; task creation, status changes and
+  synchronization with Tasks. Some checks had usability limitations, captured
+  as the [deferred desktop editor issues](roadmap.md#desktop-editor-backlog-after-stabilization-batch-1).
+- Forced termination preserved canonical text and triggered recovery detection,
+  but the owner reported four progressively less complete captures of the
+  same block and replacement of complete persisted text by a shorter copy
+  when recovering. This is a data-safety finding, not a SAFE-001 pass or an
+  identification of the SAFE-002 recurrence. See [REC-001–003](reliability.md#desktop-stabilization-batch-1--rec-001003).
+- Habits and Analytics native acceptance were not completed. No formal status
+  was changed or newly requested from this report.

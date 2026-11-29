@@ -6,6 +6,25 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### M12.1 — Editor interaction refinement
+
+Run `python3 tests/webview/smoke.py --m12-1 --artifacts test-artifacts/m12-1`
+with a rebuilt production desktop executable. This isolated Ubuntu/Xvfb fixture
+uses production IPC with disposable graph and recovery SQLite files. It supersedes
+the historical Batch 1 recovery-dialog coordinates. The Core recovery tests cover
+private schema upgrades, exact revision/text retirement, preservation failure and
+reopen. Focused editor tests cover composition guards, unknown acknowledgements,
+subtree movement, empty markup and the task cycle.
+
+SAFE-002: repeated normal close/reopen did not recreate resolved snapshot IDs in
+the disposable graph. A deliberately left-behind tracked copy of a committed edit
+is retired after an exact text and next-revision check. Legacy identical copies
+stay quiet without being deleted; divergent copies with unknown lineage remain
+reviewable. A failure or interruption between canonical commit and independent
+private cleanup can leave a row; that is distinct from an unresolved conflict.
+This does not reproduce or close the historical Fedora observation. Native
+Fedora/Wayland, physical IME and assistive-technology acceptance remain pending.
+
 Desktop stabilization Batch 4: [search, keyboard and benchmark evidence](editor-batch4.md)
 covers the v11 upgrade and production WebView with real IPC. Native acceptance
 is unchanged.
