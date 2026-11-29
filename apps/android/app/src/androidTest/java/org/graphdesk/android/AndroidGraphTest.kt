@@ -1,0 +1,252 @@
+package org.graphdesk.android
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.graphdesk.ffi.GraphSession
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.nio.file.Files
+import java.util.ArrayDeque
+import java.util.UUID
+import kotlin.coroutines.CoroutineContext
+
+@RunWith(AndroidJUnit4::class)
+class AndroidGraphTest {
+    @Test
+    fun switchesABAPreservesIdentitiesAndReopensTheLastGraph() = runBlocking {
+        withFixture { fixture ->
+            val graph = AndroidGraph(fixture)
+            val other = AndroidGraph(fixture)
+            try {
+                val initial = graph.state().valueOrFail()
+                assertTrue(initial.graphs.isEmpty())
+                assertNull(initial.lastGraphId)
+                assertNull(initial.active)
+                assertEquals(GraphResult.Failed(GraphProblem.InUse), other.state())
+
+                val a = graph.createGraph(null, "Graph A").valueOrFail().activeOrFail()
+                val text = "English — فارسی می\u200Cنویسم ۱۲۳ 🌱\nسطر دوم (GraphDesk 42)"
+                val saved = graph.save(a.sessionId, a.note.block, text).valueOrFail()
+                assertEquals(a.note.block.id, saved.id)
+                assertEquals(a.note.block.revision + 1, saved.revision)
+                assertTrue("Acknowledged text differs", text == saved.content)
+
+                val bState = graph.createGraph(a.sessionId, "Graph B").valueOrFail()
+                val b = bState.activeOrFail()
+                assertNotEquals(a.note.graphId, b.note.graphId)
+                assertEquals("", b.note.block.content)
+                val bSaved = graph.save(b.sessionId, b.note.block, "Independent B").valueOrFail()
+                val beforeFailure = graph.state().valueOrFail()
+                val failed = graph.openGraph(b.sessionId, GraphId(UUID.randomUUID().toString()))
+                assertTrue("Unknown candidate must not open", failed is GraphResult.Failed)
+                assertEquals(beforeFailure, graph.state().valueOrFail())
+                assertEquals(bSaved, graph.read(b.sessionId).valueOrFail().block)
+
+                val returned = graph.openGraph(b.sessionId, a.note.graphId).valueOrFail().activeOrFail()
+                assertNotEquals(a.sessionId, returned.sessionId)
+                assertEquals(a.note.copy(block = saved), returned.note)
+                val stale = GraphResult.Failed(GraphProblem.StaleSession)
+                assertEquals(stale, graph.read(a.sessionId))
+                assertEquals(stale, graph.save(a.sessionId, saved, "Stale editor"))
+                assertEquals(stale, graph.closeGraph(a.sessionId))
+                assertEquals(stale, graph.openGraph(a.sessionId, b.note.graphId))
+
+                val closed = graph.closeGraph(returned.sessionId).valueOrFail()
+                assertNull(closed.active)
+                assertEquals(a.note.graphId, closed.lastGraphId)
+                graph.close()
+
+                val catalog = other.state().valueOrFail()
+                assertEquals(setOf("Graph A", "Graph B"), catalog.graphs.map { it.displayName }.toSet())
+                assertEquals(closed.lastGraphId, catalog.lastGraphId)
+                assertNull(catalog.active)
+                val reopened = other.openGraph(null, checkNotNull(catalog.lastGraphId)).valueOrFail().activeOrFail()
+                assertEquals(returned.note, reopened.note)
+                assertNotEquals(returned.sessionId, reopened.sessionId)
+                assertEquals(
+                    GraphResult.Failed(GraphProblem.Conflict),
+                    other.save(reopened.sessionId, a.note.block, "Stale revision"),
+                )
+                assertEquals(saved, other.read(reopened.sessionId).valueOrFail().block)
+            } finally {
+                other.close()
+                graph.close()
+            }
+        }
+    }
+
+    @Test
+    fun adoptsTheVerifiedN1NoteWithoutChangingIdentityOrText() = runBlocking {
+        withFixture { fixture ->
+            val directory = fixture.noBackupFilesDir
+            val session = GraphSession.open(directory.absolutePath)
+            val original = try {
+                val note = session.readNote()
+                note.copy(block = session.saveNote(note.block, "N1 fixture 🌱\nیادداشت"))
+            } finally {
+                try {
+                    session.closeSession()
+                } finally {
+                    session.destroy()
+                }
+            }
+            val graph = AndroidGraph(fixture)
+            try {
+                val catalog = graph.state().valueOrFail()
+                val entry = catalog.graphs.single()
+                assertEquals("Android Foundation", entry.displayName)
+                assertEquals(original.graphId.value, entry.id.value)
+                assertEquals(entry.id, catalog.lastGraphId)
+                assertNull(catalog.active)
+                val note = graph.openGraph(null, entry.id).valueOrFail().activeOrFail().note
+                assertEquals(original.graphId.value, note.graphId.value)
+                assertEquals(original.pageId.value, note.pageId)
+                assertEquals(original.pageTitle, note.pageTitle)
+                assertEquals(original.block.id.value, note.block.id)
+                assertEquals(original.block.revision, note.block.revision)
+                assertTrue("Adoption changed N1 text", original.block.content == note.block.content)
+            } finally {
+                graph.close()
+            }
+
+            // A registered legacy graph can go missing while inactive. Startup must not
+            // recreate it, and trying it later must not revoke the healthy editor's lease.
+            val legacyFile = directory.toPath().resolve("graphdesk-foundation.sqlite3")
+            Files.move(legacyFile, legacyFile.resolveSibling("legacy-unavailable.fixture"))
+            val reopened = AndroidGraph(fixture)
+            try {
+                val catalog = reopened.state().valueOrFail()
+                val remembered = checkNotNull(catalog.lastGraphId)
+                assertEquals(remembered, catalog.graphs.single().id)
+                assertEquals(GraphResult.Failed(GraphProblem.NotFound), reopened.openGraph(null, remembered))
+                assertEquals(catalog, reopened.state().valueOrFail())
+                assertTrue("Missing legacy file was recreated", Files.notExists(legacyFile))
+
+                val healthy = reopened.createGraph(null, "Healthy graph").valueOrFail()
+                val active = healthy.activeOrFail()
+                assertEquals(
+                    GraphResult.Failed(GraphProblem.NotFound),
+                    reopened.openGraph(active.sessionId, remembered),
+                )
+                assertEquals(healthy, reopened.state().valueOrFail())
+                assertEquals(active.note, reopened.read(active.sessionId).valueOrFail())
+            } finally {
+                reopened.close()
+            }
+        }
+    }
+
+    @Test
+    fun reconcilesCommittedActivationAndSaveAfterLostAcknowledgements() = runBlocking {
+        withFixture { fixture ->
+            val io = StepDispatcher(fallback = Dispatchers.IO)
+            val graph = AndroidGraph(fixture, io)
+            val reopened = AndroidGraph(fixture)
+            try {
+                val a = graph.createGraph(null, "Original").valueOrFail().activeOrFail()
+                dropAcknowledgement(io) { graph.createGraph(a.sessionId, "Cancelled caller") }
+
+                val afterSwitch = graph.state().valueOrFail()
+                val active = afterSwitch.activeOrFail()
+                assertNotEquals(a.sessionId, active.sessionId)
+                assertEquals(active.note.graphId, afterSwitch.lastGraphId)
+                assertEquals(GraphResult.Failed(GraphProblem.StaleSession), graph.read(a.sessionId))
+
+                val base = active.note.block
+                val intent = "Committed before cancellation"
+                dropAcknowledgement(io) { graph.save(active.sessionId, base, intent) }
+                val observed = graph.read(active.sessionId).valueOrFail().block
+                assertEquals(base.copy(revision = base.revision + 1, content = intent), observed)
+                assertEquals(
+                    GraphResult.Failed(GraphProblem.Conflict),
+                    graph.save(active.sessionId, base, "A newer draft is not the same intent"),
+                )
+                assertEquals(observed, graph.save(active.sessionId, base, intent).valueOrFail())
+
+                val advanced = graph.save(active.sessionId, observed, "Intermediate text").valueOrFail()
+                val repeated = graph.save(active.sessionId, advanced, intent).valueOrFail()
+                assertEquals(GraphResult.Failed(GraphProblem.Conflict), graph.save(active.sessionId, base, intent))
+                assertEquals(repeated, graph.read(active.sessionId).valueOrFail().block)
+
+                graph.close()
+                val restarted = reopened.state().valueOrFail()
+                assertNull(restarted.active)
+                assertEquals(active.note.graphId, restarted.lastGraphId)
+                val reactivated = reopened.openGraph(null, active.note.graphId).valueOrFail().activeOrFail()
+                assertEquals(active.note.copy(block = repeated), reactivated.note)
+            } finally {
+                reopened.close()
+                graph.close()
+            }
+        }
+    }
+
+    private suspend fun dropAcknowledgement(io: StepDispatcher, operation: suspend () -> GraphResult<*>) =
+        coroutineScope {
+            val caller = StepDispatcher()
+            val operationJob = launch(caller) {
+                operation()
+                throw AssertionError("Caller unexpectedly received the native acknowledgement")
+            }
+            // Run native work on this instrumentation thread, but hold delivery of its result.
+            io.interceptNext()
+            caller.step()
+            io.step()
+            operationJob.cancel()
+            caller.step()
+            operationJob.join()
+            assertTrue(operationJob.isCancelled)
+        }
+
+    /** Both manually stepped dispatch points run on the instrumentation runner, never UI. */
+    private class StepDispatcher(private val fallback: CoroutineDispatcher? = null) : CoroutineDispatcher() {
+        private val queued = ArrayDeque<Runnable>()
+        private var intercept = false
+
+        fun interceptNext() { intercept = true }
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (fallback == null || intercept) {
+                intercept = false
+                queued.addLast(block)
+            } else {
+                fallback.dispatch(context, block)
+            }
+        }
+
+        fun step() = checkNotNull(queued.pollFirst()) { "Expected a suspended continuation" }.run()
+    }
+
+    private suspend fun withFixture(test: suspend (Context) -> Unit) {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        // Never open or clear the real app library.
+        val directory = Files.createTempDirectory(app.noBackupFilesDir.toPath(), "ffi-test-").toFile()
+        val fixture = object : ContextWrapper(app) {
+            override fun getNoBackupFilesDir(): File = directory
+        }
+        try {
+            test(fixture)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun LibrarySnapshot.activeOrFail(): ActiveGraph = checkNotNull(active) { "Expected an active graph" }
+
+    private fun <T> GraphResult<T>.valueOrFail(): T = when (this) {
+        is GraphResult.Ok -> value
+        is GraphResult.Failed -> throw AssertionError("Graph operation failed: $problem")
+    }
+}

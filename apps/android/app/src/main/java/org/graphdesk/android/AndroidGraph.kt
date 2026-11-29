@@ -1,0 +1,161 @@
+package org.graphdesk.android
+
+import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.graphdesk.ffi.BlockId
+import org.graphdesk.ffi.BlockSnapshot as NativeBlock
+import org.graphdesk.ffi.GraphException
+import org.graphdesk.ffi.GraphId as NativeGraphId
+import org.graphdesk.ffi.GraphLibrary
+import org.graphdesk.ffi.InternalException
+import org.graphdesk.ffi.LibrarySnapshot as NativeLibrary
+import org.graphdesk.ffi.NoteSnapshot as NativeNote
+import org.graphdesk.ffi.SessionId as NativeSessionId
+import java.nio.charset.CharacterCodingException
+
+internal enum class GraphProblem {
+    Storage, Migration, Invalid, Conflict, NotFound, Closed, StaleSession, InUse, Internal,
+    NativeUnavailable;
+
+    val requiresReload: Boolean
+        get() = this == Conflict || this == NotFound || this == StaleSession || this == Closed
+}
+
+internal sealed interface GraphResult<out T> {
+    data class Ok<T>(val value: T) : GraphResult<T>
+    data class Failed(val problem: GraphProblem) : GraphResult<Nothing>
+}
+
+internal data class GraphId(val value: String)
+internal data class SessionId(val value: String)
+internal data class LocalGraph(val id: GraphId, val displayName: String)
+internal data class BlockSnapshot(val id: String, val content: String, val revision: Long)
+internal data class NoteSnapshot(
+    val graphId: GraphId,
+    val pageId: String,
+    val pageTitle: String,
+    val block: BlockSnapshot,
+)
+internal data class ActiveGraph(val sessionId: SessionId, val note: NoteSnapshot)
+internal data class LibrarySnapshot(
+    val graphs: List<LocalGraph>,
+    val lastGraphId: GraphId?,
+    val active: ActiveGraph?,
+)
+
+/** Owns one native library in app-private storage. Pass the application context. */
+internal class AndroidGraph(
+    private val context: Context,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val gate = Mutex()
+    private var library: GraphLibrary? = null
+    private var closed = false
+
+    suspend fun state(): GraphResult<LibrarySnapshot> = withLibrary { state().snapshot() }
+
+    suspend fun openGraph(source: SessionId?, id: GraphId): GraphResult<LibrarySnapshot> =
+        withLibrary { openGraph(source?.native(), NativeGraphId(id.value)).snapshot() }
+
+    suspend fun createGraph(source: SessionId?, displayName: String): GraphResult<LibrarySnapshot> =
+        withLibrary { createGraph(source?.native(), displayName).snapshot() }
+
+    suspend fun closeGraph(source: SessionId): GraphResult<LibrarySnapshot> =
+        withLibrary { closeGraph(source.native()).snapshot() }
+
+    suspend fun read(session: SessionId): GraphResult<NoteSnapshot> =
+        withLibrary { readNote(session.native()).snapshot() }
+
+    suspend fun save(
+        session: SessionId,
+        expected: BlockSnapshot,
+        content: String,
+    ): GraphResult<BlockSnapshot> = withLibrary {
+        // Retry the original lease/base/intent unchanged. Rust checks the current note under
+        // the same lock as the write: only exact base+1 and identical text reconcile a retry.
+        saveNote(session.native(), expected.native(), content).snapshot()
+    }
+
+    private suspend fun <T> withLibrary(action: GraphLibrary.() -> T): GraphResult<T> =
+        withContext(ioDispatcher) {
+            gate.withLock {
+                currentCoroutineContext().ensureActive()
+                if (closed) return@withLock GraphResult.Failed(GraphProblem.Closed)
+                graphResult {
+                    val handle = library ?: run {
+                        val directory = context.noBackupFilesDir
+                            ?: return@withLock GraphResult.Failed(GraphProblem.Storage)
+                        // Store the handle before returning to the caller's dispatcher, where
+                        // cancellation may drop an otherwise successful native result.
+                        GraphLibrary.open(directory.absolutePath).also { library = it }
+                    }
+                    handle.action()
+                }
+            }
+        }
+
+    suspend fun close() = withContext(ioDispatcher + NonCancellable) {
+        gate.withLock {
+            closed = true
+            val handle = library ?: return@withLock
+            library = null
+            graphResult {
+                try {
+                    handle.closeLibrary()
+                } finally {
+                    handle.destroy()
+                }
+            }
+            Unit
+        }
+    }
+}
+
+private fun SessionId.native() = NativeSessionId(value)
+private fun BlockSnapshot.native() = NativeBlock(BlockId(id), content, revision)
+private fun NativeBlock.snapshot() = BlockSnapshot(id.value, content, revision)
+private fun NativeNote.snapshot() = NoteSnapshot(GraphId(graphId.value), pageId.value, pageTitle, block.snapshot())
+private fun NativeLibrary.snapshot() = LibrarySnapshot(
+    graphs.map { LocalGraph(GraphId(it.id.value), it.displayName) },
+    lastGraphId?.let { GraphId(it.value) },
+    active?.let { ActiveGraph(SessionId(it.sessionId.value), it.note.snapshot()) },
+)
+
+private inline fun <T> graphResult(action: () -> T): GraphResult<T> = try {
+    GraphResult.Ok(action())
+} catch (error: GraphException) {
+    GraphResult.Failed(
+        when (error) {
+            is GraphException.Storage -> GraphProblem.Storage
+            is GraphException.Migration -> GraphProblem.Migration
+            is GraphException.Invalid -> GraphProblem.Invalid
+            is GraphException.Conflict -> GraphProblem.Conflict
+            is GraphException.NotFound -> GraphProblem.NotFound
+            is GraphException.Closed -> GraphProblem.Closed
+            is GraphException.StaleSession -> GraphProblem.StaleSession
+            is GraphException.InUse -> GraphProblem.InUse
+            is GraphException.Internal -> GraphProblem.Internal
+        },
+    )
+} catch (error: CancellationException) {
+    throw error
+} catch (_: LinkageError) {
+    // Includes missing/incompatible libraries and failed UniFFI class initialization.
+    GraphResult.Failed(GraphProblem.NativeUnavailable)
+} catch (_: InternalException) {
+    GraphResult.Failed(GraphProblem.Internal)
+} catch (_: CharacterCodingException) {
+    // UniFFI's UTF-8 encoder rejects malformed UTF-16 instead of replacing it.
+    GraphResult.Failed(GraphProblem.Invalid)
+} catch (_: Exception) {
+    // Never surface exception messages; JNI/UniFFI failures may contain paths or text.
+    GraphResult.Failed(GraphProblem.Internal)
+}
