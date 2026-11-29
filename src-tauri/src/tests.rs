@@ -678,3 +678,40 @@ fn private_recovery_ipc_streams_cleanup_exact_removal_and_stale_sessions() {
     assert_eq!(list(token).unwrap(), json!([]));
     assert_eq!(invoke(&window, "recovery_inventory", json!({})).unwrap(), 0);
 }
+
+#[test]
+fn m12_recovery_apply_guards_revision_and_preserves_both_versions() {
+    use tauri::Manager;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("graph.sqlite3");
+    let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
+    app.state::<crate::recovery::RecoveryState>().0.lock().unwrap().root = Some(dir.path().join("private"));
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let session = invoke(&window,"editor_open",json!({"path":path,"create":true})).unwrap();
+    let token = &session["token"];
+    let graph = &session["graph_id"];
+    let page = invoke(&window,"editor_create_page",json!({"session":token,"title":"Recovery"})).unwrap()["id"].clone();
+    let block = invoke(&window,"editor_apply",json!({"session":token,"pageId":page,"action":{"kind":"append"}})).unwrap()["focus_id"].clone();
+    let capture = invoke(&window,"recovery_put",json!({"session":token,"pageId":page,"blockId":block,
+        "base":"","revision":0,"content":"بازیابی","generation":1})).unwrap();
+    let apply = |session: &serde_json::Value, graph_id: &serde_json::Value, id: &serde_json::Value, expected: &str, revision: i64| {
+        invoke(&window,"recovery_apply",json!({"session":session,"choice":{"graph_id":graph_id,"page_id":page,
+            "block_id":block,"snapshot_id":id,"expected":expected,"revision":revision}}))
+    };
+    assert_eq!(apply(token, graph, &capture["id"], "", 10).unwrap_err()["code"], "conflict");
+    assert_eq!(invoke(&window,"recovery_list",json!({"session":token})).unwrap(), json!([capture]));
+    let applied = apply(token, graph, &capture["id"], "", 0).unwrap();
+    assert_eq!(applied["revision"], 1);
+    let other = invoke(&window,"editor_open",json!({"path":dir.path().join("other.sqlite3"),"create":true})).unwrap();
+    assert_eq!(apply(token, graph, &applied["backup_id"], "بازیابی", 1).unwrap_err()["code"], "stale_session");
+    assert_eq!(invoke(&window,"recovery_list",json!({"session":other["token"]})).unwrap(), json!([]));
+    let reopened = invoke(&window,"editor_open",json!({"path":path,"create":false})).unwrap();
+    let next = &reopened["token"];
+    assert_eq!(apply(token, graph, &applied["backup_id"], "بازیابی", 1).unwrap_err()["code"], "stale_session");
+    assert_eq!(apply(next, &json!(Uuid::new_v4()), &applied["backup_id"], "بازیابی", 1).unwrap_err()["code"], "stale_session");
+    let rows = invoke(&window,"recovery_list",json!({"session":next})).unwrap();
+    assert!(rows.as_array().unwrap().iter().all(|r| r["retained"] == true));
+    assert!(rows.as_array().unwrap().iter().any(|r| r["id"] == applied["backup_id"] && r["content"] == ""));
+    assert_eq!(apply(next, graph, &applied["backup_id"], "بازیابی", 1).unwrap()["revision"], 2);
+    assert_eq!(apply(next, graph, &capture["id"], "", 0).unwrap_err()["code"], "conflict");
+}
