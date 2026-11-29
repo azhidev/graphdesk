@@ -6,6 +6,10 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+The [M11-N1 Android evidence and build procedure](android/README.md#verification-evidence)
+distinguishes shared Rust/SQLite, host binding generation, APK checks, and physical
+Android device validation.
+
 ### M10.4.2 — Habits Insights
 
 Run the focused renderer/controller and shared civil-date control checks, then the

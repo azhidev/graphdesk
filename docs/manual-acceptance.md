@@ -439,6 +439,31 @@ induce uncertain writes without a separately approved safe setup. See
 | REM-008 / P1 | Compare Always and Only when GraphDesk is not focused. While focused under the latter policy, complete or snooze one pending habit and switch to another application. | No focused notification under the latter policy; one revalidated generic catch-up on focus loss. In-app count still updates. An explicit Snooze expiry may notify once again if the habit is still due. | PENDING — Fedora/Wayland manual verification |
 | REM-009 / P2 | Compare a later individual notification with names off/on, then try GNOME notification suppression and normal application close. | No names unless individually opted in; no graph/journal data. OS suppression does not affect the in-app reminder. No new delivery while the app is closed. | PENDING — Fedora/Wayland manual verification |
 
+## M11-N1 — Native Android foundation
+
+Prerequisite inventory only; no batch requested. Evidence source: 2026-11-24
+guest audit, `f81173244769d636066eece69a9ca06c361a7b05` plus M11-N1 working-tree
+additions; no APK/device build or device environment to record. See the
+[procedures and prerequisites](android/README.md#physical-device-verification).
+
+| ID / area | Scope | Mode | Priority | Status |
+| --- | --- | --- | --- | --- |
+| AND-001 / packaging and launch | Build the ARM64 APK, verify packaged libraries/alignment and launch on a physical device. | Host | P1 | Blocked — Android toolchain and physical device unavailable |
+| AND-002 / persistence | Confirm acknowledged exact text and graph/page/block UUIDs survive force-stop and relaunch; unsaved text does not commit. | Human | P1 | Blocked — depends on AND-001 |
+| AND-003 / mixed-script input | Use a real Persian/English Android keyboard and verify editing, readability and the acknowledged result. | Human | P2 | Blocked — depends on AND-001 |
+
+## M11-N2.1 — Android graph lifecycle
+
+Prerequisite inventory only; no batch requested. Ubuntu guest, 2026-11-24,
+`f81173244769d636066eece69a9ca06c361a7b05` plus N1/N2.1 working-tree changes;
+no Android APK/device evidence. Existing AND-001–003 stay blocked and should be
+checked on the resulting build. See [procedures](android/graph-lifecycle.md#device-verification-procedures-not-requested).
+
+| ID / area | Scope | Mode | Priority | Status |
+| --- | --- | --- | --- | --- |
+| AND-004 / graph isolation and lifecycle | Multi-graph A/B/A, draft-gated switching, recreation and remembered restart. | Human | P1 | Blocked — depends on AND-001 |
+| AND-005 / instrumentation | Real ARM64 library, private SQLite fixtures, candidate failure and lease checks. | Host | P1 | Blocked — Android toolchain and device unavailable |
+
 ## M10.4 — Habits analytics
 
 | ID / priority | Scenario | Expected result | Status |

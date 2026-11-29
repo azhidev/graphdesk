@@ -1,0 +1,197 @@
+# Native Android foundation (M11-N1)
+
+**Partially implemented.** The Android build and physical-device acceptance
+require a provisioned host. This is a disposable development app, not a release
+or a place for personal notes. Current human/native statuses are recorded only in
+the [manual acceptance registry](../manual-acceptance.md#m11-n1--native-android-foundation).
+
+The current Android adapter uses the [M11-N2.1 graph library and retained-session
+lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
+the original single-graph baseline; the build instructions still apply.
+
+## Architecture and storage
+
+`apps/android/` is a standalone Gradle root. Its single Activity renders native
+Compose/Material 3. A lifecycle ViewModel owns the draft and the last acknowledged
+snapshot. The Android adapter serializes operations in-process and scopes each
+native handle to one read or save on `Dispatchers.IO`; `finally` releases both
+the Rust connection and the UniFFI handle even if its coroutine is cancelled.
+This intentionally avoids keeping a connection open behind a stopped Activity.
+Rotation does not create a second graph or persist a draft.
+There is no WebView, Tauri, ORM, dependency injection framework, or network layer.
+
+`crates/graph-ffi/` defines typed IDs, snapshots, and sanitized errors. Each
+`GraphSession` owns one `graph-core::Editor` and SQLite connection behind a Rust
+mutex, with a separate short-lived process-wide lock for open/bootstrap. Explicit
+`closeSession()` revokes the session and drops the connection, including for Rust
+aliases; generated `destroy()` releases the Kotlin-owned reference. Operations
+return typed errors, and UniFFI contains unwinding Rust panics at the foreign
+boundary. A poisoned session cannot continue making graph operations. This does
+not promise recovery from aborts, allocation failure, or native memory faults.
+
+Android supplies `Context.noBackupFilesDir`, never a user-entered path. Rust opens
+only its fixed direct child `graphdesk-foundation.sqlite3`. The trusted platform
+directory is an input to the native API, not an untrusted filesystem sandbox.
+Creation reserves the path exclusively; reopen checks supported migration history
+and rechecks identity on the writable connection. Open/migration errors never
+trigger deletion, replacement, or fallback to a new graph. SQLite sidecars are
+kept with the database, and all existing protections (FKs, transactions, WAL,
+`synchronous=FULL`) stay enabled. An interrupted first migration may leave a
+reserved but unusable file; the app fails closed. If the SQLite graph exists but
+the fixture bootstrap was interrupted, only the missing fixture page/block is
+created. The app is single-process and does not support concurrent writers,
+file imports, or pointing it at personal graphs. Backup is disabled, with explicit
+cloud and device-transfer exclusions in addition to the no-backup directory.
+
+The fixture is one ordinary page and one editable root text block, initially
+empty; it does not use desktop sample content. Saves call the existing
+`EditAction::SaveText` with expected content and revision, and return only after
+the core has acknowledged the commit. They preserve canonical IDs, FTS and
+reference handling. The screen shows persisted content separately from input and
+does not submit text while Compose reports an active IME composition.
+Unsaved text is memory-only and can be lost on process death. There is no mobile
+recovery store, undo UI, production editor, sync, account, backup/restore,
+signing, or external graph handling in this milestone.
+
+Desktop-specific orchestration stays where it is: Tauri commands own graph leases,
+activation, recent/profile state, recovery storage locations, dialogs, and native
+notification delivery; TypeScript owns renderer input, autosave, navigation and
+draft reconciliation. SQL, edits, revisions, recovery primitives, and the desktop
+demo already live in the shared core. This single-note workflow doesn't warrant
+extracting a new shared application crate or copying desktop orchestration.
+
+## Integration choices
+
+- **UniFFI 0.31.2**, pinned for both macros/runtime and the host-only bindgen
+  feature. Proc macros keep this small interface in Rust rather than maintaining
+  a second UDL signature set. Both approaches support Kotlin/Swift, but the
+  macro-defined, language-neutral records and synchronous object contract fit
+  this boundary. Host Swift generation is a contract check, not iOS integration.
+- Mozilla [Application Services' Gradle integration](https://github.com/mozilla/application-services/blob/main/megazords/full/android/build.gradle)
+  provides a precedent for building Rust independently, generating foreign bindings
+  from library metadata, and registering JNI outputs with AGP. Its multi-library
+  Rust Android Gradle plugin and staging configuration are unnecessary here.
+  GraphDesk uses plain [Cargo NDK](https://github.com/bbqsrc/cargo-ndk/tree/v4.1.2),
+  AGP generated source directories, and the pinned CLI reading the Android ELF's
+  metadata; no loading of that ELF on the host and no checked-in binding stubs.
+- **Gradle 8.13, AGP 8.13.2, JDK 17, Kotlin/Compose compiler plugin 2.2.21** use
+  [AGP's documented compatibility matrix](https://developer.android.com/build/releases/agp-8-13-0-release-notes)
+  and [Compose's matching Kotlin/compiler model](https://developer.android.com/compose/setup-compose-dependencies-and-compiler).
+  The [Compose BOM](https://developer.android.com/develop/ui/compose/bom/bom-mapping)
+  `2025.08.01` coordinates Material 3, foundation and UI; AndroidX Activity
+  `1.10.1`, Lifecycle `2.9.4`, and Coroutines `1.10.2` provide Activity/ViewModel,
+  lifecycle-aware collection and I/O dispatch per [Android architectural guidance](https://developer.android.com/topic/architecture/recommendations).
+  Exact direct versions are in the catalog; Rust desktop packages are unchanged.
+- **JNA 5.18.1 AAR** supplies Android `libjnidispatch.so` for UniFFI Kotlin.
+  **NDK r28c** (`28.2.13676358`) targets `arm64-v8a` at API 26. `compileSdk=36`,
+  `targetSdk=35`, and Build Tools `35.0.0` are pinned; Android 8.0/API 26 is the
+  Foundation minimum. NDK r28 aligns ELF by default and the Android-only Cargo
+  target config makes the 16 KB maximum page size explicit. AGP uses uncompressed
+  JNI entries for [16 KB APK alignment](https://developer.android.com/guide/practices/page-sizes).
+  Verify **both** libraries' ELF segments, APK alignment, and ideally execution
+  on a physical 16 KB device before claiming compatibility. No additional ABI is
+  configured or supported by this milestone.
+
+## Build on a provisioned host
+
+Use Linux x86-64 with JDK 17, Android command-line tools/SDK, enough disk for the
+NDK/SDK and Gradle caches, and the repo's pinned Rust `1.99.1` on `PATH`. Prefer
+at least 8 GiB of RAM for a clean Gradle plus Rust build. `adb`
+from SDK Platform Tools is needed for a device, not to build. After toolchain
+installation is approved, with a valid `ANDROID_HOME` and SDK licenses accepted:
+
+```sh
+sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'platform-tools'
+rustup target add aarch64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+cd apps/android
+./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+The wrapper is version- and checksum-pinned. Set `JAVA_HOME` (JDK 17); use
+`ANDROID_HOME` or a Git-ignored `apps/android/local.properties` with `sdk.dir`.
+Gradle invokes one-job Cargo NDK (`--locked`) with AGP's exact NDK location and
+then the host bindgen using that native output as input. Both debug and release
+use the same optimized Rust library. Native output/bindings are under
+`app/build/generated/graphdesk/`, APK under `app/build/outputs/apk/debug/`, and
+Cargo uses the normal workspace target cache. No Android prerequisite is needed
+for `cargo test --locked -p graph-core` or the desktop's existing build.
+The development app ID is **`org.graphdesk.android`**; keep it stable for the same
+private graph and confirm namespace ownership before public release. A debug APK
+uses local debug signing only.
+
+To generate the real Kotlin or Swift contract on Linux without the Android SDK:
+
+```sh
+# From the repository root
+cargo build --locked -j 1 -p graph-ffi --lib
+CARGO_PROFILE_DEV_DEBUG=0 cargo run --locked -j 1 -p graph-ffi --features bindgen --bin graphdesk-bindgen -- \
+  generate --language kotlin --no-format --crate graph_ffi \
+  --config crates/graph-ffi/uniffi.toml --out-dir target/graphdesk-host-kotlin \
+  target/debug/libgraph_ffi.so
+# Repeat with --language swift and a separate output directory if needed.
+```
+
+## Physical-device verification
+
+Use an authorized physical ARM64 device and a disposable installation; no personal
+graphs, no device setting changes without approval, no clearing an existing install
+to "repair" a graph. Record full SHA/dirty state, APK hash, SDK/NDK versions, device
+model, Android/API, kernel page size and keyboard. Stop on loss of acknowledged data.
+
+1. **AND-001**: From `apps/android`, set `apk=app/build/outputs/apk/debug/app-debug.apk`.
+   `unzip -Z1 "$apk" | grep '^lib/'` must show only ARM64 native libraries including
+   `libgraph_ffi.so` and `libjnidispatch.so`. Run
+   `"$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$apk"`.
+   Extract those two entries to a disposable directory and use `readelf -lW` on
+   each; each `LOAD` alignment must be at least `0x4000`. Record `sha256sum "$apk"`.
+   Set `ANDROID_SERIAL` to the authorized device, run `adb shell getconf PAGE_SIZE`,
+   `adb install -r "$apk"`, and `adb shell am start -n org.graphdesk.android/.MainActivity`.
+   Expect successful Rust initialization and visible graph/page/block UUIDs. Run
+   `./gradlew --no-daemon :app:connectedDebugAndroidTest` with only the authorized
+   device connected; this covers generated bindings with real private SQLite but
+   does not replace force-stop/relaunch or keyboard observation.
+2. **AND-002**: Write `GraphDesk — سلام دنیا!` followed by a newline and
+   `Saved / یادداشت‌ها 📝`; save and verify acknowledged content and UUIDs. Edit
+   the same block and save again; verify the same UUID. Type an unsaved suffix;
+   it must not show in the acknowledged snapshot. Run
+   `adb shell am force-stop org.graphdesk.android`, relaunch as above, and compare
+   exact last acknowledged text and all three UUIDs. The unsaved suffix must not
+   appear. Force-stop is not power-loss validation.
+3. **AND-003**: Repeat mixed-script entry with the device's real Persian/English
+   keyboard, not only paste or `adb shell input`. Inspect readability, cursor
+   movement and finalized text, and check exact acknowledged content after save.
+
+## Verification evidence
+
+Audit: Ubuntu 24.04 x86-64 guest, native `feature/android-native` worktree initially
+clean at `f81173244769d636066eece69a9ca06c361a7b05`; desktop and paused Tauri Mobile
+are separate worktrees. Initial resources: 8.6 GiB free disk, 2 logical CPUs, 3.8 GiB
+RAM, no swap. Rust/Cargo `1.99.1` is installed at `~/.cargo/bin`; only the host Rust
+target is installed. No JDK, Android SDK, NDK, installed Gradle, Cargo NDK, ADB or
+visible physical Android device. No large toolchain was installed or VM setting
+changed. `./gradlew --version` failed before download because Java is unavailable.
+Android Gradle configuration/compilation, Android ELF generation, APK,
+instrumentation, physical force-stop persistence and native input are not verified.
+
+Host Kotlin and Swift code generation ran against the real Linux cdylib. The
+pinned CLI built once in this guest; later recompilation attempts were killed
+with SIGKILL, so the already-built same-version CLI generated bindings from the
+final cdylib. A separate Linux C ABI smoke exercised Unicode save, the typed
+closed-session error, and exact SQLite content/IDs after reopen. The desktop
+dependency tree has no edge to `graph-ffi` or UniFFI. The published wrapper JAR
+SHA-256 matched Gradle's official checksum; JNA AAR inspection
+found the ARM64 dispatch library with `0x4000` LOAD alignments. These are partial
+build-input checks, not APK/alignment or device evidence. No schema or existing
+Cargo lockfile package records changed. Svelte type checking and production frontend
+build passed; schema/other Python checks passed (48). Node regressions: 202 passed,
+two assertions in `workspace-polish.test.mjs` failed identically in a pre-change
+`git archive` of `f811732` (shared workspace roles and visible header save label).
+
+The Ubuntu locked workspace run passed 126 Core tests, 8 FFI tests and 46 of 47
+desktop tests. The desktop failure is a preferences IPC fixture mismatch:
+`m5_notes_search_preferences_and_stale_sessions_ipc` expects defaults without
+two habit-notification fields that the adapter includes. Both the implementation
+and expected fixture are unchanged from the baseline. An isolated baseline
+execution could not finish compiling `gio` (SIGKILL); there is no baseline
+runtime result for that test from this run. No desktop app launch was attempted.
