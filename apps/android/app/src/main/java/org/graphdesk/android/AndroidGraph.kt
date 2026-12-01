@@ -20,11 +20,12 @@ import org.graphdesk.ffi.LibrarySnapshot as NativeLibrary
 import org.graphdesk.ffi.NoteSnapshot as NativeNote
 import org.graphdesk.ffi.SessionId as NativeSessionId
 import org.graphdesk.ffi.StoredDraft
+import org.graphdesk.ffi.TimeTrackingSnapshot
 import java.nio.charset.CharacterCodingException
 
 internal enum class GraphProblem {
     Storage, Migration, Invalid, Conflict, NotFound, Closed, StaleSession, InUse, Internal,
-    NativeUnavailable;
+    NativeUnavailable, TimeOrder, TimeAlreadyRunning;
 
     val requiresReload: Boolean
         get() = this == Conflict || this == NotFound || this == StaleSession || this == Closed
@@ -56,7 +57,7 @@ internal data class LibrarySnapshot(
 internal class AndroidGraph(
     private val context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) {
+) : TimeTrackingRepository {
     private val gate = Mutex()
     private val recoveryGate = Mutex()
     @Volatile private var library: GraphLibrary? = null
@@ -75,6 +76,12 @@ internal class AndroidGraph(
 
     suspend fun read(session: SessionId): GraphResult<NoteSnapshot> =
         withLibrary { readNote(session.native()).snapshot() }
+
+    override suspend fun readTimeTracking(session: SessionId, historyOffset: UInt): GraphResult<TimeTrackingSnapshot> =
+        withLibrary { readTimeTracking(session.native(), historyOffset) }
+
+    override suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot> =
+        withLibrary { writeTimeTracking(session.native(), request.id, request.change) }
 
     suspend fun listDrafts(session: SessionId): GraphResult<List<StoredDraft>> =
         withRecovery { listDrafts(session.native()) }
@@ -165,6 +172,8 @@ private inline fun <T> graphResult(action: () -> T): GraphResult<T> = try {
             is GraphException.StaleSession -> GraphProblem.StaleSession
             is GraphException.InUse -> GraphProblem.InUse
             is GraphException.Internal -> GraphProblem.Internal
+            is GraphException.TimeOrder -> GraphProblem.TimeOrder
+            is GraphException.TimeAlreadyRunning -> GraphProblem.TimeAlreadyRunning
         },
     )
 } catch (error: CancellationException) {

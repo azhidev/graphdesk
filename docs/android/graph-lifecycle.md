@@ -66,8 +66,9 @@ releases the database and root lease. Unlike relying on a Cleaner or wrapper
   prepare or metadata write keeps the old session; an interrupted or unpublished
   creation can leave an unlisted slot that is never reused or automatically
   deleted. Missing/corrupt/replaced registered graphs never become new graphs.
-  There is no automatic migration in the library workflow; mismatched schemas fail
-  closed pending an explicit upgrade design.
+  The [Time Tracking upgrade](time-tracking.md#storage-and-upgrade) allows the
+  catalog to upgrade supported schema 10 graphs in place; older, unknown, and
+  altered migration histories still fail closed.
 - On a fresh install, show create controls, not a seeded sample. If the old N1
   fixed graph exists without a registry, adopt it in place only after validating
   its current schema and single-note fixture. Preserve UUIDs and text. An invalid

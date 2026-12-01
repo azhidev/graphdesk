@@ -1,0 +1,112 @@
+use super::{TimeTrackingChange::*, *};
+
+fn add(graph: &mut Graph, name: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    graph.write_time_tracking(id, AddActivity { name: name.into() }).unwrap();
+    id
+}
+
+#[test]
+fn concurrent_starts_are_independent_and_duplicate_requests_stay_noops_after_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("graph.sqlite3");
+    let mut graph = Graph::create(&path).unwrap();
+    let a = add(&mut graph, "Writing");
+    let b = add(&mut graph, "Reading");
+    let keys = [Uuid::new_v4(), Uuid::new_v4()];
+    let other = Uuid::new_v4();
+    let mut second_connection = Graph::open(&path).unwrap();
+    std::thread::scope(|threads| {
+        let first = threads.spawn(|| graph.write_time_tracking_at(keys[0], Start { activity_id: a }, || 1000).unwrap());
+        let duplicate = threads.spawn(|| second_connection.write_time_tracking_at(keys[1], Start { activity_id: a }, || 1000).unwrap());
+        assert_eq!(first.join().unwrap().running.len(), 1);
+        assert_eq!(duplicate.join().unwrap().running.len(), 1);
+    });
+    let view = graph.write_time_tracking_at(other, Start { activity_id: b }, || 2000).unwrap();
+    assert_eq!(view.running.len(), 2);
+    let running = view.running.iter().find(|i| i.activity_id == a.to_string()).unwrap();
+    assert_eq!(running.start_ms, 1000);
+    let ended = Uuid::parse_str(&running.id).unwrap();
+    let end = Uuid::new_v4();
+    let end_change = || End { interval_id: ended, expected_revision: 0 };
+    let view = graph.write_time_tracking_at(end, end_change(), || 3000).unwrap();
+    assert_eq!(view.running[0].id, other.to_string());
+    assert_eq!(view.history[0].end_ms, Some(3000));
+
+    drop(graph);
+    drop(second_connection);
+    let mut graph = Graph::open(&path).unwrap();
+    assert_eq!(graph.read_time_tracking(0).unwrap(), view);
+    for key in keys {
+        assert_eq!(graph.write_time_tracking_at(key, Start { activity_id: a }, || panic!("replayed start")).unwrap(), view);
+    }
+    let newer = Uuid::new_v4();
+    let view = graph.write_time_tracking_at(newer, Start { activity_id: a }, || 4000).unwrap();
+    assert_eq!(graph.write_time_tracking_at(end, end_change(), || panic!("replayed end")).unwrap(), view);
+    assert!(matches!(graph.write_time_tracking(Uuid::new_v4(), end_change()), Err(TimeTrackingError::Graph(Error::Conflict(_)))));
+    assert_eq!(graph.read_time_tracking(0).unwrap(), view);
+}
+
+#[test]
+fn manual_add_and_correction_are_validated_and_retries_cannot_overwrite_newer_edits() {
+    let mut graph = Graph::in_memory().unwrap();
+    let activity_id = add(&mut graph, "مطالعه");
+    let interval_id = Uuid::new_v4();
+    let request = Uuid::new_v4();
+    let start_ms = 86_398_000;
+    let end_ms = 86_401_000; // next UTC day
+    assert!(matches!(graph.write_time_tracking(interval_id, AddInterval { activity_id, start_ms: end_ms, end_ms: Some(start_ms) }), Err(TimeTrackingError::TimeOrder)));
+    let view = graph.write_time_tracking(interval_id, AddInterval { activity_id, start_ms, end_ms: Some(end_ms) }).unwrap();
+    assert_eq!(view.history[0].start_ms, start_ms);
+    assert_eq!(view.history[0].end_ms, Some(end_ms));
+    let correction = || EditInterval { interval_id, expected_revision: 0, start_ms: start_ms - 1, end_ms: Some(end_ms + 1) };
+    let view = graph.write_time_tracking(request, correction()).unwrap();
+    assert_eq!(view.history[0].revision, 1);
+    let running = Uuid::new_v4();
+    graph.write_time_tracking_at(running, Start { activity_id }, || end_ms + 5).unwrap();
+    assert!(matches!(graph.write_time_tracking(Uuid::new_v4(), AddInterval { activity_id, start_ms, end_ms: None }), Err(TimeTrackingError::AlreadyRunning)));
+    assert!(matches!(graph.write_time_tracking(Uuid::new_v4(), EditInterval { interval_id, expected_revision: 1, start_ms, end_ms: None }), Err(TimeTrackingError::AlreadyRunning)));
+    assert!(matches!(graph.write_time_tracking(Uuid::new_v4(), EditInterval { interval_id, expected_revision: 1, start_ms: end_ms, end_ms: Some(start_ms) }), Err(TimeTrackingError::TimeOrder)));
+    assert_eq!(graph.read_time_tracking(0).unwrap().history, view.history);
+    let view = graph.write_time_tracking(Uuid::new_v4(), EditInterval { interval_id, expected_revision: 1, start_ms, end_ms: Some(end_ms + 2) }).unwrap();
+    assert_eq!(graph.write_time_tracking(request, correction()).unwrap(), view);
+    assert!(matches!(graph.write_time_tracking(request, AddActivity { name: "different payload".into() }), Err(TimeTrackingError::Graph(Error::Conflict(_)))));
+    // Delayed End on this interval cannot end it after a manual close/reopen (revision changed).
+    graph.write_time_tracking(Uuid::new_v4(), EditInterval { interval_id: running, expected_revision: 0, start_ms, end_ms: Some(end_ms) }).unwrap();
+    let view = graph.write_time_tracking(Uuid::new_v4(), EditInterval { interval_id: running, expected_revision: 1, start_ms, end_ms: None }).unwrap();
+    assert!(matches!(graph.write_time_tracking(Uuid::new_v4(), End { interval_id: running, expected_revision: 0 }), Err(TimeTrackingError::Graph(Error::Conflict(_)))));
+    assert_eq!(graph.read_time_tracking(0).unwrap(), view);
+}
+
+#[test]
+fn sqlite_constraints_and_request_rollback_protect_intervals() {
+    let mut graph = Graph::in_memory().unwrap();
+    let activity_id = add(&mut graph, "Writing");
+    graph.conn.execute_batch("CREATE TRIGGER reject_receipt BEFORE INSERT ON time_requests BEGIN SELECT RAISE(ABORT, 'test'); END;").unwrap();
+    let request = Uuid::new_v4();
+    assert!(graph.write_time_tracking(request, Start { activity_id }).is_err());
+    assert!(graph.read_time_tracking(0).unwrap().running.is_empty());
+    graph.conn.execute_batch("DROP TRIGGER reject_receipt;").unwrap();
+    graph.write_time_tracking(request, Start { activity_id }).unwrap();
+    let insert = "INSERT INTO time_intervals(id,activity_id,start_ms,end_ms) VALUES ('bypass',?1,20,?2)";
+    for end in [None, Some(19)] {
+        assert!(matches!(graph.conn.execute(insert, params![activity_id.to_string(), end]),
+            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation));
+    }
+}
+
+#[test]
+fn history_pages_use_stable_order_for_equal_start_times() {
+    let mut graph = Graph::in_memory().unwrap();
+    let activity_id = add(&mut graph, "Pages");
+    for id in 1..=HISTORY_PAGE_SIZE as u128 + 1 {
+        graph.write_time_tracking(Uuid::from_u128(id), AddInterval { activity_id, start_ms: 0, end_ms: Some(0) }).unwrap();
+    }
+    let first = graph.read_time_tracking(0).unwrap();
+    let second = graph.read_time_tracking(HISTORY_PAGE_SIZE as u32).unwrap();
+    assert!(first.has_more_history);
+    assert_eq!(first.history.len(), HISTORY_PAGE_SIZE);
+    assert_eq!(second.history.len(), 1);
+    assert_eq!(second.history[0].id, Uuid::from_u128(1).to_string());
+    assert!(!second.has_more_history);
+}

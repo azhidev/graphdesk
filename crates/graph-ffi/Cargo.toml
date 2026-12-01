@@ -24,3 +24,6 @@ tempfile = "3"
 thiserror = "2"
 uniffi = { version = "=0.31.2", default-features = false }
 uuid.workspace = true
+
+[dev-dependencies]
+rusqlite = "0.40.2"

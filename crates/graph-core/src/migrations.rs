@@ -12,6 +12,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("habit_snooze", include_str!("../migrations/008_habit_snooze.sql")),
     ("habit_notifications", include_str!("../migrations/009_habit_notifications.sql")),
     ("habit_timeliness", include_str!("../migrations/010_habit_timeliness.sql")),
+    ("time_tracking", include_str!("../migrations/011_time_tracking.sql")),
 ];
 
 #[cfg(test)]
@@ -19,7 +20,7 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_expected(conn, None)
 }
 
-pub(crate) fn migrate_expected(conn: &mut Connection, expected: Option<(uuid::Uuid, bool)>) -> Result<()> {
+pub(crate) fn migrate_expected(conn: &mut Connection, expected: Option<(uuid::Uuid, usize)>) -> Result<()> {
     crate::search::register(conn)?;
     // Acquire the writer lock before inspecting history, including on concurrent opens.
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -53,8 +54,8 @@ pub(crate) fn migrate_expected(conn: &mut Connection, expected: Option<(uuid::Uu
             return Err(Error::Migration("migration history has gaps or modified source".into()));
         }
     }
-    if let Some((expected, current_only)) = expected {
-        if history.len() < 4 || (current_only && history.len() != MIGRATIONS.len()) {
+    if let Some((expected, minimum_version)) = expected {
+        if history.len() < minimum_version.max(4) {
             return Err(Error::Migration("remembered graph requires an explicit upgrade".into()));
         }
         let id: String = tx.query_row("SELECT id FROM graph_identity WHERE singleton=1", [], |r| r.get(0))?;

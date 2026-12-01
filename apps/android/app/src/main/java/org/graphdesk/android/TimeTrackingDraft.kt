@@ -1,0 +1,125 @@
+package org.graphdesk.android
+
+import androidx.compose.ui.text.input.TextFieldValue
+import org.graphdesk.ffi.TimeTrackingChange
+import org.graphdesk.ffi.TrackedInterval
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
+import java.util.Locale
+
+private val inputDateTime = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm[:ss[.SSS]]", Locale.ROOT)
+    .withResolverStyle(ResolverStyle.STRICT)
+private val fullDateTime = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSS", Locale.ROOT)
+
+internal enum class TimeField { Start, End }
+internal enum class TimeInputError { Format, Gap, ChooseOffset }
+
+internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""), val offset: ZoneOffset? = null) {
+    private fun local(): LocalDateTime? = try {
+        LocalDateTime.parse(value.text.trim(), inputDateTime)
+    } catch (_: DateTimeParseException) {
+        null
+    }
+
+    fun offsets(zone: ZoneId): List<ZoneOffset> = local()?.let { zone.rules.getValidOffsets(it) }.orEmpty()
+
+    fun resolve(zone: ZoneId): Resolution {
+        val dateTime = local() ?: return Resolution.Invalid(TimeInputError.Format)
+        val offsets = zone.rules.getValidOffsets(dateTime)
+        if (offsets.isEmpty()) return Resolution.Invalid(TimeInputError.Gap)
+        val selected = offsets.singleOrNull() ?: offset?.takeIf { it in offsets }
+            ?: return Resolution.Invalid(TimeInputError.ChooseOffset)
+        return try {
+            Resolution.Valid(dateTime.toInstant(selected).toEpochMilli())
+        } catch (_: ArithmeticException) {
+            Resolution.Invalid(TimeInputError.Format)
+        }
+    }
+
+    fun edit(value: TextFieldValue) = TimeEndpoint(value, offset.takeIf { value.text == this.value.text })
+
+    sealed interface Resolution {
+        data class Invalid(val reason: TimeInputError) : Resolution
+        data class Valid(val ms: Long) : Resolution
+    }
+
+    companion object {
+        fun fromMillis(ms: Long, zone: ZoneId): TimeEndpoint {
+            val local = Instant.ofEpochMilli(ms).atZone(zone)
+            val full = fullDateTime.format(local)
+            val text = when {
+                local.nano != 0 -> full
+                local.second != 0 -> full.dropLast(4)
+                else -> full.dropLast(7)
+            }
+            return TimeEndpoint(TextFieldValue(text), local.offset)
+        }
+    }
+}
+
+internal sealed interface TimeTrackingDraft {
+    val id: Long
+    val composing: Boolean
+
+    data class Activity(override val id: Long, val name: TextFieldValue = TextFieldValue("")) : TimeTrackingDraft {
+        override val composing: Boolean get() = name.composition != null
+    }
+
+    data class Interval(
+        override val id: Long,
+        val activityId: String,
+        val original: TrackedInterval?,
+        val start: TimeEndpoint,
+        val end: TimeEndpoint = TimeEndpoint(),
+        val leaveRunning: Boolean = false,
+    ) : TimeTrackingDraft {
+        override val composing: Boolean
+            get() = start.value.composition != null || (!leaveRunning && end.value.composition != null)
+
+        fun endpoint(field: TimeField) = if (field == TimeField.Start) start else end
+        fun withEndpoint(field: TimeField, input: TimeEndpoint) =
+            if (field == TimeField.Start) copy(start = input) else copy(end = input)
+    }
+}
+
+internal sealed interface TimeFormError {
+    data object Name : TimeFormError
+    data object ReverseRange : TimeFormError
+    data class Field(val field: TimeField, val reason: TimeInputError) : TimeFormError
+}
+
+internal sealed interface TimeFormSubmission {
+    data class Valid(val change: TimeTrackingChange) : TimeFormSubmission
+    data class Invalid(val error: TimeFormError) : TimeFormSubmission
+}
+
+internal fun TimeTrackingDraft.submission(zone: ZoneId): TimeFormSubmission {
+    when (this) {
+        is TimeTrackingDraft.Activity -> {
+            if (name.text.isBlank()) return TimeFormSubmission.Invalid(TimeFormError.Name)
+            return TimeFormSubmission.Valid(TimeTrackingChange.AddActivity(name.text))
+        }
+        is TimeTrackingDraft.Interval -> {
+            val startResult = start.resolve(zone)
+            if (startResult is TimeEndpoint.Resolution.Invalid) {
+                return TimeFormSubmission.Invalid(TimeFormError.Field(TimeField.Start, startResult.reason))
+            }
+            val startMs = (startResult as TimeEndpoint.Resolution.Valid).ms
+            val endMs = if (leaveRunning) null else when (val endResult = end.resolve(zone)) {
+                is TimeEndpoint.Resolution.Invalid ->
+                    return TimeFormSubmission.Invalid(TimeFormError.Field(TimeField.End, endResult.reason))
+                is TimeEndpoint.Resolution.Valid -> endResult.ms
+            }
+            if (endMs != null && endMs < startMs) return TimeFormSubmission.Invalid(TimeFormError.ReverseRange)
+            return TimeFormSubmission.Valid(
+                if (original == null) TimeTrackingChange.AddInterval(activityId, startMs, endMs)
+                else TimeTrackingChange.EditInterval(original.id, original.revision, startMs, endMs),
+            )
+        }
+    }
+}

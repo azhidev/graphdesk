@@ -217,6 +217,13 @@ impl Editor {
         &mut self.graph
     }
 
+    /// Time tracking only changes tracker tables, so note undo remains valid.
+    pub fn write_time_tracking(
+        &mut self, request: Uuid, change: crate::time_tracking::TimeTrackingChange,
+    ) -> std::result::Result<crate::time_tracking::TimeTrackingSnapshot, crate::time_tracking::TimeTrackingError> {
+        self.graph.write_time_tracking(request, change)
+    }
+
     pub fn history_state(&self, page_id: Uuid) -> (bool, bool) {
         // Read-only callers cannot clear history, but never advertise stale entries.
         if data_version(&self.graph.conn).ok() != self.history.version { return (false, false); }

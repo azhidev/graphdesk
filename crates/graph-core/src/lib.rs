@@ -6,6 +6,7 @@ mod references;
 mod search;
 mod extensions;
 pub mod habits;
+pub mod time_tracking;
 #[cfg(test)]
 #[path = "../../../config/advanced.rs"]
 mod advanced_config_tests;
@@ -102,14 +103,20 @@ impl Graph {
     /// Guard remembered identity/history on the writable connection inside the
     /// migration transaction. Automatic reopen passes current_only to reject upgrades.
     pub fn open_expected(path: impl AsRef<Path>, expected: Uuid, current_only: bool) -> Result<Self> {
-        Self::configure_expected(Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?, Some((expected, current_only)))
+        Self::open_expected_at_least(path, expected, if current_only { migrations::MIGRATIONS.len() } else { 4 })
+    }
+
+    /// Open a recognized graph at or above a caller's upgrade floor. Validate
+    /// the complete migration prefix and identity before applying any changes.
+    pub fn open_expected_at_least(path: impl AsRef<Path>, expected: Uuid, minimum_version: usize) -> Result<Self> {
+        Self::configure_expected(Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?, Some((expected, minimum_version)))
     }
 
     pub fn in_memory() -> Result<Self> { Self::configure(Connection::open_in_memory()?) }
 
     fn configure(conn: Connection) -> Result<Self> { Self::configure_expected(conn, None) }
 
-    fn configure_expected(mut conn: Connection, expected: Option<(Uuid, bool)>) -> Result<Self> {
+    fn configure_expected(mut conn: Connection, expected: Option<(Uuid, usize)>) -> Result<Self> {
         conn.busy_timeout(Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")?;
         migrations::migrate_expected(&mut conn, expected)?;

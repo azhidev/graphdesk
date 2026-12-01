@@ -46,6 +46,7 @@ internal fun NoteScreen(
     onCreateGraph: (String) -> Unit,
     onCloseGraph: () -> Unit,
     onRefreshGraphState: () -> Unit,
+    onOpenTimeTracking: (EditorKey) -> Unit,
     onEdit: (EditorKey, TextFieldValue) -> Unit,
     onSave: (EditorKey) -> Unit,
     onReload: (EditorKey, Boolean) -> Unit,
@@ -78,6 +79,9 @@ internal fun NoteScreen(
                     is NoteScreenState.Available -> {
                         state.editor?.let { editor ->
                             val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
+                            TextButton(onClick = { onOpenTimeTracking(editor.key) }, enabled = state.canChangeGraph) {
+                                Text(stringResource(R.string.time_tracking))
+                            }
                             key(editor.key) {
                                 ReadyNote(
                                     editor = editor,
@@ -323,7 +327,7 @@ private fun RecoveryText(content: String) {
 }
 
 @Composable
-private fun Status(text: String, error: Boolean = false) {
+internal fun Status(text: String, error: Boolean = false) {
     Text(
         text = text,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -338,7 +342,7 @@ private fun Identity(label: String, value: String) {
     Text(value, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
 }
 
-private fun GraphProblem.messageResource(): Int = when (this) {
+internal fun GraphProblem.messageResource(): Int = when (this) {
     GraphProblem.Storage -> R.string.error_storage
     GraphProblem.Migration -> R.string.error_migration
     GraphProblem.Invalid -> R.string.error_invalid
@@ -349,4 +353,6 @@ private fun GraphProblem.messageResource(): Int = when (this) {
     GraphProblem.InUse -> R.string.error_in_use
     GraphProblem.Internal -> R.string.error_internal
     GraphProblem.NativeUnavailable -> R.string.error_native_unavailable
+    GraphProblem.TimeOrder -> R.string.time_reverse_range
+    GraphProblem.TimeAlreadyRunning -> R.string.time_already_running
 }

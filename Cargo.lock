@@ -1491,6 +1491,7 @@ name = "graph-ffi"
 version = "0.1.0"
 dependencies = [
  "graph-core",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

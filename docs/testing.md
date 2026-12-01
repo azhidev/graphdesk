@@ -10,6 +10,35 @@ The [M11-N1 Android evidence and build procedure](android/README.md#verification
 distinguishes shared Rust/SQLite, host binding generation, APK checks, and physical
 Android device validation.
 
+### Android Time Tracking v1
+
+On 2026-12-01, on Ubuntu 24.04 x86-64 with pinned Rust 1.99.1, the
+`feature/android-native` worktree at `74aedeb` plus this slice passed **130
+Core tests and 20 UniFFI tests**. New tests cover concurrent writers and
+activities, duplicate Start (including an acknowledged no-op replay after
+End), independent End, stale request and revision guards, storage constraints,
+rollback, restart/reopen, and graph/session isolation. Disposable fixed-path
+and catalog-managed schema 10 fixtures upgrade in place with exact mixed-script
+note content, revision, and graph/page/block IDs. An injected migration failure
+leaves the old schema and active graph intact. The existing Python schema and
+Habits checks also passed (19 and 12 respectively).
+
+```sh
+CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_INCREMENTAL=false \
+  cargo test --offline --locked -j 1 -p graph-ffi -p graph-core
+python3 -B -m unittest discover -s tests -p test_schema.py
+python3 -B -m unittest discover -s tests -p test_habits.py
+(cd apps/android && ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest)
+```
+
+Host Kotlin bindings were generated from the updated native library and the
+new method/record signatures checked. The Gradle command stopped before
+configuration: neither `JAVA_HOME` nor a Java launcher is available in this
+guest. Neither APK was built. The tracker instrumentation tests, including the
+explicit Save workflow, were not run. No physical device was used. See the
+[device procedure](android/time-tracking.md#device-verification-procedure-not-requested)
+for the signed upgrade and force-stop checks still to run.
+
 ### M10.4.2 — Habits Insights
 
 Run the focused renderer/controller and shared civil-date control checks, then the

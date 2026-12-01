@@ -239,3 +239,114 @@ fn corrupt_or_missing_catalog_with_existing_managed_data_fails_closed() {
     assert!(matches!(GraphLibrary::open(root(&dir)), Err(GraphError::Storage)));
     assert!(!path.exists());
 }
+
+#[test]
+fn tracker_uses_the_active_graph_and_receipts_survive_library_restart() {
+    use crate::TimeTrackingChange::*;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
+    let request = || Uuid::new_v4().to_string();
+    let add = request();
+    let start = request();
+    let name = || AddActivity { name: "Writing".into() };
+    lib.write_time_tracking(a.session_id.clone(), add.clone(), name()).unwrap();
+    let start_change = || Start { activity_id: add.clone() };
+    let tracked = lib.write_time_tracking(a.session_id.clone(), start.clone(), start_change()).unwrap();
+    let b = lib.create_graph(Some(a.session_id.clone()), "B".into()).unwrap().active.unwrap();
+    assert_eq!(lib.read_time_tracking(a.session_id.clone(), 0), Err(GraphError::StaleSession));
+    assert_eq!(lib.write_time_tracking(a.session_id, add.clone(), name()), Err(GraphError::StaleSession));
+    assert!(lib.read_time_tracking(b.session_id.clone(), 0).unwrap().activities.is_empty());
+    assert_eq!(lib.write_time_tracking(b.session_id.clone(), start.clone(), start_change()), Err(GraphError::NotFound));
+    let b_view = lib.write_time_tracking(b.session_id, add, name()).unwrap();
+    assert!(b_view.running.is_empty());
+    drop(lib);
+
+    let lib = library(&dir);
+    let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
+    assert_eq!(lib.read_time_tracking(a.session_id.clone(), 0).unwrap(), tracked);
+    lib.write_time_tracking(a.session_id.clone(), request(), End { interval_id: start.clone(), expected_revision: 0 }).unwrap();
+    let current = lib.write_time_tracking(a.session_id, start, Start { activity_id: tracked.activities[0].id.clone() }).unwrap();
+    assert!(current.running.is_empty());
+    assert_eq!(current.history.len(), 1);
+}
+
+// Build a disposable Android 10-schema fixture from the original history,
+// without invoking the current Graph::create or applying the tracker migration.
+fn android_v10(path: &Path) -> NoteSnapshot {
+    use rusqlite::{Connection, functions::FunctionFlags, params};
+    let migrations = [
+        ("initial", include_str!("../../../graph-core/migrations/001_initial.sql")),
+        ("search", include_str!("../../../graph-core/migrations/002_search.sql")),
+        ("inline_references", include_str!("../../../graph-core/migrations/003_inline_references.sql")),
+        ("reliability", include_str!("../../../graph-core/migrations/004_reliability.sql")),
+        ("persian_search", include_str!("../../../graph-core/migrations/005_persian_search.sql")),
+        ("extensions", include_str!("../../../graph-core/migrations/006_extensions.sql")),
+        ("habits", include_str!("../../../graph-core/migrations/007_habits.sql")),
+        ("habit_snooze", include_str!("../../../graph-core/migrations/008_habit_snooze.sql")),
+        ("habit_notifications", include_str!("../../../graph-core/migrations/009_habit_notifications.sql")),
+        ("habit_timeliness", include_str!("../../../graph-core/migrations/010_habit_timeliness.sql")),
+    ];
+    let conn = Connection::open(path).unwrap();
+    conn.create_scalar_function("persian_normalize", 1, FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(graph_core::normalize_persian(ctx.get_raw(0).as_str()?))).unwrap();
+    conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE schema_migrations (
+        version INTEGER PRIMARY KEY, name TEXT NOT NULL, source TEXT NOT NULL,
+        applied_at INTEGER NOT NULL DEFAULT (unixepoch())) STRICT;").unwrap();
+    for (i, (name, source)) in migrations.iter().enumerate() {
+        conn.execute_batch(source).unwrap();
+        conn.execute("INSERT INTO schema_migrations(version,name,source) VALUES (?1,?2,?3)", params![i as i64 + 1, name, source]).unwrap();
+    }
+    let graph_id = graph_id(Uuid::new_v4());
+    let page_id = crate::PageId { value: Uuid::new_v4().to_string() };
+    let id = crate::BlockId { value: Uuid::new_v4().to_string() };
+    conn.execute("INSERT INTO graph_identity VALUES(1,?1)", [&graph_id.value]).unwrap();
+    conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,?2,'android foundation')", params![page_id.value, PAGE_TITLE]).unwrap();
+    conn.execute("INSERT INTO blocks(id,page_id,position) VALUES(?1,?2,0)", params![id.value, page_id.value]).unwrap();
+    conn.execute("UPDATE blocks SET content=?2 WHERE id=?1", params![id.value, MIXED]).unwrap();
+    NoteSnapshot { graph_id, page_id, page_title: PAGE_TITLE.into(), block: BlockSnapshot { id, content: MIXED.into(), revision: 1 } }
+}
+
+#[test]
+fn upgrades_legacy_and_managed_android_v10_preserving_exact_note_and_ids() {
+    for managed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = Uuid::new_v4();
+        let path = if managed { reserve_slot(dir.path(), slot).unwrap() } else { dir.path().join(FILE_NAME) };
+        let before = android_v10(&path);
+        assert!(Graph::inspect_identity(&path, true).is_err());
+        if managed {
+            let id = Uuid::parse_str(&before.graph_id.value).unwrap();
+            let mut catalog = Catalog::new();
+            catalog.entries.push(Entry { id, name: "Existing".into(), slot: Some(slot) });
+            catalog.last = Some(id);
+            catalog.save(dir.path()).unwrap();
+        }
+        let lib = library(&dir);
+        assert_eq!(lib.state().unwrap().last_graph_id, Some(before.graph_id.clone()));
+        let active = lib.open_graph(None, before.graph_id.clone()).unwrap().active.unwrap();
+        assert_eq!(active.note, before);
+        assert!(lib.read_time_tracking(active.session_id, 0).unwrap().activities.is_empty());
+        assert_eq!(Graph::inspect_identity(&path, true).unwrap().to_string(), before.graph_id.value);
+    }
+}
+
+#[test]
+fn tracker_upgrade_failure_rolls_back_and_keeps_current_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE_NAME);
+    let before = android_v10(&path);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("CREATE TABLE time_requests (incompatible INTEGER);").unwrap();
+    let id = Uuid::parse_str(&before.graph_id.value).unwrap();
+    let mut catalog = Catalog::new();
+    catalog.entries.push(Entry { id, name: "Existing".into(), slot: None });
+    catalog.save(dir.path()).unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Keep".into()).unwrap().active.unwrap();
+    assert!(lib.open_graph(Some(active.session_id.clone()), before.graph_id).is_err());
+    assert_eq!(lib.read_note(active.session_id).unwrap(), active.note);
+    let upgrades: i64 = conn.query_row("SELECT count(*) FROM schema_migrations WHERE version >= 11", [], |r| r.get(0)).unwrap();
+    let partial: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name IN ('time_activities','time_intervals')", [], |r| r.get(0)).unwrap();
+    assert_eq!((upgrades, partial), (0, 0));
+}

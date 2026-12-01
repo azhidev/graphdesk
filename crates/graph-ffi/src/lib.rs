@@ -4,8 +4,10 @@
 mod catalog;
 mod library;
 mod drafts;
+mod time_tracking;
 pub use drafts::StoredDraft;
 pub use library::{ActiveGraph, GraphLibrary, LibrarySnapshot, LocalGraph, SessionId};
+pub use time_tracking::{TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedInterval};
 
 use graph_core::{EditAction, Editor, Graph, Page};
 use std::fs;
@@ -69,6 +71,10 @@ pub enum GraphError {
     StaleSession,
     #[error("The private graph library is already open")]
     InUse,
+    #[error("The end time cannot be before the start time")]
+    TimeOrder,
+    #[error("This activity already has an open interval")]
+    TimeAlreadyRunning,
 }
 
 impl From<graph_core::Error> for GraphError {

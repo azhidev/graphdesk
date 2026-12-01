@@ -484,6 +484,15 @@ working-tree state, APK hash, device model, Android version, and keyboard are un
 
 See the [feature and storage behavior](android/graph-lifecycle.md#single-note-draft-recovery).
 
+### Android Time Tracking v1
+
+| ID / area | Scope | Mode | Priority | Status |
+| --- | --- | --- | --- | --- |
+| AND-007 / upgrade and tracker durability | In-place upgrade of a disposable old Android graph with exact note and IDs, then concurrent activities, independent End, force-stop/relaunch, and graph isolation. | Human | P1 | Not run |
+| AND-008 / manual history | Overnight entry, explicit Save and cancel, correction, and clear errors for reversed times and a second open interval. | Human | P2 | Not run |
+
+See the [device procedure](android/time-tracking.md#device-verification-procedure-not-requested).
+
 ## M10.4 — Habits analytics
 
 | ID / priority | Scenario | Expected result | Status |

@@ -85,6 +85,7 @@ internal data class DraftRecovery(
 
 internal class NoteViewModel(application: Application) : AndroidViewModel(application) {
     private val graph = AndroidGraph(application)
+    val timeTracking = TimeTrackingController(graph, viewModelScope)
     // Drafts survive configuration changes but are never put into saved instance state.
     private val mutableState = MutableStateFlow<NoteScreenState>(NoteScreenState.Loading)
     val state = mutableState.asStateFlow()
@@ -97,6 +98,21 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
 
     fun retryOpen() {
         if (mutableState.value is NoteScreenState.OpenFailed) openLibrary()
+    }
+
+    fun openTimeTracking(key: EditorKey) {
+        val current = available() ?: return
+        if (!current.canChangeGraph || current.editor?.key != key) return
+        timeTracking.enter(key.sessionId)
+    }
+
+    fun closeTimeTracking(key: TimeRouteKey, abandonRequestId: String?) {
+        val sessionProblem = timeTracking.state.value?.sessionProblem
+        if (!timeTracking.leave(key, abandonRequestId)) return
+        if (sessionProblem != null) {
+            val current = available() ?: return
+            mutableState.value = current.copy(graphProblem = sessionProblem, needsGraphRefresh = true)
+        }
     }
 
     private fun openLibrary() {
@@ -376,7 +392,8 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    private fun available() = mutableState.value as? NoteScreenState.Available
+    private fun available() = (mutableState.value as? NoteScreenState.Available)
+        ?.takeIf { timeTracking.state.value == null }
 
     private inline fun updateEditor(key: EditorKey, update: (NoteEditor) -> NoteEditor) {
         val current = available() ?: return

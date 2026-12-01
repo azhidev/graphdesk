@@ -7,7 +7,8 @@ the [manual acceptance registry](../manual-acceptance.md#m11-n1--native-android-
 
 The current Android adapter uses the [M11-N2.1 graph library and retained-session
 lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
-the original single-graph baseline; the build instructions still apply.
+the original single-graph baseline; the build instructions still apply. See
+[Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
 ## Architecture and storage
 

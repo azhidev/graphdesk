@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.graphdesk.ffi.GraphSession
+import org.graphdesk.ffi.TimeTrackingChange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -24,6 +25,54 @@ import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class AndroidGraphTest {
+    @Test
+    fun timeTrackingReplaysLostAcknowledgementAndReopensOnlyInItsGraph() = runBlocking {
+        withFixture { fixture ->
+            val io = StepDispatcher(fallback = Dispatchers.IO)
+            val graph = AndroidGraph(fixture, io)
+            val reopened = AndroidGraph(fixture)
+            try {
+                val a = graph.createGraph(null, "Time tracking A").valueOrFail().activeOrFail()
+                suspend fun write(change: TimeTrackingChange) = graph.writeTimeTracking(
+                    a.sessionId, TimeTrackingRequest(UUID.randomUUID().toString(), change),
+                )
+                val activity = write(TimeTrackingChange.AddActivity("Writing 🌱")).valueOrFail().activities.single()
+                assertEquals("Writing 🌱", activity.name)
+                val start = TimeTrackingRequest(UUID.randomUUID().toString(), TimeTrackingChange.Start(activity.id))
+                dropAcknowledgement(io) { graph.writeTimeTracking(a.sessionId, start) }
+                val observed = graph.readTimeTracking(a.sessionId, 0u).valueOrFail()
+                val running = observed.running.single()
+                assertEquals(observed, graph.writeTimeTracking(a.sessionId, start).valueOrFail())
+                assertEquals(
+                    GraphResult.Failed(GraphProblem.TimeAlreadyRunning),
+                    write(TimeTrackingChange.AddInterval(activity.id, 1234L, null)),
+                )
+                assertEquals(
+                    GraphResult.Failed(GraphProblem.TimeOrder),
+                    write(TimeTrackingChange.AddInterval(activity.id, 2345L, 1234L)),
+                )
+                val corrected = write(TimeTrackingChange.EditInterval(running.id, running.revision, 1234L, 2345L)).valueOrFail()
+                assertTrue(corrected.running.isEmpty())
+                assertEquals(1234L, corrected.history.single().startMs)
+                assertEquals(2345L, corrected.history.single().endMs ?: error("End was not saved"))
+                assertEquals(corrected, graph.writeTimeTracking(a.sessionId, start).valueOrFail())
+                assertEquals(a.note, graph.read(a.sessionId).valueOrFail())
+
+                val b = graph.createGraph(a.sessionId, "Time tracking B").valueOrFail().activeOrFail()
+                assertTrue(graph.readTimeTracking(b.sessionId, 0u).valueOrFail().activities.isEmpty())
+                assertEquals(GraphResult.Failed(GraphProblem.StaleSession), graph.readTimeTracking(a.sessionId, 0u))
+                graph.close()
+
+                val aAgain = reopened.openGraph(null, a.note.graphId).valueOrFail().activeOrFail()
+                assertNotEquals(a.sessionId, aAgain.sessionId)
+                assertEquals(corrected, reopened.readTimeTracking(aAgain.sessionId, 0u).valueOrFail())
+            } finally {
+                reopened.close()
+                graph.close()
+            }
+        }
+    }
+
     @Test
     fun draftCaptureSurvivesReopenWithoutChangingTheSavedNote() = runBlocking {
         withFixture { fixture ->

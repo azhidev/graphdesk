@@ -1,5 +1,6 @@
 use crate::catalog::{fs_result, valid_name, Catalog, Entry, LIMIT};
 use crate::drafts::{DraftScope, StoredDraft};
+use crate::time_tracking::{parse_id, TimeTrackingChange, TimeTrackingSnapshot};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
 use graph_core::Graph;
@@ -184,6 +185,20 @@ impl GraphLibrary {
         state.take();
     }
 
+    pub fn read_time_tracking(&self, session: SessionId, history_offset: u32) -> Result<TimeTrackingSnapshot> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.graph().read_time_tracking(history_offset)?.into())
+        }))
+    }
+
+    /// Retry with the same request ID and payload. The response is the current
+    /// first page, not a potentially stale snapshot from the original write.
+    pub fn write_time_tracking(&self, session: SessionId, request_id: String, change: TimeTrackingChange) -> Result<TimeTrackingSnapshot> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.write_time_tracking(parse_id(&request_id)?, change.try_into()?)?.into())
+        }))
+    }
+
     pub fn capture_draft(&self, session: SessionId, expected: BlockSnapshot, content: String) -> Result<StoredDraft> {
         self.with_drafts(&session, |scope| {
             if expected.id.value != scope.block.to_string() || content == expected.content {
@@ -265,10 +280,12 @@ fn open_known(path: &Path, expected: Uuid) -> Result<Graph> {
     if !database_exists(path)? {
         return Err(GraphError::NotFound);
     }
-    if Graph::inspect_identity(path, true)? != expected {
+    if Graph::inspect_identity(path, false)? != expected {
         return Err(GraphError::Conflict);
     }
-    Ok(Graph::open_expected(path, expected, true)?)
+    // The previous Android catalog accepted schema 10 only. Allow the new
+    // additive migration without broadening support to older catalog schemas.
+    Ok(Graph::open_expected_at_least(path, expected, 10)?)
 }
 
 fn initialize_catalog(root: &Path) -> Result<Catalog> {
@@ -280,7 +297,7 @@ fn initialize_catalog(root: &Path) -> Result<Catalog> {
     let mut catalog = Catalog::new();
     let path = root.join(FILE_NAME);
     if database_exists(&path)? {
-        let id = Graph::inspect_identity(&path, true)?;
+        let id = Graph::inspect_identity(&path, false)?;
         let graph = open_known(&path, id)?;
         prepare(graph, false)?;
         catalog.entries.push(Entry { id, name: PAGE_TITLE.to_owned(), slot: None });
