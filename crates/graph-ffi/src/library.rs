@@ -1,4 +1,5 @@
 use crate::catalog::{fs_result, valid_name, Catalog, Entry, LIMIT};
+use crate::drafts::{DraftScope, StoredDraft};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
 use graph_core::Graph;
@@ -61,10 +62,16 @@ struct Library {
     root: RootLease,
 }
 
-/// One process-local owner per private directory. Operations, activation and
-/// revocation are serialized. Call this synchronous API from a blocking worker.
+/// One process-local owner per private directory. Graph and draft operations
+/// serialize independently, with shared session activation and revocation.
+/// Call this synchronous API from a blocking worker.
 #[derive(uniffi::Object)]
-pub struct GraphLibrary { state: Mutex<Option<Library>> }
+pub struct GraphLibrary {
+    // A blocked graph write must not delay draft capture. Activation and close
+    // revoke this scope under both locks, always in state-then-drafts order.
+    drafts: Mutex<Option<DraftScope>>,
+    state: Mutex<Option<Library>>,
+}
 
 #[uniffi::export]
 impl GraphLibrary {
@@ -75,7 +82,10 @@ impl GraphLibrary {
             Some(catalog) => catalog,
             None => initialize_catalog(&root.0)?,
         };
-        Ok(Arc::new(Self { state: Mutex::new(Some(Library { active: None, catalog, root })) }))
+        Ok(Arc::new(Self {
+            state: Mutex::new(Some(Library { active: None, catalog, root })),
+            drafts: Mutex::new(None),
+        }))
     }
 
     pub fn state(&self) -> Result<LibrarySnapshot> {
@@ -104,7 +114,7 @@ impl GraphLibrary {
                 None => state.root.0.join(FILE_NAME),
             };
             let candidate = prepare(open_known(&path, id)?, false)?;
-            state.activate(candidate, state.catalog.clone(), id)
+            self.activate(state, candidate, state.catalog.clone(), id)
         })
     }
 
@@ -124,7 +134,7 @@ impl GraphLibrary {
             let candidate = prepare(graph, true)?;
             let mut catalog = state.catalog.clone();
             catalog.entries.push(Entry { id, name, slot: Some(slot) });
-            state.activate(candidate, catalog, id)
+            self.activate(state, candidate, catalog, id)
         })
     }
 
@@ -132,6 +142,7 @@ impl GraphLibrary {
     pub fn close_graph(&self, source: SessionId) -> Result<LibrarySnapshot> {
         self.with_library(|state| {
             state.check_source(Some(&source))?;
+            self.drafts.lock().map_err(|_| GraphError::Internal)?.take();
             state.active.take();
             Ok(state.snapshot())
         })
@@ -168,11 +179,49 @@ impl GraphLibrary {
     }
 
     pub fn close_library(&self) {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        self.drafts.lock().unwrap_or_else(|e| e.into_inner()).take();
+        state.take();
+    }
+
+    pub fn capture_draft(&self, session: SessionId, expected: BlockSnapshot, content: String) -> Result<StoredDraft> {
+        self.with_drafts(&session, |scope| {
+            if expected.id.value != scope.block.to_string() || content == expected.content {
+                return Err(GraphError::Invalid);
+            }
+            scope.put(&expected.content, expected.revision, &content)
+        })
+    }
+
+    pub fn list_drafts(&self, session: SessionId) -> Result<Vec<StoredDraft>> {
+        self.with_drafts(&session, DraftScope::list)
+    }
+
+    pub fn discard_draft(&self, session: SessionId, draft: StoredDraft) -> Result<()> {
+        self.with_drafts(&session, |scope| scope.remove(draft))
     }
 }
 
 impl GraphLibrary {
+    fn activate(&self, state: &mut Library, candidate: Active, mut catalog: Catalog, id: Uuid) -> Result<LibrarySnapshot> {
+        let scope = DraftScope::new(&state.root.0, candidate.snapshot.session_id.clone(), &candidate.snapshot.note)?;
+        let mut drafts = self.drafts.lock().map_err(|_| GraphError::Internal)?;
+        catalog.last = Some(id);
+        // A failed publication keeps the previous graph and draft scope.
+        catalog.save(&state.root.0)?;
+        state.catalog = catalog;
+        state.active = Some(candidate);
+        *drafts = Some(scope);
+        Ok(state.snapshot())
+    }
+
+    fn with_drafts<T>(&self, session: &SessionId, f: impl FnOnce(&mut DraftScope) -> Result<T>) -> Result<T> {
+        let mut drafts = self.drafts.lock().map_err(|_| GraphError::Internal)?;
+        let scope = drafts.as_mut().filter(|scope| &scope.session == session)
+            .ok_or(GraphError::StaleSession)?;
+        f(scope)
+    }
+
     fn with_library<T>(&self, f: impl FnOnce(&mut Library) -> Result<T>) -> Result<T> {
         let mut state = self.state.lock().map_err(|_| GraphError::Internal)?;
         f(state.as_mut().ok_or(GraphError::Closed)?)
@@ -190,16 +239,6 @@ impl Library {
     fn active(&mut self, source: &SessionId) -> Result<&mut Active> {
         self.check_source(Some(source))?;
         self.active.as_mut().ok_or(GraphError::StaleSession)
-    }
-
-    fn activate(&mut self, candidate: Active, mut catalog: Catalog, id: Uuid) -> Result<LibrarySnapshot> {
-        catalog.last = Some(id);
-        // If registry publication fails the candidate drops; previous session
-        // and last-active remain unchanged. No fallible IO follows publication.
-        catalog.save(&self.root.0)?;
-        self.catalog = catalog;
-        self.active = Some(candidate);
-        Ok(self.snapshot())
     }
 
     fn snapshot(&self) -> LibrarySnapshot {

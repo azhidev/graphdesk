@@ -83,7 +83,8 @@ Backgrounding keeps the session while its owner lives; foregrounding has no
 implicit save. Explicit close releases the active SQLite session and keeps the
 last-successful graph for process restart. Clearing the ViewModel schedules
 serialized cleanup independently of cancelled screen work. Force-stop needs no
-callback to preserve an acknowledged save. Unsubmitted drafts are memory-only.
+callback to preserve an acknowledged save. Finalized drafts can be captured
+separately from the graph save.
 If a replacement Activity owner initializes before the previous owner's cleanup
 has released the private root, the new owner gets a visible in-use error and can
 retry; it cannot open a second writer.
@@ -97,13 +98,32 @@ fresh SQLite read agree. No duplicate write or automatic retry is needed; stale
 leases, other intents and content ABA fail. A process restart reads SQLite as
 authority; it cannot recover an uncaptured draft or in-memory retry intent.
 
-Before the production editor, integrate existing `graph-core::recovery` primitives
-in separate backup-excluded per-graph stores. Capture only finalized drafts, keyed
-by graph/block identity and base content/revision; let snapshots proceed under a
-graph writer lock, present inventory and explicit compare/recover, acknowledge
-capture independently of graph save, and remove only exactly acknowledged
-snapshots. Validate writer contention, abrupt termination, lost acknowledgements,
-restart and graph switch with disposable fixtures before relying on recovery.
+### Single-note draft recovery
+
+Android uses the existing `graph-core::recovery` store under
+`noBackupFilesDir/recovery/<graph-UUID>.sqlite3`. The active graph lease scopes
+capture, listing and conditional deletion to the active note. The recovery
+connection and its operation queue are separate from graph writes. Snapshots
+retain the base text/revision and follow the core's 14-day expiry.
+
+Capture targets 700 ms after finalized input becomes eligible. IME preedit and
+text that has yet to be captured can still be lost if Android ends the process.
+The editor shows when the current text is recoverable and reports recovery
+storage failures separately from graph-save results.
+
+On open, **Review draft** shows the saved note and the captured version.
+**Restore to editor** returns the text to the input field. **Save** commits it
+using the displayed saved version as the expected base. **Discard draft**
+conditionally removes the version shown in the review dialog. A successful save
+clears only an exact matching capture, and failed cleanup leaves recovery data
+available for review. Review pending versions before editing a clean note.
+
+Host verification (2026-11-29, `1240e87` plus the draft recovery and Android
+build changes): 126 Core and 17 UniFFI crate tests passed. Gradle built the ARM64
+debug app and instrumentation APKs using the generated bindings from the Android
+native library. Both APKs passed 16 KB ZIP alignment, and all three native
+libraries in the app APK had ELF load alignment of at least `0x4000`. Physical
+device execution and instrumentation results remain outstanding.
 
 ## Device verification procedures (not requested)
 

@@ -65,6 +65,7 @@ feature still has to satisfy its own data-safety prerequisites.
 
 | **M11-N1 — Native Android foundation** | Partially implemented; Android build and physical-device acceptance blocked in the current guest. | [Build and evidence](android/README.md) and [native acceptance gates](manual-acceptance.md#m11-n1--native-android-foundation). | Android-first Kotlin/Compose client, shared Rust/SQLite via UniFFI. Desktop stays Tauri; the Tauri Mobile experiment is paused and left intact. |
 | **M11-N2.1 — Android graph lifecycle** | Implemented for host verification; Android compilation and device acceptance remain blocked. | [Private catalog, session ownership, and evidence](android/graph-lifecycle.md). | Requires N1 device gates and new multi-graph checks. Durable mobile draft recovery is a prerequisite for the production editor, not part of this slice. |
+| **Android single-note draft recovery** | Implemented; device acceptance pending. | [Capture, review, and restore](android/graph-lifecycle.md#single-note-draft-recovery). | Reuses the private per-graph recovery store. Prove recovery on the single-note editor before expanding to the production editor. |
 
 Native Android is intended to grow into a full client, not a companion-only app.
 Keep platform builds and releases independent in this monorepo. The Swift-compatible

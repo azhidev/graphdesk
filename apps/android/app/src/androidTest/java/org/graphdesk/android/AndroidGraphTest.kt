@@ -25,6 +25,34 @@ import kotlin.coroutines.CoroutineContext
 @RunWith(AndroidJUnit4::class)
 class AndroidGraphTest {
     @Test
+    fun draftCaptureSurvivesReopenWithoutChangingTheSavedNote() = runBlocking {
+        withFixture { fixture ->
+            val graph = AndroidGraph(fixture)
+            val reopened = AndroidGraph(fixture)
+            try {
+                val a = graph.createGraph(null, "Draft graph").valueOrFail().activeOrFail()
+                val text = "Draft / پیش‌نویس 🌱"
+                val draft = graph.captureDraft(a.sessionId, a.note.block, text).valueOrFail()
+                val b = graph.createGraph(a.sessionId, "Other graph").valueOrFail().activeOrFail()
+                assertTrue(graph.listDrafts(b.sessionId).valueOrFail().isEmpty())
+                assertEquals(GraphResult.Failed(GraphProblem.StaleSession), graph.listDrafts(a.sessionId))
+                graph.close()
+
+                val active = reopened.openGraph(null, a.note.graphId).valueOrFail().activeOrFail()
+                assertEquals(a.note, active.note)
+                assertEquals(listOf(draft), reopened.listDrafts(active.sessionId).valueOrFail())
+                val saved = reopened.save(active.sessionId, active.note.block, draft.content).valueOrFail()
+                assertEquals(text, saved.content)
+                reopened.discardDraft(active.sessionId, draft).valueOrFail()
+                assertTrue(reopened.listDrafts(active.sessionId).valueOrFail().isEmpty())
+            } finally {
+                graph.close()
+                reopened.close()
+            }
+        }
+    }
+
+    @Test
     fun switchesABAPreservesIdentitiesAndReopensTheLastGraph() = runBlocking {
         withFixture { fixture ->
             val graph = AndroidGraph(fixture)

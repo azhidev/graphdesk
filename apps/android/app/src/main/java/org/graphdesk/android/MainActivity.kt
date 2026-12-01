@@ -31,6 +31,9 @@ class MainActivity : ComponentActivity() {
                     onEdit = model::edit,
                     onSave = model::save,
                     onReload = model::reload,
+                    onRetryRecovery = model::retryRecovery,
+                    onRestoreDraft = model::restoreDraft,
+                    onDiscardDraft = model::discardDraft,
                 )
             }
         }

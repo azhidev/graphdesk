@@ -7,11 +7,16 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.graphdesk.ffi.StoredDraft
+
+private const val DRAFT_CAPTURE_DELAY_MS = 700L
 
 internal sealed interface NoteScreenState {
     data object Loading : NoteScreenState
@@ -40,18 +45,42 @@ internal data class NoteEditor(
     val pendingSave: SaveIntent? = null,
     val saveProblem: GraphProblem? = null,
     val reloadProblem: GraphProblem? = null,
+    val recovery: DraftRecovery = DraftRecovery(),
 ) {
     val dirty: Boolean get() = draft.text != note.block.content
     val composing: Boolean get() = draft.composition != null
     val needsAttention: Boolean
         get() = dirty || pendingSave != null || saveProblem?.requiresReload == true
-    val blocksGraphChange: Boolean get() = needsAttention || composing || work != null
+    val blocksGraphChange: Boolean get() = needsAttention || composing || work != null || recovery.busy
     val canSave: Boolean
-        get() = (dirty || pendingSave != null) && !composing && work == null &&
+        get() = (dirty || pendingSave != null) && !composing && work == null && !recovery.busy &&
             saveProblem?.requiresReload != true
-    val canReload: Boolean get() = !composing && work == null
+    val canReload: Boolean get() = !composing && work == null && !recovery.busy
+    val reviewableDrafts: List<StoredDraft>
+        get() = recovery.drafts.filter { !dirty || it != recovery.captured }
+    val canReviewDraft: Boolean get() = canReload && !needsAttention
+    val needsDraftReview: Boolean get() = !dirty && reviewableDrafts.isNotEmpty()
+    val canCaptureDraft: Boolean
+        get() = dirty && !composing && work != Work.Reloading &&
+            (work != Work.Saving || draft.text != pendingSave?.content) &&
+            recovery.ready && !recovery.busy &&
+            recovery.problem == null && recovery.captured?.content != draft.text &&
+            reviewableDrafts.none { it.revision == note.block.revision && it.base == note.block.content }
 
     enum class Work { Saving, Reloading }
+}
+
+internal data class DraftRecovery(
+    val drafts: List<StoredDraft> = emptyList(),
+    val captured: StoredDraft? = null,
+    val ready: Boolean = false,
+    val busy: Boolean = false,
+    val problem: GraphProblem? = null,
+) {
+    fun without(draft: StoredDraft) = copy(
+        drafts = drafts.filterNot { it == draft },
+        captured = captured?.takeUnless { it == draft },
+    )
 }
 
 internal class NoteViewModel(application: Application) : AndroidViewModel(application) {
@@ -60,6 +89,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     private val mutableState = MutableStateFlow<NoteScreenState>(NoteScreenState.Loading)
     val state = mutableState.asStateFlow()
     private var cleared = false // accessed only on Main
+    private var captureJob: Job? = null
 
     init {
         openLibrary()
@@ -76,7 +106,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
                 is GraphResult.Failed -> mutableState.value = NoteScreenState.OpenFailed(result.problem)
                 is GraphResult.Ok -> {
                     val snapshot = result.value
-                    val available = snapshot.toScreen()
+                    val available = screenWithDrafts(snapshot)
                     val last = snapshot.lastGraphId
                     if (last == null || snapshot.active != null) {
                         mutableState.value = available
@@ -126,7 +156,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     ) {
         try {
             mutableState.value = when (val result = action()) {
-                is GraphResult.Ok -> result.value.toScreen(previous.editor)
+                is GraphResult.Ok -> screenWithDrafts(result.value, previous.editor)
                 is GraphResult.Failed -> reconciledGraphState(previous, result.problem)
             }
         } catch (cancelled: CancellationException) {
@@ -147,7 +177,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         previous: NoteScreenState.Available,
         problem: GraphProblem?,
     ): NoteScreenState.Available = when (val result = graph.state()) {
-        is GraphResult.Ok -> result.value.toScreen(previous.editor).copy(graphProblem = problem)
+        is GraphResult.Ok -> screenWithDrafts(result.value, previous.editor).copy(graphProblem = problem)
         is GraphResult.Failed -> previous.copy(
             changingGraph = false,
             graphProblem = result.problem,
@@ -158,9 +188,96 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     fun edit(key: EditorKey, draft: TextFieldValue) {
         val current = available() ?: return
         val editor = current.editor ?: return
-        if (key != editor.key || current.editorFrozen || editor.work == NoteEditor.Work.Reloading) return
+        if (key != editor.key || current.editorFrozen || editor.work == NoteEditor.Work.Reloading ||
+            editor.needsDraftReview
+        ) return
         mutableState.value = current.copy(editor = editor.copy(draft = draft))
+        scheduleCapture(key)
     }
+
+    private suspend fun screenWithDrafts(snapshot: LibrarySnapshot, previous: NoteEditor? = null): NoteScreenState.Available {
+        val screen = snapshot.toScreen(previous)
+        val editor = screen.editor
+        return if (editor == null || editor === previous) screen
+        else screen.copy(editor = editor.copy(recovery = loadDrafts(editor)))
+    }
+
+    private suspend fun loadDrafts(editor: NoteEditor): DraftRecovery =
+        when (val result = graph.listDrafts(editor.key.sessionId)) {
+            is GraphResult.Ok -> editor.recovery.copy(
+                drafts = result.value,
+                captured = editor.recovery.captured?.takeIf { it in result.value }
+                    ?: result.value.firstOrNull {
+                        editor.dirty && it.revision == editor.note.block.revision &&
+                            it.base == editor.note.block.content && it.content == editor.draft.text
+                    },
+                ready = true,
+                busy = false,
+                problem = null,
+            )
+            is GraphResult.Failed -> editor.recovery.copy(busy = false, problem = result.problem)
+        }
+
+    private fun scheduleCapture(key: EditorKey) {
+        if (captureJob?.isActive == true || recoveryEditor(key)?.canCaptureDraft != true) return
+        captureJob = viewModelScope.launch {
+            delay(DRAFT_CAPTURE_DELAY_MS)
+            val editor = recoveryEditor(key)?.takeIf { it.canCaptureDraft }
+            if (editor != null) captureDraft(editor)
+            captureJob = null
+            // Edits arriving during I/O receive their own capture window.
+            available()?.editor?.let { scheduleCapture(it.key) }
+        }
+    }
+
+    private suspend fun captureDraft(editor: NoteEditor) {
+        val key = editor.key
+        updateEditor(key) { it.copy(recovery = it.recovery.copy(busy = true)) }
+        val result = graph.captureDraft(key.sessionId, editor.note.block, editor.draft.text)
+        updateEditor(key) { latest ->
+            val recovery = latest.recovery
+            latest.copy(recovery = when (result) {
+                is GraphResult.Ok -> recovery.copy(
+                    drafts = listOf(result.value) + recovery.drafts.filterNot {
+                        it.revision == result.value.revision && it.base == result.value.base
+                    },
+                    captured = result.value,
+                    busy = false,
+                )
+                is GraphResult.Failed -> recovery.copy(busy = false, problem = result.problem)
+            })
+        }
+    }
+
+    fun retryRecovery(key: EditorKey) {
+        val editor = recoveryEditor(key)?.takeIf { it.canReload && it.recovery.problem != null } ?: return
+        updateEditor(key) { it.copy(recovery = it.recovery.copy(busy = true)) }
+        viewModelScope.launch {
+            val loaded = loadDrafts(editor)
+            updateEditor(key) { it.copy(recovery = loaded) }
+            scheduleCapture(key)
+        }
+    }
+
+    fun restoreDraft(key: EditorKey, draft: StoredDraft) {
+        val editor = recoveryEditor(key)?.takeIf { it.canReviewDraft && draft in it.reviewableDrafts } ?: return
+        if (draft.content == editor.note.block.content) return
+        updateEditor(key) {
+            it.copy(draft = TextFieldValue(draft.content), recovery = it.recovery.copy(captured = draft))
+        }
+    }
+
+    fun discardDraft(key: EditorKey, draft: StoredDraft) {
+        if (recoveryEditor(key)?.let { it.canReviewDraft && draft in it.reviewableDrafts } != true) return
+        updateEditor(key) { it.copy(recovery = it.recovery.copy(busy = true)) }
+        viewModelScope.launch {
+            val result = graph.discardDraft(key.sessionId, draft)
+            updateEditor(key) { it.copy(recovery = it.recovery.afterRemoval(draft, result).copy(busy = false)) }
+        }
+    }
+
+    private fun recoveryEditor(key: EditorKey): NoteEditor? =
+        available()?.takeUnless { it.editorFrozen }?.editor?.takeIf { it.key == key }
 
     fun save(key: EditorKey) {
         val current = available() ?: return
@@ -176,7 +293,19 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         ))
         viewModelScope.launch {
             try {
+                val priorDraft = editor.recovery.captured
+                // Replace an earlier capture of this same working draft before
+                // saving its newer text. Only the exact saved capture is cleared.
+                if (editor.pendingSave == null && editor.canCaptureDraft && priorDraft != null &&
+                    priorDraft.revision == intent.base.revision && priorDraft.base == intent.base.content
+                ) {
+                    captureDraft(editor)
+                }
+                val captured = recoveryEditor(key)?.recovery?.captured?.takeIf { it.content == intent.content }
                 val result = graph.save(key.sessionId, intent.base, intent.content)
+                val cleanup = if (result is GraphResult.Ok && captured != null) {
+                    graph.discardDraft(key.sessionId, captured)
+                } else null
                 updateEditor(key) { latest ->
                     when (result) {
                         // Keep the entire current editor value, including selection, composing
@@ -185,6 +314,9 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
                             note = latest.note.copy(block = result.value),
                             work = null,
                             pendingSave = null,
+                            recovery = if (captured != null && cleanup != null) {
+                                latest.recovery.afterRemoval(captured, cleanup)
+                            } else latest.recovery,
                         )
                         is GraphResult.Failed -> {
                             // Invalid input on initial submission did not write; let the
@@ -198,6 +330,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
                         }
                     }
                 }
+                scheduleCapture(key)
             } catch (cancelled: CancellationException) {
                 // The native write may have finished. Leave the exact intent for Retry.
                 if (!cleared) updateEditor(key) { it.copy(work = null) }
@@ -216,10 +349,23 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             try {
                 val result = graph.read(key.sessionId)
+                val captured = editor.recovery.captured?.takeIf { discardConfirmed }
+                val cleanup = if (result is GraphResult.Ok && captured != null) {
+                    graph.discardDraft(key.sessionId, captured)
+                } else null
                 updateEditor(key) { latest ->
                     when (result) {
                         // Retire callbacks from the old text field, even on the same lease.
-                        is GraphResult.Ok -> NoteEditor(key.copy(generation = key.generation + 1), result.value)
+                        is GraphResult.Ok -> {
+                            val recovery = if (captured != null && cleanup != null) {
+                                latest.recovery.afterRemoval(captured, cleanup)
+                            } else latest.recovery
+                            if (cleanup is GraphResult.Failed) latest.copy(work = null, recovery = recovery)
+                            else NoteEditor(
+                                key.copy(generation = key.generation + 1), result.value,
+                                recovery = recovery.copy(captured = null),
+                            )
+                        }
                         is GraphResult.Failed -> latest.copy(work = null, reloadProblem = result.problem)
                     }
                 }
@@ -246,6 +392,11 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         CoroutineScope(Dispatchers.IO).launch { repository.close() }
         super.onCleared()
     }
+}
+
+private fun DraftRecovery.afterRemoval(draft: StoredDraft, result: GraphResult<Unit>) = when (result) {
+    is GraphResult.Ok -> without(draft)
+    is GraphResult.Failed -> copy(problem = result.problem)
 }
 
 private fun LibrarySnapshot.toScreen(previous: NoteEditor? = null) = NoteScreenState.Available(

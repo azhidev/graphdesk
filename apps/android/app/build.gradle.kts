@@ -71,7 +71,7 @@ abstract class BuildGraphNative : DefaultTask() {
             environment(listOf("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "ANDROID_NDK_PATH", "NDK_HOME")
                 .associateWith { ndkPath })
             commandLine(
-                "cargo", "ndk", "-t", abi.get(), "-p", minSdk.get().toString(),
+                "cargo", "ndk", "--target", abi.get(), "--platform", minSdk.get().toString(),
                 "-o", outputDirectory.get().asFile.absolutePath,
                 "build", "--release", "--locked", "--jobs", "1", "-p", "graph-ffi", "--lib",
             )
@@ -128,9 +128,13 @@ val bindings = tasks.register<GenerateGraphBindings>("generateGraphBindings") {
     outputDirectory.set(layout.buildDirectory.dir("generated/graphdesk/kotlin"))
 }
 
+// The Kotlin Android plugin compiles these generated sources for both variants.
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(bindings.flatMap { it.outputDirectory })
+}
+
 androidComponents.onVariants { variant ->
     // Both Android variants use the same optimized Rust artifact. Producers
     // are wired into AGP; clean builds don't require copying libraries or sources.
     checkNotNull(variant.sources.jniLibs).addGeneratedSourceDirectory(native, BuildGraphNative::outputDirectory)
-    checkNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(bindings, GenerateGraphBindings::outputDirectory)
 }

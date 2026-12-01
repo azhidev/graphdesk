@@ -441,7 +441,7 @@ induce uncertain writes without a separately approved safe setup. See
 
 ## M11-N1 — Native Android foundation
 
-Prerequisite inventory only; no batch requested. Evidence source: 2026-11-24
+Initial prerequisite inventory. Evidence source: 2026-11-24
 guest audit, `f81173244769d636066eece69a9ca06c361a7b05` plus M11-N1 working-tree
 additions; no APK/device build or device environment to record. See the
 [procedures and prerequisites](android/README.md#physical-device-verification).
@@ -449,20 +449,40 @@ additions; no APK/device build or device environment to record. See the
 | ID / area | Scope | Mode | Priority | Status |
 | --- | --- | --- | --- | --- |
 | AND-001 / packaging and launch | Build the ARM64 APK, verify packaged libraries/alignment and launch on a physical device. | Host | P1 | Blocked — Android toolchain and physical device unavailable |
-| AND-002 / persistence | Confirm acknowledged exact text and graph/page/block UUIDs survive force-stop and relaunch; unsaved text does not commit. | Human | P1 | Blocked — depends on AND-001 |
+| AND-002 / persistence | Confirm acknowledged exact text and graph/page/block UUIDs survive force-stop and relaunch; unsaved text does not commit. | Human | P1 | Blocked — full acceptance depends on AND-001. Owner confirmed saved-text persistence. |
 | AND-003 / mixed-script input | Use a real Persian/English Android keyboard and verify editing, readability and the acknowledged result. | Human | P2 | Blocked — depends on AND-001 |
 
 ## M11-N2.1 — Android graph lifecycle
 
-Prerequisite inventory only; no batch requested. Ubuntu guest, 2026-11-24,
+Initial prerequisite inventory. Ubuntu guest, 2026-11-24,
 `f81173244769d636066eece69a9ca06c361a7b05` plus N1/N2.1 working-tree changes;
-no Android APK/device evidence. Existing AND-001–003 stay blocked and should be
+no Android APK/device evidence from that audit. Full acceptance of AND-001–003 should be
 checked on the resulting build. See [procedures](android/graph-lifecycle.md#device-verification-procedures-not-requested).
 
 | ID / area | Scope | Mode | Priority | Status |
 | --- | --- | --- | --- | --- |
-| AND-004 / graph isolation and lifecycle | Multi-graph A/B/A, draft-gated switching, recreation and remembered restart. | Human | P1 | Blocked — depends on AND-001 |
+| AND-004 / graph isolation and lifecycle | Multi-graph A/B/A, draft-gated switching, recreation and remembered restart. | Human | P1 | Blocked — full acceptance depends on AND-001. Owner confirmed saved-text isolation when switching graphs. |
 | AND-005 / instrumentation | Real ARM64 library, private SQLite fixtures, candidate failure and lease checks. | Host | P1 | Blocked — Android toolchain and device unavailable |
+
+### Partial Android owner feedback — 2026-11-29
+
+- **AND-002:** The owner confirmed that the exact saved text returned after
+  force-stop and relaunch. UUID stability and behavior with an unsaved edit were
+  outside the reported scope.
+- **AND-004:** The owner confirmed that two graphs with different saved notes
+  each showed their own text when switching between them. Draft guards, Activity
+  recreation, and reopening the last graph were outside the reported scope.
+
+Source: owner report in the development conversation. Tested source commit,
+working-tree state, APK hash, device model, Android version, and keyboard are unknown.
+
+### Android single-note draft recovery
+
+| ID / area | Scope | Mode | Priority | Status |
+| --- | --- | --- | --- | --- |
+| AND-006 / private draft recovery | On a disposable ARM64 installation, wait for a finalized draft to be acknowledged, force-stop and reopen, compare before restoring, confirm Save remains explicit, and verify draft isolation and discard. | Human | P1 | Not run |
+
+See the [feature and storage behavior](android/graph-lifecycle.md#single-note-draft-recovery).
 
 ## M10.4 — Habits analytics
 

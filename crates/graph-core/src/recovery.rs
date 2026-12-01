@@ -219,6 +219,37 @@ impl RecoveryStore {
         content: &str,
         now: i64,
     ) -> Result<RecoveryDraft> {
+        self.put_inner(graph, page, block, base, revision, content, now, false)
+    }
+
+    /// Coalesce the same base with a fresh identity, so a late acknowledgement
+    /// cannot delete a newer capture even if its text and timestamp match.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_with_fresh_id(
+        &mut self,
+        graph: Uuid,
+        page: Uuid,
+        block: Uuid,
+        base: &str,
+        revision: i64,
+        content: &str,
+        now: i64,
+    ) -> Result<RecoveryDraft> {
+        self.put_inner(graph, page, block, base, revision, content, now, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn put_inner(
+        &mut self,
+        graph: Uuid,
+        page: Uuid,
+        block: Uuid,
+        base: &str,
+        revision: i64,
+        content: &str,
+        now: i64,
+        fresh_id: bool,
+    ) -> Result<RecoveryDraft> {
         if revision < 0 { return Err(Error::Invalid("invalid recovery text revision".into())); }
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(cutoff) = now.checked_sub(RETENTION_SECONDS) {
@@ -229,10 +260,11 @@ impl RecoveryStore {
              (id, graph_id, page_id, block_id, base, revision, content, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(graph_id, block_id, base, revision) DO UPDATE SET
+                 id=CASE WHEN ?9 THEN excluded.id ELSE recovery_drafts.id END,
                  page_id=excluded.page_id, content=excluded.content, updated_at=excluded.updated_at
              RETURNING id, graph_id, page_id, block_id, base, revision, content, updated_at",
             params![Uuid::new_v4().to_string(), graph.to_string(), page.to_string(),
-                block.to_string(), base, revision, content, now],
+                block.to_string(), base, revision, content, now, fresh_id],
             read_draft,
         )?;
         tx.commit()?;

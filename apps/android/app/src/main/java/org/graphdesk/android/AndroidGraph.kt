@@ -19,6 +19,7 @@ import org.graphdesk.ffi.InternalException
 import org.graphdesk.ffi.LibrarySnapshot as NativeLibrary
 import org.graphdesk.ffi.NoteSnapshot as NativeNote
 import org.graphdesk.ffi.SessionId as NativeSessionId
+import org.graphdesk.ffi.StoredDraft
 import java.nio.charset.CharacterCodingException
 
 internal enum class GraphProblem {
@@ -57,7 +58,8 @@ internal class AndroidGraph(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val gate = Mutex()
-    private var library: GraphLibrary? = null
+    private val recoveryGate = Mutex()
+    @Volatile private var library: GraphLibrary? = null
     private var closed = false
 
     suspend fun state(): GraphResult<LibrarySnapshot> = withLibrary { state().snapshot() }
@@ -73,6 +75,24 @@ internal class AndroidGraph(
 
     suspend fun read(session: SessionId): GraphResult<NoteSnapshot> =
         withLibrary { readNote(session.native()).snapshot() }
+
+    suspend fun listDrafts(session: SessionId): GraphResult<List<StoredDraft>> =
+        withRecovery { listDrafts(session.native()) }
+
+    suspend fun captureDraft(session: SessionId, base: BlockSnapshot, text: String): GraphResult<StoredDraft> =
+        withRecovery { captureDraft(session.native(), base.native(), text) }
+
+    suspend fun discardDraft(session: SessionId, draft: StoredDraft): GraphResult<Unit> =
+        withRecovery { discardDraft(session.native(), draft) }
+
+    private suspend fun <T> withRecovery(action: GraphLibrary.() -> T): GraphResult<T> =
+        withContext(ioDispatcher) {
+            recoveryGate.withLock {
+                currentCoroutineContext().ensureActive()
+                val handle = library ?: return@withLock GraphResult.Failed(GraphProblem.Closed)
+                graphResult { handle.action() }
+            }
+        }
 
     suspend fun save(
         session: SessionId,
@@ -106,12 +126,14 @@ internal class AndroidGraph(
         gate.withLock {
             closed = true
             val handle = library ?: return@withLock
-            library = null
-            graphResult {
-                try {
-                    handle.closeLibrary()
-                } finally {
-                    handle.destroy()
+            recoveryGate.withLock {
+                library = null
+                graphResult {
+                    try {
+                        handle.closeLibrary()
+                    } finally {
+                        handle.destroy()
+                    }
                 }
             }
             Unit

@@ -3,6 +3,8 @@
 
 mod catalog;
 mod library;
+mod drafts;
+pub use drafts::StoredDraft;
 pub use library::{ActiveGraph, GraphLibrary, LibrarySnapshot, LocalGraph, SessionId};
 
 use graph_core::{EditAction, Editor, Graph, Page};

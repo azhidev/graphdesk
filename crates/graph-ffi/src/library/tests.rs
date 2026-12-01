@@ -19,6 +19,64 @@ fn entry_path(dir: &TempDir, id: &GraphId) -> PathBuf {
 }
 
 #[test]
+fn draft_recovery_survives_restart_without_saving_text_or_crossing_graphs() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
+    let draft = lib.capture_draft(a.session_id.clone(), a.note.block.clone(), MIXED.into()).unwrap();
+    let b = lib.create_graph(Some(a.session_id.clone()), "B".into()).unwrap().active.unwrap();
+    assert!(lib.list_drafts(b.session_id.clone()).unwrap().is_empty());
+    assert!(matches!(lib.list_drafts(a.session_id), Err(GraphError::StaleSession)));
+    lib.close_library();
+
+    let lib = library(&dir);
+    let reopened = lib.open_graph(None, a.note.graph_id.clone()).unwrap().active.unwrap();
+    assert_eq!(reopened.note, a.note);
+    let drafts = lib.list_drafts(reopened.session_id.clone()).unwrap();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].content, MIXED);
+    assert_eq!(drafts[0].id, draft.id);
+    assert_eq!(drafts[0].revision, a.note.block.revision);
+    lib.discard_draft(reopened.session_id.clone(), draft).unwrap();
+    let b = lib.open_graph(Some(reopened.session_id), b.note.graph_id).unwrap().active.unwrap();
+    let a = lib.open_graph(Some(b.session_id), a.note.graph_id).unwrap().active.unwrap();
+    assert!(lib.list_drafts(a.session_id).unwrap().is_empty());
+}
+
+#[test]
+fn draft_capture_does_not_take_the_graph_lock_and_stale_cleanup_preserves_newer_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
+    let graph_lock = lib.state.try_lock().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = Arc::clone(&lib);
+    let session = a.session_id.clone();
+    let base = a.note.block.clone();
+    let thread = std::thread::spawn(move || {
+        let old = worker.capture_draft(session.clone(), base.clone(), "same text".into());
+        let latest = worker.capture_draft(session, base, "same text".into());
+        tx.send((old, latest)).unwrap();
+    });
+    let result = rx.recv_timeout(std::time::Duration::from_secs(5));
+    drop(graph_lock);
+    thread.join().unwrap();
+    let (old, latest) = result.expect("capture should finish while the graph lock is held");
+    let old = old.unwrap();
+    let latest = latest.unwrap();
+    assert_ne!(old.id, latest.id);
+    lib.discard_draft(a.session_id.clone(), old).unwrap();
+    let drafts = lib.list_drafts(a.session_id.clone()).unwrap();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].id, latest.id);
+
+    let saved = lib.save_note(a.session_id.clone(), a.note.block, latest.content.clone()).unwrap();
+    assert_eq!(saved.content, latest.content);
+    lib.discard_draft(a.session_id.clone(), latest).unwrap();
+    assert!(lib.list_drafts(a.session_id).unwrap().is_empty());
+}
+
+#[test]
 fn isolated_switch_and_restart_preserve_durable_ids_and_acknowledged_text() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

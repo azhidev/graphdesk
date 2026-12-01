@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
@@ -34,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import org.graphdesk.ffi.StoredDraft
 
 @Composable
 internal fun NoteScreen(
@@ -46,6 +49,9 @@ internal fun NoteScreen(
     onEdit: (EditorKey, TextFieldValue) -> Unit,
     onSave: (EditorKey) -> Unit,
     onReload: (EditorKey, Boolean) -> Unit,
+    onRetryRecovery: (EditorKey) -> Unit,
+    onRestoreDraft: (EditorKey, StoredDraft) -> Unit,
+    onDiscardDraft: (EditorKey, StoredDraft) -> Unit,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -80,6 +86,9 @@ internal fun NoteScreen(
                                     onEdit = { onEdit(editor.key, it) },
                                     onSave = { onSave(editor.key) },
                                     onReload = { confirmed -> onReload(editor.key, confirmed) },
+                                    onRetryRecovery = { onRetryRecovery(editor.key) },
+                                    onRestoreDraft = { onRestoreDraft(editor.key, it) },
+                                    onDiscardDraft = { onDiscardDraft(editor.key, it) },
                                 )
                             }
                         }
@@ -159,6 +168,9 @@ private fun ReadyNote(
     onEdit: (TextFieldValue) -> Unit,
     onSave: () -> Unit,
     onReload: (Boolean) -> Unit,
+    onRetryRecovery: () -> Unit,
+    onRestoreDraft: (StoredDraft) -> Unit,
+    onDiscardDraft: (StoredDraft) -> Unit,
 ) {
     var confirmReload by remember { mutableStateOf(false) }
     val note = editor.note
@@ -173,7 +185,7 @@ private fun ReadyNote(
         value = editor.draft,
         onValueChange = onEdit,
         modifier = Modifier.fillMaxWidth(),
-        readOnly = editorFrozen || editor.work == NoteEditor.Work.Reloading,
+        readOnly = editorFrozen || editor.work == NoteEditor.Work.Reloading || editor.needsDraftReview,
         label = { Text(stringResource(R.string.note_label)) },
         minLines = 3,
         maxLines = 8,
@@ -203,7 +215,7 @@ private fun ReadyNote(
     ) {
         Text(stringResource(R.string.reload_note))
     }
-    Text(stringResource(R.string.draft_storage), style = MaterialTheme.typography.bodySmall)
+    RecoveryControls(editor, editorFrozen, onRetryRecovery, onRestoreDraft, onDiscardDraft)
 
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -234,6 +246,80 @@ private fun ReadyNote(
             },
         )
     }
+}
+
+@Composable
+private fun RecoveryControls(
+    editor: NoteEditor,
+    editorFrozen: Boolean,
+    onRetry: () -> Unit,
+    onRestore: (StoredDraft) -> Unit,
+    onDiscard: (StoredDraft) -> Unit,
+) {
+    val drafts = editor.reviewableDrafts
+    val canReview = !editorFrozen && editor.canReviewDraft
+    var selected by remember { mutableStateOf<StoredDraft?>(null) }
+
+    if (editor.recovery.problem != null) {
+        Status(stringResource(R.string.recovery_unavailable), error = true)
+        TextButton(onClick = onRetry, enabled = !editorFrozen && editor.canReload) {
+            Text(stringResource(R.string.recovery_retry))
+        }
+    } else if (editor.dirty) {
+        val captured = !editor.composing && editor.recovery.captured?.content == editor.draft.text
+        Status(stringResource(if (captured) R.string.draft_captured else R.string.draft_waiting))
+    }
+    if (editor.needsDraftReview) Text(stringResource(R.string.recovery_review_required))
+    for ((index, draft) in drafts.withIndex()) {
+        key(draft.id) {
+            TextButton(onClick = { selected = draft }, enabled = canReview) {
+                Text(stringResource(R.string.recovery_review, index + 1))
+            }
+        }
+    }
+    val draft = selected?.takeIf { canReview && it in drafts } ?: return
+    AlertDialog(
+        onDismissRequest = { selected = null },
+        title = { Text(stringResource(R.string.recovery_title)) },
+        text = {
+            SelectionContainer {
+                Column(
+                    modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(stringResource(R.string.acknowledged_note), style = MaterialTheme.typography.titleSmall)
+                    RecoveryText(editor.note.block.content)
+                    Text(stringResource(R.string.recovery_draft), style = MaterialTheme.typography.titleSmall)
+                    RecoveryText(draft.content)
+                }
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { selected = null }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = {
+                    selected = null
+                    onDiscard(draft)
+                }) { Text(stringResource(R.string.recovery_discard)) }
+            }
+        },
+        confirmButton = {
+            if (draft.content != editor.note.block.content) {
+                TextButton(onClick = {
+                    selected = null
+                    onRestore(draft)
+                }) { Text(stringResource(R.string.recovery_restore)) }
+            }
+        },
+    )
+}
+
+@Composable
+private fun RecoveryText(content: String) {
+    Text(
+        content.ifEmpty { stringResource(R.string.recovery_empty_text) },
+        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+    )
 }
 
 @Composable
