@@ -11,6 +11,10 @@ Ubuntu with GTK/WebKit under Xvfb. Other Linux distributions, native Wayland,
 Windows and macOS still need native validation. No installers or signed releases
 are published. Use disposable graphs or backed-up copies for evaluation.
 
+The separate [native Android foundation](docs/android/README.md) is a disposable
+Kotlin/Compose app using the same Rust core. Android build and device acceptance
+are pending; the desktop build does not require Android tools.
+
 ## Features
 
 - Nested blocks with stable UUIDs, split, indent/outdent and sibling reordering.
@@ -46,6 +50,8 @@ plugin runtime. SQLite is the source of truth, not a cache of Markdown files.
 | `src/` | App shell, UI-independent editor controller and Svelte views |
 | `src-tauri/` | Desktop lifecycle, session-guarded commands and explicit IPC ACL |
 | `crates/graph-core/` | Domain operations, migrations, storage and undo history |
+| `crates/graph-ffi/` | Typed UniFFI boundary for native clients |
+| `apps/android/` | Standalone Kotlin/Compose application and Gradle build |
 | `tests/` | Controller tests, SQL fixtures and Linux WebView smoke fixture |
 | `docs/` | Architecture, usage, data safety and platform guides |
 

@@ -6,6 +6,10 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+The [M11-N1 Android evidence and build procedure](android/README.md#verification-evidence)
+distinguishes shared Rust/SQLite, host binding generation, APK checks, and physical
+Android device validation.
+
 ### M12.1 — Editor interaction refinement
 
 Run `python3 tests/webview/smoke.py --m12-1 --artifacts test-artifacts/m12-1`

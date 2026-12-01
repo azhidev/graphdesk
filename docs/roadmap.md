@@ -63,7 +63,15 @@ feature still has to satisfy its own data-safety prerequisites.
 | **M10.3 — Habits Reminders** | In-app reminders, persistent Snooze, and opt-in native delivery (M10.3.4) implemented; Fedora/Wayland acceptance pending. | [In-app behavior](habits-ui.md#in-app-due-reminders--m103), [optional desktop notifications](habits-ui.md#optional-desktop-notifications), [Snooze evidence](testing.md#m1033--persistent-habit-snooze). | One scheduler, active graph only, positive habits only, no daemon or delayed OS scheduling. |
 | **M10.4 — Habits Analytics** | Core, Insights, individual analytics, and optional timeliness UI implemented; native acceptance pending. | [Graph-local analytics](habits-analytics.md), [Insights](habits-ui.md#insights--m1042), and [individual detail and timeliness](habits-ui.md#individual-analytics-and-timeliness--m1043). | Authoritative definition revisions and event history, never notification history. No separate dashboard or background analytics. |
 
-Deferred without a date: sync and Android; import/export and automatic backups
+| **M11-N1 — Native Android foundation** | Partially implemented; Android build and physical-device acceptance blocked in the current guest. | [Build and evidence](android/README.md) and [native acceptance gates](manual-acceptance.md#m11-n1--native-android-foundation). | Android-first Kotlin/Compose client, shared Rust/SQLite via UniFFI. Desktop stays Tauri; the Tauri Mobile experiment is paused and left intact. |
+| **M11-N2.1 — Android graph lifecycle** | Implemented for host verification; Android compilation and device acceptance remain blocked. | [Private catalog, session ownership, and evidence](android/graph-lifecycle.md). | Requires N1 device gates and new multi-graph checks. Durable mobile draft recovery is a prerequisite for the production editor, not part of this slice. |
+
+Native Android is intended to grow into a full client, not a companion-only app.
+Keep platform builds and releases independent in this monorepo. The Swift-compatible
+boundary leaves room for future SwiftUI; neither iOS nor a subsequent Android
+milestone is authorized by this roadmap entry.
+
+Deferred without a date: sync, import/export and automatic backups
 (distinct from validating the existing manual backup procedure); Routines;
 third-party plugin execution and distribution; true Jalali recurrence.
 

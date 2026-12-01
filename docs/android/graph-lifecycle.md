@@ -1,0 +1,146 @@
+# M11-N2.1 — Private graph management and session lifecycle
+
+This extends the [native foundation](README.md) without changing SQLite schema
+or the desktop adapter. Android compilation and device acceptance are still open;
+see the [canonical registry](../manual-acceptance.md#m11-n21--android-graph-lifecycle).
+
+## Ownership decision
+
+| Pattern | Trade-off |
+| --- | --- |
+| N1 operation-scoped connection | Simple local `finally` and no idle connection, but reopens WAL/SQLite, checks migration history and fixture shape, and discards core Editor history on every operation. |
+| One persistent active connection (chosen) | Reuses SQLite connection and page cache and preserves the existing bounded session-local Editor history while active. Statements only benefit where the core actually caches/reuses them; this change adds no statement cache. Keeps one native connection and its memory while idle, briefly two for validated switching. Switching and closing discard history; no undo UI or history persistence. |
+| Connection pool, dedicated worker/actor, or app-wide session | Pooling adds SQLite contention and memory with only one active editor. A dedicated actor could help with long queues but an IO dispatcher plus serialization handles this bounded workload. App-wide ownership would retain open state after the Activity's owner goes away with no current use case. |
+
+Linux host microbenchmark: 3 rounds of 100 warm reads of one disposable note
+(`GraphSession`, unoptimized Rust, Ubuntu 24.04 x86-64). Per-call open/read/close
+means were **3.18–3.40 ms** vs **39–41 µs** with a retained connection. This isolates
+repeated open cost, not application startup, write latency, JNA/JNI, cache/RSS,
+Android scheduling, or device storage. Reproduce with:
+
+```sh
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false \
+  cargo run --offline --locked -j 1 -p graph-ffi --example session_cost
+```
+
+Android's [data-layer](https://developer.android.com/topic/architecture/data-layer)
+and [coroutine guidance](https://developer.android.com/kotlin/coroutines/coroutines-best-practices)
+favor a main-safe repository and explicit work ownership. The Kotlin repository
+owns the UniFFI library handle; the Rust library owns the active `GraphSession`
+and editor. Rust and Kotlin serialize operations, and the UI sees only value
+snapshots. Each activation issues a new opaque lease, even returning A → B → A.
+Read, write, close and switch requests cannot cross that lease boundary.
+
+The pinned UniFFI 0.31.2 generated Kotlin `close()` delegates to `destroy()`;
+`callWithHandle` counts active calls before freeing the wrapper's reference. That
+is not domain revocation. Disposal calls `closeLibrary()` (which revokes the
+library and calls the active session's `closeSession()`) then `destroy()` in
+`finally`, on IO behind the operation gate. A final Rust reference drop also
+releases the database and root lease. Unlike relying on a Cleaner or wrapper
+`close()` alone, this stops operations on any other references deterministically.
+
+## Storage and activation
+
+- Reuses core exclusive `Graph::create`, read-only identity/schema inspection,
+  transactionally checked `Graph::open_expected`, and `EditAction::SaveText`.
+  The desktop already separates prepare from activate and keeps registry state
+  outside the graph. Its Tauri IPC tickets, path picker, preferences and recovery
+  leases are desktop orchestration, not reusable Android plumbing. Rust can do
+  prepare and activate under one lock without exposing a prepared handle to Kotlin.
+- `noBackupFilesDir/graph-library.json` holds a versioned registry (up to 100
+  named entries) and last-active UUID. New files are kept in exclusive
+  `local-graphs/<random slot UUID>/graphdesk-foundation.sqlite3` directories.
+  Names are trimmed, case-sensitive, unique, bounded display labels, never paths.
+  Database UUIDs remain authoritative. A process-local root lease prevents two
+  libraries owning a directory; cross-process writers and external file edits are
+  unsupported. SQLite WAL remains managed by the core, not by Activity callbacks.
+- The catalog follows the desktop's bounded parse, same-directory temp file,
+  fsync and atomic rename pattern using the already locked `tempfile` crate.
+  Rename is the publication point; directory fsync is best-effort. No power-loss
+  guarantee is claimed for registry updates. Android `AtomicFile` could provide
+  a platform-only atomic write, and DataStore adds serialized Flow-backed
+  preferences; neither removes the need to coordinate publication with Rust
+  preparation, and neither helps host tests or the shared Swift boundary here.
+- On switch, verify candidate identity, schema and fixture before atomically
+  publishing last-active metadata and replacing the active session. A failed
+  prepare or metadata write keeps the old session; an interrupted or unpublished
+  creation can leave an unlisted slot that is never reused or automatically
+  deleted. Missing/corrupt/replaced registered graphs never become new graphs.
+  There is no automatic migration in the library workflow; mismatched schemas fail
+  closed pending an explicit upgrade design.
+- On a fresh install, show create controls, not a seeded sample. If the old N1
+  fixed graph exists without a registry, adopt it in place only after validating
+  its current schema and single-note fixture. Preserve UUIDs and text. An invalid
+  legacy graph, malformed catalog, or missing catalog alongside managed data
+  fails closed; there is no automatic catalog reconstruction or reseeding.
+
+## Lifecycle and draft boundary
+
+Startup resolves the saved last graph through the same validated open path. If
+that open fails, a valid catalog is still available for explicit selection or
+creation. Rotation retains the ViewModel, note draft, and native session.
+Backgrounding keeps the session while its owner lives; foregrounding has no
+implicit save. Explicit close releases the active SQLite session and keeps the
+last-successful graph for process restart. Clearing the ViewModel schedules
+serialized cleanup independently of cancelled screen work. Force-stop needs no
+callback to preserve an acknowledged save. Unsubmitted drafts are memory-only.
+If a replacement Activity owner initializes before the previous owner's cleanup
+has released the private root, the new owner gets a visible in-use error and can
+retry; it cannot open a second writer.
+
+The screen prevents switching, creation-as-activation, or explicit close while
+a draft, IME composition, or uncertain save remains. It does not silently save
+or discard the draft. A blocking native call can commit after coroutine
+cancellation. An exact retry on the same lease can acknowledge the latest retained
+intent only when the original base, submitted text, successor revision and a
+fresh SQLite read agree. No duplicate write or automatic retry is needed; stale
+leases, other intents and content ABA fail. A process restart reads SQLite as
+authority; it cannot recover an uncaptured draft or in-memory retry intent.
+
+Before the production editor, integrate existing `graph-core::recovery` primitives
+in separate backup-excluded per-graph stores. Capture only finalized drafts, keyed
+by graph/block identity and base content/revision; let snapshots proceed under a
+graph writer lock, present inventory and explicit compare/recover, acknowledge
+capture independently of graph save, and remove only exactly acknowledged
+snapshots. Validate writer contention, abrupt termination, lost acknowledgements,
+restart and graph switch with disposable fixtures before relying on recovery.
+
+## Device verification procedures (not requested)
+
+After building and passing AND-001, use an authorized physical ARM64 device and a
+disposable installation only. Record build hash, provenance, API/device, and input
+method. Do not clear any existing installation to repair storage.
+
+1. **AND-004:** Create A and B with distinct mixed-script notes; record graph/page/
+   block UUIDs, switch B → A → B, and verify isolation. On B, type an uncommitted
+   suffix; confirm switching, creating another graph and closing are unavailable
+   until resolved. Save, explicitly close, then force-stop/relaunch. Verify B is
+   reopened with the exact acknowledged text/IDs. Rotate and background/foreground
+   while a draft exists and verify draft and active graph stay associated.
+2. **AND-005:** Run the Android instrumentation suite with the authorized device
+   connected. The test fixtures use independent private directories; inspect
+   candidate failure, lease isolation and restart-simulation results separately
+   from the physical Activity workflow above.
+
+## Host evidence — 2026-11-24
+
+On the Ubuntu guest at `f811732` plus the uncommitted N1/N2.1 work:
+
+- `CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_INCREMENTAL=false cargo test
+  --offline --locked -j 1 -p graph-ffi -p graph-core`: **126 Core, 15 FFI passed**.
+  The seven N2.1 tests cover two-graph isolation and remembered restart, missing/
+  corrupt/swapped candidates and registry publication failure, exclusive creation,
+  lost-save acknowledgement and ABA, save/close races, N1 adoption, and missing/
+  damaged registry handling. Dropping a Rust save response models acknowledgement
+  loss; it does not execute Android coroutines.
+- Generated real Kotlin and Swift bindings from the updated Linux library using
+  the existing pinned 0.31.2 CLI. Checked the generated object, methods, record
+  and error names against the Kotlin adapter. XML and resource-reference checks
+  passed. This is not Kotlin compilation or Android ABI/runtime evidence.
+- Desktop source, schema, original locked package records, and the desktop's
+  lack of an Android/UniFFI dependency are unchanged. No desktop rebuild or
+  launch was repeated; [N1 desktop results](README.md#verification-evidence) are
+  historical, not an Android acceptance result.
+- Android compilation, packaging, cancellation instrumentation and physical
+  lifecycle/IME checks remain blocked in this guest. No toolchains or system
+  settings were changed.

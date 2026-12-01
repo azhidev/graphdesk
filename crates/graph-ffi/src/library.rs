@@ -1,0 +1,273 @@
+use crate::catalog::{fs_result, valid_name, Catalog, Entry, LIMIT};
+use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
+    GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
+use graph_core::Graph;
+use std::{collections::HashSet, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
+use uuid::Uuid;
+
+const MANAGED: &str = "local-graphs";
+pub(super) struct RootLease(pub(super) PathBuf);
+static ROOTS: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+impl RootLease {
+    pub(super) fn acquire(root: &Path) -> Result<Self> {
+        validate_directory(root)?;
+        let root = fs_result(root.canonicalize())?;
+        if !ROOTS.lock().map_err(|_| GraphError::Internal)?.insert(root.clone()) {
+            return Err(GraphError::InUse);
+        }
+        Ok(Self(root))
+    }
+}
+
+impl Drop for RootLease {
+    fn drop(&mut self) {
+        ROOTS.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionId { pub value: String }
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LocalGraph { pub id: GraphId, pub display_name: String }
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ActiveGraph { pub session_id: SessionId, pub note: NoteSnapshot }
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LibrarySnapshot {
+    pub graphs: Vec<LocalGraph>,
+    pub last_graph_id: Option<GraphId>,
+    pub active: Option<ActiveGraph>,
+}
+
+struct Active {
+    session: Arc<GraphSession>,
+    snapshot: ActiveGraph,
+    last_base: Option<BlockSnapshot>,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.session.close_session();
+    }
+}
+
+struct Library {
+    // Drop the connection before releasing the in-process root lease.
+    active: Option<Active>,
+    catalog: Catalog,
+    root: RootLease,
+}
+
+/// One process-local owner per private directory. Operations, activation and
+/// revocation are serialized. Call this synchronous API from a blocking worker.
+#[derive(uniffi::Object)]
+pub struct GraphLibrary { state: Mutex<Option<Library>> }
+
+#[uniffi::export]
+impl GraphLibrary {
+    #[uniffi::constructor]
+    pub fn open(private_directory: String) -> Result<Arc<Self>> {
+        let root = RootLease::acquire(Path::new(&private_directory))?;
+        let catalog = match Catalog::load(&root.0)? {
+            Some(catalog) => catalog,
+            None => initialize_catalog(&root.0)?,
+        };
+        Ok(Arc::new(Self { state: Mutex::new(Some(Library { active: None, catalog, root })) }))
+    }
+
+    pub fn state(&self) -> Result<LibrarySnapshot> {
+        self.with_library(|state| Ok(state.snapshot()))
+    }
+
+    pub fn open_graph(&self, source: Option<SessionId>, graph_id: GraphId) -> Result<LibrarySnapshot> {
+        self.with_library(|state| {
+            state.check_source(source.as_ref())?;
+            let id = Uuid::parse_str(&graph_id.value).map_err(|_| GraphError::Invalid)?;
+            if id.to_string() != graph_id.value {
+                return Err(GraphError::Invalid);
+            }
+            if state.active.as_ref().is_some_and(|active| active.snapshot.note.graph_id == graph_id) {
+                return Ok(state.snapshot());
+            }
+            let entry = state.catalog.entries.iter().find(|entry| entry.id == id).ok_or(GraphError::NotFound)?;
+            let path = match entry.slot {
+                Some(slot) => {
+                    let managed = state.root.0.join(MANAGED);
+                    validate_directory(&managed)?;
+                    let directory = managed.join(slot.to_string());
+                    validate_directory(&directory)?;
+                    directory.join(FILE_NAME)
+                }
+                None => state.root.0.join(FILE_NAME),
+            };
+            let candidate = prepare(open_known(&path, id)?, false)?;
+            state.activate(candidate, state.catalog.clone(), id)
+        })
+    }
+
+    pub fn create_graph(&self, source: Option<SessionId>, display_name: String) -> Result<LibrarySnapshot> {
+        self.with_library(|state| {
+            state.check_source(source.as_ref())?;
+            let name = display_name.trim().to_owned();
+            if !valid_name(&name) || state.catalog.entries.len() >= LIMIT
+                || state.catalog.entries.iter().any(|entry| entry.name == name)
+            {
+                return Err(GraphError::Invalid);
+            }
+            let slot = Uuid::new_v4();
+            let path = reserve_slot(&state.root.0, slot)?;
+            let graph = Graph::create(path)?;
+            let id = graph.id()?;
+            let candidate = prepare(graph, true)?;
+            let mut catalog = state.catalog.clone();
+            catalog.entries.push(Entry { id, name, slot: Some(slot) });
+            state.activate(candidate, catalog, id)
+        })
+    }
+
+    /// Closes the active session without forgetting the last successful graph.
+    pub fn close_graph(&self, source: SessionId) -> Result<LibrarySnapshot> {
+        self.with_library(|state| {
+            state.check_source(Some(&source))?;
+            state.active.take();
+            Ok(state.snapshot())
+        })
+    }
+
+    pub fn read_note(&self, session: SessionId) -> Result<NoteSnapshot> {
+        self.with_library(|state| {
+            let active = state.active(&session)?;
+            let note = active.session.read_note()?;
+            if note.block != active.snapshot.note.block {
+                active.last_base = None;
+            }
+            active.snapshot.note = note.clone();
+            Ok(note)
+        })
+    }
+
+    pub fn save_note(&self, session: SessionId, expected: BlockSnapshot, content: String) -> Result<BlockSnapshot> {
+        self.with_library(|state| {
+            let active = state.active(&session)?;
+            let saved = &active.snapshot.note.block;
+            if active.last_base.as_ref() == Some(&expected) && saved.content == content
+                && expected.revision.checked_add(1) == Some(saved.revision)
+            {
+                // The prior intent committed; read back without another write.
+                let actual = active.session.read_note()?.block;
+                return if &actual == saved { Ok(actual) } else { Err(GraphError::Conflict) };
+            }
+            let block = active.session.save_note(expected.clone(), content)?;
+            active.last_base = Some(expected);
+            active.snapshot.note.block = block.clone();
+            Ok(block)
+        })
+    }
+
+    pub fn close_library(&self) {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
+impl GraphLibrary {
+    fn with_library<T>(&self, f: impl FnOnce(&mut Library) -> Result<T>) -> Result<T> {
+        let mut state = self.state.lock().map_err(|_| GraphError::Internal)?;
+        f(state.as_mut().ok_or(GraphError::Closed)?)
+    }
+}
+
+impl Library {
+    fn check_source(&self, source: Option<&SessionId>) -> Result<()> {
+        if self.active.as_ref().map(|active| &active.snapshot.session_id) != source {
+            return Err(GraphError::StaleSession);
+        }
+        Ok(())
+    }
+
+    fn active(&mut self, source: &SessionId) -> Result<&mut Active> {
+        self.check_source(Some(source))?;
+        self.active.as_mut().ok_or(GraphError::StaleSession)
+    }
+
+    fn activate(&mut self, candidate: Active, mut catalog: Catalog, id: Uuid) -> Result<LibrarySnapshot> {
+        catalog.last = Some(id);
+        // If registry publication fails the candidate drops; previous session
+        // and last-active remain unchanged. No fallible IO follows publication.
+        catalog.save(&self.root.0)?;
+        self.catalog = catalog;
+        self.active = Some(candidate);
+        Ok(self.snapshot())
+    }
+
+    fn snapshot(&self) -> LibrarySnapshot {
+        LibrarySnapshot {
+            graphs: self.catalog.entries.iter().map(|entry| LocalGraph {
+                id: graph_id(entry.id), display_name: entry.name.clone(),
+            }).collect(),
+            last_graph_id: self.catalog.last.map(graph_id),
+            active: self.active.as_ref().map(|active| active.snapshot.clone()),
+        }
+    }
+}
+
+fn graph_id(id: Uuid) -> GraphId { GraphId { value: id.to_string() } }
+
+fn prepare(graph: Graph, bootstrap: bool) -> Result<Active> {
+    let session = GraphSession::from_graph(graph, bootstrap, None)?;
+    let note = session.read_note()?;
+    let session_id = SessionId { value: Uuid::new_v4().to_string() };
+    Ok(Active { session, snapshot: ActiveGraph { session_id, note }, last_base: None })
+}
+
+fn open_known(path: &Path, expected: Uuid) -> Result<Graph> {
+    if !database_exists(path)? {
+        return Err(GraphError::NotFound);
+    }
+    if Graph::inspect_identity(path, true)? != expected {
+        return Err(GraphError::Conflict);
+    }
+    Ok(Graph::open_expected(path, expected, true)?)
+}
+
+fn initialize_catalog(root: &Path) -> Result<Catalog> {
+    match fs::symlink_metadata(root.join(MANAGED)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => (),
+        // A missing catalog with a managed area is not a fresh installation.
+        _ => return Err(GraphError::Storage),
+    }
+    let mut catalog = Catalog::new();
+    let path = root.join(FILE_NAME);
+    if database_exists(&path)? {
+        let id = Graph::inspect_identity(&path, true)?;
+        let graph = open_known(&path, id)?;
+        prepare(graph, false)?;
+        catalog.entries.push(Entry { id, name: PAGE_TITLE.to_owned(), slot: None });
+        catalog.last = Some(id);
+    }
+    catalog.save(root)?;
+    Ok(catalog)
+}
+
+fn reserve_slot(root: &Path, slot: Uuid) -> Result<PathBuf> {
+    let managed = root.join(MANAGED);
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(&managed) {
+        Ok(()) => (),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => validate_directory(&managed)?,
+        Err(_) => return Err(GraphError::Storage),
+    }
+    let directory = managed.join(slot.to_string());
+    fs_result(builder.create(&directory))?; // Exclusive; never reuse a slot.
+    Ok(directory.join(FILE_NAME))
+}
+
+#[cfg(test)]
+mod tests;

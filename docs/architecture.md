@@ -12,7 +12,10 @@ Historical sections below retain their original milestone scope.
 
 ## Boundaries
 
-Modular monolith: Svelte → typed IPC wrappers → Tauri commands → `graph-core`.
+Desktop modular monolith: Svelte → typed IPC wrappers → Tauri commands → `graph-core`.
+The separate [native Android build](android/README.md) uses Compose → ViewModel →
+generated UniFFI bindings → `graph-ffi` → the same `graph-core`. Neither app
+depends on the other's platform runtime or build tools.
 The core has no Tauri dependency. `model.rs` contains public DTOs, `lib.rs` owns
 transactional graph operations, `editor.rs` owns atomic editor actions and scoped
 session history, `migrations.rs` owns schema history, and SQL files
