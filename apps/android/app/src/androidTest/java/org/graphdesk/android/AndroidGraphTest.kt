@@ -1,14 +1,24 @@
 package org.graphdesk.android
 
+import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.graphdesk.ffi.GraphSession
 import org.graphdesk.ffi.TimeTrackingChange
 import org.junit.Assert.assertEquals
@@ -25,6 +35,57 @@ import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class AndroidGraphTest {
+    @Test
+    fun workspaceOpensTrackingAndGuardsNavigationWhileEditing() = runBlocking {
+        withFixture { fixture ->
+            val application = object : Application() {
+                override fun getNoBackupFilesDir(): File = fixture.noBackupFilesDir
+            }
+            val store = ViewModelStore()
+            val model = withContext(Dispatchers.Main) {
+                ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory(application))[NoteViewModel::class.java]
+            }
+            val cleanup = AndroidGraph(fixture)
+            try {
+                withTimeout(15_000) {
+                    model.state.filterIsInstance<NoteScreenState.Available>().first()
+                    withContext(Dispatchers.Main) { model.createGraph("First workspace graph") }
+                    val first = model.timeTracking.state.filterNotNull().first { it.snapshot != null }
+                    withContext(Dispatchers.Main) {
+                        model.timeTracking.addActivity(first.key)
+                        val draft = checkNotNull(model.timeTracking.state.value?.draft)
+                        model.createGraph("Blocked by draft")
+                        assertEquals(draft, model.timeTracking.state.value?.draft)
+                        assertEquals(1, (model.state.value as NoteScreenState.Available).graphs.size)
+                        model.timeTracking.cancelDraft(first.key, draft.id)
+                        model.createGraph("Second workspace graph")
+                    }
+                    val second = model.timeTracking.state.filterNotNull().first {
+                        it.key.session != first.key.session && it.snapshot != null
+                    }
+                    withContext(Dispatchers.Main) {
+                        model.closeTimeTracking(second.key, null)
+                        assertNull(model.timeTracking.state.value)
+                        val editor = checkNotNull((model.state.value as NoteScreenState.Available).editor)
+                        model.edit(editor.key, TextFieldValue("Unsaved note"))
+                        model.openTimeTracking(editor.key)
+                        assertNull(model.timeTracking.state.value)
+                        assertEquals("Unsaved note", (model.state.value as NoteScreenState.Available).editor?.draft?.text)
+                    }
+                }
+            } finally {
+                withContext(Dispatchers.Main) { store.clear() }
+                try {
+                    withTimeout(5_000) {
+                        while (cleanup.state() == GraphResult.Failed(GraphProblem.InUse)) delay(10)
+                    }
+                } finally {
+                    cleanup.close()
+                }
+            }
+        }
+    }
+
     @Test
     fun timeTrackingReplaysLostAcknowledgementAndReopensOnlyInItsGraph() = runBlocking {
         withFixture { fixture ->

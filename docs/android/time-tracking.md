@@ -1,14 +1,18 @@
 # Native Android Time Tracking v1
 
-From an open graph, choose **Time Tracking**. Add an activity once, then use
+Opening a graph lands on **Time Tracking**. The graph name and **Switch graph**
+are in the workspace header, and the **Note** tab opens the editor. Its
+**Graph details** action shows the graph, page and block IDs. Add an activity once, then use
 **Start** next to its name. **Running** shows the local start time and an **End**
 action for each open interval. Ending one activity does not affect the others.
-Return to the note to switch graphs; a running activity keeps its original graph
-and does not require the app or graph to stay open.
+Use **Switch graph** from either tab. A running activity stays with its original
+graph and continues when the app or graph is closed. An unfinished form or an
+unresolved write must be handled before switching.
 
-Completed intervals appear in **History**, newest start first. Use **Add missed
-interval** to log time manually, or **Edit** on a running or completed interval
-to correct its times. Give the start and end their own dates for overnight work.
+Open **History** from the tracker to see completed intervals, newest start first.
+Use **Add missed interval** and select an activity to log time manually. Use
+**Edit** on a running or completed interval to correct its times. Give the start
+and end their own dates for overnight work.
 Use the time zone shown on screen; an ambiguous local time requires choosing
 the UTC offset, and a skipped local time is rejected. Edits take effect only
 after **Save**; canceling the form does not write. An earlier end and a second

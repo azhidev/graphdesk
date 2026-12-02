@@ -488,10 +488,24 @@ See the [feature and storage behavior](android/graph-lifecycle.md#single-note-dr
 
 | ID / area | Scope | Mode | Priority | Status |
 | --- | --- | --- | --- | --- |
-| AND-007 / upgrade and tracker durability | In-place upgrade of a disposable old Android graph with exact note and IDs, then concurrent activities, independent End, force-stop/relaunch, and graph isolation. | Human | P1 | Not run |
+| AND-007 / upgrade and tracker durability | In-place upgrade of a disposable old Android graph with exact note and IDs, then concurrent activities, independent End, force-stop/relaunch, and graph isolation. | Human | P1 | Not run as a full scenario. Owner confirmed that an active interval survived closing and reopening the app. |
 | AND-008 / manual history | Overnight entry, explicit Save and cancel, correction, and clear errors for reversed times and a second open interval. | Human | P2 | Not run |
 
 See the [device procedure](android/time-tracking.md#device-verification-procedure-not-requested).
+
+#### Partial Android Time Tracking owner feedback — 2026-12-01
+
+The owner reported installing the ARM64 debug prerelease from
+`b6de9c8d072821cfd12c56bc9cce4633ea19d981` (clean source; published APK SHA-256
+`021bc06a3caa2fbb5f46967d34c0a1a252dc8273950fd293d5198574c19f3add`).
+After starting an activity, the owner closed and reopened the app and reported
+that the interval remained active. Screenshots from the same test show an active
+interval with its local start time and Start disabled for that activity, as well
+as a completed interval in history. Time zone shown: `Asia/Tehran`.
+The close method, device model, and Android version were not reported.
+The report covers the single-activity reopen path. In-place upgrade, concurrent
+activities, independent End, force-stop, graph isolation, and manual history
+editing remain outside this evidence.
 
 ## M10.4 — Habits analytics
 

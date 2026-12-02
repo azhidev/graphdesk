@@ -1,14 +1,11 @@
 package org.graphdesk.android
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -17,7 +14,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,8 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -46,7 +42,6 @@ internal fun NoteScreen(
     onCreateGraph: (String) -> Unit,
     onCloseGraph: () -> Unit,
     onRefreshGraphState: () -> Unit,
-    onOpenTimeTracking: (EditorKey) -> Unit,
     onEdit: (EditorKey, TextFieldValue) -> Unit,
     onSave: (EditorKey) -> Unit,
     onReload: (EditorKey, Boolean) -> Unit,
@@ -54,50 +49,39 @@ internal fun NoteScreen(
     onRestoreDraft: (EditorKey, StoredDraft) -> Unit,
     onDiscardDraft: (EditorKey, StoredDraft) -> Unit,
 ) {
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 640.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.semantics { heading() },
-                )
-                when (state) {
-                    NoteScreenState.Loading -> Status(stringResource(R.string.opening_graph))
-                    is NoteScreenState.OpenFailed -> {
-                        Status(stringResource(R.string.open_failed), error = true)
-                        Text(stringResource(state.problem.messageResource()))
-                        Button(onClick = onRetry) { Text(stringResource(R.string.retry_open)) }
-                    }
-                    is NoteScreenState.Available -> {
-                        state.editor?.let { editor ->
-                            val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
-                            TextButton(onClick = { onOpenTimeTracking(editor.key) }, enabled = state.canChangeGraph) {
-                                Text(stringResource(R.string.time_tracking))
-                            }
-                            key(editor.key) {
-                                ReadyNote(
-                                    editor = editor,
-                                    graphName = graph?.displayName,
-                                    editorFrozen = state.editorFrozen,
-                                    onEdit = { onEdit(editor.key, it) },
-                                    onSave = { onSave(editor.key) },
-                                    onReload = { confirmed -> onReload(editor.key, confirmed) },
-                                    onRetryRecovery = { onRetryRecovery(editor.key) },
-                                    onRestoreDraft = { onRestoreDraft(editor.key, it) },
-                                    onDiscardDraft = { onDiscardDraft(editor.key, it) },
-                                )
-                            }
-                        }
-                        GraphControls(state, onOpenGraph, onCreateGraph, onCloseGraph, onRefreshGraphState)
-                    }
+    Column(
+        modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when (state) {
+            NoteScreenState.Loading -> Status(stringResource(R.string.opening_graph))
+            is NoteScreenState.OpenFailed -> {
+                Status(stringResource(R.string.open_failed), error = true)
+                Text(stringResource(state.problem.messageResource()))
+                Button(onClick = onRetry) { Text(stringResource(R.string.retry_open)) }
+            }
+            is NoteScreenState.Available -> {
+                val editor = state.editor
+                if (editor == null) {
+                    Text(
+                        stringResource(R.string.local_graphs),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    GraphFeedback(state, onRefreshGraphState)
+                    GraphControls(state, onOpenGraph, onCreateGraph, onCloseGraph)
+                } else key(editor.key) {
+                    ReadyNote(
+                        editor = editor,
+                        editorFrozen = state.editorFrozen,
+                        onEdit = { onEdit(editor.key, it) },
+                        onSave = { onSave(editor.key) },
+                        onReload = { confirmed -> onReload(editor.key, confirmed) },
+                        onRetryRecovery = { onRetryRecovery(editor.key) },
+                        onRestoreDraft = { onRestoreDraft(editor.key, it) },
+                        onDiscardDraft = { onDiscardDraft(editor.key, it) },
+                    )
                 }
             }
         }
@@ -105,21 +89,7 @@ internal fun NoteScreen(
 }
 
 @Composable
-private fun GraphControls(
-    state: NoteScreenState.Available,
-    onOpenGraph: (GraphId) -> Unit,
-    onCreateGraph: (String) -> Unit,
-    onCloseGraph: () -> Unit,
-    onRefreshGraphState: () -> Unit,
-) {
-    val activeId = state.editor?.note?.graphId
-    var name by remember(activeId) { mutableStateOf("") }
-
-    Text(
-        text = stringResource(R.string.local_graphs),
-        style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.semantics { heading() },
-    )
+internal fun GraphFeedback(state: NoteScreenState.Available, onRefreshGraphState: () -> Unit) {
     when {
         state.changingGraph -> Status(stringResource(R.string.changing_graph))
         state.graphProblem != null -> {
@@ -130,11 +100,18 @@ private fun GraphControls(
     if (state.needsGraphRefresh && !state.changingGraph) {
         TextButton(onClick = onRefreshGraphState) { Text(stringResource(R.string.refresh_graph_state)) }
     }
-    if (state.editor?.composing == true) {
-        Text(stringResource(R.string.finish_composing))
-    } else if (state.editor?.needsAttention == true) {
-        Text(stringResource(R.string.graph_change_blocked))
-    }
+}
+
+@Composable
+internal fun GraphControls(
+    state: NoteScreenState.Available,
+    onOpenGraph: (GraphId) -> Unit,
+    onCreateGraph: (String) -> Unit,
+    onCloseGraph: () -> Unit,
+) {
+    val activeId = state.editor?.note?.graphId
+    var name by rememberSaveable { mutableStateOf("") }
+
     for (graph in state.graphs) {
         key(graph.id) {
             if (graph.id == activeId) {
@@ -167,7 +144,6 @@ private fun GraphControls(
 @Composable
 private fun ReadyNote(
     editor: NoteEditor,
-    graphName: String?,
     editorFrozen: Boolean,
     onEdit: (TextFieldValue) -> Unit,
     onSave: () -> Unit,
@@ -177,9 +153,9 @@ private fun ReadyNote(
     onDiscardDraft: (StoredDraft) -> Unit,
 ) {
     var confirmReload by remember { mutableStateOf(false) }
+    var showDetails by rememberSaveable { mutableStateOf(false) }
     val note = editor.note
 
-    graphName?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
     Text(
         text = note.pageTitle,
         style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content),
@@ -208,6 +184,11 @@ private fun ReadyNote(
         else -> R.string.saved
     }
     Status(stringResource(status), error = status == R.string.save_not_confirmed || status == R.string.reload_failed)
+    if (editor.composing) {
+        Text(stringResource(R.string.finish_composing), style = MaterialTheme.typography.bodySmall)
+    } else if (editor.needsAttention) {
+        Text(stringResource(R.string.graph_change_blocked), style = MaterialTheme.typography.bodySmall)
+    }
     val problem = editor.reloadProblem ?: editor.saveProblem
     if (problem != null && editor.work == null) Text(stringResource(problem.messageResource()))
     if (editor.pendingSave != null && editor.pendingSave.content != editor.draft.text && editor.canSave) {
@@ -228,10 +209,27 @@ private fun ReadyNote(
                 text = note.block.content.ifEmpty { stringResource(R.string.empty_saved_note) },
                 style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
             )
-            Identity(stringResource(R.string.graph_id), note.graphId.value)
-            Identity(stringResource(R.string.page_id), note.pageId)
-            Identity(stringResource(R.string.block_id), note.block.id)
         }
+    }
+
+    TextButton(onClick = { showDetails = true }) { Text(stringResource(R.string.graph_details)) }
+    if (showDetails) {
+        AlertDialog(
+            onDismissRequest = { showDetails = false },
+            title = { Text(stringResource(R.string.graph_details)) },
+            text = {
+                SelectionContainer {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Identity(stringResource(R.string.graph_id), note.graphId.value)
+                        Identity(stringResource(R.string.page_id), note.pageId)
+                        Identity(stringResource(R.string.block_id), note.block.id)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDetails = false }) { Text(stringResource(R.string.close_dialog)) }
+            },
+        )
     }
 
     if (confirmReload) {

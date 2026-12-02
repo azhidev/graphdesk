@@ -5,11 +5,14 @@
     <string name="open_failed">Could not open the local graph library.</string>
     <string name="retry_open">Retry</string>
     <string name="local_graphs">Local graphs</string>
+    <string name="switch_graph">Switch graph</string>
+    <string name="graph_details">Graph details</string>
+    <string name="close_dialog">Close</string>
     <string name="changing_graph">Changing graph…</string>
     <string name="graph_change_failed">Could not change graphs.</string>
     <string name="refresh_graph_state">Refresh graph list</string>
-    <string name="finish_composing">Finish typing before changing graphs.</string>
-    <string name="graph_change_blocked">Save or reload your note before changing graphs.</string>
+    <string name="finish_composing">Finish typing before leaving the note.</string>
+    <string name="graph_change_blocked">Save or reload your note before leaving it.</string>
     <string name="current_graph">Open: %1$s</string>
     <string name="open_named_graph">Open %1$s</string>
     <string name="close_graph">Close graph</string>
@@ -75,6 +78,9 @@
     <string name="time_end_named">End %1$s</string>
     <string name="time_edit">Edit</string>
     <string name="time_history">Completed history</string>
+    <string name="time_history_tab">History</string>
+    <string name="time_back_to_overview">Back to tracking</string>
+    <string name="time_choose_activity">Choose activity</string>
     <string name="time_no_history">No completed intervals.</string>
     <string name="time_load_more">Load more history</string>
     <string name="time_loading_more">Loading more history…</string>

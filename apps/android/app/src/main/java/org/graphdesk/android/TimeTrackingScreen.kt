@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -21,17 +19,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,52 +53,53 @@ import java.time.format.FormatStyle
 @Composable
 internal fun TimeTrackingScreen(
     state: TimeTrackingState,
-    graphName: String?,
     controller: TimeTrackingController,
     onBack: (abandonRequestId: String?) -> Unit,
 ) {
     val draft = state.draft
     val request = state.pending
-    val listState = rememberLazyListState()
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    val overviewScroll = rememberLazyListState()
+    val historyScroll = rememberLazyListState()
     var confirmDiscard by remember(draft?.id) { mutableStateOf(false) }
     var confirmAbandon by remember(request?.id) { mutableStateOf(false) }
     val abandon: () -> Unit = { if (state.canAbandonWrite) confirmAbandon = true }
     val requestBack: () -> Unit = {
         when {
             state.canAbandonWrite -> abandon()
-            state.canLeave -> onBack(null)
+            state.canLeave -> if (showHistory) showHistory = false else onBack(null)
             state.canCancelDraft -> confirmDiscard = true
         }
     }
     BackHandler(onBack = requestBack)
 
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-            val content = Modifier.widthIn(max = 640.dp).fillMaxWidth()
-            if (draft == null) {
-                TimeTrackingList(state, graphName, controller, listState, content, requestBack, abandon)
-            } else {
-                Column(
-                    modifier = content.verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TextButton(onClick = requestBack, enabled = state.canCancelDraft) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                    val title = when (draft) {
-                        is TimeTrackingDraft.Activity -> R.string.time_add_activity
-                        is TimeTrackingDraft.Interval ->
-                            if (draft.original == null) R.string.time_add_interval else R.string.time_edit_interval
-                    }
-                    TimeHeading(stringResource(title), large = true)
-                    if (draft is TimeTrackingDraft.Interval) {
-                        state.snapshot?.activities?.firstOrNull { it.id == draft.activityId }?.let { TimeName(it.name) }
-                    }
-                    TimeTrackingForm(state, draft, controller)
-                    TimeTrackingFeedback(state, controller, abandon)
-                    Button(onClick = { controller.saveDraft(state.key, draft.id) }, enabled = state.canSaveDraft) {
-                        Text(stringResource(R.string.save))
-                    }
+    Box(Modifier.fillMaxSize()) {
+        if (draft == null) {
+            TimeTrackingList(
+                state, controller, showHistory, { showHistory = it },
+                if (showHistory) historyScroll else overviewScroll, abandon,
+            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(onClick = requestBack, enabled = state.canCancelDraft) {
+                    Text(stringResource(R.string.cancel))
+                }
+                val title = when (draft) {
+                    is TimeTrackingDraft.Activity -> R.string.time_add_activity
+                    is TimeTrackingDraft.Interval ->
+                        if (draft.original == null) R.string.time_add_interval else R.string.time_edit_interval
+                }
+                TimeHeading(stringResource(title), large = true)
+                if (draft is TimeTrackingDraft.Interval) {
+                    state.snapshot?.activities?.firstOrNull { it.id == draft.activityId }?.let { TimeName(it.name) }
+                }
+                TimeTrackingForm(state, draft, controller)
+                TimeTrackingFeedback(state, controller, abandon)
+                Button(onClick = { controller.saveDraft(state.key, draft.id) }, enabled = state.canSaveDraft) {
+                    Text(stringResource(R.string.save))
                 }
             }
         }
@@ -141,13 +142,13 @@ internal fun TimeTrackingScreen(
 @Composable
 private fun TimeTrackingList(
     state: TimeTrackingState,
-    graphName: String?,
     controller: TimeTrackingController,
+    showHistory: Boolean,
+    onShowHistory: (Boolean) -> Unit,
     listState: LazyListState,
-    modifier: Modifier,
-    onBack: () -> Unit,
     onAbandon: () -> Unit,
 ) {
+    val route = state.key
     val snapshot = state.snapshot
     val names = remember(snapshot?.activities) { snapshot?.activities.orEmpty().associate { it.id to it.name } }
     val runningActivities = remember(snapshot?.running) { snapshot?.running.orEmpty().mapTo(HashSet()) { it.activityId } }
@@ -155,110 +156,130 @@ private fun TimeTrackingList(
     val formatter = remember(locale, state.zone) {
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withLocale(locale).withZone(state.zone)
     }
-    Column(modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 20.dp)) {
-            TextButton(onClick = onBack, enabled = state.canLeave || state.canAbandonWrite) {
-                Text(stringResource(R.string.time_back_to_note))
-            }
-            TimeTrackingFeedback(state, controller, onAbandon)
-        }
-        TimeTrackingItems(state, graphName, controller, listState, Modifier.weight(1f), names, runningActivities, formatter)
-    }
-}
+    var chooseActivity by rememberSaveable { mutableStateOf(false) }
 
-@Composable
-private fun TimeTrackingItems(
-    state: TimeTrackingState,
-    graphName: String?,
-    controller: TimeTrackingController,
-    listState: LazyListState,
-    modifier: Modifier,
-    names: Map<String, String>,
-    runningActivities: Set<String>,
-    formatter: DateTimeFormatter,
-) {
-    val route = state.key
-    val snapshot = state.snapshot
     LazyColumn(
-        modifier = modifier,
         state = listState,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item("title") {
-            Column {
-                TimeHeading(stringResource(R.string.time_tracking), large = true)
-                graphName?.let { TimeName(it) }
-                Text(stringResource(R.string.time_local_zone, state.zone.id), style = MaterialTheme.typography.bodySmall)
+        item("toolbar") {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.time_local_zone, state.zone.id),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = { onShowHistory(!showHistory) }, enabled = state.canLeave) {
+                    Text(stringResource(if (showHistory) R.string.time_back_to_overview else R.string.time_history_tab))
+                }
             }
         }
-        if (snapshot != null || state.readProblem != null) {
-            item("refresh") {
-                if (!state.reloadRequired) {
-                    TextButton(onClick = { controller.reload(route) }, enabled = state.canReload) {
-                        Text(stringResource(R.string.time_refresh))
-                    }
-                }
+        if (state.work == TimeTrackingState.Work.Writing || state.work == TimeTrackingState.Work.Reading ||
+            state.readProblem != null || state.writeProblem != null || state.canAbandonWrite
+        ) {
+            item("feedback") { TimeTrackingFeedback(state, controller, onAbandon) }
+        }
+        if (state.readProblem != null && !state.reloadRequired && state.canReload) {
+            item("retry-read") {
+                TextButton(onClick = { controller.reload(route) }) { Text(stringResource(R.string.time_refresh)) }
             }
         }
         if (snapshot == null) return@LazyColumn
 
-        item("running") { TimeHeading(stringResource(R.string.time_running)) }
-        if (snapshot.running.isEmpty()) item("no running") { Text(stringResource(R.string.time_no_running)) }
-        items(snapshot.running, key = { "running:${it.id}" }) { interval ->
-            val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
-            IntervalRow(interval, name, formatter, state.zone, state.canAct, onEdit = {
-                controller.editInterval(route, interval.id, interval.revision)
-            }, onEnd = { controller.end(route, interval.id, interval.revision) })
-        }
-
-        item("activities") {
-            Column {
-                TimeHeading(stringResource(R.string.time_activities))
-                TextButton(onClick = { controller.addActivity(route) }, enabled = state.canAct) {
-                    Text(stringResource(R.string.time_add_activity))
-                }
-                if (snapshot.activities.isEmpty()) Text(stringResource(R.string.time_no_activities))
-            }
-        }
-        items(snapshot.activities, key = { "activity:${it.id}" }) { activity ->
-            Column {
-                TimeName(activity.name)
-                if (activity.id in runningActivities) {
-                    Text(stringResource(R.string.time_activity_running), style = MaterialTheme.typography.bodySmall)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val startLabel = stringResource(R.string.time_start_named, activity.name)
-                    Button(
-                        onClick = { controller.start(route, activity.id) },
-                        enabled = state.canAct && activity.id !in runningActivities,
-                        modifier = Modifier.semantics { contentDescription = startLabel },
-                    ) { Text(stringResource(R.string.time_start)) }
-                    TextButton(onClick = { controller.addInterval(route, activity.id) }, enabled = state.canAct) {
+        if (showHistory) {
+            item("history") {
+                Column {
+                    TimeHeading(stringResource(R.string.time_history), large = true)
+                    TextButton(onClick = { chooseActivity = true }, enabled = state.canAct && snapshot.activities.isNotEmpty()) {
                         Text(stringResource(R.string.time_add_interval))
                     }
+                    if (snapshot.history.isEmpty()) Text(stringResource(R.string.time_no_history))
                 }
             }
-        }
+            items(snapshot.history, key = { "history:${it.id}" }) { interval ->
+                val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
+                IntervalRow(interval, name, formatter, state.zone, state.canAct, onEdit = {
+                    controller.editInterval(route, interval.id, interval.revision)
+                })
+            }
+            if (snapshot.hasMoreHistory) {
+                item("more") {
+                    Column {
+                        if (state.work == TimeTrackingState.Work.LoadingMore) Status(stringResource(R.string.time_loading_more))
+                        TextButton(onClick = { controller.loadMore(route) }, enabled = state.canAct) {
+                            Text(stringResource(R.string.time_load_more))
+                        }
+                    }
+                }
+            }
+        } else {
+            item("running") { TimeHeading(stringResource(R.string.time_running), large = true) }
+            if (snapshot.running.isEmpty()) item("no running") { Text(stringResource(R.string.time_no_running)) }
+            items(snapshot.running, key = { "running:${it.id}" }) { interval ->
+                val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
+                IntervalRow(interval, name, formatter, state.zone, state.canAct, onEdit = {
+                    controller.editInterval(route, interval.id, interval.revision)
+                }, onEnd = { controller.end(route, interval.id, interval.revision) })
+            }
 
-        item("history") { TimeHeading(stringResource(R.string.time_history)) }
-        if (snapshot.history.isEmpty()) item("no history") { Text(stringResource(R.string.time_no_history)) }
-        items(snapshot.history, key = { "history:${it.id}" }) { interval ->
-            val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
-            IntervalRow(interval, name, formatter, state.zone, state.canAct, onEdit = {
-                controller.editInterval(route, interval.id, interval.revision)
-            })
-        }
-        if (snapshot.hasMoreHistory) {
-            item("more") {
+            item("activities") {
                 Column {
-                    if (state.work == TimeTrackingState.Work.LoadingMore) Status(stringResource(R.string.time_loading_more))
-                    TextButton(onClick = { controller.loadMore(route) }, enabled = state.canAct) {
-                        Text(stringResource(R.string.time_load_more))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { TimeHeading(stringResource(R.string.time_activities)) }
+                        TextButton(onClick = { controller.addActivity(route) }, enabled = state.canAct) {
+                            Text(stringResource(R.string.time_add_activity))
+                        }
+                    }
+                    if (snapshot.activities.isEmpty()) Text(stringResource(R.string.time_no_activities))
+                }
+            }
+            items(snapshot.activities, key = { "activity:${it.id}" }) { activity ->
+                val running = activity.id in runningActivities
+                Card(Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            TimeName(activity.name)
+                            if (running) Text(stringResource(R.string.time_activity_running), style = MaterialTheme.typography.bodySmall)
+                        }
+                        val startLabel = stringResource(R.string.time_start_named, activity.name)
+                        Button(
+                            onClick = { controller.start(route, activity.id) },
+                            enabled = state.canAct && !running,
+                            modifier = Modifier.semantics { contentDescription = startLabel },
+                        ) { Text(stringResource(R.string.time_start)) }
                     }
                 }
             }
         }
+    }
+
+    if (showHistory && chooseActivity && state.canAct && snapshot != null) {
+        AlertDialog(
+            onDismissRequest = { chooseActivity = false },
+            title = { Text(stringResource(R.string.time_choose_activity)) },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    for (activity in snapshot.activities) {
+                        TextButton(
+                            onClick = {
+                                chooseActivity = false
+                                controller.addInterval(route, activity.id)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { TimeName(activity.name) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { chooseActivity = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
 }
 
@@ -272,18 +293,25 @@ private fun IntervalRow(
     onEdit: () -> Unit,
     onEnd: (() -> Unit)? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        TimeName(name)
-        IntervalTimestamp(R.string.time_started_at, interval.startMs, formatter, zone)
-        interval.endMs?.let { IntervalTimestamp(R.string.time_ended_at, it, formatter, zone) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onEnd != null) {
-                val endLabel = stringResource(R.string.time_end_named, name)
-                Button(onClick = onEnd, enabled = enabled, modifier = Modifier.semantics { contentDescription = endLabel }) {
-                    Text(stringResource(R.string.time_end))
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = if (onEnd != null) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            TimeName(name)
+            IntervalTimestamp(R.string.time_started_at, interval.startMs, formatter, zone)
+            interval.endMs?.let { IntervalTimestamp(R.string.time_ended_at, it, formatter, zone) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onEnd != null) {
+                    val endLabel = stringResource(R.string.time_end_named, name)
+                    Button(onClick = onEnd, enabled = enabled, modifier = Modifier.semantics { contentDescription = endLabel }) {
+                        Text(stringResource(R.string.time_end))
+                    }
                 }
+                TextButton(onClick = onEdit, enabled = enabled) { Text(stringResource(R.string.time_edit)) }
             }
-            TextButton(onClick = onEdit, enabled = enabled) { Text(stringResource(R.string.time_edit)) }
         }
     }
 }
