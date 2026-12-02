@@ -488,7 +488,7 @@ See the [feature and storage behavior](android/graph-lifecycle.md#single-note-dr
 
 | ID / area | Scope | Mode | Priority | Status |
 | --- | --- | --- | --- | --- |
-| AND-007 / upgrade and tracker durability | In-place upgrade of a disposable old Android graph with exact note and IDs, then concurrent activities, independent End, force-stop/relaunch, and graph isolation. | Human | P1 | Not run as a full scenario. Owner confirmed that an active interval survived closing and reopening the app. |
+| AND-007 / upgrade and tracker durability | In-place upgrade of a disposable old Android graph with exact note and IDs, then concurrent activities, independent End, force-stop/relaunch, and graph isolation. | Human | P1 | Not run as a full scenario. Owner confirmed closing/reopening with an active interval on the first prerelease, and concurrent activities with independent End on the workspace prerelease. |
 | AND-008 / manual history | Overnight entry, explicit Save and cancel, correction, and clear errors for reversed times and a second open interval. | Human | P2 | Not run |
 
 See the [device procedure](android/time-tracking.md#device-verification-procedure-not-requested).
@@ -506,6 +506,19 @@ The close method, device model, and Android version were not reported.
 The report covers the single-activity reopen path. In-place upgrade, concurrent
 activities, independent End, force-stop, graph isolation, and manual history
 editing remain outside this evidence.
+
+#### Partial Android Time Tracking owner feedback — 2026-12-02
+
+The owner reported starting one activity, starting a second while the first
+remained active, then ending the second before ending the first. Screenshots
+show overlapping intervals with distinct end times in Completed history and
+an empty Running now list after both ended. The workspace tabs and dedicated
+history view are visible in dark theme, with local times in `Asia/Tehran`.
+The report followed the ARM64 debug prerelease for
+`d265c96e0b44f0a93dde459a505c45ca0e69e2a9` (clean release source; published
+APK SHA-256 `6f79ea0eaa3da565dc625904dd0c199533fbbf5f1c6fc7d327d02ebef7f75d84`).
+Device model and Android version were not reported. This covers the concurrent
+start and independent end path of AND-007.
 
 ## M10.4 — Habits analytics
 

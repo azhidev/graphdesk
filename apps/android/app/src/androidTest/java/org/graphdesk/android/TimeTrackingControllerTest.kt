@@ -20,13 +20,41 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class TimeTrackingControllerTest {
+    @Test
+    fun historyUsesLocalStartDayAndRealElapsedTime() {
+        val tehran = ZoneId.of("Asia/Tehran")
+        val start = Instant.parse("2026-12-02T20:25:00Z").toEpochMilli()
+        val overnight = HistoryTiming(start, start + 900_000, tehran)
+        assertEquals(LocalDate.of(2026, 12, 2), overnight.start.toLocalDate())
+        assertEquals(LocalDate.of(2026, 12, 3), overnight.end.toLocalDate())
+        assertEquals(Duration.ofMinutes(15), overnight.elapsed)
+        assertTrue(overnight.needsFullTimestamps)
+
+        val sameDay = HistoryTiming(start, start + 19_000, tehran)
+        assertEquals(Duration.ofSeconds(19), sameDay.elapsed)
+        assertFalse(sameDay.needsFullTimestamps)
+    }
+
+    @Test
+    fun historyKeepsBothOffsetsWhenLocalClockRepeats() {
+        val zone = ZoneId.of("America/New_York")
+        val start = Instant.parse("2026-11-01T05:15:00Z").toEpochMilli()
+        val timing = HistoryTiming(start, start + 3_600_000, zone)
+        assertEquals(timing.start.toLocalDateTime(), timing.end.toLocalDateTime())
+        assertNotEquals(timing.start.offset, timing.end.offset)
+        assertEquals(Duration.ofHours(1), timing.elapsed)
+        assertTrue(timing.needsFullTimestamps)
+    }
+
     @Test
     fun formRequiresExplicitSaveAndRetryPreservesIntentUntilAcknowledged() = runBlocking {
         withTimeout(5_000) {

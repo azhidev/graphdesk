@@ -9,7 +9,9 @@ Use **Switch graph** from either tab. A running activity stays with its original
 graph and continues when the app or graph is closed. An unfinished form or an
 unresolved write must be handled before switching.
 
-Open **History** from the tracker to see completed intervals, newest start first.
+Open **History** from the tracker to see completed intervals grouped by their
+local start date, newest start first. Each row shows the elapsed duration.
+Rows that cross midnight or a time-zone offset change show both full timestamps.
 Use **Add missed interval** and select an activity to log time manually. Use
 **Edit** on a running or completed interval to correct its times. Give the start
 and end their own dates for overnight work.

@@ -78,6 +78,8 @@
     <string name="time_end_named">End %1$s</string>
     <string name="time_edit">Edit</string>
     <string name="time_history">Completed history</string>
+    <string name="time_history_duration">Duration: %1$s</string>
+    <string name="time_history_range">%1$s – %2$s</string>
     <string name="time_history_tab">History</string>
     <string name="time_back_to_overview">Back to tracking</string>
     <string name="time_choose_activity">Choose activity</string>

@@ -1,5 +1,8 @@
 package org.graphdesk.android
 
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,11 +47,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import org.graphdesk.ffi.TrackedInterval
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 @Composable
 internal fun TimeTrackingScreen(
@@ -156,6 +161,13 @@ private fun TimeTrackingList(
     val formatter = remember(locale, state.zone) {
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withLocale(locale).withZone(state.zone)
     }
+    val historyByDay = remember(snapshot?.history, state.zone, showHistory) {
+        if (showHistory) {
+            snapshot?.history.orEmpty().groupBy {
+                Instant.ofEpochMilli(it.startMs).atZone(state.zone).toLocalDate()
+            }
+        } else emptyMap()
+    }
     var chooseActivity by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
@@ -198,11 +210,15 @@ private fun TimeTrackingList(
                     if (snapshot.history.isEmpty()) Text(stringResource(R.string.time_no_history))
                 }
             }
-            items(snapshot.history, key = { "history:${it.id}" }) { interval ->
-                val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
-                IntervalRow(interval, name, formatter, state.zone, state.canAct, onEdit = {
-                    controller.editInterval(route, interval.id, interval.revision)
-                })
+            val dateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+            for ((day, intervals) in historyByDay) {
+                item("day:$day") { TimeHeading(dateFormatter.format(day)) }
+                items(intervals, key = { "history:${it.id}" }) { interval ->
+                    val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
+                    HistoryRow(interval, name, formatter, state.zone, locale, state.canAct) {
+                        controller.editInterval(route, interval.id, interval.revision)
+                    }
+                }
             }
             if (snapshot.hasMoreHistory) {
                 item("more") {
@@ -284,6 +300,62 @@ private fun TimeTrackingList(
 }
 
 @Composable
+private fun HistoryRow(
+    interval: TrackedInterval,
+    name: String,
+    dateTimeFormatter: DateTimeFormatter,
+    zone: ZoneId,
+    locale: Locale,
+    enabled: Boolean,
+    onEdit: () -> Unit,
+) {
+    val endMs = checkNotNull(interval.endMs) // The history query returns completed intervals.
+    val timing = remember(interval.startMs, endMs, zone) { HistoryTiming(interval.startMs, endMs, zone) }
+    val elapsed = remember(locale, timing) { formatElapsed(timing.elapsed, locale) }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            TimeName(name)
+            Text(
+                stringResource(R.string.time_history_duration, elapsed),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (timing.needsFullTimestamps) {
+                IntervalTimestamp(R.string.time_started_at, interval.startMs, dateTimeFormatter, zone)
+                IntervalTimestamp(R.string.time_ended_at, endMs, dateTimeFormatter, zone)
+            } else {
+                val timeFormatter = remember(locale) {
+                    DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM).withLocale(locale)
+                }
+                Text(
+                    stringResource(R.string.time_history_range, timeFormatter.format(timing.start), timeFormatter.format(timing.end)),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            TextButton(onClick = onEdit, enabled = enabled) { Text(stringResource(R.string.time_edit)) }
+        }
+    }
+}
+
+private fun formatElapsed(duration: Duration, locale: Locale): String {
+    val seconds = duration.seconds
+    val parts = listOf(
+        seconds / 86_400 to MeasureUnit.DAY,
+        seconds / 3_600 % 24 to MeasureUnit.HOUR,
+        seconds / 60 % 60 to MeasureUnit.MINUTE,
+        seconds % 60 to MeasureUnit.SECOND,
+    ).filter { (value, _) -> value > 0 }.map { (value, unit) -> Measure(value, unit) }
+    val measures = parts.ifEmpty {
+        if (duration.isZero) listOf(Measure(0, MeasureUnit.SECOND))
+        else listOf(Measure(duration.toMillis(), MeasureUnit.MILLISECOND))
+    }
+    return MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT).formatMeasures(*measures.toTypedArray())
+}
+
+@Composable
 private fun IntervalRow(
     interval: TrackedInterval,
     name: String,
@@ -291,24 +363,19 @@ private fun IntervalRow(
     zone: ZoneId,
     enabled: Boolean,
     onEdit: () -> Unit,
-    onEnd: (() -> Unit)? = null,
+    onEnd: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = if (onEnd != null) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else MaterialTheme.colorScheme.surfaceContainer),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             TimeName(name)
             IntervalTimestamp(R.string.time_started_at, interval.startMs, formatter, zone)
-            interval.endMs?.let { IntervalTimestamp(R.string.time_ended_at, it, formatter, zone) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onEnd != null) {
-                    val endLabel = stringResource(R.string.time_end_named, name)
-                    Button(onClick = onEnd, enabled = enabled, modifier = Modifier.semantics { contentDescription = endLabel }) {
-                        Text(stringResource(R.string.time_end))
-                    }
+                val endLabel = stringResource(R.string.time_end_named, name)
+                Button(onClick = onEnd, enabled = enabled, modifier = Modifier.semantics { contentDescription = endLabel }) {
+                    Text(stringResource(R.string.time_end))
                 }
                 TextButton(onClick = onEdit, enabled = enabled) { Text(stringResource(R.string.time_edit)) }
             }
