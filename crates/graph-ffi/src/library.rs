@@ -1,6 +1,6 @@
 use crate::catalog::{fs_result, valid_name, Catalog, Entry, LIMIT};
 use crate::drafts::{DraftScope, StoredDraft};
-use crate::time_tracking::{parse_id, TimeTrackingChange, TimeTrackingSnapshot};
+use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
 use graph_core::Graph;
@@ -188,6 +188,12 @@ impl GraphLibrary {
     pub fn read_time_tracking(&self, session: SessionId, history_offset: u32) -> Result<TimeTrackingSnapshot> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.graph().read_time_tracking(history_offset)?.into())
+        }))
+    }
+
+    pub fn read_time_report(&self, session: SessionId, boundaries: Vec<i64>) -> Result<Vec<TimeActivityReport>> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.graph().read_time_report(&boundaries)?.into_iter().map(Into::into).collect())
         }))
     }
 

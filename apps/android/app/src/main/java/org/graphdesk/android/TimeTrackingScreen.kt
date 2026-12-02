@@ -64,6 +64,7 @@ internal fun TimeTrackingScreen(
     val draft = state.draft
     val request = state.pending
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showStats by rememberSaveable { mutableStateOf(false) }
     val overviewScroll = rememberLazyListState()
     val historyScroll = rememberLazyListState()
     var confirmDiscard by remember(draft?.id) { mutableStateOf(false) }
@@ -72,17 +73,23 @@ internal fun TimeTrackingScreen(
     val requestBack: () -> Unit = {
         when {
             state.canAbandonWrite -> abandon()
-            state.canLeave -> if (showHistory) showHistory = false else onBack(null)
+            state.canLeave -> when {
+                showStats -> showStats = false
+                showHistory -> showHistory = false
+                else -> onBack(null)
+            }
             state.canCancelDraft -> confirmDiscard = true
         }
     }
     BackHandler(onBack = requestBack)
 
     Box(Modifier.fillMaxSize()) {
-        if (draft == null) {
+        if (draft == null && showStats) {
+            TimeReportScreen(state, controller, requestBack)
+        } else if (draft == null) {
             TimeTrackingList(
                 state, controller, showHistory, { showHistory = it },
-                if (showHistory) historyScroll else overviewScroll, abandon,
+                if (showHistory) historyScroll else overviewScroll, abandon, { showStats = true },
             )
         } else {
             Column(
@@ -152,6 +159,7 @@ private fun TimeTrackingList(
     onShowHistory: (Boolean) -> Unit,
     listState: LazyListState,
     onAbandon: () -> Unit,
+    onShowStats: () -> Unit,
 ) {
     val route = state.key
     val snapshot = state.snapshot
@@ -183,6 +191,11 @@ private fun TimeTrackingList(
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (!showHistory) {
+                    TextButton(onClick = onShowStats, enabled = state.canLeave) {
+                        Text(stringResource(R.string.time_report))
+                    }
+                }
                 TextButton(onClick = { onShowHistory(!showHistory) }, enabled = state.canLeave) {
                     Text(stringResource(if (showHistory) R.string.time_back_to_overview else R.string.time_history_tab))
                 }
@@ -340,11 +353,11 @@ private fun HistoryRow(
     }
 }
 
-private fun formatElapsed(duration: Duration, locale: Locale): String {
+internal fun formatElapsed(duration: Duration, locale: Locale, keepHours: Boolean = false): String {
     val seconds = duration.seconds
     val parts = listOf(
-        seconds / 86_400 to MeasureUnit.DAY,
-        seconds / 3_600 % 24 to MeasureUnit.HOUR,
+        (if (keepHours) 0 else seconds / 86_400) to MeasureUnit.DAY,
+        (if (keepHours) seconds / 3_600 else seconds / 3_600 % 24) to MeasureUnit.HOUR,
         seconds / 60 % 60 to MeasureUnit.MINUTE,
         seconds % 60 to MeasureUnit.SECOND,
     ).filter { (value, _) -> value > 0 }.map { (value, unit) -> Measure(value, unit) }
@@ -504,7 +517,7 @@ private fun utcOffset(offset: ZoneOffset): String =
     stringResource(R.string.time_utc_offset, if (offset == ZoneOffset.UTC) "+00:00" else offset.id)
 
 @Composable
-private fun TimeHeading(text: String, large: Boolean = false) {
+internal fun TimeHeading(text: String, large: Boolean = false) {
     Text(
         text,
         style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
@@ -513,6 +526,6 @@ private fun TimeHeading(text: String, large: Boolean = false) {
 }
 
 @Composable
-private fun TimeName(text: String) {
+internal fun TimeName(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content))
 }

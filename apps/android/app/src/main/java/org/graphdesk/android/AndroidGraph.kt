@@ -20,6 +20,7 @@ import org.graphdesk.ffi.LibrarySnapshot as NativeLibrary
 import org.graphdesk.ffi.NoteSnapshot as NativeNote
 import org.graphdesk.ffi.SessionId as NativeSessionId
 import org.graphdesk.ffi.StoredDraft
+import org.graphdesk.ffi.TimeActivityReport
 import org.graphdesk.ffi.TimeTrackingSnapshot
 import java.nio.charset.CharacterCodingException
 
@@ -79,6 +80,9 @@ internal class AndroidGraph(
 
     override suspend fun readTimeTracking(session: SessionId, historyOffset: UInt): GraphResult<TimeTrackingSnapshot> =
         withLibrary { readTimeTracking(session.native(), historyOffset) }
+
+    override suspend fun readTimeReport(session: SessionId, boundaries: List<Long>): GraphResult<List<TimeActivityReport>> =
+        withLibrary { readTimeReport(session.native(), boundaries) }
 
     override suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot> =
         withLibrary { writeTimeTracking(session.native(), request.id, request.change) }

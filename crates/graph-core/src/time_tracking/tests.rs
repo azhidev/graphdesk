@@ -110,3 +110,36 @@ fn history_pages_use_stable_order_for_equal_start_times() {
     assert_eq!(second.history[0].id, Uuid::from_u128(1).to_string());
     assert!(!second.has_more_history);
 }
+
+#[test]
+fn monthly_report_clips_to_days_and_counts_overlaps_independently_beyond_history_page() {
+    let mut graph = Graph::in_memory().unwrap();
+    let company = add(&mut graph, "Company");
+    let project = add(&mut graph, "Project");
+    let outside = add(&mut graph, "Outside");
+    let mut interval = |activity_id, start_ms, end_ms| {
+        graph.write_time_tracking(
+            Uuid::new_v4(), AddInterval { activity_id, start_ms, end_ms },
+        ).unwrap();
+    };
+    interval(company, 50, Some(250));
+    interval(project, 180, Some(240)); // overlaps with Company on both days.
+    interval(project, 150, Some(150)); // empty.
+    interval(project, 275, None); // running is tracked separately.
+    interval(outside, 0, Some(100));
+    interval(outside, 300, Some(400));
+    for _ in 0..55 {
+        interval(outside, 400, Some(500));
+    }
+
+    assert!(matches!(graph.read_time_report(&[100, 99, 300]), Err(TimeTrackingError::Graph(Error::Invalid(_)))));
+    assert!(matches!(graph.read_time_report(&[i64::MIN, i64::MAX]), Err(TimeTrackingError::Graph(Error::Invalid(_)))));
+    let report = graph.read_time_report(&[100, 200, 200, 300]).unwrap(); // skipped civil date.
+    assert_eq!(report.len(), 2);
+    let company = report.iter().find(|row| row.name == "Company").unwrap();
+    let project = report.iter().find(|row| row.name == "Project").unwrap();
+    assert_eq!(company.completed_day_ms, [100, 0, 50]);
+    assert_eq!(company.running_start_ms, None);
+    assert_eq!(project.completed_day_ms, [20, 0, 40]);
+    assert_eq!(project.running_start_ms, Some(275));
+}

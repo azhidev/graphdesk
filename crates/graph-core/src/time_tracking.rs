@@ -2,6 +2,7 @@
 use crate::{Error, Graph};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -45,6 +46,14 @@ pub struct TimeTrackingSnapshot {
     pub has_more_history: bool,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct TimeActivityReport {
+    pub activity_id: String,
+    pub name: String,
+    pub completed_day_ms: Vec<i64>,
+    pub running_start_ms: Option<i64>,
+}
+
 // Serialized as a durable request identity. Preserve variant and field names
 // and ordering when evolving this contract, or explicitly version the encoding.
 #[derive(Debug, Serialize)]
@@ -62,6 +71,52 @@ impl Graph {
         let view = read_snapshot(&tx, history_offset)?;
         tx.commit()?;
         Ok(view)
+    }
+
+    /// Consecutive local day boundaries supplied by the client's report calendar.
+    /// The report includes all overlapping intervals, independently of history pages.
+    pub fn read_time_report(&self, boundaries: &[i64]) -> Result<Vec<TimeActivityReport>> {
+        let days = match boundaries {
+            [first, .., last] if boundaries.len() <= 32 && first < last => {
+                boundaries.windows(2).map(|pair| (pair[0], pair[1])).collect::<Vec<_>>()
+            }
+            _ => return Err(Error::Invalid("Invalid time report range".into()).into()),
+        };
+        // A skipped civil date can have identical boundaries.
+        if days.iter().any(|&(start, end)| !matches!(end.checked_sub(start), Some(0..=172_800_000))) {
+            return Err(Error::Invalid("Invalid time report day".into()).into());
+        }
+
+        let mut query = self.conn.prepare(
+            "SELECT a.id,a.name,i.start_ms,i.end_ms
+             FROM time_intervals i JOIN time_activities a ON a.id=i.activity_id
+             WHERE i.start_ms < ?2 AND (i.end_ms IS NULL OR i.end_ms > ?1)",
+        )?;
+        let mut rows = query.query(params![boundaries[0], boundaries[days.len()]])?;
+        let mut report = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let start: i64 = row.get(2)?;
+            let end: Option<i64> = row.get(3)?;
+            if end == Some(start) { continue; }
+            let activity_id: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let activity = report.entry(activity_id.clone()).or_insert_with(|| TimeActivityReport {
+                activity_id, name, completed_day_ms: vec![0i64; days.len()], running_start_ms: None,
+            });
+            if let Some(end) = end {
+                for (duration, &(day_start, day_end)) in activity.completed_day_ms.iter_mut().zip(&days) {
+                    let start = day_start.max(start);
+                    let end = day_end.min(end);
+                    if start < end {
+                        *duration = duration.checked_add(end - start)
+                            .ok_or_else(|| Error::Invalid("Time report duration is too large".into()))?;
+                    }
+                }
+            } else {
+                activity.running_start_ms = Some(start);
+            }
+        }
+        Ok(report.into_values().collect())
     }
 
     pub fn write_time_tracking(&mut self, request: Uuid, change: TimeTrackingChange) -> Result<TimeTrackingSnapshot> {

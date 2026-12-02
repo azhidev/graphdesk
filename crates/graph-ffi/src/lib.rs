@@ -7,7 +7,7 @@ mod drafts;
 mod time_tracking;
 pub use drafts::StoredDraft;
 pub use library::{ActiveGraph, GraphLibrary, LibrarySnapshot, LocalGraph, SessionId};
-pub use time_tracking::{TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedInterval};
+pub use time_tracking::{TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedInterval};
 
 use graph_core::{EditAction, Editor, Graph, Page};
 use std::fs;

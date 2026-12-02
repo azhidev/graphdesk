@@ -20,6 +20,23 @@ the UTC offset, and a skipped local time is rejected. Edits take effect only
 after **Save**; canceling the form does not write. An earlier end and a second
 open interval for the same activity are rejected.
 
+## Monthly stats
+
+Open **Stats** from Time Tracking to see completed time for the current graph.
+Move to previous months or return to **This month**. Use **All activities** to
+filter the total, daily chart, and breakdown. Each interval contributes its
+elapsed time independently, including simultaneous activities. An interval
+crossing midnight contributes only the part inside each day and month. Running
+timers appear as a separate elapsed total for the current month.
+
+In **Report settings**, choose **Gregorian** (default) or **Solar Hijri
+(Persian)**. The selected calendar defines the actual month boundaries.
+The device time zone is the default. Choose a fixed zone such as
+`Asia/Tehran` to keep report boundaries in that zone when traveling. These report
+preferences are saved on this device. The tracker and history continue to show
+their own local timestamps. Reports read existing intervals and require no
+database upgrade.
+
 ## Storage and upgrade
 
 - Migration `011_time_tracking.sql` adds the activity, interval, and request

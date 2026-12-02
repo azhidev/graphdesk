@@ -273,6 +273,9 @@ class TimeTrackingControllerTest {
             return GraphResult.Ok(page)
         }
 
+        override suspend fun readTimeReport(session: SessionId, boundaries: List<Long>) =
+            GraphResult.Ok(emptyList<org.graphdesk.ffi.TimeActivityReport>())
+
         override suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot> {
             val call = Write(session, request)
             writes.send(call)

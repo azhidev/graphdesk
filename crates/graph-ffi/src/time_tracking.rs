@@ -25,6 +25,25 @@ pub struct TimeTrackingSnapshot {
     pub has_more_history: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TimeActivityReport {
+    pub activity_id: String,
+    pub name: String,
+    pub completed_day_ms: Vec<i64>,
+    pub running_start_ms: Option<i64>,
+}
+
+impl From<core::TimeActivityReport> for TimeActivityReport {
+    fn from(report: core::TimeActivityReport) -> Self {
+        Self {
+            activity_id: report.activity_id,
+            name: report.name,
+            completed_day_ms: report.completed_day_ms,
+            running_start_ms: report.running_start_ms,
+        }
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum TimeTrackingChange {
     AddActivity { name: String },

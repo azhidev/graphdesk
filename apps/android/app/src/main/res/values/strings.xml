@@ -112,4 +112,26 @@
     <string name="time_discard_message">Your unsaved Time Tracking changes will be lost.</string>
     <string name="time_keep_editing">Keep editing</string>
     <string name="time_discard">Discard draft</string>
+    <string name="time_report">Stats</string>
+    <string name="time_report_settings">Report settings</string>
+    <string name="time_report_calendar">Calendar</string>
+    <string name="time_report_gregorian">Gregorian</string>
+    <string name="time_report_persian">Solar Hijri (Persian)</string>
+    <string name="time_report_zone">Report time zone</string>
+    <string name="time_report_device_zone">Use device time zone (%1$s)</string>
+    <string name="time_report_search_zones">Search time zones</string>
+    <string name="time_report_no_zones">No matching time zones.</string>
+    <string name="time_report_previous_month">Previous month</string>
+    <string name="time_report_next_month">Next month</string>
+    <string name="time_report_this_month">This month</string>
+    <string name="time_report_all_activities">All activities</string>
+    <string name="time_report_loading">Loading time report…</string>
+    <string name="time_report_error">Could not load time report.</string>
+    <string name="time_report_total">Total completed time</string>
+    <string name="time_report_running">In progress · %1$s</string>
+    <string name="time_report_empty">No completed time in this month.</string>
+    <string name="time_report_daily">Daily totals</string>
+    <string name="time_report_show_days">Show daily totals as a list</string>
+    <string name="time_report_hide_days">Hide daily list</string>
+    <string name="time_report_day_value">Day %1$s · %2$s</string>
 </resources>

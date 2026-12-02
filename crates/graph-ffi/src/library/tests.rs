@@ -255,8 +255,10 @@ fn tracker_uses_the_active_graph_and_receipts_survive_library_restart() {
     let tracked = lib.write_time_tracking(a.session_id.clone(), start.clone(), start_change()).unwrap();
     let b = lib.create_graph(Some(a.session_id.clone()), "B".into()).unwrap().active.unwrap();
     assert_eq!(lib.read_time_tracking(a.session_id.clone(), 0), Err(GraphError::StaleSession));
+    assert_eq!(lib.read_time_report(a.session_id.clone(), vec![0, 1000]), Err(GraphError::StaleSession));
     assert_eq!(lib.write_time_tracking(a.session_id, add.clone(), name()), Err(GraphError::StaleSession));
     assert!(lib.read_time_tracking(b.session_id.clone(), 0).unwrap().activities.is_empty());
+    assert!(lib.read_time_report(b.session_id.clone(), vec![0, 1000]).unwrap().is_empty());
     assert_eq!(lib.write_time_tracking(b.session_id.clone(), start.clone(), start_change()), Err(GraphError::NotFound));
     let b_view = lib.write_time_tracking(b.session_id, add, name()).unwrap();
     assert!(b_view.running.is_empty());
@@ -265,6 +267,10 @@ fn tracker_uses_the_active_graph_and_receipts_survive_library_restart() {
     let lib = library(&dir);
     let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
     assert_eq!(lib.read_time_tracking(a.session_id.clone(), 0).unwrap(), tracked);
+    let start_ms = tracked.running[0].start_ms;
+    let report = lib.read_time_report(a.session_id.clone(), vec![start_ms - 1, start_ms + 1]).unwrap();
+    assert_eq!(report[0].running_start_ms, Some(start_ms));
+    assert_eq!(report[0].completed_day_ms, [0]);
     lib.write_time_tracking(a.session_id.clone(), request(), End { interval_id: start.clone(), expected_revision: 0 }).unwrap();
     let current = lib.write_time_tracking(a.session_id, start, Start { activity_id: tracked.activities[0].id.clone() }).unwrap();
     assert!(current.running.is_empty());

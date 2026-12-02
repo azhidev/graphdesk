@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.graphdesk.ffi.TimeTrackingChange
+import org.graphdesk.ffi.TimeActivityReport
 import org.graphdesk.ffi.TimeTrackingSnapshot
 import java.time.Clock
 import java.time.ZoneId
@@ -17,6 +18,7 @@ import java.util.UUID
 
 internal interface TimeTrackingRepository {
     suspend fun readTimeTracking(session: SessionId, historyOffset: UInt): GraphResult<TimeTrackingSnapshot>
+    suspend fun readTimeReport(session: SessionId, boundaries: List<Long>): GraphResult<List<TimeActivityReport>>
     suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot>
 }
 
@@ -78,6 +80,12 @@ internal class TimeTrackingController(
         readJob?.cancel()
         readJob = null
         return true
+    }
+
+    suspend fun readReport(key: TimeRouteKey, boundaries: List<Long>): GraphResult<List<TimeActivityReport>> {
+        if (current(key) == null) return GraphResult.Failed(GraphProblem.StaleSession)
+        val result = repository.readTimeReport(key.session, boundaries)
+        return if (current(key) != null) result else GraphResult.Failed(GraphProblem.StaleSession)
     }
 
     fun reload(key: TimeRouteKey) {
