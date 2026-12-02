@@ -119,7 +119,30 @@ Cargo uses the normal workspace target cache. No Android prerequisite is needed
 for `cargo test --locked -p graph-core` or the desktop's existing build.
 The development app ID is **`org.graphdesk.android`**; keep it stable for the same
 private graph and confirm namespace ownership before public release. A debug APK
-uses local debug signing only.
+uses local debug signing. Tagged test releases are signed with the project's
+existing test certificate so they can be installed over previous test releases.
+
+### Publish a tagged Android test build
+
+The [GitHub Actions workflow](../../.github/workflows/android-test-release.yml)
+builds the debug app and instrumentation APKs when a tag matching
+`android-test-<7-character SHA>` is pushed. Only the app APK is published.
+The repository owner configures the base64-encoded existing Android debug
+keystore as the repository Actions secret `ANDROID_TEST_KEYSTORE_B64` once.
+The workflow verifies the test certificate before publishing and uses its
+GitHub Actions token to upload the file.
+
+From the commit intended for the test release:
+
+```sh
+tag="android-test-$(git rev-parse HEAD | cut -c1-7)"
+git tag "$tag"
+git push origin "refs/tags/$tag"
+```
+
+Find the APK under the resulting pre-release in GitHub Releases. The hosted
+build checks packaging and download integrity. Record physical-device results
+in the existing acceptance registry.
 
 To generate the real Kotlin or Swift contract on Linux without the Android SDK:
 

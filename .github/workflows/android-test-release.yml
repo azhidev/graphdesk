@@ -1,0 +1,129 @@
+name: Android test release
+
+on:
+  push:
+    tags: [android-test-*]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: android-test-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.revision.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify the release tag
+        id: revision
+        run: |
+          commit=$(git rev-parse HEAD)
+          if [[ "$GITHUB_REF_NAME" != "android-test-${commit:0:7}" ]]; then
+            printf 'Expected android-test-%s for this commit.\n' "${commit:0:7}" >&2
+            exit 1
+          fi
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android and Rust build tools
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Build app and instrumentation APKs
+        working-directory: apps/android
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-test-apk
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    runs-on: ubuntu-24.04
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install signing tools
+        run: sdkmanager 'build-tools;35.0.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-test-apk
+      - name: Sign and validate the APK
+        id: apk
+        env:
+          ANDROID_TEST_KEYSTORE_B64: ${{ secrets.ANDROID_TEST_KEYSTORE_B64 }}
+          SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          if [[ -z "$ANDROID_TEST_KEYSTORE_B64" ]]; then
+            printf 'Set the ANDROID_TEST_KEYSTORE_B64 repository secret.\n' >&2
+            exit 1
+          fi
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/graphdesk-signing.XXXXXX")
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$ANDROID_TEST_KEYSTORE_B64" | base64 --decode > "$keystore"
+          unset ANDROID_TEST_KEYSTORE_B64
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk="graphdesk-${SOURCE_COMMIT:0:7}-debug.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android --out "$apk" app-debug.apk
+          signer=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          expected=6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea
+          if [[ "$signer" != "$expected" ]]; then
+            printf 'The signing certificate does not match the previous test APKs.\n' >&2
+            exit 1
+          fi
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          printf 'file=%s\n' "$apk" >> "$GITHUB_OUTPUT"
+      - name: Publish the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
+          APK: ${{ steps.apk.outputs.file }}
+        run: |
+          short_commit=${SOURCE_COMMIT:0:7}
+          checksum=$(sha256sum "$APK" | cut -d ' ' -f1)
+          notes="$RUNNER_TEMP/graphdesk-release-notes.md"
+          printf 'GraphDesk Android debug build from commit `%s`.\n\n' "$SOURCE_COMMIT" > "$notes"
+          printf '%s\n' 'Requires an ARM64 phone with Android 8.0 or later.' >> "$notes"
+          printf '\nAPK SHA-256 `%s`.\n' "$checksum" >> "$notes"
+
+          release=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets,url || true)
+          if [[ -z "$release" ]]; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "GraphDesk Android test build $short_commit" --notes-file "$notes" \
+              --prerelease --draft --latest=false
+          elif jq -e '.isDraft == false' <<< "$release" >/dev/null; then
+            jq -e --arg apk "$APK" '.assets[] | select(.name == $apk and .state == "uploaded")' <<< "$release" >/dev/null
+            jq -r .url <<< "$release"
+            exit 0
+          fi
+
+          gh release upload "$GITHUB_REF_NAME" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file "$notes" \
+            --draft=false --prerelease --latest=false
+          asset_url=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" |
+            jq -r --arg apk "$APK" '.assets[] | select(.name == $apk) | .browser_download_url')
+          downloaded=$(curl --fail --silent --show-error --location --retry 3 "$asset_url" | sha256sum | cut -d ' ' -f1)
+          test "$downloaded" = "$checksum"
+          printf 'Verified APK download %s\n' "$asset_url"
