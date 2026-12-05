@@ -14,17 +14,29 @@ pub struct InlineReference {
     pub target_title: Option<String>,
 }
 
+/// Byte spans and canonical keys for the same tokens used by persisted bindings.
+pub fn inline_title_tokens(text: &str) -> impl Iterator<Item = (std::ops::Range<usize>, String, String)> + '_ {
+    let mut cursor = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let start = cursor + text[cursor..].find("[[")?;
+            let label_start = start + 2;
+            let end = label_start + text[label_start..].find("]]")?;
+            cursor = end + 2;
+            let label = &text[label_start..end];
+            if !label.contains(['[', ']', '\n', '\r']) {
+                if let Ok((label, key)) = title_parts(label) {
+                    return Some((start..cursor, label, key));
+                }
+            }
+        }
+    })
+}
+
 pub(crate) fn labels(text: &str) -> Vec<(String, String)> {
     let mut result = std::collections::BTreeMap::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("[[") {
-        rest = &rest[start + 2..];
-        let Some(end) = rest.find("]]") else { break; };
-        let label = &rest[..end];
-        if !label.contains(['[', ']', '\n', '\r']) {
-            if let Ok((label, key)) = title_parts(label) { result.entry(key).or_insert(label); }
-        }
-        rest = &rest[end + 2..];
+    for (_, label, key) in inline_title_tokens(text) {
+        result.entry(key).or_insert(label);
     }
     result.into_iter().collect()
 }

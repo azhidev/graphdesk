@@ -356,3 +356,152 @@ fn tracker_upgrade_failure_rolls_back_and_keeps_current_graph() {
     let partial: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name IN ('time_activities','time_intervals')", [], |r| r.get(0)).unwrap();
     assert_eq!((upgrades, partial), (0, 0));
 }
+
+#[test]
+fn journal_workspace_keeps_legacy_note_and_resolves_links_across_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "Journal A".into()).unwrap().active.unwrap();
+    let session = a.session_id.clone();
+    let date = "2026-12-03";
+    assert!(lib.workspace_journal(session.clone(), date.into()).unwrap().is_none());
+    assert_eq!(lib.workspace_pages(session.clone()).unwrap().len(), 1);
+    let legacy = lib.save_note(session.clone(), a.note.block.clone(), MIXED.into()).unwrap();
+
+    let id = Uuid::new_v4().to_string();
+    let content = "🚀 سلام [[android foundation]] [[Missing]] [[Android Foundation]]";
+    let add = || lib.append_journal_block(session.clone(), date.into(), id.clone(), content.into());
+    add().unwrap();
+    add().unwrap();
+    let outline = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(outline.page.journal_date.as_deref(), Some(date));
+    assert_eq!(outline.blocks.len(), 1);
+    assert_eq!(outline.blocks[0].id, id);
+    assert_eq!(outline.blocks[0].content, content);
+    let utf16 = content.encode_utf16().collect::<Vec<_>>();
+    let labels = outline.blocks[0].links.iter().map(|link| {
+        assert_eq!(link.page_id, a.note.page_id.value);
+        String::from_utf16(&utf16[link.start_utf16 as usize..link.end_utf16 as usize]).unwrap()
+    }).collect::<Vec<_>>();
+    assert_eq!(labels, ["[[android foundation]]", "[[Android Foundation]]"]);
+    assert_eq!(lib.workspace_page(session.clone(), outline.page.id.clone()).unwrap(), outline);
+    assert_eq!(lib.read_note(session.clone()).unwrap().block, legacy);
+    assert_eq!(lib.append_journal_block(session.clone(), date.into(), id, "different".into()), Err(GraphError::Conflict));
+
+    let b = lib.create_graph(Some(session.clone()), "Journal B".into()).unwrap().active.unwrap();
+    assert_eq!(lib.workspace_pages(session), Err(GraphError::StaleSession));
+    assert!(lib.workspace_journal(b.session_id.clone(), date.into()).unwrap().is_none());
+    assert_eq!(lib.workspace_page(b.session_id, outline.page.id.clone()), Err(GraphError::NotFound));
+    drop(lib);
+
+    let lib = library(&dir);
+    let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
+    assert_eq!(a.note.block, legacy);
+    assert_eq!(lib.workspace_journal(a.session_id, date.into()).unwrap(), Some(outline));
+}
+
+#[test]
+fn journal_drafts_stay_with_graph_and_date_and_reconcile_a_lost_acknowledgement() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "Recovered journal".into()).unwrap().active.unwrap();
+    let id = Uuid::new_v4().to_string();
+    let date = "2026-12-02";
+    let stale = lib.capture_journal_draft(a.session_id.clone(), id.clone(), date.into(), "earlier".into()).unwrap();
+    let draft = lib.capture_journal_draft(a.session_id.clone(), id.clone(), date.into(), MIXED.into()).unwrap();
+    assert_eq!(lib.discard_journal_draft(a.session_id.clone(), id.clone(), stale.version), Err(GraphError::Conflict));
+    assert!(lib.workspace_journal(a.session_id.clone(), date.into()).unwrap().is_none());
+
+    let b = lib.create_graph(Some(a.session_id.clone()), "Other graph".into()).unwrap().active.unwrap();
+    assert!(lib.list_journal_drafts(b.session_id).unwrap().is_empty());
+    assert_eq!(lib.list_journal_drafts(a.session_id), Err(GraphError::StaleSession));
+    drop(lib);
+
+    let lib = library(&dir);
+    let a = lib.open_graph(None, a.note.graph_id.clone()).unwrap().active.unwrap();
+    assert_eq!(lib.list_journal_drafts(a.session_id.clone()).unwrap(), [draft.clone()]);
+    assert!(lib.workspace_journal(a.session_id.clone(), "2026-12-03".into()).unwrap().is_none());
+    for _ in 0..2 {
+        lib.append_journal_block(a.session_id.clone(), draft.date.clone(), draft.id.clone(), draft.content.clone()).unwrap();
+    }
+    drop(lib); // The block committed, but recovery cleanup wasn't acknowledged.
+
+    let lib = library(&dir);
+    let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
+    assert!(lib.list_journal_drafts(a.session_id.clone()).unwrap().is_empty());
+    let journal = lib.workspace_journal(a.session_id, date.into()).unwrap().unwrap();
+    assert_eq!(journal.blocks.len(), 1);
+    assert_eq!(journal.blocks[0].id, id);
+    assert_eq!(journal.blocks[0].content, MIXED);
+}
+
+#[test]
+fn journal_recovery_preserves_conflicting_text_and_clears_an_erased_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "Journal".into()).unwrap().active.unwrap();
+    let session = a.session_id;
+    let date = "2026-12-03";
+    let erased = Uuid::new_v4().to_string();
+    lib.capture_journal_draft(session.clone(), erased.clone(), date.into(), "cleared".into()).unwrap();
+    lib.capture_journal_draft(session.clone(), erased, date.into(), String::new()).unwrap();
+
+    let id = Uuid::new_v4().to_string();
+    let draft = lib.capture_journal_draft(session.clone(), id.clone(), date.into(), MIXED.into()).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into()).unwrap();
+    lib.with_library(|state| state.active(&session)?.session.with_open(|open| {
+        open.editor.graph_mut().delete_block(parse_id(&id)?)?;
+        Ok(())
+    })).unwrap();
+
+    let recovered = lib.list_journal_drafts(session.clone()).unwrap();
+    assert_eq!(recovered, [StoredJournalDraft { conflict: true, ..draft.clone() }]);
+    assert_eq!(lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into()), Err(GraphError::Conflict));
+    lib.discard_journal_draft(session.clone(), id, draft.version).unwrap();
+    assert!(lib.list_journal_drafts(session.clone()).unwrap().is_empty());
+    assert!(lib.workspace_journal(session, date.into()).unwrap().unwrap().blocks.is_empty());
+}
+
+#[test]
+fn journal_edit_preserves_links_and_recovers_exact_retries_without_overwriting_newer_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Edit".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let date = "2026-12-04";
+    let block = Uuid::new_v4().to_string();
+    let old_text = "سلام [[Android Foundation]]";
+    lib.append_journal_block(session.clone(), date.into(), block.clone(), old_text.into()).unwrap();
+    let outline = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    let base = BlockSnapshot { id: crate::BlockId { value: block.clone() }, content: old_text.into(), revision: outline.blocks[0].revision };
+    let new_text = format!("{old_text} امروز");
+    let captured = lib.capture_journal_edit(session.clone(), outline.page.id.clone(), base.clone(), new_text.clone()).unwrap();
+    assert_eq!(lib.list_journal_edits(session.clone()).unwrap()[0].date.as_deref(), Some(date));
+    assert_eq!(lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap().blocks[0].content, old_text);
+    let saved = lib.save_journal_edit(session.clone(), date.into(), base.clone(), new_text.clone()).unwrap();
+    assert_eq!(lib.save_journal_edit(session.clone(), date.into(), base.clone(), new_text.clone()).unwrap(), saved);
+    assert_eq!(saved.revision, base.revision + 1);
+    let after = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(after.blocks[0].links, outline.blocks[0].links);
+    assert_eq!(after.blocks[0].revision, saved.revision);
+    assert!(lib.list_journal_edits(session.clone()).unwrap().is_empty());
+    lib.discard_journal_edit(session.clone(), captured).unwrap();
+
+    let local = lib.capture_journal_edit(session.clone(), outline.page.id.clone(), saved.clone(), "draft only".into()).unwrap();
+    let other = lib.save_journal_edit(session.clone(), date.into(), saved.clone(), "new persisted value".into()).unwrap();
+    assert_eq!(lib.save_journal_edit(session.clone(), date.into(), saved, local.content.clone()), Err(GraphError::Conflict));
+    drop(lib);
+
+    let lib = library(&dir);
+    let active = lib.open_graph(None, active.note.graph_id).unwrap().active.unwrap();
+    let recovered = lib.list_journal_edits(active.session_id.clone()).unwrap();
+    assert_eq!(recovered.len(), 1);
+    assert!(recovered[0].conflict);
+    assert_eq!(recovered[0].content, local.content);
+    let latest = lib.workspace_journal(active.session_id.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(latest.blocks[0].content, other.content);
+    assert_eq!(latest.blocks[0].revision, other.revision);
+    let b = lib.create_graph(Some(active.session_id.clone()), "Other".into()).unwrap().active.unwrap();
+    assert!(lib.list_journal_edits(b.session_id).unwrap().is_empty());
+    assert!(matches!(lib.list_journal_edits(active.session_id), Err(GraphError::StaleSession)));
+}

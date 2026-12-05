@@ -86,6 +86,12 @@ internal data class DraftRecovery(
 internal class NoteViewModel(application: Application) : AndroidViewModel(application) {
     private val graph = AndroidGraph(application)
     val timeTracking = TimeTrackingController(graph, viewModelScope)
+    val journal = JournalController(graph, viewModelScope)
+    val journalEdits = JournalBlockEditor(graph, viewModelScope)
+
+    suspend fun workspacePages(session: SessionId) = graph.workspacePages(session)
+    suspend fun workspacePage(session: SessionId, id: String) = graph.workspacePage(session, id)
+    suspend fun workspaceJournal(session: SessionId, date: String) = graph.workspaceJournal(session, date)
     // Drafts survive configuration changes but are never put into saved instance state.
     private val mutableState = MutableStateFlow<NoteScreenState>(NoteScreenState.Loading)
     val state = mutableState.asStateFlow()
@@ -98,6 +104,13 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
 
     fun retryOpen() {
         if (mutableState.value is NoteScreenState.OpenFailed) openLibrary()
+    }
+
+    fun addJournalBlock(key: EditorKey) {
+        val current = available() ?: return
+        val editor = current.editor?.takeIf { it.key == key } ?: return
+        if (!current.canChangeGraph || timeTracking.state.value != null) return
+        journal.add(editor.key.sessionId)
     }
 
     fun openTimeTracking(key: EditorKey) {
@@ -125,7 +138,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
                     val available = screenWithDrafts(snapshot)
                     val last = snapshot.lastGraphId
                     if (last == null || snapshot.active != null) {
-                        showGraph(available)
+                        mutableState.value = available
                     } else {
                         mutableState.value = available.copy(changingGraph = true)
                         applyGraphChange(available) { graph.openGraph(null, last) }
@@ -152,7 +165,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         if (!current.needsGraphRefresh || current.changingGraph) return
         mutableState.value = current.copy(changingGraph = true)
         viewModelScope.launch {
-            showGraph(reconciledGraphState(current, null), current.editor?.key?.sessionId)
+            mutableState.value = reconciledGraphState(current, null)
         }
     }
 
@@ -161,18 +174,18 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         action: suspend (SessionId?) -> GraphResult<LibrarySnapshot>,
     ) {
         val current = mutableState.value as? NoteScreenState.Available ?: return
-        if (!current.canChangeGraph) return
+        if (!current.canChangeGraph || journal.blocksGraphChange(current.editor?.note?.graphId)) return
         val source = current.editor?.key?.sessionId
+        if (journalEdits.state.value?.takeIf { it.session == source }?.blocksGraphChange == true) return
         if (requireActive && source == null) return
         val tracker = timeTracking.state.value
         if (tracker != null && (tracker.sessionProblem != null || !timeTracking.leave(tracker.key))) return
         mutableState.value = current.copy(changingGraph = true, graphProblem = null)
-        viewModelScope.launch { applyGraphChange(current, tracker != null) { action(source) } }
+        viewModelScope.launch { applyGraphChange(current) { action(source) } }
     }
 
     private suspend fun applyGraphChange(
         previous: NoteScreenState.Available,
-        returnToTracking: Boolean = false,
         action: suspend () -> GraphResult<LibrarySnapshot>,
     ) {
         try {
@@ -180,7 +193,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
                 is GraphResult.Ok -> screenWithDrafts(result.value, previous.editor)
                 is GraphResult.Failed -> reconciledGraphState(previous, result.problem)
             }
-            showGraph(next, previous.editor?.key?.sessionId, returnToTracking)
+            mutableState.value = next
         } catch (cancelled: CancellationException) {
             // An IO result may be lost after Rust has already activated the target. If this
             // owner is still alive, consult Rust instead of replaying the change or assuming
@@ -188,21 +201,11 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
             withContext(NonCancellable) {
                 if (!cleared) {
                     val reconciled = reconciledGraphState(previous, null)
-                    if (!cleared) showGraph(reconciled, previous.editor?.key?.sessionId, returnToTracking)
+                    if (!cleared) mutableState.value = reconciled
                 }
             }
             throw cancelled
         }
-    }
-
-    private fun showGraph(
-        next: NoteScreenState.Available,
-        previousSession: SessionId? = null,
-        returnToTracking: Boolean = false,
-    ) {
-        mutableState.value = next
-        val session = next.editor?.key?.sessionId ?: return
-        if (next.canChangeGraph && (returnToTracking || session != previousSession)) timeTracking.enter(session)
     }
 
     private suspend fun reconciledGraphState(

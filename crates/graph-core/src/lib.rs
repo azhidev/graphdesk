@@ -14,7 +14,7 @@ pub mod demo;
 pub use search::normalize_persian;
 pub use extensions::{ExtensionDocument, ExtensionState};
 pub mod recovery;
-pub use references::InlineReference;
+pub use references::{inline_title_tokens, InlineReference};
 pub use editor::{Editor, EditAction, EditResult, DeletePreview, SubmittedNote, NoteState};
 pub use model::{Block, Page, SearchHit, TaskFilter, TaskHit, TaskStatus};
 

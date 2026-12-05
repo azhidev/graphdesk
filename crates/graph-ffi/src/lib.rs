@@ -5,9 +5,12 @@ mod catalog;
 mod library;
 mod drafts;
 mod time_tracking;
-pub use drafts::StoredDraft;
+mod workspace;
+pub use drafts::{StoredDraft, StoredJournalDraft, StoredJournalEdit};
 pub use library::{ActiveGraph, GraphLibrary, LibrarySnapshot, LocalGraph, SessionId};
 pub use time_tracking::{TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedInterval};
+
+pub use workspace::{WorkspaceBlock, WorkspaceLink, WorkspaceOutline, WorkspacePage};
 
 use graph_core::{EditAction, Editor, Graph, Page};
 use std::fs;
@@ -154,10 +157,17 @@ impl GraphSession {
         let graph_id = graph.id()?;
         // Only initial creation (or the legacy N1 API) may bootstrap. Library
         // preparation of a registered graph never recreates missing entities.
-        let page = match graph.pages()?.as_slice() {
-            [] if bootstrap => graph.create_page(PAGE_TITLE)?,
-            [page] if page.title == PAGE_TITLE && page.journal_date.is_none() => page.clone(),
-            _ => return Err(GraphError::Conflict),
+        let pages = graph.pages()?;
+        let page = if pages.is_empty() && bootstrap {
+            graph.create_page(PAGE_TITLE)?
+        } else {
+            // The standalone foundation API still accepts only its original
+            // fixture. Catalog graphs can also contain real journal and ordinary pages.
+            if legacy_lease.is_some() && pages.len() != 1 {
+                return Err(GraphError::Conflict);
+            }
+            pages.into_iter().find(|page| page.title == PAGE_TITLE && page.journal_date.is_none())
+                .ok_or(GraphError::Conflict)?
         };
         let block_id = match graph.page_blocks(page.id)?.as_slice() {
             [] if bootstrap => graph.create_block(page.id, None, "")?.id,

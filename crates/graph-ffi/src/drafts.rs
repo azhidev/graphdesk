@@ -1,5 +1,5 @@
-use crate::{validate_directory, GraphError, NoteSnapshot, Result, SessionId};
-use graph_core::recovery::{RecoveryDraft, RecoveryStore};
+use crate::{validate_directory, BlockId, BlockSnapshot, GraphError, NoteSnapshot, Result, SessionId};
+use graph_core::recovery::{PendingJournalNote, RecoveryDraft, RecoveryStore};
 use std::{
     fs,
     io::ErrorKind,
@@ -25,6 +25,66 @@ impl From<RecoveryDraft> for StoredDraft {
             revision: draft.revision,
             content: draft.content,
             updated_at: draft.updated_at,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StoredJournalDraft {
+    pub id: String,
+    pub date: String,
+    pub content: String,
+    pub version: i64,
+    pub conflict: bool,
+}
+
+impl std::fmt::Debug for StoredJournalDraft {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("StoredJournalDraft")
+            .field("id", &self.id)
+            .field("version", &self.version)
+            .field("conflict", &self.conflict)
+            .finish_non_exhaustive()
+    }
+}
+
+impl From<PendingJournalNote> for StoredJournalDraft {
+    fn from(note: PendingJournalNote) -> Self {
+        Self {
+            id: note.id.to_string(),
+            date: note.journal_date,
+            content: note.content,
+            version: note.version,
+            conflict: false,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StoredJournalEdit {
+    pub id: String,
+    pub page_id: String,
+    pub date: Option<String>,
+    pub base: BlockSnapshot,
+    pub content: String,
+    pub updated_at: i64,
+    pub conflict: bool,
+}
+
+impl From<RecoveryDraft> for StoredJournalEdit {
+    fn from(draft: RecoveryDraft) -> Self {
+        Self {
+            id: draft.id.to_string(),
+            page_id: draft.page_id.to_string(),
+            date: None,
+            base: BlockSnapshot {
+                id: BlockId { value: draft.block_id.to_string() },
+                content: draft.base,
+                revision: draft.revision,
+            },
+            content: draft.content,
+            updated_at: draft.updated_at,
+            conflict: false,
         }
     }
 }
@@ -77,6 +137,43 @@ impl DraftScope {
             }
         }
         Ok(store.remove_matching(graph, id, &draft.content, draft.updated_at)?)
+    }
+
+    pub fn put_journal(&mut self, id: Uuid, date: &str, content: &str) -> Result<StoredJournalDraft> {
+        let graph = self.graph;
+        Ok(self.store()?.note_put(graph, id, id, date, content, now())?.into())
+    }
+
+    pub fn journal_notes(&mut self) -> Result<Vec<PendingJournalNote>> {
+        let graph = self.graph;
+        Ok(self.store()?.notes(graph, now())?)
+    }
+
+    pub fn remove_journal(&mut self, id: Uuid, version: i64) -> Result<()> {
+        let graph = self.graph;
+        Ok(self.store()?.note_remove(graph, id, version)?)
+    }
+
+    pub fn put_journal_edit(&mut self, page: Uuid, block: Uuid, base: &BlockSnapshot, content: &str) -> Result<StoredJournalEdit> {
+        if page == self.page || block == self.block {
+            return Err(GraphError::Invalid);
+        }
+        let graph = self.graph;
+        Ok(self.store()?.put_with_fresh_id(graph, page, block, &base.content, base.revision, content, now())?.into())
+    }
+
+    pub fn journal_edits(&mut self) -> Result<Vec<RecoveryDraft>> {
+        let (graph, page) = (self.graph, self.page);
+        Ok(self.store()?.list(graph, now())?.into_iter().filter(|draft| draft.page_id != page).collect())
+    }
+
+    pub fn remove_journal_edit(&mut self, id: Uuid, content: &str, updated_at: i64) -> Result<()> {
+        let (graph, page) = (self.graph, self.page);
+        let store = self.store()?;
+        if store.list(graph, now())?.iter().any(|draft| draft.id == id && draft.page_id == page) {
+            return Err(GraphError::Conflict);
+        }
+        Ok(store.remove_matching(graph, id, content, updated_at)?)
     }
 
     fn store(&mut self) -> Result<&mut RecoveryStore> {

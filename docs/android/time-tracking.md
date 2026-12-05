@@ -1,11 +1,12 @@
 # Native Android Time Tracking v1
 
-Opening a graph lands on **Time Tracking**. The graph name and **Switch graph**
-are in the workspace header, and the **Note** tab opens the editor. Its
-**Graph details** action shows the graph, page and block IDs. Add an activity once, then use
+Opening a graph lands on **Journal**. Use **Time Tracking** in the bottom
+navigation to open the tracker. Use the graph name in the header to switch
+graphs and **Pages** to open the original note. Its **Graph details** action
+shows the graph, page and block IDs. Add an activity once, then use
 **Start** next to its name. **Running** shows the local start time and an **End**
 action for each open interval. Ending one activity does not affect the others.
-Use **Switch graph** from either tab. A running activity stays with its original
+Use the graph name from any main destination. A running activity stays with its original
 graph and continues when the app or graph is closed. An unfinished form or an
 unresolved write must be handled before switching.
 

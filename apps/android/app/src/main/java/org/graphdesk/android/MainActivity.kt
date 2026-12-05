@@ -1,6 +1,8 @@
 package org.graphdesk.android
 
+import android.content.res.Configuration
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,105 +21,193 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[NoteViewModel::class.java]
+        val preferences = WorkspaceAppearancePreferences(applicationContext)
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             val tracking by model.timeTracking.state.collectAsStateWithLifecycle()
-            val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-            MaterialTheme(colorScheme = colors) {
-                val available = state as? NoteScreenState.Available
-                val editor = available?.editor
-                if (available == null || editor == null) {
-                    Surface(Modifier.fillMaxSize()) {
-                        Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-                            Notes(state, model)
+            val journal by model.journal.state.collectAsStateWithLifecycle()
+            var appearance by remember { mutableStateOf(preferences.read()) }
+            var showAppearance by rememberSaveable { mutableStateOf(false) }
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (appearance.theme) {
+                WorkspaceTheme.System -> systemDark
+                WorkspaceTheme.Light -> false
+                WorkspaceTheme.Dark -> true
+            }
+            val context = LocalContext.current
+            val configuration = LocalConfiguration.current
+            val localConfiguration = remember(configuration, appearance.language) {
+                val tag = appearance.language.tag
+                if (tag == null) configuration else Configuration(configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+            }
+            val localContext = remember(context, localConfiguration, appearance.language) {
+                if (appearance.language.tag == null) context else context.createConfigurationContext(localConfiguration)
+            }
+            val direction = if (localConfiguration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL)
+                LayoutDirection.Rtl else LayoutDirection.Ltr
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            CompositionLocalProvider(
+                LocalContext provides localContext,
+                LocalConfiguration provides localConfiguration,
+                LocalLayoutDirection provides direction,
+            ) {
+                MaterialTheme(colorScheme = workspaceColors(dark)) {
+                    val available = state as? NoteScreenState.Available
+                    val editor = available?.editor
+                    if (available == null || editor == null) {
+                        Surface(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+                                Notes(state, model)
+                                if (available != null && !available.changingGraph) {
+                                    IconButton(onClick = { showAppearance = true }, modifier = Modifier.align(Alignment.TopEnd)) {
+                                        Icon(painterResource(R.drawable.workspace_settings), stringResource(R.string.workspace_appearance))
+                                    }
+                                }
+                            }
+                        }
+                    } else key(editor.key.sessionId.value) {
+                        GraphWorkspace(available, editor, tracking, journal, model) {
+                            showAppearance = true
                         }
                     }
-                } else {
-                    key(editor.key.sessionId.value) {
-                        GraphWorkspace(available, editor, tracking, model)
-                    }
+                    if (showAppearance) WorkspaceAppearanceDialog(appearance, onChange = {
+                        appearance = it
+                        preferences.save(it)
+                    }, onDismiss = { showAppearance = false })
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class WorkspaceDestination(val label: Int, val icon: Int) {
+    Journal(R.string.journal, R.drawable.workspace_journal),
+    Pages(R.string.workspace_pages, R.drawable.workspace_pages),
+    Time(R.string.time_tracking, R.drawable.workspace_time),
+}
+
 @Composable
 private fun GraphWorkspace(
     state: NoteScreenState.Available,
     editor: NoteEditor,
     tracking: TimeTrackingState?,
+    journal: JournalSession?,
     model: NoteViewModel,
+    onAppearance: () -> Unit,
 ) {
-    val route = tracking?.takeIf { it.key.session == editor.key.sessionId }
+    val session = editor.key.sessionId
+    LaunchedEffect(session) {
+        model.journal.enter(session, editor.note.graphId)
+        model.journalEdits.enter(session)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.journalEdits.flush(session) }
+    val focusManager = LocalFocusManager.current
+    val exitEdit = {
+        focusManager.clearFocus()
+        model.journalEdits.exit(session)
+    }
+    val blockEdits by model.journalEdits.state.collectAsStateWithLifecycle()
+    val journalState = journal?.takeIf { it.session == session }
+    val route = tracking?.takeIf { it.key.session == session }
     val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
-    val canChoose = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null
+    val canChoose = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null &&
+        journalState?.blocksGraphChange != true && blockEdits?.takeIf { it.session == session }?.blocksGraphChange != true
     var showGraphs by rememberSaveable { mutableStateOf(false) }
+    var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }
+    var pageStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val currentPage = pageStack.lastOrNull()
+    val destination = when {
+        route != null -> WorkspaceDestination.Time
+        currentPage != null -> WorkspaceDestination.Pages
+        else -> home
+    }
+    val editingLegacyNote = route == null && currentPage == editor.note.pageId
+    val canLeavePage = !editingLegacyNote || state.canChangeGraph
+    val openPage: (String) -> Unit = { id ->
+        if (id != currentPage) {
+            exitEdit()
+            pageStack = ArrayList(pageStack + id)
+        }
+    }
+    val closePage: () -> Unit = {
+        if (canLeavePage) {
+            exitEdit()
+            pageStack = ArrayList(pageStack.dropLast(1))
+        }
+    }
+    BackHandler(enabled = route == null && currentPage != null, onBack = closePage)
 
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-                Surface(tonalElevation = 2.dp) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
-                            graph?.displayName ?: stringResource(R.string.app_name),
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        TextButton(onClick = { showGraphs = true }, enabled = canChoose) {
-                            Text(stringResource(R.string.switch_graph))
+                        TextButton(onClick = { exitEdit(); showGraphs = true }, enabled = canChoose, modifier = Modifier.weight(1f)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    graph?.displayName ?: stringResource(R.string.app_name),
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(painterResource(R.drawable.workspace_down), stringResource(R.string.switch_graph))
+                            }
+                        }
+                        IconButton(onClick = onAppearance) {
+                            Icon(painterResource(R.drawable.workspace_settings), stringResource(R.string.workspace_appearance))
                         }
                     }
-                }
-                PrimaryTabRow(selectedTabIndex = if (route != null) 0 else 1) {
-                    Tab(
-                        selected = route != null,
-                        enabled = route != null || state.canChangeGraph,
-                        onClick = { if (route == null) model.openTimeTracking(editor.key) },
-                        text = { Text(stringResource(R.string.time_tracking)) },
-                    )
-                    Tab(
-                        selected = route == null,
-                        enabled = route?.canLeave != false,
-                        onClick = { route?.let { model.closeTimeTracking(it.key, null) } },
-                        text = { Text(stringResource(R.string.note_label)) },
-                    )
                 }
                 if (state.changingGraph || state.graphProblem != null || state.needsGraphRefresh) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -126,11 +216,44 @@ private fun GraphWorkspace(
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (state.changingGraph) return@Box
-                    if (route == null) Notes(state, model)
-                    else key(route.key) {
-                        TimeTrackingScreen(route, model.timeTracking) { requestId ->
-                            model.closeTimeTracking(route.key, requestId)
+                    when {
+                        route != null -> key(route.key) {
+                            TimeTrackingScreen(route, model.timeTracking) { requestId ->
+                                model.closeTimeTracking(route.key, requestId)
+                            }
                         }
+                        editingLegacyNote -> Column {
+                            TextButton(onClick = closePage, enabled = canLeavePage) {
+                                Text(stringResource(R.string.workspace_back))
+                            }
+                            Notes(state, model)
+                        }
+                        currentPage != null -> key(currentPage) {
+                            WorkspacePageScreen(editor.key.sessionId, currentPage, model, openPage, closePage)
+                        }
+                        home == WorkspaceDestination.Pages -> WorkspacePagesScreen(editor.key.sessionId, model, openPage)
+                        else -> JournalScreen(editor, journalState, model, openPage)
+                    }
+                }
+                NavigationBar(windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) {
+                    for (item in WorkspaceDestination.entries) {
+                        NavigationBarItem(
+                            selected = item == destination,
+                            enabled = canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) &&
+                                !state.editorFrozen,
+                            onClick = {
+                                exitEdit()
+                                if (item == WorkspaceDestination.Time) {
+                                    if (route == null) model.openTimeTracking(editor.key)
+                                } else {
+                                    if (route != null) model.closeTimeTracking(route.key, null)
+                                    pageStack = arrayListOf()
+                                    home = item
+                                }
+                            },
+                            icon = { Icon(painterResource(item.icon), null) },
+                            label = { Text(stringResource(item.label), maxLines = 2) },
+                        )
                     }
                 }
             }

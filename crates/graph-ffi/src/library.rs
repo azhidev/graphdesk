@@ -1,8 +1,9 @@
 use crate::catalog::{fs_result, valid_name, Catalog, Entry, LIMIT};
-use crate::drafts::{DraftScope, StoredDraft};
+use crate::drafts::{DraftScope, StoredDraft, StoredJournalDraft, StoredJournalEdit};
 use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
+use crate::workspace::{self, WorkspaceOutline, WorkspacePage};
 use graph_core::Graph;
 use std::{collections::HashSet, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
 use uuid::Uuid;
@@ -185,6 +186,36 @@ impl GraphLibrary {
         state.take();
     }
 
+    pub fn workspace_pages(&self, session: SessionId) -> Result<Vec<WorkspacePage>> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.graph().pages()?.into_iter().map(Into::into).collect())
+        }))
+    }
+
+    /// Reading an empty day leaves the graph untouched.
+    pub fn workspace_journal(&self, session: SessionId, date: String) -> Result<Option<WorkspaceOutline>> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            open.editor.find_journal(&date)?
+                .map(|page| workspace::outline(open.editor.graph(), page)).transpose()
+        }))
+    }
+
+    pub fn workspace_page(&self, session: SessionId, id: String) -> Result<WorkspaceOutline> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let id = parse_id(&id)?;
+            let graph = open.editor.graph();
+            let page = graph.pages()?.into_iter().find(|page| page.id == id).ok_or(GraphError::NotFound)?;
+            workspace::outline(graph, page)
+        }))
+    }
+
+    pub fn append_journal_block(&self, session: SessionId, date: String, id: String, content: String) -> Result<()> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            open.editor.submit_note(&date, parse_id(&id)?, &content)?;
+            Ok(())
+        }))
+    }
+
     pub fn read_time_tracking(&self, session: SessionId, history_offset: u32) -> Result<TimeTrackingSnapshot> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.graph().read_time_tracking(history_offset)?.into())
@@ -203,6 +234,106 @@ impl GraphLibrary {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.write_time_tracking(parse_id(&request_id)?, change.try_into()?)?.into())
         }))
+    }
+
+    pub fn save_journal_edit(&self, session: SessionId, date: String, base: BlockSnapshot, content: String) -> Result<BlockSnapshot> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let id = parse_id(&base.id.value)?;
+            if base.revision < 0 || base.content == content {
+                return Err(GraphError::Invalid);
+            }
+            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let previous = open.editor.note_state(id)?;
+            let actual = previous.block.filter(|block| block.page_id == page.id).ok_or(GraphError::NotFound)?;
+            if let Some(revision) = previous.revision {
+                if Some(revision) == base.revision.checked_add(1) && actual.content == content {
+                    return Ok(BlockSnapshot { content, revision, ..base });
+                }
+            }
+            let saved = open.editor.apply(page.id, graph_core::EditAction::SaveText {
+                id, expected: base.content, revision: base.revision, content: content.clone(),
+            }, None)?;
+            Ok(BlockSnapshot { id: base.id, content, revision: *saved.revisions.get(&id).ok_or(GraphError::Internal)? })
+        }))
+    }
+
+    pub fn capture_journal_edit(&self, session: SessionId, page_id: String, base: BlockSnapshot, content: String) -> Result<StoredJournalEdit> {
+        self.with_drafts(&session, |scope| {
+            scope.put_journal_edit(parse_id(&page_id)?, parse_id(&base.id.value)?, &base, &content)
+        })
+    }
+
+    pub fn list_journal_edits(&self, session: SessionId) -> Result<Vec<StoredJournalEdit>> {
+        self.with_library(|state| {
+            let active = state.active(&session)?;
+            self.with_drafts(&session, |scope| active.session.with_open(|open| {
+                let pending = scope.journal_edits()?;
+                if pending.is_empty() { return Ok(Vec::new()); }
+                let dates: std::collections::HashMap<_, _> = open.editor.graph().pages()?.into_iter()
+                    .filter_map(|page| page.journal_date.map(|date| (page.id, date))).collect();
+                let mut edits = Vec::new();
+                for edit in pending {
+                    let date = dates.get(&edit.page_id).cloned();
+                    let current = open.editor.note_state(edit.block_id)?;
+                    let block = current.block.as_ref().filter(|block| date.is_some() && block.page_id == edit.page_id);
+                    if let Some(block) = block {
+                        let already_stored = current.revision == edit.revision.checked_add(1)
+                            || (current.revision == Some(edit.revision) && edit.base == edit.content);
+                        if block.content == edit.content && already_stored {
+                            scope.remove_journal_edit(edit.id, &edit.content, edit.updated_at)?;
+                            continue;
+                        }
+                    }
+                    let covers_base = block.is_some_and(|block| block.content == edit.base)
+                        && current.revision == Some(edit.revision);
+                    let mut record = StoredJournalEdit::from(edit);
+                    record.date = date;
+                    record.conflict = !covers_base;
+                    edits.push(record);
+                }
+                Ok(edits)
+            }))
+        })
+    }
+
+    pub fn discard_journal_edit(&self, session: SessionId, edit: StoredJournalEdit) -> Result<()> {
+        self.with_drafts(&session, |scope| scope.remove_journal_edit(parse_id(&edit.id)?, &edit.content, edit.updated_at))
+    }
+
+    pub fn capture_journal_draft(&self, session: SessionId, id: String, date: String, content: String) -> Result<StoredJournalDraft> {
+        self.with_drafts(&session, |scope| scope.put_journal(parse_id(&id)?, &date, &content))
+    }
+
+    pub fn list_journal_drafts(&self, session: SessionId) -> Result<Vec<StoredJournalDraft>> {
+        self.with_library(|state| {
+            let active = state.active(&session)?;
+            // Activation takes the library lock before recovery. Use the same
+            // order while reconciling cleanup after an acknowledged graph write.
+            self.with_drafts(&session, |scope| active.session.with_open(|open| {
+                let mut drafts = Vec::new();
+                for note in scope.journal_notes()? {
+                    let stored = open.editor.note_state(note.block_id)?;
+                    let committed = if let (Some(0), Some(block)) = (stored.revision, stored.block.as_ref()) {
+                        block.content == note.content && block.parent_id.is_none()
+                            && open.editor.find_journal(&note.journal_date)?.is_some_and(|page| page.id == block.page_id)
+                    } else {
+                        false
+                    };
+                    if committed || note.content.is_empty() && stored.revision.is_none() {
+                        scope.remove_journal(note.id, note.version)?;
+                        continue;
+                    }
+                    let mut draft = StoredJournalDraft::from(note);
+                    draft.conflict = stored.revision.is_some() || stored.block.is_some();
+                    drafts.push(draft);
+                }
+                Ok(drafts)
+            }))
+        })
+    }
+
+    pub fn discard_journal_draft(&self, session: SessionId, id: String, version: i64) -> Result<()> {
+        self.with_drafts(&session, |scope| scope.remove_journal(parse_id(&id)?, version))
     }
 
     pub fn capture_draft(&self, session: SessionId, expected: BlockSnapshot, content: String) -> Result<StoredDraft> {

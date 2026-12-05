@@ -1,0 +1,125 @@
+package org.graphdesk.android
+
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.graphdesk.ffi.BlockId
+import org.graphdesk.ffi.BlockSnapshot as NativeBlock
+import org.graphdesk.ffi.StoredJournalEdit
+import org.graphdesk.ffi.WorkspaceBlock
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class JournalBlockEditorTest {
+    private val session = SessionId("session")
+    private val page = "journal"
+    private val date = "2026-12-04"
+    private val block = WorkspaceBlock("block", null, "before", 0, emptyList())
+
+    @Test
+    fun leavingAComposingBlockCapturesAndSavesTheVisibleText() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("سلام", composition = TextRange(0, 4)))
+            assertTrue(repository.captures.isEmpty())
+            editor.exit(session)
+            states.first { it.revision == 1L && it.working.isEmpty() }
+            assertEquals(listOf("capture:سلام", "save:سلام"), repository.events)
+            assertFalse(editor.state.value?.blocksGraphChange ?: true)
+        }
+    }
+
+    @Test
+    fun pauseSavesAndNewTypingAfterAnUncertainWriteIsNotLostOnRetry() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            repository.pendingSave = CompletableDeferred()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("first"))
+            repository.started.await()
+            editor.change(session, block.id, TextFieldValue("newer"))
+            repository.pendingSave?.complete(GraphResult.Failed(GraphProblem.Storage))
+            states.first {
+                it.working.isEmpty() && it.edits[block.id]?.saveProblem == GraphProblem.Storage &&
+                    it.edits[block.id]?.captured?.content == "newer"
+            }
+            repository.pendingSave = null
+            editor.retry(session, block.id)
+            val finished = states.first { it.revision == 2L && it.working.isEmpty() }
+            assertEquals("newer", finished.edits[block.id]?.base?.content)
+            assertEquals(
+                listOf(SaveIntent(BlockSnapshot(block.id, "before", 0), "first"),
+                    SaveIntent(BlockSnapshot(block.id, "before", 0), "first"),
+                    SaveIntent(BlockSnapshot(block.id, "first", 1), "newer")),
+                repository.saves,
+            )
+        }
+    }
+
+    @Test
+    fun conflictKeepsTheCapturedTextAndPreventsRetry() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            repository.pendingSave = CompletableDeferred(GraphResult.Failed(GraphProblem.Conflict))
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("keep me"))
+            editor.exit(session)
+            val result = states.first { it.working.isEmpty() && it.edits[block.id]?.conflict == true }
+            assertEquals("keep me", result.edits[block.id]?.captured?.content)
+            editor.retry(session, block.id)
+            assertEquals(1, repository.saves.size)
+            assertFalse(result.blocksGraphChange)
+        }
+    }
+
+    private class FakeRepository : JournalEditRepository {
+        val captures = mutableListOf<StoredJournalEdit>()
+        val events = mutableListOf<String>()
+        val saves = mutableListOf<SaveIntent>()
+        val started = CompletableDeferred<Unit>()
+        var pendingSave: CompletableDeferred<GraphResult<BlockSnapshot>>? = null
+
+        override suspend fun listJournalEdits(session: SessionId) = GraphResult.Ok(emptyList<StoredJournalEdit>())
+
+        override suspend fun captureJournalEdit(session: SessionId, page: String, base: BlockSnapshot, content: String): GraphResult<StoredJournalEdit> {
+            events += "capture:$content"
+            val captured = StoredJournalEdit(
+                (captures.size + 1).toString(), page, null,
+                NativeBlock(BlockId(base.id), base.content, base.revision), content, 0, false,
+            )
+            captures += captured
+            return GraphResult.Ok(captured)
+        }
+
+        override suspend fun saveJournalEdit(session: SessionId, date: String, base: BlockSnapshot, content: String): GraphResult<BlockSnapshot> {
+            events += "save:$content"
+            saves += SaveIntent(base, content)
+            started.complete(Unit)
+            return pendingSave?.await() ?: GraphResult.Ok(base.copy(content = content, revision = base.revision + 1))
+        }
+
+        override suspend fun discardJournalEdit(session: SessionId, edit: StoredJournalEdit) = GraphResult.Ok(Unit)
+    }
+}

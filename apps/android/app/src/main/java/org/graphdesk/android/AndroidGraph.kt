@@ -20,6 +20,7 @@ import org.graphdesk.ffi.LibrarySnapshot as NativeLibrary
 import org.graphdesk.ffi.NoteSnapshot as NativeNote
 import org.graphdesk.ffi.SessionId as NativeSessionId
 import org.graphdesk.ffi.StoredDraft
+import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.TimeActivityReport
 import org.graphdesk.ffi.TimeTrackingSnapshot
 import java.nio.charset.CharacterCodingException
@@ -58,7 +59,7 @@ internal data class LibrarySnapshot(
 internal class AndroidGraph(
     private val context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : TimeTrackingRepository {
+) : TimeTrackingRepository, JournalRepository, JournalEditRepository {
     private val gate = Mutex()
     private val recoveryGate = Mutex()
     @Volatile private var library: GraphLibrary? = null
@@ -78,6 +79,20 @@ internal class AndroidGraph(
     suspend fun read(session: SessionId): GraphResult<NoteSnapshot> =
         withLibrary { readNote(session.native()).snapshot() }
 
+    suspend fun workspacePages(session: SessionId) = withLibrary { workspacePages(session.native()) }
+
+    suspend fun workspaceJournal(session: SessionId, date: String) = withLibrary {
+        workspaceJournal(session.native(), date)
+    }
+
+    suspend fun workspacePage(session: SessionId, id: String) = withLibrary {
+        workspacePage(session.native(), id)
+    }
+
+    override suspend fun appendJournalBlock(session: SessionId, date: String, id: String, text: String) = withLibrary {
+        appendJournalBlock(session.native(), date, id, text)
+    }
+
     override suspend fun readTimeTracking(session: SessionId, historyOffset: UInt): GraphResult<TimeTrackingSnapshot> =
         withLibrary { readTimeTracking(session.native(), historyOffset) }
 
@@ -86,6 +101,34 @@ internal class AndroidGraph(
 
     override suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot> =
         withLibrary { writeTimeTracking(session.native(), request.id, request.change) }
+
+    override suspend fun listJournalEdits(session: SessionId) = withLibrary {
+        listJournalEdits(session.native())
+    }
+
+    override suspend fun captureJournalEdit(session: SessionId, page: String, base: BlockSnapshot, content: String) = withRecovery {
+        captureJournalEdit(session.native(), page, base.native(), content)
+    }
+
+    override suspend fun saveJournalEdit(session: SessionId, date: String, base: BlockSnapshot, content: String) = withLibrary {
+        saveJournalEdit(session.native(), date, base.native(), content).snapshot()
+    }
+
+    override suspend fun discardJournalEdit(session: SessionId, edit: StoredJournalEdit) = withRecovery {
+        discardJournalEdit(session.native(), edit)
+    }
+
+    override suspend fun listJournalDrafts(session: SessionId) = withLibrary {
+        listJournalDrafts(session.native())
+    }
+
+    override suspend fun captureJournalDraft(session: SessionId, id: String, date: String, text: String) = withRecovery {
+        captureJournalDraft(session.native(), id, date, text)
+    }
+
+    override suspend fun discardJournalDraft(session: SessionId, id: String, version: Long) = withRecovery {
+        discardJournalDraft(session.native(), id, version)
+    }
 
     suspend fun listDrafts(session: SessionId): GraphResult<List<StoredDraft>> =
         withRecovery { listDrafts(session.native()) }

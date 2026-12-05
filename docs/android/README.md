@@ -10,6 +10,31 @@ lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
 the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
+The Android workspace opens today's **Journal**. Enter text in the field above
+the outline and tap **Add** to save it to its local graph. Opening an empty day
+does not create a page. The journal captures completed text edits in the private
+recovery store. Once **Draft available for recovery** appears, reopening the app
+offers **Continue draft** in the original graph and keeps the original date.
+Recovering a draft does not create a block. Add retries use the same block ID,
+and recovery checks that ID before showing a draft whose block may already
+have been saved. **Pages** lists and searches the current graph's pages,
+including journals and the existing Android Foundation note. Its editor and
+draft recovery remain available there. Resolved `[[page]]` links open their
+saved targets, and existing nested blocks can be expanded or collapsed.
+
+Use the appearance menu to choose English or Persian and a system, light, or
+dark theme. The journal and workspace follow the selected language direction.
+Tap an existing journal block to edit it in place. Changes save after a brief
+typing pause or when leaving the block, including on earlier journal pages.
+The editor captures edits in private recovery storage before attempting to save
+to the graph. A conflicting or failed save keeps the typed text for review. An
+exact retry reconciles the prior save without applying it again. Ordinary
+page outlines are read-only in this version.
+
+Journal pages use the existing graph schema. Older Android builds that
+expect exactly one Android Foundation page cannot open that graph after it
+contains journal pages.
+
 ## Architecture and storage
 
 `apps/android/` is a standalone Gradle root. Its single Activity renders native
