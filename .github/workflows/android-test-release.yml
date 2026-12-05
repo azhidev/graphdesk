@@ -47,6 +47,9 @@ jobs:
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
       - name: Build app and instrumentation APKs
+        env:
+          # Maven Central rate-limits cold builds from shared runner IPs.
+          GRAPHDESK_ANDROID_CI_MAVEN_MIRROR: 'true'
         working-directory: apps/android
         run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
