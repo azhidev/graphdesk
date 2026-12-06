@@ -3,6 +3,7 @@ package org.graphdesk.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -10,8 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,35 +32,93 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.WorkspacePage
 
 internal data class JournalOutlineEditor(
     val controller: JournalBlockEditor,
-    val state: JournalBlockEditState,
+    val session: SessionId,
     val page: WorkspacePage,
 )
 
 @Composable
-internal fun EditingJournalBlock(binding: JournalOutlineEditor, id: String, edit: JournalBlockEdit, modifier: Modifier) {
-    val session = binding.state.session
+internal fun JournalTextBox(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier,
+    label: String,
+    placeholder: Boolean = false,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    onNext: () -> Unit,
+) {
+    val color = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.bodyLarge.copy(color = color.onSurface, textDirection = TextDirection.Content)
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.heightIn(min = 40.dp).onPreviewKeyEvent {
+            if (it.key != Key.Enter || it.isShiftPressed || !enabled || readOnly) false
+            else {
+                if (it.type == KeyEventType.KeyUp) onNext()
+                true
+            }
+        }.semantics { contentDescription = label },
+        enabled = enabled,
+        readOnly = readOnly,
+        textStyle = style,
+        cursorBrush = SolidColor(color.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
+        decorationBox = { field ->
+            Box(Modifier.padding(vertical = 7.dp)) {
+                if (placeholder && value.text.isEmpty()) Text(label, style = style.copy(color = color.onSurfaceVariant))
+                field()
+            }
+        },
+    )
+}
+
+@Composable
+internal fun EditingJournalBlock(
+    binding: JournalOutlineEditor,
+    id: String,
+    edit: JournalBlockEdit,
+    state: JournalRowState,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    canOutdent: Boolean,
+    modifier: Modifier,
+) {
+    val session = binding.session
     val controller = binding.controller
     val focus = remember(id) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var everFocused by remember(id) { mutableStateOf(false) }
     var discard by remember(id) { mutableStateOf(false) }
-    val fieldLabel = stringResource(R.string.journal_edit_block)
-    val color = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.bodyLarge.copy(color = color.onSurface, textDirection = TextDirection.Content)
+    val canStructure = !state.structuring && !edit.conflict && !edit.discarding &&
+        edit.saveProblem == null && edit.recoveryProblem == null
+    val perform: (JournalBlockAction) -> Unit = { if (canStructure) controller.changeStructure(session, id, it) }
     LaunchedEffect(id) {
         focus.requestFocus()
         keyboard?.show()
@@ -63,27 +126,36 @@ internal fun EditingJournalBlock(binding: JournalOutlineEditor, id: String, edit
     DisposableEffect(session, id) { onDispose { controller.exit(session, id) } }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        BasicTextField(
+        JournalTextBox(
             value = edit.value,
             onValueChange = { controller.change(session, id, it) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).focusRequester(focus).onFocusChanged {
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged {
                 if (it.isFocused) everFocused = true
                 else if (everFocused) controller.exit(session, id)
-            }.semantics { contentDescription = fieldLabel },
+            },
+            label = stringResource(R.string.journal_edit_block),
             readOnly = edit.conflict || edit.discarding,
-            textStyle = style,
-            cursorBrush = SolidColor(color.primary),
-            decorationBox = { field -> Box(Modifier.padding(vertical = 7.dp)) { field() } },
+            onNext = { perform(JournalBlockAction.INSERT_AFTER) },
         )
+        FlowRow {
+            JournalTool(R.drawable.outline_outdent, R.string.journal_outdent, canStructure && canOutdent) { perform(JournalBlockAction.OUTDENT) }
+            JournalTool(R.drawable.outline_indent, R.string.journal_indent, canStructure && canMoveUp) { perform(JournalBlockAction.INDENT) }
+            JournalTool(R.drawable.outline_up, R.string.journal_move_up, canStructure && canMoveUp) { perform(JournalBlockAction.MOVE_UP) }
+            JournalTool(R.drawable.outline_down, R.string.journal_move_down, canStructure && canMoveDown) { perform(JournalBlockAction.MOVE_DOWN) }
+            JournalTool(R.drawable.outline_add, R.string.journal_insert_after, canStructure) { perform(JournalBlockAction.INSERT_AFTER) }
+        }
+        if (state.problem != null && edit.saveProblem == null && edit.recoveryProblem == null) {
+            Text(stringResource(R.string.journal_structure_failed), color = MaterialTheme.colorScheme.error)
+        }
         if (edit.saveProblem != null || edit.recoveryProblem != null) {
             JournalEditProblem(edit)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!edit.conflict) {
-                    TextButton(onClick = { controller.retry(session, id) }, enabled = id !in binding.state.working) {
+                    TextButton(onClick = { controller.retry(session, id) }, enabled = !state.hasErrorWork) {
                         Text(stringResource(R.string.retry_save))
                     }
                 }
-                TextButton(onClick = { discard = true }, enabled = id !in binding.state.working) {
+                TextButton(onClick = { discard = true }, enabled = !state.hasErrorWork) {
                     Text(stringResource(R.string.time_discard))
                 }
             }
@@ -96,6 +168,13 @@ internal fun EditingJournalBlock(binding: JournalOutlineEditor, id: String, edit
             controller.discardEdit(session, id)
         },
     )
+}
+
+@Composable
+private fun JournalTool(icon: Int, label: Int, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(painterResource(icon), stringResource(label))
+    }
 }
 
 @Composable
@@ -115,15 +194,16 @@ internal fun JournalEditProblem(edit: JournalBlockEdit) {
 
 @Composable
 internal fun JournalEditRecovery(
-    state: JournalBlockEditState?,
+    session: SessionId,
     controller: JournalBlockEditor,
     onOpenPage: (String) -> Unit,
 ) {
-    state ?: return
-    var review by remember(state.session) { mutableStateOf<StoredJournalEdit?>(null) }
+    val recovery by remember(controller, session) { controller.recovery(session) }.collectAsStateWithLifecycle(null)
+    val state = recovery ?: return
+    var review by remember(session) { mutableStateOf<StoredJournalEdit?>(null) }
     if (state.recoveryProblem != null) {
         Text(stringResource(R.string.journal_recovery_failed), color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = { controller.loadRecovery(state.session) }, enabled = !state.loading) {
+        TextButton(onClick = { controller.loadRecovery(session) }, enabled = !state.loading) {
             Text(stringResource(R.string.recovery_retry))
         }
     }
@@ -137,7 +217,7 @@ internal fun JournalEditRecovery(
                 if (record.conflict) review = record
                 else {
                     onOpenPage(record.pageId)
-                    controller.resume(state.session, record)
+                    controller.resume(session, record)
                 }
             }) { Text(stringResource(R.string.journal_edit_resume)) }
         }
@@ -159,7 +239,7 @@ internal fun JournalEditRecovery(
             },
             dismissButton = {
                 TextButton(onClick = {
-                    controller.discardRecovered(state.session, record)
+                    controller.discardRecovered(session, record)
                     review = null
                 }) { Text(stringResource(R.string.time_discard)) }
             },

@@ -19,6 +19,7 @@ import org.graphdesk.ffi.InternalException
 import org.graphdesk.ffi.LibrarySnapshot as NativeLibrary
 import org.graphdesk.ffi.NoteSnapshot as NativeNote
 import org.graphdesk.ffi.SessionId as NativeSessionId
+import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.StoredDraft
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.TimeActivityReport
@@ -101,6 +102,10 @@ internal class AndroidGraph(
 
     override suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot> =
         withLibrary { writeTimeTracking(session.native(), request.id, request.change) }
+
+    override suspend fun changeJournalStructure(session: SessionId, date: String, id: String, action: JournalBlockAction) = withLibrary {
+        changeJournalStructure(session.native(), date, id, action)
+    }
 
     override suspend fun listJournalEdits(session: SessionId) = withLibrary {
         listJournalEdits(session.native())

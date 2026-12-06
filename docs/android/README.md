@@ -24,8 +24,13 @@ saved targets, and existing nested blocks can be expanded or collapsed.
 
 Use the appearance menu to choose English or Persian and a system, light, or
 dark theme. The journal and workspace follow the selected language direction.
-Tap an existing journal block to edit it in place. Changes save after a brief
-typing pause or when leaving the block, including on earlier journal pages.
+Tap an existing journal block to edit it in place. The active block has
+controls to increase or decrease indentation, move among siblings, and insert
+a new sibling immediately below. Enter on a physical keyboard adds the next
+block, while Shift+Enter inserts a line break within the current block. The
+workspace navigation hides while the journal keyboard is open. Changes save
+after a brief typing pause or when leaving the block, including on earlier
+journal pages.
 The editor captures edits in private recovery storage before attempting to save
 to the graph. A conflicting or failed save keeps the typed text for review. An
 exact retry reconciles the prior save without applying it again. Ordinary

@@ -505,3 +505,38 @@ fn journal_edit_preserves_links_and_recovers_exact_retries_without_overwriting_n
     assert!(lib.list_journal_edits(b.session_id).unwrap().is_empty());
     assert!(matches!(lib.list_journal_edits(active.session_id), Err(GraphError::StaleSession)));
 }
+
+#[test]
+fn journal_outline_actions_move_subtrees_and_insert_an_editable_sibling() {
+    use crate::JournalBlockAction::*;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Outline".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let date = "2026-12-06";
+    let (a, b, c) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    for (id, content) in [(&a, "A"), (&b, "سلام [[Android Foundation]]"), (&c, "C")] {
+        lib.append_journal_block(session.clone(), date.into(), id.clone(), content.into()).unwrap();
+    }
+    let apply = |id: &str, action| lib.change_journal_structure(session.clone(), date.into(), id.into(), action).unwrap();
+    let get = |outline: &WorkspaceOutline, id: &str| outline.blocks.iter().find(|block| block.id == id).unwrap().clone();
+    let indented = apply(&b, Indent);
+    assert_eq!(get(&indented.outline, &b).parent_id, Some(a.clone()));
+    let inserted = apply(&b, InsertAfter);
+    let child = inserted.focus_id;
+    assert_ne!(child, b);
+    assert_eq!(get(&inserted.outline, &child).parent_id, Some(a.clone()));
+    assert_eq!(get(&inserted.outline, &child).content, "");
+    let moved = apply(&a, MoveDown);
+    let root_ids = |outline: &WorkspaceOutline| outline.blocks.iter()
+        .filter(|block| block.parent_id.is_none()).map(|block| block.id.clone()).collect::<Vec<_>>();
+    assert_eq!(root_ids(&moved.outline), [c.clone(), a.clone()]);
+    assert_eq!(get(&moved.outline, &b).parent_id, Some(a.clone()));
+    assert_eq!(get(&moved.outline, &b).links, get(&indented.outline, &b).links);
+    let promoted = apply(&b, Outdent);
+    assert_eq!(root_ids(&promoted.outline), [c.clone(), a.clone(), b.clone()]);
+    let raised = apply(&b, MoveUp);
+    assert_eq!(root_ids(&raised.outline), [c, b, a]);
+    assert!(matches!(lib.change_journal_structure(session.clone(), "2026-12-05".into(), child, MoveUp), Err(GraphError::NotFound)));
+    assert_eq!(lib.workspace_journal(session, date.into()).unwrap(), Some(raised.outline));
+}

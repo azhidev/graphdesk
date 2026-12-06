@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +48,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
@@ -56,6 +60,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -67,7 +73,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             val tracking by model.timeTracking.state.collectAsStateWithLifecycle()
-            val journal by model.journal.state.collectAsStateWithLifecycle()
             var appearance by remember { mutableStateOf(preferences.read()) }
             var showAppearance by rememberSaveable { mutableStateOf(false) }
             val systemDark = isSystemInDarkTheme()
@@ -113,7 +118,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     } else key(editor.key.sessionId.value) {
-                        GraphWorkspace(available, editor, tracking, journal, model) {
+                        GraphWorkspace(available, editor, tracking, model) {
                             showAppearance = true
                         }
                     }
@@ -138,7 +143,6 @@ private fun GraphWorkspace(
     state: NoteScreenState.Available,
     editor: NoteEditor,
     tracking: TimeTrackingState?,
-    journal: JournalSession?,
     model: NoteViewModel,
     onAppearance: () -> Unit,
 ) {
@@ -153,12 +157,16 @@ private fun GraphWorkspace(
         focusManager.clearFocus()
         model.journalEdits.exit(session)
     }
-    val blockEdits by model.journalEdits.state.collectAsStateWithLifecycle()
-    val journalState = journal?.takeIf { it.session == session }
+    val blocksBusy by remember(model, session) {
+        model.journalEdits.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(false)
+    val journalBusy by remember(model, session) {
+        model.journal.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(false)
     val route = tracking?.takeIf { it.key.session == session }
     val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
     val canChoose = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null &&
-        journalState?.blocksGraphChange != true && blockEdits?.takeIf { it.session == session }?.blocksGraphChange != true
+        !journalBusy && !blocksBusy
     var showGraphs by rememberSaveable { mutableStateOf(false) }
     var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }
     var pageStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -170,6 +178,10 @@ private fun GraphWorkspace(
     }
     val editingLegacyNote = route == null && currentPage == editor.note.pageId
     val canLeavePage = !editingLegacyNote || state.canChangeGraph
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    val writing = route == null && !editingLegacyNote && (home == WorkspaceDestination.Journal || currentPage != null)
     val openPage: (String) -> Unit = { id ->
         if (id != currentPage) {
             exitEdit()
@@ -232,10 +244,10 @@ private fun GraphWorkspace(
                             WorkspacePageScreen(editor.key.sessionId, currentPage, model, openPage, closePage)
                         }
                         home == WorkspaceDestination.Pages -> WorkspacePagesScreen(editor.key.sessionId, model, openPage)
-                        else -> JournalScreen(editor, journalState, model, openPage)
+                        else -> JournalScreen(editor, model, openPage)
                     }
                 }
-                NavigationBar(windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) {
+                if (!writing || !keyboardOpen) NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
                     for (item in WorkspaceDestination.entries) {
                         NavigationBarItem(
                             selected = item == destination,

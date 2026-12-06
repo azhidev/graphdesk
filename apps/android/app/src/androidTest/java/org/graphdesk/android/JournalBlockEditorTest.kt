@@ -4,14 +4,21 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.graphdesk.ffi.BlockId
+import org.graphdesk.ffi.JournalBlockAction
+import org.graphdesk.ffi.JournalStructureResult
 import org.graphdesk.ffi.BlockSnapshot as NativeBlock
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.WorkspaceBlock
+import org.graphdesk.ffi.WorkspaceOutline
+import org.graphdesk.ffi.WorkspacePage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -94,12 +101,52 @@ class JournalBlockEditorTest {
         }
     }
 
+    @Test
+    fun addingBelowFlushesCurrentTextAndLeavesUnrelatedRowsQuiet() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val next = WorkspaceBlock("new", null, "", 0, emptyList())
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block.copy(content = "new text", revision = 1), next)),
+                next.id,
+            )
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            val notifications = mutableListOf<JournalRowState?>()
+            val observer = launch(start = CoroutineStart.UNDISPATCHED) {
+                editor.rowState(session, "unrelated").collect { notifications.add(it) }
+            }
+            try {
+                editor.begin(session, page, date, block)
+                editor.change(session, block.id, TextFieldValue("new text"))
+                editor.changeStructure(session, block.id, JournalBlockAction.INSERT_AFTER)
+                states.first { it.focus == next.id && it.structureTarget == null }
+                yield()
+                assertEquals(listOf("capture:new text", "save:new text", "structure"), repository.events)
+                assertEquals(1, notifications.size)
+                assertEquals("", editor.state.value?.edits?.get(next.id)?.value?.text)
+            } finally {
+                observer.cancel()
+            }
+        }
+    }
+
     private class FakeRepository : JournalEditRepository {
         val captures = mutableListOf<StoredJournalEdit>()
         val events = mutableListOf<String>()
         val saves = mutableListOf<SaveIntent>()
         val started = CompletableDeferred<Unit>()
         var pendingSave: CompletableDeferred<GraphResult<BlockSnapshot>>? = null
+        var structureResponse: JournalStructureResult? = null
+
+        override suspend fun changeJournalStructure(
+            session: SessionId, date: String, id: String, action: JournalBlockAction,
+        ): GraphResult<JournalStructureResult> {
+            events += "structure"
+            return structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
+        }
 
         override suspend fun listJournalEdits(session: SessionId) = GraphResult.Ok(emptyList<StoredJournalEdit>())
 

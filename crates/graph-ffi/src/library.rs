@@ -3,7 +3,7 @@ use crate::drafts::{DraftScope, StoredDraft, StoredJournalDraft, StoredJournalEd
 use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
-use crate::workspace::{self, WorkspaceOutline, WorkspacePage};
+use crate::workspace::{self, JournalBlockAction, JournalStructureResult, WorkspaceOutline, WorkspacePage};
 use graph_core::Graph;
 use std::{collections::HashSet, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
 use uuid::Uuid;
@@ -233,6 +233,27 @@ impl GraphLibrary {
     pub fn write_time_tracking(&self, session: SessionId, request_id: String, change: TimeTrackingChange) -> Result<TimeTrackingSnapshot> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.write_time_tracking(parse_id(&request_id)?, change.try_into()?)?.into())
+        }))
+    }
+
+    pub fn change_journal_structure(
+        &self, session: SessionId, date: String, block_id: String, action: JournalBlockAction,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let id = parse_id(&block_id)?;
+            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let action = match action {
+                JournalBlockAction::Indent => graph_core::EditAction::Indent { id },
+                JournalBlockAction::Outdent => graph_core::EditAction::Outdent { id },
+                JournalBlockAction::MoveUp => graph_core::EditAction::Reorder { id, direction: -1 },
+                JournalBlockAction::MoveDown => graph_core::EditAction::Reorder { id, direction: 1 },
+                JournalBlockAction::InsertAfter => graph_core::EditAction::InsertAfter { id },
+            };
+            let receipt = open.editor.apply(page.id, action, None)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(open.editor.graph(), page)?,
+                focus_id: receipt.focus_id.unwrap_or(id).to_string(),
+            })
         }))
     }
 

@@ -37,6 +37,21 @@ pub struct WorkspaceOutline {
     pub blocks: Vec<WorkspaceBlock>,
 }
 
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum JournalBlockAction {
+    Indent,
+    Outdent,
+    MoveUp,
+    MoveDown,
+    InsertAfter,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JournalStructureResult {
+    pub outline: WorkspaceOutline,
+    pub focus_id: String,
+}
+
 pub(super) fn outline(graph: &Graph, page: Page) -> Result<WorkspaceOutline> {
     let mut bindings = HashMap::<_, HashMap<_, _>>::new();
     for link in graph.inline_references(page.id)? {

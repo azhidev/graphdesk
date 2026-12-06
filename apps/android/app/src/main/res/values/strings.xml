@@ -161,7 +161,6 @@
     <string name="workspace_dark">Dark</string>
     <string name="journal_resume_draft">Continue draft · %1$s</string>
     <string name="journal_review_draft">Review draft · %1$s</string>
-    <string name="journal_capturing_draft">Saving draft for recovery…</string>
     <string name="journal_draft_saved">Draft available for recovery. Tap Add to save the block.</string>
     <string name="journal_recovery_failed">Journal draft recovery could not be updated.</string>
     <string name="journal_recovery_conflict">The block from this draft was changed or removed. You can copy or discard this text.</string>
@@ -170,4 +169,10 @@
     <string name="journal_edit_failed">Could not save this block. Your edit is still available.</string>
     <string name="journal_edit_conflict">The saved block changed or was removed. You can copy or discard your draft.</string>
     <string name="journal_edit_resume">Review block draft</string>
+    <string name="journal_outdent">Decrease indent</string>
+    <string name="journal_indent">Increase indent</string>
+    <string name="journal_move_up">Move block up</string>
+    <string name="journal_move_down">Move block down</string>
+    <string name="journal_insert_after">Add block below</string>
+    <string name="journal_structure_failed">Could not apply the block action. Try again.</string>
 </resources>

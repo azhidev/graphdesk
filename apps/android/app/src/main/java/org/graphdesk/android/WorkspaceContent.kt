@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -48,6 +48,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.graphdesk.ffi.WorkspaceBlock
 import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
@@ -58,7 +60,6 @@ import java.util.Date
 @Composable
 internal fun JournalScreen(
     editor: NoteEditor,
-    journal: JournalSession?,
     model: NoteViewModel,
     onOpenPage: (String) -> Unit,
 ) {
@@ -72,49 +73,59 @@ internal fun JournalScreen(
             }
         }
     }
-    val draft = journal?.draft
-    val date = draft?.date ?: today
     val session = editor.key.sessionId
+    val journalKey by remember(model, session) {
+        model.journal.state.map { it?.takeIf { state -> state.session == session }?.let { state -> state.draft?.date to state.revision } }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(null)
+    val date = journalKey?.first ?: today
     val locale = LocalConfiguration.current.locales[0]
     val dateLabel = remember(date, locale) { journalDateLabel(date, locale) }
     var retry by remember { mutableLongStateOf(0L) }
     var result by remember(session, date) { mutableStateOf<GraphResult<WorkspaceOutline?>?>(null) }
-    val blockEditState by model.journalEdits.state.collectAsStateWithLifecycle()
-    val edits = blockEditState?.takeIf { it.session == session }
-    LaunchedEffect(session, date, journal?.revision, edits?.revision, retry) {
-        result = model.workspaceJournal(session, date.toString())
+    val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
+    LaunchedEffect(session, date, refresh?.structure) {
+        refresh?.structure?.outline?.takeIf { it.page.journalDate == date.toString() && result is GraphResult.Ok }?.let {
+            result = GraphResult.Ok(it)
+        }
     }
-
-    var confirmDiscard by remember { mutableStateOf(false) }
-    if (confirmDiscard && draft != null && journal?.work == null) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
-            title = { Text(stringResource(R.string.journal_discard_title)) },
-            text = { Text(stringResource(
-                if (draft.sealedForRetry) R.string.journal_discard_detail else R.string.journal_discard_draft_detail,
-            )) },
-            dismissButton = {
-                TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.cancel)) }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    model.journal.discard(session)
-                    confirmDiscard = false
-                }) { Text(stringResource(R.string.time_discard)) }
-            },
-        )
+    LaunchedEffect(session, date, journalKey?.second, refresh, retry) {
+        val loaded = model.workspaceJournal(session, date.toString())
+        if (loaded is GraphResult.Ok || result !is GraphResult.Ok) result = loaded
     }
 
     val outline = (result as? GraphResult.Ok)?.value
-    val blockEditor = if (edits?.ready == true && outline?.page?.journalDate != null)
-        JournalOutlineEditor(model.journalEdits, edits, outline.page) else null
+    val blockEditor = if (refresh?.ready == true && outline?.page?.journalDate != null)
+        JournalOutlineEditor(model.journalEdits, session, outline.page) else null
     OutlineView(
         outline?.blocks.orEmpty(), onOpenPage, blockEditor,
         header = {
+            val state by model.journal.state.collectAsStateWithLifecycle()
+            val journal = state?.takeIf { it.session == session }
+            val draft = journal?.draft
+            var confirmDiscard by remember { mutableStateOf(false) }
+            if (confirmDiscard && draft != null && journal.work == null) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { confirmDiscard = false },
+                    title = { Text(stringResource(R.string.journal_discard_title)) },
+                    text = { Text(stringResource(
+                        if (draft.sealedForRetry) R.string.journal_discard_detail else R.string.journal_discard_draft_detail,
+                    )) },
+                    dismissButton = {
+                        TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.cancel)) }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            model.journal.discard(session)
+                            confirmDiscard = false
+                        }) { Text(stringResource(R.string.time_discard)) }
+                    },
+                )
+            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 WorkspaceHeading(stringResource(if (date == today) R.string.journal_today else R.string.journal))
                 Text(dateLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                JournalEditRecovery(edits, model.journalEdits, onOpenPage)
+                JournalEditRecovery(session, model.journalEdits, onOpenPage)
                 if (draft == null) {
                     for (pending in journal?.loadedDrafts.orEmpty()) {
                         val label = remember(pending.date, locale) { journalDateLabel(LocalDate.parse(pending.date), locale) }
@@ -136,17 +147,18 @@ internal fun JournalScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    JournalTextBox(
                         value = draft?.value ?: TextFieldValue(),
                         onValueChange = { model.journal.edit(session, date, it) },
                         modifier = Modifier.weight(1f),
-                        label = { Text(stringResource(R.string.journal_capture)) },
+                        label = stringResource(R.string.journal_capture),
+                        placeholder = true,
                         enabled = journal?.ready == true && journal.work != JournalSession.Work.Loading,
                         readOnly = draft?.sealedForRetry == true || journal?.work == JournalSession.Work.Discarding,
-                        maxLines = 4,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                        onNext = { if (draft?.canAdd == true) model.addJournalBlock(editor.key) },
                     )
-                    Button(
+                    TextButton(
                         onClick = { model.addJournalBlock(editor.key) },
                         enabled = journal?.work == null && draft?.canAdd == true,
                     ) {
@@ -155,11 +167,10 @@ internal fun JournalScreen(
                 }
                 val status = when {
                     journal?.work == JournalSession.Work.Adding -> R.string.saving
-                    journal?.work == JournalSession.Work.Capturing -> R.string.journal_capturing_draft
                     draft?.problem == GraphProblem.Conflict -> R.string.journal_recovery_conflict
                     draft?.problem != null -> R.string.journal_save_failed
                     journal?.recoveryProblem != null -> R.string.journal_recovery_failed
-                    draft?.saved != null && !draft.needsCapture -> R.string.journal_draft_saved
+                    draft?.saved != null -> R.string.journal_draft_saved
                     else -> null
                 }
                 if (status != null) {
@@ -167,14 +178,17 @@ internal fun JournalScreen(
                         stringResource(status),
                         color = if (draft?.problem != null || journal?.recoveryProblem != null) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        modifier = if (draft?.problem != null || journal?.recoveryProblem != null)
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
                     )
                 }
-                if (journal?.work == null && draft != null) {
+                if (draft != null) {
                     if (journal?.recoveryProblem != null && draft.needsCapture) {
                         TextButton(onClick = { model.journal.capture(session) }) { Text(stringResource(R.string.recovery_retry)) }
                     }
-                    TextButton(onClick = { confirmDiscard = true }) { Text(stringResource(R.string.time_discard)) }
+                    TextButton(onClick = { confirmDiscard = true }, enabled = journal.work == null) {
+                        Text(stringResource(R.string.time_discard))
+                    }
                 } else if (journal?.work == null && journal?.recoveryProblem != null) {
                     TextButton(onClick = { model.journal.load(session) }) { Text(stringResource(R.string.recovery_retry)) }
                 }
@@ -250,12 +264,19 @@ internal fun WorkspacePageScreen(
 ) {
     var retry by remember { mutableLongStateOf(0L) }
     var result by remember(session, page) { mutableStateOf<GraphResult<WorkspaceOutline>?>(null) }
-    val blockEditState by model.journalEdits.state.collectAsStateWithLifecycle()
-    val edits = blockEditState?.takeIf { it.session == session }
-    LaunchedEffect(session, page, edits?.revision, retry) { result = model.workspacePage(session, page) }
+    val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
+    LaunchedEffect(session, page, refresh?.structure) {
+        refresh?.structure?.outline?.takeIf { it.page.id == page && result is GraphResult.Ok }?.let {
+            result = GraphResult.Ok(it)
+        }
+    }
+    LaunchedEffect(session, page, refresh, retry) {
+        val loaded = model.workspacePage(session, page)
+        if (loaded is GraphResult.Ok || result !is GraphResult.Ok) result = loaded
+    }
     val outline = (result as? GraphResult.Ok)?.value
-    val blockEditor = if (edits?.ready == true && outline?.page?.journalDate != null)
-        JournalOutlineEditor(model.journalEdits, edits, outline.page) else null
+    val blockEditor = if (refresh?.ready == true && outline?.page?.journalDate != null)
+        JournalOutlineEditor(model.journalEdits, session, outline.page) else null
     OutlineView(outline?.blocks.orEmpty(), onOpenPage, blockEditor, header = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.workspace_back)) }
@@ -267,7 +288,9 @@ internal fun WorkspacePageScreen(
     })
 }
 
-private data class OutlineRow(val block: WorkspaceBlock, val depth: Int, val hasChildren: Boolean)
+private data class OutlineRow(
+    val block: WorkspaceBlock, val depth: Int, val hasChildren: Boolean, val canMoveUp: Boolean, val canMoveDown: Boolean,
+)
 
 @Composable
 private fun OutlineView(
@@ -276,43 +299,67 @@ private fun OutlineView(
     editor: JournalOutlineEditor?,
     header: @Composable () -> Unit,
 ) {
-    LaunchedEffect(editor?.state?.session, editor?.page?.id, blocks) {
-        if (editor != null) editor.controller.observeOutline(editor.state.session, editor.page.id, blocks)
+    LaunchedEffect(editor?.session, editor?.page?.id, blocks) {
+        if (editor != null) editor.controller.observeOutline(editor.session, editor.page.id, blocks)
     }
     var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    val rows = remember(blocks, collapsed) {
+    val focusFlow = remember(editor?.controller, editor?.session) { editor?.controller?.focusChanges(editor.session) }
+    val focused = focusFlow?.collectAsStateWithLifecycle(null)?.value
+    val ancestors = remember(blocks, focused) {
+        val byId = blocks.associateBy { it.id }
+        generateSequence(focused?.let { byId[it]?.parentId }) { byId[it]?.parentId }.toSet()
+    }
+    LaunchedEffect(ancestors) {
+        if (collapsed.any { it in ancestors }) collapsed = ArrayList(collapsed.filterNot { it in ancestors })
+    }
+    val rows = remember(blocks, collapsed, ancestors) {
         val siblings = blocks.groupBy { it.parentId }
+        val indexes = siblings.values.flatMap { group -> group.mapIndexed { index, block -> block.id to (index to group.lastIndex) } }.toMap()
         val stack = ArrayDeque<Pair<WorkspaceBlock, Int>>()
         siblings[null].orEmpty().asReversed().forEach { stack.addLast(it to 0) }
         buildList {
             while (stack.isNotEmpty()) {
                 val (block, depth) = stack.removeLast()
                 val children = siblings[block.id].orEmpty()
-                add(OutlineRow(block, depth, children.isNotEmpty()))
-                if (block.id !in collapsed) children.asReversed().forEach { stack.addLast(it to depth + 1) }
+                val (index, lastIndex) = indexes.getValue(block.id)
+                add(OutlineRow(block, depth, children.isNotEmpty(), index > 0, index < lastIndex))
+                if (block.id !in collapsed || block.id in ancestors) children.asReversed().forEach { stack.addLast(it to depth + 1) }
             }
         }
     }
+    val list = rememberLazyListState()
+    LaunchedEffect(focused, rows.any { it.block.id == focused }) {
+        val index = rows.indexOfFirst { it.block.id == focused }
+        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.key == focused }) list.scrollToItem(index + 1)
+    }
     val linkColor = MaterialTheme.colorScheme.primary
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item("heading") { header() }
         items(rows, key = { it.block.id }) { row ->
             val block = row.block
             val isCollapsed = block.id in collapsed
             Row(
                 Modifier.fillMaxWidth().padding(start = (row.depth.coerceAtMost(5) * 13).dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val edit = editor?.state?.edits?.get(block.id)
-                if (editor != null && editor.state.focus == block.id && edit != null) {
-                    EditingJournalBlock(editor, block.id, edit, Modifier.weight(1f))
+                Text("•", Modifier.padding(top = 9.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val rowFlow = remember(editor?.controller, editor?.session, block.id) {
+                    editor?.controller?.rowState(editor.session, block.id)
+                }
+                val state = rowFlow?.collectAsStateWithLifecycle(null)?.value
+                val edit = state?.edit
+                if (editor != null && state?.focused == true && edit != null) {
+                    EditingJournalBlock(
+                        editor, block.id, edit, state,
+                        canMoveUp = row.canMoveUp, canMoveDown = row.canMoveDown, canOutdent = block.parentId != null,
+                        modifier = Modifier.weight(1f),
+                    )
                 } else {
                     val editLabel = stringResource(R.string.journal_edit_block)
                     val blockModifier = if (editor == null) Modifier else Modifier.heightIn(min = 44.dp)
                         .clickable(onClickLabel = editLabel) {
-                            editor.controller.begin(editor.state.session, editor.page.id, checkNotNull(editor.page.journalDate), block)
+                            editor.controller.begin(editor.session, editor.page.id, checkNotNull(editor.page.journalDate), block)
                         }
                     Column(Modifier.weight(1f).then(blockModifier), verticalArrangement = Arrangement.Center) {
                         val style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
@@ -339,6 +386,7 @@ private fun OutlineView(
                     val description = stringResource(if (isCollapsed) R.string.workspace_expand_block else R.string.workspace_collapse_block)
                     TextButton(
                         onClick = {
+                            if (!isCollapsed && block.id in ancestors && editor != null) editor.controller.exit(editor.session)
                             collapsed = ArrayList(if (isCollapsed) collapsed - block.id else collapsed + block.id)
                         },
                         modifier = Modifier.semantics { contentDescription = description },

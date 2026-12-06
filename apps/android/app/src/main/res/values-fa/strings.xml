@@ -161,7 +161,6 @@
     <string name="workspace_dark">تیره</string>
     <string name="journal_resume_draft">ادامهٔ پیش‌نویس · %1$s</string>
     <string name="journal_review_draft">بررسی پیش‌نویس · %1$s</string>
-    <string name="journal_capturing_draft">در حال ذخیرهٔ پیش‌نویس برای بازیابی…</string>
     <string name="journal_draft_saved">پیش‌نویس قابل بازیابی است. برای ثبت بلاک، «افزودن» را بزنید.</string>
     <string name="journal_recovery_failed">بازیابی پیش‌نویس ژورنال به‌روز نشد.</string>
     <string name="journal_recovery_conflict">بلاک این پیش‌نویس تغییر کرده یا حذف شده است. می‌توانید متن را کپی یا پیش‌نویس را حذف کنید.</string>
@@ -170,4 +169,10 @@
     <string name="journal_edit_failed">بلاک ذخیره نشد. متن ویرایش‌شده هنوز در دسترس است.</string>
     <string name="journal_edit_conflict">بلاک ذخیره‌شده تغییر کرده یا حذف شده است. می‌توانید متن را کپی یا پیش‌نویس را حذف کنید.</string>
     <string name="journal_edit_resume">بررسی پیش‌نویس بلاک</string>
+    <string name="journal_outdent">کم کردن تورفتگی</string>
+    <string name="journal_indent">زیاد کردن تورفتگی</string>
+    <string name="journal_move_up">انتقال بلاک به بالا</string>
+    <string name="journal_move_down">انتقال بلاک به پایین</string>
+    <string name="journal_insert_after">افزودن بلاک در پایین</string>
+    <string name="journal_structure_failed">عملیات بلاک انجام نشد. دوباره تلاش کنید.</string>
 </resources>
