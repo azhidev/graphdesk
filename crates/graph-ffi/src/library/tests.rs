@@ -358,6 +358,40 @@ fn tracker_upgrade_failure_rolls_back_and_keeps_current_graph() {
 }
 
 #[test]
+fn ready_journal_line_is_idempotent_and_saves_in_place_across_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Journal".into()).unwrap().active.unwrap();
+    let session = active.session_id.clone();
+    let date = "2026-12-03";
+    assert!(lib.workspace_journal(session.clone(), date.into()).unwrap().is_none());
+
+    let id = Uuid::new_v4().to_string();
+    let starter = || lib.start_journal_line(session.clone(), date.into(), id.clone());
+    let opened = starter().unwrap();
+    assert_eq!(starter().unwrap(), opened);
+    assert_eq!(opened.focus_id, id);
+    assert_eq!(opened.outline.blocks.len(), 1);
+    let block = &opened.outline.blocks[0];
+    assert_eq!(block.parent_id, None);
+    assert_eq!(block.content, "");
+    let content = "سلام journal";
+    let saved = lib.save_journal_edit(session.clone(), date.into(), BlockSnapshot {
+        id: crate::BlockId { value: id.clone() }, content: block.content.clone(), revision: block.revision,
+    }, content.into()).unwrap();
+    assert_eq!(saved.revision, block.revision + 1);
+    assert_eq!(starter(), Err(GraphError::Conflict));
+    drop(lib);
+
+    let lib = library(&dir);
+    let active = lib.open_graph(None, active.note.graph_id).unwrap().active.unwrap();
+    let persisted = lib.workspace_journal(active.session_id, date.into()).unwrap().unwrap();
+    assert_eq!(persisted.blocks.len(), 1);
+    assert_eq!(persisted.blocks[0].id, id);
+    assert_eq!(persisted.blocks[0].content, content);
+}
+
+#[test]
 fn journal_workspace_keeps_legacy_note_and_resolves_links_across_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

@@ -103,6 +103,10 @@ internal class AndroidGraph(
     override suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot> =
         withLibrary { writeTimeTracking(session.native(), request.id, request.change) }
 
+    override suspend fun startJournalLine(session: SessionId, date: String, id: String) = withLibrary {
+        startJournalLine(session.native(), date, id)
+    }
+
     override suspend fun changeJournalStructure(session: SessionId, date: String, id: String, action: JournalBlockAction) = withLibrary {
         changeJournalStructure(session.native(), date, id, action)
     }

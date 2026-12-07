@@ -236,6 +236,16 @@ impl GraphLibrary {
         }))
     }
 
+    pub fn start_journal_line(&self, session: SessionId, date: String, id: String) -> Result<JournalStructureResult> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let started = open.editor.start_journal_block(&date, parse_id(&id)?)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(open.editor.graph(), started.page)?,
+                focus_id: started.block.id.to_string(),
+            })
+        }))
+    }
+
     pub fn change_journal_structure(
         &self, session: SessionId, date: String, block_id: String, action: JournalBlockAction,
     ) -> Result<JournalStructureResult> {

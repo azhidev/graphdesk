@@ -10,31 +10,28 @@ lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
 the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
-The Android workspace opens today's **Journal**. Enter text in the field above
-the outline and tap **Add** to save it to its local graph. Opening an empty day
-does not create a page. The journal captures completed text edits in the private
-recovery store. Once **Draft available for recovery** appears, reopening the app
-offers **Continue draft** in the original graph and keeps the original date.
-Recovering a draft does not create a block. Add retries use the same block ID,
-and recovery checks that ID before showing a draft whose block may already
-have been saved. **Pages** lists and searches the current graph's pages,
-including journals and the existing Android Foundation note. Its editor and
-draft recovery remain available there. Resolved `[[page]]` links open their
-saved targets, and existing nested blocks can be expanded or collapsed.
+The Android workspace opens today's **Journal**. Tap the writing line at the
+end of the outline to start a block, or tap an existing block to edit it in
+place. The editor creates the page when you first tap to write. A blank final
+root block remains available as the writing line. Edits save after a brief
+typing pause or when leaving the block, including on earlier journal pages.
+Enter on a physical keyboard adds the next block. Shift+Enter inserts a line
+break. Long press a block or its bullet for indentation and movement. When
+editing, long press its bullet to open the menu while the text retains its
+native selection gestures. Workspace navigation hides while the keyboard is open.
 
-Use the appearance menu to choose English or Persian and a system, light, or
-dark theme. The journal and workspace follow the selected language direction.
-Tap an existing journal block to edit it in place. The active block has
-controls to increase or decrease indentation, move among siblings, and insert
-a new sibling immediately below. Enter on a physical keyboard adds the next
-block, while Shift+Enter inserts a line break within the current block. The
-workspace navigation hides while the journal keyboard is open. Changes save
-after a brief typing pause or when leaving the block, including on earlier
-journal pages.
-The editor captures edits in private recovery storage before attempting to save
-to the graph. A conflicting or failed save keeps the typed text for review. An
-exact retry reconciles the prior save without applying it again. Ordinary
-page outlines are read-only in this version.
+Before saving to the graph, the editor captures completed text edits in
+private recovery storage. A failed or conflicting save preserves the typed
+text for review. **Recovered drafts** lets you review draft text from the
+older journal composer and save it to its original date and graph. Retries
+reuse the original block ID.
+
+**Pages** lists and searches the current graph's pages, including journals and
+the Android Foundation note. Its legacy editor and draft recovery are
+available there. Resolved `[[page]]` links open their saved targets, nested
+blocks can be expanded or collapsed, and ordinary page outlines are read-only.
+The appearance menu offers English or Persian and a system, light, or dark
+theme. The workspace follows the selected language direction.
 
 Journal pages use the existing graph schema. Older Android builds that
 expect exactly one Android Foundation page cannot open that graph after it

@@ -137,6 +137,10 @@
     <string name="journal">Journal</string>
     <string name="journal_today">Today</string>
     <string name="journal_capture">Write a journal block</string>
+    <string name="journal_drafts">Recovered drafts</string>
+    <string name="journal_block_drafts">Recovered block edits</string>
+    <string name="journal_block_actions">Block actions</string>
+    <string name="journal_start_failed">Could not open a new block. Tap the writing line to retry.</string>
     <string name="journal_add">Add</string>
     <string name="journal_empty">No blocks for this day yet.</string>
     <string name="journal_save_failed">Could not confirm the journal block. Your text is still here.</string>
@@ -161,7 +165,7 @@
     <string name="workspace_dark">Dark</string>
     <string name="journal_resume_draft">Continue draft · %1$s</string>
     <string name="journal_review_draft">Review draft · %1$s</string>
-    <string name="journal_draft_saved">Draft available for recovery. Tap Add to save the block.</string>
+    <string name="journal_draft_saved">Draft available for recovery. Tap Save to restore the block.</string>
     <string name="journal_recovery_failed">Journal draft recovery could not be updated.</string>
     <string name="journal_recovery_conflict">The block from this draft was changed or removed. You can copy or discard this text.</string>
     <string name="journal_discard_draft_detail">This draft will be removed.</string>

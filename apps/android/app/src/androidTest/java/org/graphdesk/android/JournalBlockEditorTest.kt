@@ -133,6 +133,47 @@ class JournalBlockEditorTest {
         }
     }
 
+    @Test
+    fun readyLineRetriesWithTheSameIdThenSavesInline() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+
+            editor.startLine(session, date)
+            editor.startLine(session, date)
+            states.first { it.line?.problem == GraphProblem.Storage }
+            repository.openLine = true
+            editor.startLine(session, date)
+            val opened = states.first { it.focus != null }
+            val id = checkNotNull(opened.focus)
+            assertEquals(listOf(id, id), repository.lineRequests)
+            editor.change(session, id, TextFieldValue("سلام"))
+            states.first { it.revision == 2L && it.working.isEmpty() }
+            assertEquals(listOf(SaveIntent(BlockSnapshot(id, "", 0), "سلام")), repository.saves)
+        }
+    }
+
+    @Test
+    fun movingAnUnfocusedBlockDoesNotOpenTheKeyboard() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block)), block.id,
+            )
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.changeStructure(session, block.id, JournalBlockAction.MOVE_UP, date)
+            val moved = states.first { it.revision == 1L }
+            assertEquals(null, moved.focus)
+            assertEquals(listOf("structure"), repository.events)
+        }
+    }
+
     private class FakeRepository : JournalEditRepository {
         val captures = mutableListOf<StoredJournalEdit>()
         val events = mutableListOf<String>()
@@ -140,6 +181,15 @@ class JournalBlockEditorTest {
         val started = CompletableDeferred<Unit>()
         var pendingSave: CompletableDeferred<GraphResult<BlockSnapshot>>? = null
         var structureResponse: JournalStructureResult? = null
+        var openLine = false
+        val lineRequests = mutableListOf<String>()
+
+        override suspend fun startJournalLine(session: SessionId, date: String, id: String): GraphResult<JournalStructureResult> {
+            lineRequests += id
+            if (!openLine) return GraphResult.Failed(GraphProblem.Storage)
+            val newLine = WorkspaceBlock(id, null, "", 0, emptyList())
+            return GraphResult.Ok(JournalStructureResult(WorkspaceOutline(WorkspacePage("journal", date, date), listOf(newLine)), id))
+        }
 
         override suspend fun changeJournalStructure(
             session: SessionId, date: String, id: String, action: JournalBlockAction,

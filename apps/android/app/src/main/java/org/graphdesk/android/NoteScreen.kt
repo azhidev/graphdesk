@@ -108,6 +108,7 @@ internal fun GraphControls(
     onOpenGraph: (GraphId) -> Unit,
     onCreateGraph: (String) -> Unit,
     onCloseGraph: () -> Unit,
+    enabled: Boolean = state.canChangeGraph,
 ) {
     val activeId = state.editor?.note?.graphId
     var name by rememberSaveable { mutableStateOf("") }
@@ -117,26 +118,26 @@ internal fun GraphControls(
             if (graph.id == activeId) {
                 Text(stringResource(R.string.current_graph, graph.displayName))
             } else {
-                TextButton(onClick = { onOpenGraph(graph.id) }, enabled = state.canChangeGraph) {
+                TextButton(onClick = { onOpenGraph(graph.id) }, enabled = enabled) {
                     Text(stringResource(R.string.open_named_graph, graph.displayName))
                 }
             }
         }
     }
     if (activeId != null) {
-        TextButton(onClick = onCloseGraph, enabled = state.canChangeGraph) {
+        TextButton(onClick = onCloseGraph, enabled = enabled) {
             Text(stringResource(R.string.close_graph))
         }
     }
     OutlinedTextField(
         value = name,
         onValueChange = { name = it },
-        enabled = state.canChangeGraph,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.graph_name)) },
         singleLine = true,
     )
-    Button(onClick = { onCreateGraph(name) }, enabled = state.canChangeGraph && name.isNotBlank()) {
+    Button(onClick = { onCreateGraph(name) }, enabled = enabled && name.isNotBlank()) {
         Text(stringResource(R.string.create_graph))
     }
 }

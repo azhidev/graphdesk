@@ -3,7 +3,6 @@ package org.graphdesk.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,8 +14,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,7 +36,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -53,12 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.StoredJournalEdit
-import org.graphdesk.ffi.WorkspacePage
 
 internal data class JournalOutlineEditor(
     val controller: JournalBlockEditor,
     val session: SessionId,
-    val page: WorkspacePage,
+    val date: String,
+    val pageId: String?,
 )
 
 @Composable
@@ -105,9 +101,7 @@ internal fun EditingJournalBlock(
     id: String,
     edit: JournalBlockEdit,
     state: JournalRowState,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    canOutdent: Boolean,
+    readyLine: Boolean,
     modifier: Modifier,
 ) {
     val session = binding.session
@@ -133,17 +127,11 @@ internal fun EditingJournalBlock(
                 if (it.isFocused) everFocused = true
                 else if (everFocused) controller.exit(session, id)
             },
-            label = stringResource(R.string.journal_edit_block),
+            label = stringResource(if (readyLine) R.string.journal_capture else R.string.journal_edit_block),
+            placeholder = readyLine,
             readOnly = edit.conflict || edit.discarding,
             onNext = { perform(JournalBlockAction.INSERT_AFTER) },
         )
-        FlowRow {
-            JournalTool(R.drawable.outline_outdent, R.string.journal_outdent, canStructure && canOutdent) { perform(JournalBlockAction.OUTDENT) }
-            JournalTool(R.drawable.outline_indent, R.string.journal_indent, canStructure && canMoveUp) { perform(JournalBlockAction.INDENT) }
-            JournalTool(R.drawable.outline_up, R.string.journal_move_up, canStructure && canMoveUp) { perform(JournalBlockAction.MOVE_UP) }
-            JournalTool(R.drawable.outline_down, R.string.journal_move_down, canStructure && canMoveDown) { perform(JournalBlockAction.MOVE_DOWN) }
-            JournalTool(R.drawable.outline_add, R.string.journal_insert_after, canStructure) { perform(JournalBlockAction.INSERT_AFTER) }
-        }
         if (state.problem != null && edit.saveProblem == null && edit.recoveryProblem == null) {
             Text(stringResource(R.string.journal_structure_failed), color = MaterialTheme.colorScheme.error)
         }
@@ -171,13 +159,6 @@ internal fun EditingJournalBlock(
 }
 
 @Composable
-private fun JournalTool(icon: Int, label: Int, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) {
-        Icon(painterResource(icon), stringResource(label))
-    }
-}
-
-@Composable
 internal fun JournalEditProblem(edit: JournalBlockEdit) {
     val message = when {
         edit.conflict -> R.string.journal_edit_conflict
@@ -201,13 +182,19 @@ internal fun JournalEditRecovery(
     val recovery by remember(controller, session) { controller.recovery(session) }.collectAsStateWithLifecycle(null)
     val state = recovery ?: return
     var review by remember(session) { mutableStateOf<StoredJournalEdit?>(null) }
+    var expanded by remember(session) { mutableStateOf(false) }
     if (state.recoveryProblem != null) {
         Text(stringResource(R.string.journal_recovery_failed), color = MaterialTheme.colorScheme.error)
         TextButton(onClick = { controller.loadRecovery(session) }, enabled = !state.loading) {
             Text(stringResource(R.string.recovery_retry))
         }
     }
-    for (record in state.recovered) {
+    if (state.recovered.isNotEmpty()) {
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(stringResource(R.string.journal_block_drafts))
+        }
+    }
+    for (record in if (expanded) state.recovered else emptyList()) {
         Column {
             Text(
                 record.content, maxLines = 2, overflow = TextOverflow.Ellipsis,

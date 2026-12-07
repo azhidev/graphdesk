@@ -137,6 +137,10 @@
     <string name="journal">ژورنال</string>
     <string name="journal_today">امروز</string>
     <string name="journal_capture">نوشتن در ژورنال</string>
+    <string name="journal_drafts">پیش‌نویس‌های بازیابی‌شده</string>
+    <string name="journal_block_drafts">ویرایش‌های بازیابی‌شدهٔ بلاک‌ها</string>
+    <string name="journal_block_actions">گزینه‌های بلاک</string>
+    <string name="journal_start_failed">بلاک جدید باز نشد. برای تلاش دوباره روی خط نوشتن بزنید.</string>
     <string name="journal_add">افزودن</string>
     <string name="journal_empty">برای این روز هنوز بلاکی ثبت نشده است.</string>
     <string name="journal_save_failed">ذخیرهٔ بلاک تأیید نشد. متن هنوز اینجاست.</string>
@@ -161,7 +165,7 @@
     <string name="workspace_dark">تیره</string>
     <string name="journal_resume_draft">ادامهٔ پیش‌نویس · %1$s</string>
     <string name="journal_review_draft">بررسی پیش‌نویس · %1$s</string>
-    <string name="journal_draft_saved">پیش‌نویس قابل بازیابی است. برای ثبت بلاک، «افزودن» را بزنید.</string>
+    <string name="journal_draft_saved">برای بازیابی بلاک، ذخیره را بزنید.</string>
     <string name="journal_recovery_failed">بازیابی پیش‌نویس ژورنال به‌روز نشد.</string>
     <string name="journal_recovery_conflict">بلاک این پیش‌نویس تغییر کرده یا حذف شده است. می‌توانید متن را کپی یا پیش‌نویس را حذف کنید.</string>
     <string name="journal_discard_draft_detail">این پیش‌نویس حذف می‌شود.</string>

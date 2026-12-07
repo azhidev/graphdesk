@@ -155,18 +155,12 @@ private fun GraphWorkspace(
     val focusManager = LocalFocusManager.current
     val exitEdit = {
         focusManager.clearFocus()
+        model.journalEdits.leaveLine(session)
         model.journalEdits.exit(session)
     }
-    val blocksBusy by remember(model, session) {
-        model.journalEdits.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(false)
-    val journalBusy by remember(model, session) {
-        model.journal.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(false)
     val route = tracking?.takeIf { it.key.session == session }
     val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
-    val canChoose = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null &&
-        !journalBusy && !blocksBusy
+    val canBrowseGraphs = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null
     var showGraphs by rememberSaveable { mutableStateOf(false) }
     var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }
     var pageStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -205,7 +199,7 @@ private fun GraphWorkspace(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        TextButton(onClick = { exitEdit(); showGraphs = true }, enabled = canChoose, modifier = Modifier.weight(1f)) {
+                        TextButton(onClick = { exitEdit(); showGraphs = true }, enabled = canBrowseGraphs, modifier = Modifier.weight(1f)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     graph?.displayName ?: stringResource(R.string.app_name),
@@ -272,7 +266,13 @@ private fun GraphWorkspace(
         }
     }
 
-    if (showGraphs && canChoose) {
+    if (showGraphs && canBrowseGraphs) {
+        val blocksBusy by remember(model, session) {
+            model.journalEdits.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(false)
+        val journalBusy by remember(model, session) {
+            model.journal.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(false)
         AlertDialog(
             onDismissRequest = { showGraphs = false },
             title = { Text(stringResource(R.string.local_graphs)) },
@@ -283,6 +283,7 @@ private fun GraphWorkspace(
                 ) {
                     GraphControls(
                         state = state,
+                        enabled = !journalBusy && !blocksBusy,
                         onOpenGraph = {
                             showGraphs = false
                             model.openGraph(it)

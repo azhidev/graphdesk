@@ -155,8 +155,17 @@ impl Editor {
     /// Retry only the identical intended UUID/content at its initial revision.
     /// A tombstone or content ABA is a conflict, never permission to recreate.
     pub fn submit_note(&mut self, date: &str, id: Uuid, content: &str) -> Result<SubmittedNote> {
-        crate::validate_journal_date(date)?;
         if content.trim().is_empty() { return Err(Error::Invalid("note content cannot be empty".into())); }
+        self.submit_note_inner(date, id, content)
+    }
+
+    /// Materialize a new root block when the inline journal editor gets focus.
+    pub fn start_journal_block(&mut self, date: &str, id: Uuid) -> Result<SubmittedNote> {
+        self.submit_note_inner(date, id, "")
+    }
+
+    fn submit_note_inner(&mut self, date: &str, id: Uuid, content: &str) -> Result<SubmittedNote> {
+        crate::validate_journal_date(date)?;
         let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.history.check_version(&tx)?;
         let revision: Option<i64> = tx.query_row("SELECT revision FROM block_revisions WHERE block_id=?1", [id.to_string()], |r| r.get(0)).optional()?;
