@@ -174,6 +174,20 @@ class JournalBlockEditorTest {
         }
     }
 
+    @Test
+    fun selectionMovesConsecutiveRootsWithTheirSelectedDescendants() {
+        val a = block.copy(id = "a")
+        val b = block.copy(id = "b")
+        val c = block.copy(id = "c", parentId = b.id)
+        val d = block.copy(id = "d")
+        val e = block.copy(id = "e")
+        val blocks = listOf(a, b, d, e, c)
+        assertEquals(JournalIndentSelection(listOf("b", "d"), true, false), journalIndentSelection(blocks, setOf("d", "c", "b")))
+        assertEquals(JournalIndentSelection(listOf("c"), false, true), journalIndentSelection(blocks, setOf("c")))
+        assertFalse(journalIndentSelection(blocks, setOf("b", "e")).canIndent)
+        assertFalse(journalIndentSelection(blocks, setOf("c", "e")).canOutdent)
+    }
+
     private class FakeRepository : JournalEditRepository {
         val captures = mutableListOf<StoredJournalEdit>()
         val events = mutableListOf<String>()
@@ -197,6 +211,9 @@ class JournalBlockEditorTest {
             events += "structure"
             return structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
         }
+
+        override suspend fun changeJournalIndent(session: SessionId, date: String, ids: List<String>, increase: Boolean) =
+            structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
 
         override suspend fun listJournalEdits(session: SessionId) = GraphResult.Ok(emptyList<StoredJournalEdit>())
 

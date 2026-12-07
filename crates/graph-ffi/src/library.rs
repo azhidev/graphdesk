@@ -267,6 +267,20 @@ impl GraphLibrary {
         }))
     }
 
+    pub fn change_journal_indent(
+        &self, session: SessionId, date: String, ids: Vec<String>, increase: bool,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let ids = ids.iter().map(|id| parse_id(id)).collect::<Result<Vec<_>>>()?;
+            let receipt = open.editor.apply(page.id, graph_core::EditAction::ChangeIndent { ids, increase }, None)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(open.editor.graph(), page)?,
+                focus_id: receipt.focus_id.ok_or(GraphError::Internal)?.to_string(),
+            })
+        }))
+    }
+
     pub fn save_journal_edit(&self, session: SessionId, date: String, base: BlockSnapshot, content: String) -> Result<BlockSnapshot> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             let id = parse_id(&base.id.value)?;

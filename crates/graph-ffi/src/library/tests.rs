@@ -358,6 +358,39 @@ fn tracker_upgrade_failure_rolls_back_and_keeps_current_graph() {
 }
 
 #[test]
+fn journal_group_indent_preserves_subtrees_and_rejects_invalid_selection_atomically() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Journal".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let date = "2026-12-07";
+    let ids: Vec<_> = (0..5).map(|_| Uuid::new_v4().to_string()).collect();
+    for (index, id) in ids.iter().enumerate() {
+        lib.append_journal_block(session.clone(), date.into(), id.clone(), index.to_string()).unwrap();
+    }
+    lib.change_journal_structure(session.clone(), date.into(), ids[2].clone(), JournalBlockAction::Indent).unwrap();
+    let before = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    let shift = |indexes: &[usize], increase| lib.change_journal_indent(
+        session.clone(), date.into(), indexes.iter().map(|&i| ids[i].clone()).collect(), increase,
+    );
+    for invalid in [&[0, 1][..], &[1, 4], &[1, 1], &[1, 2]] {
+        assert!(shift(invalid, true).is_err());
+    }
+    assert!(shift(&[1, 3], false).is_err());
+    assert_eq!(lib.workspace_journal(session.clone(), date.into()).unwrap(), Some(before));
+
+    let moved = shift(&[1, 3], true).unwrap().outline;
+    let children = |outline: &WorkspaceOutline, parent: Option<&str>| {
+        outline.blocks.iter().filter(|b| b.parent_id.as_deref() == parent).map(|b| b.id.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(children(&moved, Some(&ids[0])), [ids[1].clone(), ids[3].clone()]);
+    assert_eq!(children(&moved, Some(&ids[1])), [ids[2].clone()]);
+    let restored = shift(&[1, 3], false).unwrap().outline;
+    assert_eq!(children(&restored, None), [ids[0].clone(), ids[1].clone(), ids[3].clone(), ids[4].clone()]);
+    assert_eq!(children(&restored, Some(&ids[1])), [ids[2].clone()]);
+}
+
+#[test]
 fn ready_journal_line_is_idempotent_and_saves_in_place_across_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

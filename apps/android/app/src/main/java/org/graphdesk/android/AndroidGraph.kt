@@ -111,6 +111,10 @@ internal class AndroidGraph(
         changeJournalStructure(session.native(), date, id, action)
     }
 
+    override suspend fun changeJournalIndent(session: SessionId, date: String, ids: List<String>, increase: Boolean) = withLibrary {
+        changeJournalIndent(session.native(), date, ids, increase)
+    }
+
     override suspend fun listJournalEdits(session: SessionId) = withLibrary {
         listJournalEdits(session.native())
     }

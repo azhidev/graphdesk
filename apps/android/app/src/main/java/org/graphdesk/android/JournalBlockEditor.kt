@@ -22,6 +22,9 @@ internal interface JournalEditRepository {
     suspend fun changeJournalStructure(
         session: SessionId, date: String, id: String, action: JournalBlockAction,
     ): GraphResult<JournalStructureResult>
+    suspend fun changeJournalIndent(
+        session: SessionId, date: String, ids: List<String>, increase: Boolean,
+    ): GraphResult<JournalStructureResult>
     suspend fun listJournalEdits(session: SessionId): GraphResult<List<StoredJournalEdit>>
     suspend fun captureJournalEdit(session: SessionId, page: String, base: BlockSnapshot, content: String): GraphResult<StoredJournalEdit>
     suspend fun saveJournalEdit(session: SessionId, date: String, base: BlockSnapshot, content: String): GraphResult<BlockSnapshot>
@@ -145,33 +148,55 @@ internal class JournalBlockEditor(
     }
 
     fun changeStructure(session: SessionId, id: String, action: JournalBlockAction, date: String) {
+        runStructure(session, listOf(id), date, followFocus = true) {
+            repository.changeJournalStructure(session, date, id, action)
+        }
+    }
+
+    fun changeIndent(session: SessionId, date: String, ids: List<String>, increase: Boolean) {
+        runStructure(session, ids, date, followFocus = false) {
+            repository.changeJournalIndent(session, date, ids, increase)
+        }
+    }
+
+    fun structureBusy(session: SessionId) = state.map { it?.session == session && it.structureTarget != null }
+        .distinctUntilChanged()
+
+    private fun runStructure(
+        session: SessionId, ids: List<String>, date: String, followFocus: Boolean,
+        change: suspend () -> GraphResult<JournalStructureResult>,
+    ) {
+        val target = ids.firstOrNull() ?: return
         val current = current(session)?.takeIf { it.ready && it.structureTarget == null } ?: return
-        val edit = current.edits[id]
-        if (edit?.let { it.conflict || it.discarding || it.saveProblem != null || it.recoveryProblem != null } == true ||
-            current.recovered.any { it.base.id.value == id }
+        val affected = ids.toSet()
+        if (ids.any { id -> current.edits[id]?.let {
+                it.conflict || it.discarding || it.saveProblem != null || it.recoveryProblem != null
+            } == true } || current.recovered.any { it.base.id.value in affected }
         ) {
-            mutableState.value = current.copy(structureProblem = id to GraphProblem.Conflict)
+            mutableState.value = current.copy(structureProblem = target to GraphProblem.Conflict)
             return
         }
-        mutableState.value = current.copy(structureTarget = id, structureProblem = null)
-        if (edit != null) finishInput(session, id)
+        mutableState.value = current.copy(structureTarget = target, structureProblem = null)
+        ids.filter { it in current.edits }.forEach { finishInput(session, it) }
         scope.launch {
-            val afterSave = state.first { it?.session != session || id !in it.working }
+            val afterSave = state.first { it?.session != session || it.working.none(affected::contains) }
             if (afterSave?.session != session) return@launch
-            val saved = afterSave.edits[id]
-            if (saved != null && (saved.dirty || saved.pending != null || saved.saveProblem != null)) {
+            val failed = ids.mapNotNull(afterSave.edits::get).firstOrNull {
+                it.dirty || it.pending != null || it.saveProblem != null || it.recoveryProblem != null
+            }
+            if (failed != null) {
                 mutableState.value = afterSave.copy(
                     structureTarget = null,
-                    structureProblem = id to (saved.saveProblem ?: saved.recoveryProblem ?: GraphProblem.Internal),
+                    structureProblem = target to (failed.saveProblem ?: failed.recoveryProblem ?: GraphProblem.Internal),
                 )
                 return@launch
             }
-            val result = repository.changeJournalStructure(session, date, id, action)
+            val result = change()
             val latest = current(session) ?: return@launch
             when (result) {
-                is GraphResult.Ok -> applyStructure(latest, result.value, date, latest.focus == id)
+                is GraphResult.Ok -> applyStructure(latest, result.value, date, followFocus && latest.focus == target)
                 is GraphResult.Failed -> mutableState.value = latest.copy(
-                    structureTarget = null, structureProblem = id to result.problem,
+                    structureTarget = null, structureProblem = target to result.problem,
                 )
             }
         }

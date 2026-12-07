@@ -179,4 +179,9 @@
     <string name="journal_move_down">Move block down</string>
     <string name="journal_insert_after">Add block below</string>
     <string name="journal_structure_failed">Could not apply the block action. Try again.</string>
+    <string name="journal_select_block">Select block</string>
+    <string name="journal_selected_count">%1$d selected</string>
+    <string name="journal_indent_short">Indent</string>
+    <string name="journal_outdent_short">Outdent</string>
+    <string name="journal_selection_clear">Clear</string>
 </resources>

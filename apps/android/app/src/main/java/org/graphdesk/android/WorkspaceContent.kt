@@ -2,24 +2,31 @@ package org.graphdesk.android
 
 import android.icu.text.DateFormat
 import android.icu.util.TimeZone
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,14 +38,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -46,15 +61,18 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.graphdesk.ffi.JournalBlockAction
+import org.graphdesk.ffi.JournalStructureResult
 import org.graphdesk.ffi.WorkspaceBlock
 import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
@@ -103,7 +121,7 @@ internal fun JournalScreen(
     val blockEditor = if (refresh?.ready == true && result is GraphResult.Ok)
         JournalOutlineEditor(model.journalEdits, session, date.toString(), outline?.page?.id) else null
     OutlineView(
-        outline?.blocks.orEmpty(), onOpenPage, blockEditor,
+        outline?.blocks.orEmpty(), onOpenPage, blockEditor, refresh?.structure,
         header = {
             Column {
                 Text(
@@ -296,7 +314,7 @@ internal fun WorkspacePageScreen(
     val blockEditor = outline?.page?.journalDate?.takeIf { refresh?.ready == true }?.let { date ->
         JournalOutlineEditor(model.journalEdits, session, date, page)
     }
-    OutlineView(outline?.blocks.orEmpty(), onOpenPage, blockEditor, header = {
+    OutlineView(outline?.blocks.orEmpty(), onOpenPage, blockEditor, refresh?.structure, header = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.workspace_back)) }
             if (outline != null) {
@@ -309,13 +327,18 @@ internal fun WorkspacePageScreen(
 
 private data class OutlineRow(
     val block: WorkspaceBlock, val depth: Int, val hasChildren: Boolean, val canMoveUp: Boolean, val canMoveDown: Boolean,
-)
+) {
+    val gutterLevels get() = depth.coerceAtMost(5)
+}
+
+private data class JournalRangeDrag(val anchor: String, val y: Float)
 
 @Composable
 private fun OutlineView(
     blocks: List<WorkspaceBlock>,
     onOpenPage: (String) -> Unit,
     editor: JournalOutlineEditor?,
+    structure: JournalStructureResult?,
     header: @Composable () -> Unit,
 ) {
     LaunchedEffect(editor?.session, editor?.pageId, blocks) {
@@ -329,14 +352,28 @@ private fun OutlineView(
             ?.takeIf { it.content.isEmpty() && blocks.none { block -> block.parentId == it.id } }
     }
     var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var selectedIds by remember(editor?.session, editor?.date) { mutableStateOf(emptySet<String>()) }
+    var menuId by remember(editor?.session, editor?.date) { mutableStateOf<String?>(null) }
+    var rangeDrag by remember(editor?.session, editor?.date) { mutableStateOf<JournalRangeDrag?>(null) }
+    val hasSelection = selectedIds.isNotEmpty()
+    BackHandler(enabled = hasSelection) { selectedIds = emptySet() }
     val focusFlow = remember(editor?.controller, editor?.session) { editor?.controller?.focusChanges(editor.session) }
     val focused = focusFlow?.collectAsStateWithLifecycle(null)?.value
-    val ancestors = remember(blocks, focused) {
+    val ancestors = remember(blocks, focused, selectedIds) {
         val byId = blocks.associateBy { it.id }
-        generateSequence(focused?.let { byId[it]?.parentId }) { byId[it]?.parentId }.toSet()
+        (selectedIds + listOfNotNull(focused)).flatMap { id ->
+            generateSequence(byId[id]?.parentId) { byId[it]?.parentId }.toList()
+        }.toSet()
     }
     LaunchedEffect(ancestors) {
         if (collapsed.any { it in ancestors }) collapsed = ArrayList(collapsed.filterNot { it in ancestors })
+    }
+    LaunchedEffect(editor?.pageId, structure) {
+        if (structure != null && structure.outline.page.id == editor?.pageId && collapsed.isNotEmpty()) {
+            val byId = structure.outline.blocks.associateBy { it.id }
+            val parents = generateSequence(byId[structure.focusId]?.parentId) { byId[it]?.parentId }.toSet()
+            if (collapsed.any(parents::contains)) collapsed = ArrayList(collapsed.filterNot(parents::contains))
+        }
     }
     val rows = remember(blocks, collapsed, ancestors) {
         val siblings = blocks.groupBy { it.parentId }
@@ -359,85 +396,227 @@ private fun OutlineView(
         if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.key == focused }) list.scrollToItem(index + 1)
     }
     val linkColor = MaterialTheme.colorScheme.primary
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item("heading") { header() }
-        items(rows, key = { it.block.id }) { row ->
-            val block = row.block
-            val isCollapsed = block.id in collapsed
-            Row(
-                Modifier.fillMaxWidth().padding(start = (row.depth.coerceAtMost(5) * 13).dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val rowFlow = remember(editor?.controller, editor?.session, block.id) {
-                    editor?.controller?.rowState(editor.session, block.id)
+    val guides = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val rowIndex = remember(rows) { rows.mapIndexed { index, row -> row.block.id to index }.toMap() }
+    val selection = remember(blocks, selectedIds) { journalIndentSelection(blocks, selectedIds) }
+    val structureFlow = remember(editor?.controller, editor?.session) { editor?.controller?.structureBusy(editor.session) }
+    val structureBusy = structureFlow?.collectAsStateWithLifecycle(false)?.value == true
+
+    fun applyIndent(ids: Set<String>, increase: Boolean) {
+        if (editor == null || structureBusy) return
+        val move = if (ids == selectedIds) selection else journalIndentSelection(blocks, ids)
+        if (if (increase) move.canIndent else move.canOutdent) {
+            editor.controller.changeIndent(editor.session, editor.date, move.roots, increase)
+        }
+    }
+
+    fun selectRange(anchor: String, y: Float) {
+        val anchorIndex = rowIndex[anchor] ?: return
+        val layout = list.layoutInfo
+        val position = y + layout.viewportStartOffset
+        val targetIndex = layout.visibleItemsInfo.asSequence()
+            .mapNotNull { item -> (item.key as? String)?.let(rowIndex::get)?.let { it to item } }
+            .minByOrNull { (_, item) -> abs(position - position.coerceIn(item.offset.toFloat(), (item.offset + item.size).toFloat())) }
+            ?.first ?: return
+        selectedIds = (minOf(anchorIndex, targetIndex)..maxOf(anchorIndex, targetIndex))
+            .mapTo(mutableSetOf()) { rows[it].block.id }
+    }
+
+    LaunchedEffect(rangeDrag?.anchor, rows) {
+        if (rangeDrag == null) return@LaunchedEffect
+        val edge = with(density) { 54.dp.toPx() }
+        val step = with(density) { 12.dp.toPx() }
+        while (true) {
+            withFrameNanos { }
+            val drag = rangeDrag ?: break
+            val height = list.layoutInfo.viewportSize.height.toFloat()
+            val proximity = when {
+                drag.y < edge -> ((drag.y - edge) / edge).coerceAtLeast(-1f)
+                drag.y > height - edge -> ((drag.y - height + edge) / edge).coerceAtMost(1f)
+                else -> 0f
+            }
+            if (proximity != 0f && list.scrollBy(step * proximity) != 0f) selectRange(drag.anchor, drag.y)
+        }
+    }
+
+    val gestures = if (editor == null) Modifier else Modifier.journalOutlineGestures(
+        blockAt = { point ->
+            val layout = list.layoutInfo
+            val position = point.y + layout.viewportStartOffset
+            val item = layout.visibleItemsInfo.firstOrNull { position >= it.offset && position < it.offset + it.size }
+            val row = (item?.key as? String)?.let(rowIndex::get)?.let(rows::get)
+            val x = if (rtl) layout.viewportSize.width - point.x else point.x
+            val handleStart = with(density) { (16 + 4 + (row?.gutterLevels ?: 0) * 14).dp.toPx() }
+            val handleEnd = handleStart + with(density) { 40.dp.toPx() }
+            val contentEnd = layout.viewportSize.width - with(density) {
+                (if (row?.hasChildren == true) 68.dp else 16.dp).toPx()
+            }
+            row?.block?.id?.takeIf { id ->
+                x >= handleStart && x <= contentEnd && (focused != id || x < handleEnd)
+            }
+        },
+        onHold = { id -> if (hasSelection) selectedIds = selectedIds + id else menuId = id },
+        onHorizontal = { id, right ->
+            applyIndent(if (id in selectedIds) selectedIds else setOf(id), increase = right != rtl)
+        },
+        onRange = { id, y ->
+            if (rangeDrag == null) {
+                menuId = null
+                focusManager.clearFocus()
+                editor.controller.exit(editor.session)
+            }
+            rangeDrag = JournalRangeDrag(id, y)
+            selectRange(id, y)
+        },
+        onRangeEnd = { rangeDrag = null },
+    )
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().then(gestures), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item("heading") { header() }
+            items(rows, key = { it.block.id }) { row ->
+                val block = row.block
+                val isCollapsed = block.id in collapsed
+                val isSelected = block.id in selectedIds
+                val highlight = when {
+                    isSelected -> MaterialTheme.colorScheme.secondaryContainer
+                    block.id == focused -> MaterialTheme.colorScheme.surfaceContainerLow
+                    else -> null
                 }
-                val state = rowFlow?.collectAsStateWithLifecycle(null)?.value
-                val edit = state?.edit
-                val isReadyLine = editor != null && readyBlock?.id == block.id
-                var showActions by remember { mutableStateOf(false) }
-                if (editor == null) {
-                    Text("•", Modifier.padding(top = 9.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    JournalBlockMenu(editor, row, state, showActions, { showActions = it })
-                }
-                if (editor != null && state?.focused == true && edit != null) {
-                    EditingJournalBlock(
-                        editor, block.id, edit, state,
-                        readyLine = isReadyLine,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    val editLabel = stringResource(R.string.journal_edit_block)
-                    val blockModifier = if (editor == null) Modifier else Modifier.heightIn(min = 44.dp)
-                        .combinedClickable(
-                            onClickLabel = editLabel,
-                            onLongClickLabel = stringResource(R.string.journal_block_actions),
-                            onLongClick = { showActions = true },
-                            onClick = {
-                                editor.pageId?.let { editor.controller.begin(editor.session, it, editor.date, block) }
+                val background = if (highlight == null) Modifier else Modifier.background(highlight, RoundedCornerShape(10.dp))
+                Row(
+                    Modifier.fillMaxWidth().then(background).drawBehind {
+                        repeat(row.gutterLevels) { level ->
+                            val inset = (11 + level * 14).dp.toPx()
+                            val x = if (rtl) size.width - inset else inset
+                            drawLine(guides, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+                        }
+                    }.padding(start = (4 + row.gutterLevels * 14).dp, end = 4.dp)
+                        .semantics { if (isSelected) selected = true },
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val rowFlow = remember(editor?.controller, editor?.session, block.id) {
+                        editor?.controller?.rowState(editor.session, block.id)
+                    }
+                    val state = rowFlow?.collectAsStateWithLifecycle(null)?.value
+                    val edit = state?.edit
+                    val isReadyLine = editor != null && readyBlock?.id == block.id
+                    fun toggle() {
+                        selectedIds = if (isSelected) selectedIds - block.id else selectedIds + block.id
+                    }
+                    if (editor == null) {
+                        Text("•", Modifier.padding(top = 9.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        JournalBlockMenu(
+                            editor, row, state, menuId == block.id, { menuId = if (it) block.id else null },
+                            selected = isSelected,
+                            onTap = { if (hasSelection) toggle() else menuId = block.id },
+                            onSelect = {
+                                focusManager.clearFocus()
+                                editor.controller.exit(editor.session)
+                                toggle()
+                                menuId = null
                             },
+                            onIndent = { applyIndent(setOf(block.id), it) },
                         )
-                    Column(Modifier.weight(1f).then(blockModifier), verticalArrangement = Arrangement.Center) {
-                        val style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
-                        val content = edit?.value?.text ?: block.content
-                        if (isReadyLine && content.isEmpty()) {
-                            Text(stringResource(R.string.journal_capture), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else if (block.links.isEmpty() || content != block.content) Text(content, style = style)
-                        else Text(
-                            buildAnnotatedString {
-                                append(content)
-                                for (link in block.links) addLink(
-                                    LinkAnnotation.Clickable(
-                                        tag = link.pageId,
-                                        styles = TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
-                                        linkInteractionListener = { onOpenPage(link.pageId) },
-                                    ),
-                                    link.startUtf16.toInt(), link.endUtf16.toInt(),
-                                )
-                            },
-                            style = style,
+                    }
+                    if (editor != null && state?.focused == true && edit != null) {
+                        EditingJournalBlock(
+                            editor, block.id, edit, state,
+                            readyLine = isReadyLine,
+                            modifier = Modifier.weight(1f),
                         )
-                        if (edit != null && (edit.saveProblem != null || edit.recoveryProblem != null)) JournalEditProblem(edit)
-                        else if (state?.problem != null) {
-                            Text(stringResource(R.string.journal_structure_failed), color = MaterialTheme.colorScheme.error)
+                    } else {
+                        val editLabel = stringResource(if (hasSelection) R.string.journal_select_block else R.string.journal_edit_block)
+                        val actionsLabel = stringResource(R.string.journal_block_actions)
+                        val blockModifier = if (editor == null) Modifier else Modifier.heightIn(min = 44.dp)
+                            .semantics {
+                                onLongClick(actionsLabel) {
+                                    menuId = block.id
+                                    true
+                                }
+                            }
+                            .clickable(onClickLabel = editLabel) {
+                                if (hasSelection) toggle()
+                                else editor.pageId?.let { editor.controller.begin(editor.session, it, editor.date, block) }
+                            }
+                        Column(Modifier.weight(1f).then(blockModifier).padding(vertical = 7.dp), verticalArrangement = Arrangement.Center) {
+                            val style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+                            val content = edit?.value?.text ?: block.content
+                            if (isReadyLine && content.isEmpty()) {
+                                Text(stringResource(R.string.journal_capture), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else if (block.links.isEmpty() || content != block.content) Text(content, style = style)
+                            else Text(
+                                buildAnnotatedString {
+                                    append(content)
+                                    for (link in block.links) addLink(
+                                        LinkAnnotation.Clickable(
+                                            tag = link.pageId,
+                                            styles = TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+                                            linkInteractionListener = { if (hasSelection) toggle() else onOpenPage(link.pageId) },
+                                        ),
+                                        link.startUtf16.toInt(), link.endUtf16.toInt(),
+                                    )
+                                },
+                                style = style,
+                            )
+                            if (edit != null && (edit.saveProblem != null || edit.recoveryProblem != null)) JournalEditProblem(edit)
+                            else if (state?.problem != null) {
+                                Text(stringResource(R.string.journal_structure_failed), color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
-                }
-                if (row.hasChildren) {
-                    val description = stringResource(if (isCollapsed) R.string.workspace_expand_block else R.string.workspace_collapse_block)
-                    TextButton(
-                        onClick = {
-                            if (!isCollapsed && block.id in ancestors && editor != null) editor.controller.exit(editor.session)
-                            collapsed = ArrayList(if (isCollapsed) collapsed - block.id else collapsed + block.id)
-                        },
-                        modifier = Modifier.semantics { contentDescription = description },
-                    ) { Text(if (isCollapsed) "+" else "−") }
+                    if (row.hasChildren) {
+                        val description = stringResource(if (isCollapsed) R.string.workspace_expand_block else R.string.workspace_collapse_block)
+                        TextButton(
+                            enabled = !hasSelection,
+                            onClick = {
+                                if (!isCollapsed && block.id in ancestors && editor != null) editor.controller.exit(editor.session)
+                                collapsed = ArrayList(if (isCollapsed) collapsed - block.id else collapsed + block.id)
+                            },
+                            modifier = Modifier.semantics { contentDescription = description },
+                        ) { Text(if (isCollapsed) "+" else "−") }
+                    }
                 }
             }
+            if (editor != null && readyBlock == null && !hasSelection) {
+                item("journal-ready-line") { JournalReadyLine(editor) }
+            }
+            if (hasSelection) item("journal-selection-space") { Spacer(Modifier.height(64.dp)) }
         }
-        if (editor != null && readyBlock == null) {
-            item("journal-ready-line") { JournalReadyLine(editor) }
+        if (hasSelection && rangeDrag == null) {
+            JournalSelectionBar(
+                selectedIds.size, !structureBusy && selection.canIndent, !structureBusy && selection.canOutdent,
+                onIndent = { applyIndent(selectedIds, it) },
+                onClear = { selectedIds = emptySet() },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun JournalSelectionBar(
+    count: Int,
+    canIndent: Boolean,
+    canOutdent: Boolean,
+    onIndent: (Boolean) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier,
+) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), tonalElevation = 4.dp, shadowElevation = 3.dp) {
+        Row(
+            Modifier.padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.journal_selected_count, count), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = { onIndent(true) }, enabled = canIndent) { Text(stringResource(R.string.journal_indent_short)) }
+            TextButton(onClick = { onIndent(false) }, enabled = canOutdent) { Text(stringResource(R.string.journal_outdent_short)) }
+            TextButton(onClick = onClear) { Text(stringResource(R.string.journal_selection_clear)) }
         }
     }
 }
@@ -453,11 +632,13 @@ private fun JournalReadyLine(editor: JournalOutlineEditor) {
             Modifier.fillMaxWidth().heightIn(min = 44.dp)
                 .clickable(enabled = line == null || line?.problem != null) {
                     editor.controller.startLine(editor.session, editor.date)
-                },
+                }.padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("•", color = color, modifier = Modifier.padding(horizontal = 8.dp))
+            Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
+                Text("•", color = color, style = MaterialTheme.typography.titleMedium)
+            }
             Text(stringResource(R.string.journal_capture), color = color, style = MaterialTheme.typography.bodyLarge)
         }
         if (line?.problem != null) {
@@ -473,6 +654,10 @@ private fun JournalBlockMenu(
     state: JournalRowState?,
     expanded: Boolean,
     onExpanded: (Boolean) -> Unit,
+    selected: Boolean,
+    onTap: () -> Unit,
+    onSelect: () -> Unit,
+    onIndent: (Boolean) -> Unit,
 ) {
     val label = stringResource(R.string.journal_block_actions)
     val canChange = state?.structuring != true && state?.edit?.let {
@@ -480,22 +665,33 @@ private fun JournalBlockMenu(
     } != true
     Box {
         Box(
-            Modifier.heightIn(min = 44.dp).combinedClickable(
-                onClick = { onExpanded(true) },
-                onLongClick = { onExpanded(true) },
-                onLongClickLabel = label,
-            ).padding(horizontal = 8.dp).semantics { contentDescription = label },
+            Modifier.width(40.dp).heightIn(min = 44.dp).clickable(onClick = onTap)
+                .semantics {
+                    contentDescription = label
+                    onLongClick(label) {
+                        onExpanded(true)
+                        true
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
-            Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val bulletColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Text(if (selected) "●" else "•", color = bulletColor, style = MaterialTheme.typography.titleMedium)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { onExpanded(false) }) {
             val perform: (JournalBlockAction) -> Unit = {
                 onExpanded(false)
                 editor.controller.changeStructure(editor.session, row.block.id, it, editor.date)
             }
-            JournalBlockMenuItem(R.string.journal_indent, canChange && row.canMoveUp) { perform(JournalBlockAction.INDENT) }
-            JournalBlockMenuItem(R.string.journal_outdent, canChange && row.block.parentId != null) { perform(JournalBlockAction.OUTDENT) }
+            JournalBlockMenuItem(R.string.journal_select_block, canChange, onSelect)
+            JournalBlockMenuItem(R.string.journal_indent, canChange && row.canMoveUp) {
+                onExpanded(false)
+                onIndent(true)
+            }
+            JournalBlockMenuItem(R.string.journal_outdent, canChange && row.block.parentId != null) {
+                onExpanded(false)
+                onIndent(false)
+            }
             JournalBlockMenuItem(R.string.journal_move_up, canChange && row.canMoveUp) { perform(JournalBlockAction.MOVE_UP) }
             JournalBlockMenuItem(R.string.journal_move_down, canChange && row.canMoveDown) { perform(JournalBlockAction.MOVE_DOWN) }
             JournalBlockMenuItem(R.string.journal_insert_after, canChange) { perform(JournalBlockAction.INSERT_AFTER) }

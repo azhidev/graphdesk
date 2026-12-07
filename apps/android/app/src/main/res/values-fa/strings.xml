@@ -179,4 +179,9 @@
     <string name="journal_move_down">انتقال بلاک به پایین</string>
     <string name="journal_insert_after">افزودن بلاک در پایین</string>
     <string name="journal_structure_failed">عملیات بلاک انجام نشد. دوباره تلاش کنید.</string>
+    <string name="journal_select_block">انتخاب بلاک</string>
+    <string name="journal_selected_count">%1$d انتخاب‌شده</string>
+    <string name="journal_indent_short">تورفتگی</string>
+    <string name="journal_outdent_short">بیرون‌بردن</string>
+    <string name="journal_selection_clear">لغو</string>
 </resources>

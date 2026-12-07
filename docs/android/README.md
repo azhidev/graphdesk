@@ -16,9 +16,18 @@ place. The editor creates the page when you first tap to write. A blank final
 root block remains available as the writing line. Edits save after a brief
 typing pause or when leaving the block, including on earlier journal pages.
 Enter on a physical keyboard adds the next block. Shift+Enter inserts a line
-break. Long press a block or its bullet for indentation and movement. When
-editing, long press its bullet to open the menu while the text retains its
-native selection gestures. Workspace navigation hides while the keyboard is open.
+break. Hold a block or its bullet and drag horizontally for one indentation
+level. Drag toward the text to indent and toward the margin to outdent. The
+directions follow the interface language. Hold and drag vertically to select a
+range, with scrolling at the screen edges. Use the selection bar or drag a
+selected block horizontally to move the group. Blocks can move together when
+their outermost selected roots are consecutive siblings. Each move preserves
+their order and subtrees.
+
+Release a stationary hold to open the block menu for selection, indentation,
+and movement. In an active text field, start gestures on the bullet so text
+keeps its native selection gestures. Workspace navigation hides while the
+keyboard is open.
 
 Before saving to the graph, the editor captures completed text edits in
 private recovery storage. A failed or conflicting save preserves the typed

@@ -23,6 +23,8 @@ pub enum EditAction {
     Split { id: Uuid, start: usize, end: usize },
     Indent { id: Uuid },
     Outdent { id: Uuid },
+    #[serde(skip)]
+    ChangeIndent { ids: Vec<Uuid>, increase: bool },
     Reorder { id: Uuid, direction: i32 },
     RemoveEmpty { id: Uuid },
     Delete { id: Uuid, token: Uuid },
@@ -441,15 +443,18 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
         let previous = siblings(conn, page, None)?.last().map(|s| parse_id(s)).transpose()?;
         return Ok((previous, Some(insert(conn, page, None, "")?)));
     }
+    if let EditAction::ChangeIndent { ids, increase } = action {
+        return change_indent(conn, page, records, &ids, increase);
+    }
     let id = match &action {
-        EditAction::Append | EditAction::SaveText { .. } => unreachable!(),
+        EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } => unreachable!(),
         EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::Split { id, .. } | EditAction::Indent { id }
         | EditAction::Outdent { id } | EditAction::InsertAfter { id } | EditAction::Reorder { id, .. } | EditAction::RemoveEmpty { id } | EditAction::Delete { id, .. } => *id,
     };
     let original = block(records, id)?;
     let mut focus = id;
     match action {
-        EditAction::Append | EditAction::SaveText { .. } => unreachable!(),
+        EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } => unreachable!(),
         EditAction::Delete { .. } => {
             let ids = subtree_ids(records, id)?;
             let roots = siblings(conn, page, original.parent_id)?;
@@ -531,6 +536,47 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
         }
     }
     Ok((Some(id), Some(focus)))
+}
+
+fn change_indent(conn: &Connection, page: Uuid, records: &Snapshot, ids: &[Uuid], increase: bool)
+    -> Result<(Option<Uuid>, Option<Uuid>)>
+{
+    let first = *ids.first().ok_or_else(|| Error::Invalid("select at least one block".into()))?;
+    let parent = block(records, first)?.parent_id;
+    let mut group = siblings(conn, page, parent)?;
+    let first_index = group.iter().position(|id| id == &first.to_string()).expect("original sibling");
+    if !group.iter().skip(first_index).take(ids.len()).map(String::as_str).eq(ids.iter().map(Uuid::to_string)) {
+        return Err(Error::Conflict("select consecutive siblings in outline order".into()));
+    }
+
+    let (destination, position) = if increase {
+        let before = first_index.checked_sub(1).ok_or_else(|| Error::Invalid("no preceding sibling".into()))?;
+        let destination = Some(parse_id(&group[before])?);
+        (destination, siblings(conn, page, destination)?.len())
+    } else {
+        let parent = parent.ok_or_else(|| Error::Invalid("root blocks cannot be outdented".into()))?;
+        let destination = block(records, parent)?.parent_id;
+        let peers = siblings(conn, page, destination)?;
+        let index = peers.iter().position(|id| id == &parent.to_string()).expect("parent sibling");
+        (destination, index + 1)
+    };
+
+    let moving: Vec<_> = group.drain(first_index..first_index + ids.len()).collect();
+    let mut destination_group = siblings(conn, page, destination)?;
+    let destination = destination.map(|id| id.to_string());
+    // Reserve unique positions across both groups until their final order is assigned.
+    for (offset, id) in moving.iter().enumerate() {
+        conn.execute("UPDATE blocks SET position=?2 WHERE id=?1", params![id, i64::MIN + offset as i64])?;
+    }
+    crate::park(conn, &group)?;
+    crate::park(conn, &destination_group)?;
+    for id in &moving {
+        conn.execute("UPDATE blocks SET parent_id=?2,updated_at=unixepoch() WHERE id=?1", params![id, destination])?;
+    }
+    destination_group.splice(position..position, moving);
+    crate::order(conn, &group)?;
+    crate::order(conn, &destination_group)?;
+    Ok((Some(first), Some(first)))
 }
 
 fn utf16_boundary(text: &str, offset: usize) -> Result<usize> {
