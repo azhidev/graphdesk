@@ -2,7 +2,6 @@ package org.graphdesk.android
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -10,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -35,16 +35,27 @@ internal fun journalIndentSelection(blocks: List<WorkspaceBlock>, selected: Set<
     return JournalIndentSelection(ordered, consecutive && start > 0, consecutive && first.parentId != null)
 }
 
-internal fun journalIndentDirection(horizontalPx: Float, thresholdPx: Float): Boolean? =
-    (horizontalPx > 0).takeIf { abs(horizontalPx) >= thresholdPx }
+internal enum class JournalSwipeStage { Reveal, Indent, Secondary }
+
+internal data class JournalSwipe(val right: Boolean, val stage: JournalSwipeStage)
+
+internal fun journalSwipe(horizontal: Float, reveal: Float, indent: Float, secondary: Float): JournalSwipe? =
+    when {
+        abs(horizontal) >= secondary -> JournalSwipe(horizontal > 0, JournalSwipeStage.Secondary)
+        abs(horizontal) >= indent -> JournalSwipe(horizontal > 0, JournalSwipeStage.Indent)
+        abs(horizontal) >= reveal -> JournalSwipe(horizontal > 0, JournalSwipeStage.Reveal)
+        else -> null
+    }
+
+private enum class JournalGesture { TapOrScroll, Horizontal, Held }
 
 @Composable
 internal fun Modifier.journalOutlineGestures(
     blockAt: (Offset) -> String?,
     onPressed: (String?) -> Unit,
     onHold: (String) -> Unit,
-    onHorizontal: (String, Boolean?) -> Unit,
-    onHorizontalEnd: (Boolean) -> Unit,
+    onHorizontal: (String, JournalSwipe?) -> Unit,
+    onHorizontalEnd: (String, JournalSwipe?) -> Unit,
     onRange: (String, Float) -> Unit,
     onRangeEnd: () -> Unit,
 ): Modifier {
@@ -57,46 +68,75 @@ internal fun Modifier.journalOutlineGestures(
     val endRange by rememberUpdatedState(onRangeEnd)
     val haptics by rememberUpdatedState(LocalHapticFeedback.current)
     return pointerInput(Unit) {
-        val indentDistance = 16.dp.toPx()
-        val axisDistance = 12.dp.toPx()
+        val revealDistance = 11.dp.toPx()
+        val indentDistance = 36.dp.toPx()
+        val secondaryDistance = 104.dp.toPx()
+        val slop = viewConfiguration.touchSlop
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val id = target(down.position) ?: return@awaitEachGesture
-            val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            var finger = down
+            val gesture = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    finger = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!finger.pressed || finger.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                    val delta = finger.position - down.position
+                    if (maxOf(abs(delta.x), abs(delta.y)) >= slop) {
+                        if (abs(delta.x) > abs(delta.y)) {
+                            finger.consume()
+                            return@withTimeoutOrNull JournalGesture.Horizontal
+                        }
+                        break
+                    }
+                    val settled = awaitPointerEvent(PointerEventPass.Final)
+                    if (settled.changes.any { it.isConsumed }) break
+                }
+                JournalGesture.TapOrScroll
+            } ?: JournalGesture.Held
+            if (gesture == JournalGesture.TapOrScroll) return@awaitEachGesture
+            if (gesture == JournalGesture.Held) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             pressed(id)
-            var vertical: Boolean? = null
-            var previousDirection: Boolean? = null
+            var vertical = if (gesture == JournalGesture.Horizontal) false else null
+            var swipe: JournalSwipe? = null
             var released = false
             try {
                 while (true) {
-                    // After the hold, intercept the release before a nested text link or tap sees it.
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val finger = event.changes.firstOrNull { it.id == hold.id } ?: break
-                    val delta = finger.position - hold.position
-                    if (vertical == null && maxOf(abs(delta.x), abs(delta.y)) >= axisDistance) {
+                    val delta = finger.position - down.position
+                    if (vertical == null && maxOf(abs(delta.x), abs(delta.y)) >= slop) {
                         vertical = abs(delta.y) >= abs(delta.x)
                     }
-                    finger.consume()
-                    if (event.changes.any { it.id != hold.id && it.pressed }) break
                     if (vertical == true) range(id, finger.position.y)
                     if (vertical == false) {
-                        val direction = journalIndentDirection(delta.x, indentDistance)
-                        if (direction != previousDirection) {
-                            previousDirection = direction
-                            horizontal(id, direction)
+                        val next = journalSwipe(delta.x, revealDistance, indentDistance, secondaryDistance)
+                        if (next != swipe) {
+                            if (next?.stage == JournalSwipeStage.Secondary && swipe?.stage != JournalSwipeStage.Secondary) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            swipe = next
+                            horizontal(id, swipe)
                         }
                     }
-                    if (!finger.pressed) {
-                        released = true
+                    // Capture the claimed swipe without letting the row click or the list scroll.
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    finger = event.changes.firstOrNull { it.id == down.id } ?: break
+                    // Compose delivers platform cancellation as an already-consumed up event.
+                    if (finger.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                    if (finger.changedToUp()) {
+                        // Only commit a stage that was shown before release and is still under the finger.
+                        released = vertical != false || swipe == journalSwipe(
+                            finger.position.x - down.position.x, revealDistance, indentDistance, secondaryDistance,
+                        )
+                        finger.consume()
                         if (vertical == null) held(id)
                         break
                     }
+                    finger.consume()
                 }
             } finally {
                 pressed(null)
                 if (vertical == true) endRange()
-                if (vertical == false) endHorizontal(released)
+                if (vertical == false) endHorizontal(id, swipe.takeIf { released })
             }
         }
     }

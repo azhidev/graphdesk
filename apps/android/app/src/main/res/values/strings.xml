@@ -184,4 +184,7 @@
     <string name="journal_indent_short">Indent</string>
     <string name="journal_outdent_short">Outdent</string>
     <string name="journal_selection_clear">Clear</string>
+    <string name="journal_link_page">Page</string>
+    <string name="journal_today_link_failed">Could not link to today’s journal.</string>
+    <string name="journal_link_retry">The link could not be inserted. Place the cursor and try again.</string>
 </resources>

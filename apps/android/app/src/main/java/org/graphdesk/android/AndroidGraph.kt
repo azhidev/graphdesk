@@ -86,6 +86,10 @@ internal class AndroidGraph(
         workspaceJournal(session.native(), date)
     }
 
+    suspend fun ensureWorkspaceJournal(session: SessionId, date: String) = withLibrary {
+        ensureWorkspaceJournal(session.native(), date)
+    }
+
     suspend fun workspacePage(session: SessionId, id: String) = withLibrary {
         workspacePage(session.native(), id)
     }
@@ -113,6 +117,10 @@ internal class AndroidGraph(
 
     override suspend fun changeJournalIndent(session: SessionId, date: String, ids: List<String>, increase: Boolean) = withLibrary {
         changeJournalIndent(session.native(), date, ids, increase)
+    }
+
+    override suspend fun setJournalTodo(session: SessionId, date: String, id: String, enabled: Boolean) = withLibrary {
+        setJournalTodo(session.native(), date, id, enabled)
     }
 
     override suspend fun listJournalEdits(session: SessionId) = withLibrary {

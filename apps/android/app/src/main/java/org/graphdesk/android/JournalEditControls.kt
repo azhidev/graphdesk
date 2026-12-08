@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -44,8 +45,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.graphdesk.ffi.JournalBlockAction
@@ -58,7 +61,14 @@ internal data class JournalOutlineEditor(
     val pageId: String?,
 )
 
-internal val JournalTextInset = 5.dp
+internal val JournalTextInset = 4.dp
+internal val JournalRowHeight = 36.dp
+
+@Composable
+internal fun journalBlockTextStyle() = MaterialTheme.typography.bodyLarge.copy(
+    textDirection = TextDirection.Content,
+    textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left,
+)
 
 @Composable
 internal fun JournalTextBox(
@@ -72,11 +82,11 @@ internal fun JournalTextBox(
     onNext: () -> Unit,
 ) {
     val color = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.bodyLarge.copy(color = color.onSurface, textDirection = TextDirection.Content)
+    val style = journalBlockTextStyle().copy(color = color.onSurface)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.heightIn(min = 40.dp).onPreviewKeyEvent {
+        modifier = modifier.heightIn(min = JournalRowHeight).onPreviewKeyEvent {
             if (it.key != Key.Enter || it.isShiftPressed || !enabled || readOnly) false
             else {
                 if (it.type == KeyEventType.KeyUp) onNext()
@@ -91,8 +101,10 @@ internal fun JournalTextBox(
         keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
         decorationBox = { field ->
             Box(Modifier.padding(vertical = JournalTextInset), contentAlignment = Alignment.CenterStart) {
-                if (placeholder && value.text.isEmpty()) Text(label, style = style.copy(color = color.onSurfaceVariant))
-                field()
+                Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
+                    if (placeholder && value.text.isEmpty()) Text(label, style = style.copy(color = color.onSurfaceVariant))
+                    field()
+                }
             }
         },
     )

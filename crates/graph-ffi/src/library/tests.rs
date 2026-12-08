@@ -358,6 +358,29 @@ fn tracker_upgrade_failure_rolls_back_and_keeps_current_graph() {
 }
 
 #[test]
+fn journal_keyboard_actions_use_existing_task_and_reference_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Journal".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let date = "2026-12-07";
+    let today = "2026-12-08";
+    let journal = lib.ensure_workspace_journal(session.clone(), today.into()).unwrap();
+    assert_eq!(lib.ensure_workspace_journal(session.clone(), today.into()).unwrap(), journal);
+
+    let id = Uuid::new_v4().to_string();
+    let text = format!("سلام [[{}]]", journal.title);
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), text.clone()).unwrap();
+    let converted = lib.set_journal_todo(session.clone(), date.into(), id.clone(), true).unwrap();
+    assert_eq!(converted.outline.blocks[0].task_status.as_deref(), Some("todo"));
+    assert_eq!(converted.outline.blocks[0].content, text);
+    assert_eq!(converted.outline.blocks[0].links[0].page_id, journal.id);
+    let cleared = lib.set_journal_todo(session, date.into(), id, false).unwrap();
+    assert_eq!(cleared.outline.blocks[0].task_status, None);
+    assert_eq!(cleared.outline.blocks[0].content, text);
+}
+
+#[test]
 fn journal_group_indent_preserves_subtrees_and_rejects_invalid_selection_atomically() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

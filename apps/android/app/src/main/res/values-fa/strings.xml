@@ -184,4 +184,7 @@
     <string name="journal_indent_short">تورفتگی</string>
     <string name="journal_outdent_short">بیرون‌بردن</string>
     <string name="journal_selection_clear">لغو</string>
+    <string name="journal_link_page">صفحه</string>
+    <string name="journal_today_link_failed">لینک ژورنال امروز درج نشد.</string>
+    <string name="journal_link_retry">لینک درج نشد. نشانگر را در جای دلخواه بگذارید و دوباره تلاش کنید.</string>
 </resources>

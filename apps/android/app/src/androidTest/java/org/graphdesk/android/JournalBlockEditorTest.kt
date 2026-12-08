@@ -30,7 +30,7 @@ class JournalBlockEditorTest {
     private val session = SessionId("session")
     private val page = "journal"
     private val date = "2026-12-04"
-    private val block = WorkspaceBlock("block", null, "before", 0, emptyList())
+    private val block = WorkspaceBlock("block", null, "before", 0, emptyList(), null)
 
     @Test
     fun leavingAComposingBlockCapturesAndSavesTheVisibleText() = runBlocking {
@@ -105,7 +105,7 @@ class JournalBlockEditorTest {
     fun addingBelowFlushesCurrentTextAndLeavesUnrelatedRowsQuiet() = runBlocking {
         withTimeout(5_000) {
             val repository = FakeRepository()
-            val next = WorkspaceBlock("new", null, "", 0, emptyList())
+            val next = WorkspaceBlock("new", null, "", 0, emptyList(), null)
             repository.structureResponse = JournalStructureResult(
                 WorkspaceOutline(WorkspacePage(page, date, date), listOf(block.copy(content = "new text", revision = 1), next)),
                 next.id,
@@ -189,11 +189,42 @@ class JournalBlockEditorTest {
     }
 
     @Test
-    fun indentPreviewClearsInTheNeutralZoneAndCanReverse() {
-        assertEquals(true, journalIndentDirection(16f, 16f))
-        assertEquals(null, journalIndentDirection(3f, 16f))
-        assertEquals(null, journalIndentDirection(-15f, 16f))
-        assertEquals(false, journalIndentDirection(-16f, 16f))
+    fun swipeRevealsThenArmsDifferentActionsAndCanReturnToNeutral() {
+        assertEquals(JournalSwipe(true, JournalSwipeStage.Reveal), journalSwipe(12f, 11f, 36f, 104f))
+        assertEquals(JournalSwipe(false, JournalSwipeStage.Indent), journalSwipe(-36f, 11f, 36f, 104f))
+        assertEquals(JournalSwipe(false, JournalSwipeStage.Secondary), journalSwipe(-104f, 11f, 36f, 104f))
+        assertEquals(null, journalSwipe(3f, 11f, 36f, 104f))
+    }
+
+    @Test
+    fun insertsPageAtTheCurrentSelectionAndPreservesMixedText() {
+        val text = "سلامreplaceworld"
+        val edited = insertJournalText(TextFieldValue(text, TextRange(11, 4)), "[[صفحه]]")
+        assertEquals("سلام [[صفحه]] world", edited.text)
+        assertEquals(TextRange("سلام [[صفحه]] ".length), edited.selection)
+    }
+
+    @Test
+    fun delayedLinkUsesTheOriginalCursorButPreservesNewTyping() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("before", TextRange.Zero))
+            val original = checkNotNull(editor.insertionTarget(session, block.id))
+
+            editor.change(session, block.id, TextFieldValue("before", TextRange(6)))
+            assertTrue(editor.insertAtSelection(session, block.id, "[[Page]]", original))
+            assertEquals("[[Page]] before", editor.insertionTarget(session, block.id)?.text)
+
+            val beforeTyping = checkNotNull(editor.insertionTarget(session, block.id))
+            editor.change(session, block.id, TextFieldValue("new text"))
+            assertFalse(editor.insertAtSelection(session, block.id, "[[Today]]", beforeTyping))
+            assertEquals("new text", editor.insertionTarget(session, block.id)?.text)
+        }
     }
 
     private class FakeRepository : JournalEditRepository {
@@ -209,7 +240,7 @@ class JournalBlockEditorTest {
         override suspend fun startJournalLine(session: SessionId, date: String, id: String): GraphResult<JournalStructureResult> {
             lineRequests += id
             if (!openLine) return GraphResult.Failed(GraphProblem.Storage)
-            val newLine = WorkspaceBlock(id, null, "", 0, emptyList())
+            val newLine = WorkspaceBlock(id, null, "", 0, emptyList(), null)
             return GraphResult.Ok(JournalStructureResult(WorkspaceOutline(WorkspacePage("journal", date, date), listOf(newLine)), id))
         }
 
@@ -221,6 +252,9 @@ class JournalBlockEditorTest {
         }
 
         override suspend fun changeJournalIndent(session: SessionId, date: String, ids: List<String>, increase: Boolean) =
+            structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
+
+        override suspend fun setJournalTodo(session: SessionId, date: String, id: String, enabled: Boolean) =
             structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
 
         override suspend fun listJournalEdits(session: SessionId) = GraphResult.Ok(emptyList<StoredJournalEdit>())

@@ -209,6 +209,12 @@ impl GraphLibrary {
         }))
     }
 
+    pub fn ensure_workspace_journal(&self, session: SessionId, date: String) -> Result<WorkspacePage> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.journal(&date)?.into())
+        }))
+    }
+
     pub fn append_journal_block(&self, session: SessionId, date: String, id: String, content: String) -> Result<()> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             open.editor.submit_note(&date, parse_id(&id)?, &content)?;
@@ -277,6 +283,35 @@ impl GraphLibrary {
             Ok(JournalStructureResult {
                 outline: workspace::outline(open.editor.graph(), page)?,
                 focus_id: receipt.focus_id.ok_or(GraphError::Internal)?.to_string(),
+            })
+        }))
+    }
+
+    pub fn set_journal_todo(
+        &self, session: SessionId, date: String, block_id: String, enabled: bool,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            use graph_core::TaskStatus;
+            let id = parse_id(&block_id)?;
+            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let current = open.editor.note_state(id)?.block
+                .filter(|block| block.page_id == page.id).ok_or(GraphError::NotFound)?;
+            let expected = match current.task_status.as_deref() {
+                None => None,
+                Some("todo") => Some(TaskStatus::Todo),
+                Some("doing") => Some(TaskStatus::Doing),
+                Some("done") => Some(TaskStatus::Done),
+                Some("cancelled") => Some(TaskStatus::Cancelled),
+                Some(_) => return Err(GraphError::Invalid),
+            };
+            // A repeated remove request can only remove TODO, never a later state.
+            let status = if enabled { Some(TaskStatus::Todo) } else {
+                expected.filter(|status| !matches!(status, TaskStatus::Todo))
+            };
+            open.editor.apply(page.id, graph_core::EditAction::Task { id, expected, status }, None)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(open.editor.graph(), page)?,
+                focus_id: id.to_string(),
             })
         }))
     }

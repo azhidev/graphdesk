@@ -25,6 +25,9 @@ internal interface JournalEditRepository {
     suspend fun changeJournalIndent(
         session: SessionId, date: String, ids: List<String>, increase: Boolean,
     ): GraphResult<JournalStructureResult>
+    suspend fun setJournalTodo(
+        session: SessionId, date: String, id: String, enabled: Boolean,
+    ): GraphResult<JournalStructureResult>
     suspend fun listJournalEdits(session: SessionId): GraphResult<List<StoredJournalEdit>>
     suspend fun captureJournalEdit(session: SessionId, page: String, base: BlockSnapshot, content: String): GraphResult<StoredJournalEdit>
     suspend fun saveJournalEdit(session: SessionId, date: String, base: BlockSnapshot, content: String): GraphResult<BlockSnapshot>
@@ -160,6 +163,23 @@ internal class JournalBlockEditor(
         runStructure(session, ids, date, followFocus = false, onFinished = onFinished) {
             repository.changeJournalIndent(session, date, ids, increase)
         }
+    }
+
+    fun setTodo(session: SessionId, date: String, id: String, enabled: Boolean) {
+        runStructure(session, listOf(id), date, followFocus = false) {
+            repository.setJournalTodo(session, date, id, enabled)
+        }
+    }
+
+    fun insertionTarget(session: SessionId, id: String): TextFieldValue? =
+        current(session)?.takeIf { it.focus == id && it.structureTarget == null }?.edits?.get(id)
+            ?.takeUnless { it.conflict || it.discarding }?.value
+
+    fun insertAtSelection(session: SessionId, id: String, text: String, target: TextFieldValue): Boolean {
+        val current = insertionTarget(session, id) ?: return false
+        if (current.text != target.text || current.composition != target.composition) return false
+        change(session, id, insertJournalText(target, text))
+        return true
     }
 
     fun structureBusy(session: SessionId) = state.map { it?.session == session && it.structureTarget != null }
@@ -492,3 +512,12 @@ private val JournalBlockEdit.settled get() =
 private fun StoredJournalEdit.toEdit() = JournalBlockEdit(pageId, checkNotNull(date), base.snapshotForEdit(), textField(content), captured = this)
 private fun org.graphdesk.ffi.BlockSnapshot.snapshotForEdit() = BlockSnapshot(id.value, content, revision)
 private fun textField(content: String) = TextFieldValue(content, selection = TextRange(content.length))
+
+internal fun insertJournalText(value: TextFieldValue, insertion: String): TextFieldValue {
+    val start = value.selection.min
+    val end = value.selection.max
+    val before = if (start > 0 && !value.text[start - 1].isWhitespace()) " " else ""
+    val after = if (end < value.text.length && !value.text[end].isWhitespace()) " " else ""
+    val text = value.text.replaceRange(start, end, before + insertion + after)
+    return TextFieldValue(text, selection = TextRange(start + before.length + insertion.length + after.length))
+}

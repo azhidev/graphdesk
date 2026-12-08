@@ -16,19 +16,18 @@ place. The editor creates the page when you first tap to write. A blank final
 root block remains available as the writing line. Edits save after a brief
 typing pause or when leaving the block, including on earlier journal pages.
 Enter on a physical keyboard adds the next block. Shift+Enter inserts a line
-break. Hold a block or its bullet and drag horizontally for one indentation
-level. Drag toward the text to indent and toward the margin to outdent. The
-directions follow the interface language. A valid move previews during the
-drag and saves on release. Drag back to the starting position to cancel.
-Hold and drag vertically to select a range, with scrolling at the screen edges. Use the selection bar or drag a
-selected block horizontally to move the group. Blocks can move together when
-their outermost selected roots are consecutive siblings. Each move preserves
-their order and subtrees.
+break. Swipe horizontally on a resting block or its bullet to reveal the indent
+action. Swipe farther until the icon is highlighted to apply one level on
+release. A long swipe opens the block menu. Drag toward the text to indent and
+toward the margin to outdent. The directions follow the interface language.
+Hold and drag vertically to select a range, with scrolling at the screen
+edges. Use the selection bar or swipe a selected block to move the group.
+Consecutive siblings move together with their order and subtrees.
 
-Release a stationary hold to open the block menu for selection, indentation,
-and movement. In an active text field, start gestures on the bullet so text
-keeps its native selection gestures. Workspace navigation hides while the
-keyboard is open.
+In an active text field, start gestures on the bullet so text keeps its native
+selection gestures. The toolbar above the keyboard offers indentation, Todo
+status, a page link picker, and a link to today's journal. Links insert at the
+cursor or replace the current text selection.
 
 Before saving to the graph, the editor captures completed text edits in
 private recovery storage. A failed or conflicting save preserves the typed

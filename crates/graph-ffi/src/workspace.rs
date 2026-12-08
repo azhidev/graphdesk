@@ -29,6 +29,7 @@ pub struct WorkspaceBlock {
     pub content: String,
     pub revision: i64,
     pub links: Vec<WorkspaceLink>,
+    pub task_status: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -85,6 +86,7 @@ pub(super) fn outline(graph: &Graph, page: Page) -> Result<WorkspaceOutline> {
             content: block.content,
             revision: *revisions.get(&block.id).ok_or(GraphError::Internal)?,
             links,
+            task_status: block.task_status,
         })
     }).collect::<Result<_>>()?;
     Ok(WorkspaceOutline { page: page.into(), blocks })
