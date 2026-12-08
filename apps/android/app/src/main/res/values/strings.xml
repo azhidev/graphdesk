@@ -94,7 +94,7 @@
     <string name="time_ended_at">End: %1$s (%2$s)</string>
     <string name="time_utc_offset">UTC%1$s</string>
     <string name="time_leave_running">Leave interval running</string>
-    <string name="time_input_help">Enter the local date and 24-hour time in %1$s as YYYY-MM-DD HH:MM. Seconds (:SS) and milliseconds (.SSS) are optional.</string>
+    <string name="time_input_help">Enter the %2$s date and 24-hour time in %1$s as YYYY-MM-DD HH:MM. Seconds (:SS) and milliseconds (.SSS) are optional.</string>
     <string name="time_invalid_datetime">%1$s: enter a valid date and time in the format above.</string>
     <string name="time_gap">%1$s: this local time was skipped when clocks changed. Enter a different time.</string>
     <string name="time_choose_offset">%1$s occurs twice when clocks change. Choose its UTC offset.</string>
@@ -185,6 +185,9 @@
     <string name="journal_outdent_short">Outdent</string>
     <string name="journal_selection_clear">Clear</string>
     <string name="journal_link_page">Page</string>
-    <string name="journal_today_link_failed">Could not link to today’s journal.</string>
+    <string name="journal_day_link_failed">Could not link to that journal day.</string>
     <string name="journal_link_retry">The link could not be inserted. Place the cursor and try again.</string>
+    <string name="workspace_calendar_language">Follow language</string>
+    <string name="journal_choose_day">Choose journal day</string>
+    <string name="journal_yesterday">Yesterday</string>
 </resources>

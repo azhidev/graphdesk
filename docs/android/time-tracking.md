@@ -30,13 +30,16 @@ elapsed time independently, including simultaneous activities. An interval
 crossing midnight contributes only the part inside each day and month. Running
 timers appear as a separate elapsed total for the current month.
 
-In **Report settings**, choose **Gregorian** (default) or **Solar Hijri
-(Persian)**. The selected calendar defines the actual month boundaries.
-The device time zone is the default. Choose a fixed zone such as
-`Asia/Tehran` to keep report boundaries in that zone when traveling. These report
-preferences are saved on this device. The tracker and history continue to show
-their own local timestamps. Reports read existing intervals and require no
-database upgrade.
+Choose **Gregorian**, **Solar Hijri**, or **Follow language** under
+**Appearance → Calendar**. The choice controls monthly report boundaries,
+tracker and history dates, and the dates used to enter or edit an interval.
+Both calendars use the same elapsed-time calculations and stored instants.
+An open interval form keeps its calendar until saved or closed, so changing
+preferences cannot reinterpret a partially entered date.
+
+In **Report settings**, choose a fixed zone such as `Asia/Tehran`, or use the
+device zone. The tracker uses device-local time. Reports read existing
+intervals without a database upgrade.
 
 ## Storage and upgrade
 

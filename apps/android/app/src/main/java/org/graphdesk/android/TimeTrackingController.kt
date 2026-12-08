@@ -140,23 +140,25 @@ internal class TimeTrackingController(
         TimeTrackingDraft.Activity(++generation)
     }
 
-    fun addInterval(key: TimeRouteKey, activityId: String) = begin(key) { route ->
+    fun addInterval(key: TimeRouteKey, activityId: String, calendar: WorkspaceCalendar = WorkspaceCalendar.Gregorian) = begin(key) { route ->
         if (route.snapshot?.activities?.none { it.id == activityId } != false) return@begin null
         TimeTrackingDraft.Interval(
             id = ++generation, activityId = activityId, original = null,
-            start = TimeEndpoint.fromMillis(clock.instant().truncatedTo(ChronoUnit.MINUTES).toEpochMilli(), route.zone),
+            start = TimeEndpoint.fromMillis(clock.instant().truncatedTo(ChronoUnit.MINUTES).toEpochMilli(), route.zone, calendar),
+            calendar = calendar,
         )
     }
 
-    fun editInterval(key: TimeRouteKey, id: String, revision: Long) = begin(key) { route ->
+    fun editInterval(key: TimeRouteKey, id: String, revision: Long, calendar: WorkspaceCalendar = WorkspaceCalendar.Gregorian) = begin(key) { route ->
         val snapshot = checkNotNull(route.snapshot)
         val interval = snapshot.running.firstOrNull { it.id == id && it.revision == revision }
             ?: snapshot.history.firstOrNull { it.id == id && it.revision == revision } ?: return@begin null
         TimeTrackingDraft.Interval(
             id = ++generation, activityId = interval.activityId, original = interval,
-            start = TimeEndpoint.fromMillis(interval.startMs, route.zone),
-            end = interval.endMs?.let { TimeEndpoint.fromMillis(it, route.zone) } ?: TimeEndpoint(),
+            start = TimeEndpoint.fromMillis(interval.startMs, route.zone, calendar),
+            end = interval.endMs?.let { TimeEndpoint.fromMillis(it, route.zone, calendar) } ?: TimeEndpoint(),
             leaveRunning = interval.endMs == null,
+            calendar = calendar,
         )
     }
 

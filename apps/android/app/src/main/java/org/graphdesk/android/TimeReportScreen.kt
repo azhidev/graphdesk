@@ -83,11 +83,12 @@ internal fun TimeReportScreen(
     }
 
     val locale = LocalConfiguration.current.locales[0]
+    val calendar = LocalWorkspaceCalendar.current
     val zone = settings.zone()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val current = remember(today, settings.calendar, zone) { TimeReportMonth.containing(today, settings.calendar, zone) }
+    val current = remember(today, calendar, zone) { TimeReportMonth.containing(today, calendar, zone) }
     val month = remember(selectedMonth, current) {
-        selectedMonth?.let { TimeReportMonth.containing(LocalDate.parse(it), settings.calendar, zone) } ?: current
+        selectedMonth?.let { TimeReportMonth.containing(LocalDate.parse(it), calendar, zone) } ?: current
     }
     val monthLabel = remember(month, locale) { month.label(locale) }
     val boundaries = remember(month) { month.boundaries() }
@@ -157,7 +158,7 @@ internal fun TimeReportScreen(
     if (showSettings) {
         TimeReportSettingsDialog(settings, onDismiss = { showSettings = false }) {
             val zoneChanged = it.fixedZone != settings.fixedZone
-            if (it.calendar != settings.calendar || zoneChanged) selectedMonth = null
+            if (zoneChanged) selectedMonth = null
             settings = it
             preferences.save(it)
             showSettings = false
@@ -275,7 +276,6 @@ private fun TimeReportSettingsDialog(
     onDismiss: () -> Unit,
     onSave: (TimeReportSettings) -> Unit,
 ) {
-    var calendar by rememberSaveable { mutableStateOf(settings.calendar) }
     var zone by rememberSaveable { mutableStateOf(settings.fixedZone) }
     var query by rememberSaveable { mutableStateOf("") }
     val zones = remember { ZoneId.getAvailableZoneIds().sorted() }
@@ -286,13 +286,6 @@ private fun TimeReportSettingsDialog(
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 item {
-                    TimeHeading(stringResource(R.string.time_report_calendar))
-                    ReportOption(stringResource(R.string.time_report_gregorian), calendar == ReportCalendar.Gregorian) {
-                        calendar = ReportCalendar.Gregorian
-                    }
-                    ReportOption(stringResource(R.string.time_report_persian), calendar == ReportCalendar.Persian) {
-                        calendar = ReportCalendar.Persian
-                    }
                     TimeHeading(stringResource(R.string.time_report_zone))
                     ReportOption(stringResource(R.string.time_report_device_zone, ZoneId.systemDefault().id), zone == null) {
                         zone = null
@@ -314,7 +307,7 @@ private fun TimeReportSettingsDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
         confirmButton = {
-            TextButton(onClick = { onSave(TimeReportSettings(calendar, zone)) }) { Text(stringResource(R.string.save)) }
+            TextButton(onClick = { onSave(TimeReportSettings(zone)) }) { Text(stringResource(R.string.save)) }
         },
     )
 }

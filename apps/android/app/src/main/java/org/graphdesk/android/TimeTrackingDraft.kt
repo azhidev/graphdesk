@@ -5,6 +5,7 @@ import org.graphdesk.ffi.TimeTrackingChange
 import org.graphdesk.ffi.TrackedInterval
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -12,24 +13,31 @@ import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
 import java.util.Locale
 
-private val inputDateTime = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm[:ss[.SSS]]", Locale.ROOT)
+private val inputDateTime = DateTimeFormatter.ofPattern("HH:mm[:ss[.SSS]]", Locale.ROOT)
     .withResolverStyle(ResolverStyle.STRICT)
-private val fullDateTime = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSS", Locale.ROOT)
+private val fullDateTime = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.ROOT)
 
 internal enum class TimeField { Start, End }
 internal enum class TimeInputError { Format, Gap, ChooseOffset }
 
 internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""), val offset: ZoneOffset? = null) {
-    private fun local(): LocalDateTime? = try {
-        LocalDateTime.parse(value.text.trim(), inputDateTime)
-    } catch (_: DateTimeParseException) {
-        null
+    private fun local(calendar: WorkspaceCalendar): LocalDateTime? {
+        val text = normalizeCalendarDigits(value.text.trim())
+        val split = text.indexOf(' ')
+        if (split < 0) return null
+        val date = calendar.parseNumericDate(text.substring(0, split)) ?: return null
+        return try {
+            LocalDateTime.of(date, LocalTime.parse(text.substring(split + 1), inputDateTime))
+        } catch (_: DateTimeParseException) {
+            null
+        }
     }
 
-    fun offsets(zone: ZoneId): List<ZoneOffset> = local()?.let { zone.rules.getValidOffsets(it) }.orEmpty()
+    fun offsets(zone: ZoneId, calendar: WorkspaceCalendar = WorkspaceCalendar.Gregorian): List<ZoneOffset> =
+        local(calendar)?.let { zone.rules.getValidOffsets(it) }.orEmpty()
 
-    fun resolve(zone: ZoneId): Resolution {
-        val dateTime = local() ?: return Resolution.Invalid(TimeInputError.Format)
+    fun resolve(zone: ZoneId, calendar: WorkspaceCalendar = WorkspaceCalendar.Gregorian): Resolution {
+        val dateTime = local(calendar) ?: return Resolution.Invalid(TimeInputError.Format)
         val offsets = zone.rules.getValidOffsets(dateTime)
         if (offsets.isEmpty()) return Resolution.Invalid(TimeInputError.Gap)
         val selected = offsets.singleOrNull() ?: offset?.takeIf { it in offsets }
@@ -49,7 +57,7 @@ internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""),
     }
 
     companion object {
-        fun fromMillis(ms: Long, zone: ZoneId): TimeEndpoint {
+        fun fromMillis(ms: Long, zone: ZoneId, calendar: WorkspaceCalendar = WorkspaceCalendar.Gregorian): TimeEndpoint {
             val local = Instant.ofEpochMilli(ms).atZone(zone)
             val full = fullDateTime.format(local)
             val text = when {
@@ -57,7 +65,7 @@ internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""),
                 local.second != 0 -> full.dropLast(4)
                 else -> full.dropLast(7)
             }
-            return TimeEndpoint(TextFieldValue(text), local.offset)
+            return TimeEndpoint(TextFieldValue("${calendar.numericDate(local.toLocalDate())} $text"), local.offset)
         }
     }
 }
@@ -77,6 +85,7 @@ internal sealed interface TimeTrackingDraft {
         val start: TimeEndpoint,
         val end: TimeEndpoint = TimeEndpoint(),
         val leaveRunning: Boolean = false,
+        val calendar: WorkspaceCalendar = WorkspaceCalendar.Gregorian,
     ) : TimeTrackingDraft {
         override val composing: Boolean
             get() = start.value.composition != null || (!leaveRunning && end.value.composition != null)
@@ -105,12 +114,12 @@ internal fun TimeTrackingDraft.submission(zone: ZoneId): TimeFormSubmission {
             return TimeFormSubmission.Valid(TimeTrackingChange.AddActivity(name.text))
         }
         is TimeTrackingDraft.Interval -> {
-            val startResult = start.resolve(zone)
+            val startResult = start.resolve(zone, calendar)
             if (startResult is TimeEndpoint.Resolution.Invalid) {
                 return TimeFormSubmission.Invalid(TimeFormError.Field(TimeField.Start, startResult.reason))
             }
             val startMs = (startResult as TimeEndpoint.Resolution.Valid).ms
-            val endMs = if (leaveRunning) null else when (val endResult = end.resolve(zone)) {
+            val endMs = if (leaveRunning) null else when (val endResult = end.resolve(zone, calendar)) {
                 is TimeEndpoint.Resolution.Invalid ->
                     return TimeFormSubmission.Invalid(TimeFormError.Field(TimeField.End, endResult.reason))
                 is TimeEndpoint.Resolution.Valid -> endResult.ms

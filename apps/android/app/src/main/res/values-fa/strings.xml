@@ -94,7 +94,7 @@
     <string name="time_ended_at">پایان: %1$s (%2$s)</string>
     <string name="time_utc_offset">UTC%1$s</string>
     <string name="time_leave_running">تایمر فعال بماند</string>
-    <string name="time_input_help">تاریخ میلادی و ساعت ۲۴ ساعته را در %1$s با قالب YYYY-MM-DD HH:MM وارد کنید. ثانیه و میلی‌ثانیه اختیاری‌اند.</string>
+    <string name="time_input_help">تاریخ %2$s و ساعت ۲۴ ساعته را در %1$s با قالب YYYY-MM-DD HH:MM وارد کنید. ثانیه و میلی‌ثانیه اختیاری‌اند.</string>
     <string name="time_invalid_datetime">%1$s: تاریخ و ساعت معتبری با قالب بالا وارد کنید.</string>
     <string name="time_gap">%1$s: این ساعت محلی به‌دلیل تغییر ساعت رسمی وجود ندارد. زمان دیگری وارد کنید.</string>
     <string name="time_choose_offset">%1$s دوبار رخ می‌دهد. اختلاف با UTC را انتخاب کنید.</string>
@@ -185,6 +185,9 @@
     <string name="journal_outdent_short">بیرون‌بردن</string>
     <string name="journal_selection_clear">لغو</string>
     <string name="journal_link_page">صفحه</string>
-    <string name="journal_today_link_failed">لینک ژورنال امروز درج نشد.</string>
+    <string name="journal_day_link_failed">لینک این روز ژورنال درج نشد.</string>
     <string name="journal_link_retry">لینک درج نشد. نشانگر را در جای دلخواه بگذارید و دوباره تلاش کنید.</string>
+    <string name="workspace_calendar_language">بر اساس زبان</string>
+    <string name="journal_choose_day">انتخاب روز ژورنال</string>
+    <string name="journal_yesterday">دیروز</string>
 </resources>

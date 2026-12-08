@@ -375,6 +375,7 @@ fn journal_keyboard_actions_use_existing_task_and_reference_storage() {
     assert_eq!(converted.outline.blocks[0].task_status.as_deref(), Some("todo"));
     assert_eq!(converted.outline.blocks[0].content, text);
     assert_eq!(converted.outline.blocks[0].links[0].page_id, journal.id);
+    assert_eq!(converted.outline.blocks[0].links[0].journal_date.as_deref(), Some(today));
     let cleared = lib.set_journal_todo(session, date.into(), id, false).unwrap();
     assert_eq!(cleared.outline.blocks[0].task_status, None);
     assert_eq!(cleared.outline.blocks[0].content, text);

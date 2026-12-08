@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
                 LocalContext provides localContext,
                 LocalConfiguration provides localConfiguration,
                 LocalLayoutDirection provides direction,
+                LocalWorkspaceCalendar provides workspaceCalendar(appearance.calendar, localConfiguration.locales[0]),
             ) {
                 MaterialTheme(colorScheme = workspaceColors(dark)) {
                     val available = state as? NoteScreenState.Available

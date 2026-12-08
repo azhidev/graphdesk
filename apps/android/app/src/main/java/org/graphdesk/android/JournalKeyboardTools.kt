@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -53,10 +54,12 @@ internal fun JournalKeyboardTools(
     val session = editor.session
     val id = block.id
     val scope = rememberCoroutineScope()
+    val calendar = LocalWorkspaceCalendar.current
+    val locale = LocalConfiguration.current.locales[0]
     var choosingPage by remember(session, id) { mutableStateOf(false) }
     var pageResult by remember(session, id) { mutableStateOf<GraphResult<List<WorkspacePage>>?>(null) }
     var retry by remember(session, id) { mutableLongStateOf(0) }
-    var openingToday by remember(session, id) { mutableStateOf(false) }
+    var openingJournal by remember(session, id) { mutableStateOf(false) }
     var linkProblem by remember(session, id) { mutableStateOf<Int?>(null) }
 
     fun insertPage(title: String, target: TextFieldValue?) {
@@ -70,23 +73,23 @@ internal fun JournalKeyboardTools(
         }
     }
 
-    fun linkToday() {
-        if (openingToday) return
+    fun linkJournal(daysAgo: Long) {
+        if (openingJournal) return
         val target = editor.controller.insertionTarget(session, id)
         if (target == null) {
             linkProblem = R.string.journal_link_retry
             return
         }
         linkProblem = null
-        openingToday = true
+        openingJournal = true
         scope.launch {
             try {
-                when (val result = model.ensureWorkspaceJournal(session, LocalDate.now().toString())) {
+                when (val result = model.ensureWorkspaceJournal(session, LocalDate.now().minusDays(daysAgo).toString())) {
                     is GraphResult.Ok -> insertPage(result.value.title, target)
-                    is GraphResult.Failed -> linkProblem = R.string.journal_today_link_failed
+                    is GraphResult.Failed -> linkProblem = R.string.journal_day_link_failed
                 }
             } finally {
-                openingToday = false
+                openingJournal = false
             }
         }
     }
@@ -102,7 +105,7 @@ internal fun JournalKeyboardTools(
                 if (status is GraphResult.Ok) {
                     val pages = remember(status.value) {
                         status.value.filter { page -> page.title.isUsableJournalLink() }
-                            .sortedWith(compareBy<WorkspacePage> { it.journalDate != null }.thenBy { it.title })
+                            .sortedWith(compareByDescending<WorkspacePage> { it.journalDate }.thenBy { it.title })
                     }
                     if (pages.isEmpty()) {
                         Text(stringResource(R.string.workspace_no_pages), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
@@ -110,8 +113,8 @@ internal fun JournalKeyboardTools(
                         LazyColumn(Modifier.heightIn(max = 144.dp).fillMaxWidth()) {
                             items(pages, key = { it.id }) { page ->
                                 Text(
-                                    page.title,
-                                    Modifier.fillMaxWidth().clickable(enabled = enabled && !openingToday) {
+                                    page.calendarTitle(calendar, locale),
+                                    Modifier.fillMaxWidth().clickable(enabled = enabled && !openingJournal) {
                                         insertPage(page.title, editor.controller.insertionTarget(session, id))
                                     }
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -141,7 +144,7 @@ internal fun JournalKeyboardTools(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val canUseTools = enabled && !openingToday
+                val canUseTools = enabled && !openingJournal
                 IconButton(enabled = canUseTools && canIndent, onClick = { onIndent(true) }) {
                     Icon(painterResource(R.drawable.outline_indent), stringResource(R.string.journal_indent))
                 }
@@ -162,8 +165,11 @@ internal fun JournalKeyboardTools(
                 }) {
                     Text(stringResource(if (choosingPage) R.string.cancel else R.string.journal_link_page))
                 }
-                TextButton(enabled = canUseTools, onClick = ::linkToday) {
+                TextButton(enabled = canUseTools, onClick = { linkJournal(0) }) {
                     Text(stringResource(R.string.journal_today))
+                }
+                TextButton(enabled = canUseTools, onClick = { linkJournal(1) }) {
+                    Text(stringResource(R.string.journal_yesterday))
                 }
             }
         }

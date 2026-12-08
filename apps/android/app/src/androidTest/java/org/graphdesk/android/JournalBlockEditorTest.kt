@@ -190,10 +190,13 @@ class JournalBlockEditorTest {
 
     @Test
     fun swipeRevealsThenArmsDifferentActionsAndCanReturnToNeutral() {
-        assertEquals(JournalSwipe(true, JournalSwipeStage.Reveal), journalSwipe(12f, 11f, 36f, 104f))
-        assertEquals(JournalSwipe(false, JournalSwipeStage.Indent), journalSwipe(-36f, 11f, 36f, 104f))
-        assertEquals(JournalSwipe(false, JournalSwipeStage.Secondary), journalSwipe(-104f, 11f, 36f, 104f))
-        assertEquals(null, journalSwipe(3f, 11f, 36f, 104f))
+        val menu = journalMenuSwipeDistance.value
+        assertEquals(JournalSwipe(true, JournalSwipeStage.Reveal), journalSwipe(12f, 11f, 36f, menu))
+        assertEquals(JournalSwipe(false, JournalSwipeStage.Indent), journalSwipe(-36f, 11f, 36f, menu))
+        assertEquals(JournalSwipe(false, JournalSwipeStage.Indent), journalSwipe(-104f, 11f, 36f, menu))
+        assertEquals(JournalSwipe(false, JournalSwipeStage.Indent), journalSwipe(1f - menu, 11f, 36f, menu))
+        assertEquals(JournalSwipe(false, JournalSwipeStage.Secondary), journalSwipe(-menu, 11f, 36f, menu))
+        assertEquals(null, journalSwipe(3f, 11f, 36f, menu))
     }
 
     @Test

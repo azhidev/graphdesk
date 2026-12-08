@@ -35,6 +35,8 @@ internal fun journalIndentSelection(blocks: List<WorkspaceBlock>, selected: Set<
     return JournalIndentSelection(ordered, consecutive && start > 0, consecutive && first.parentId != null)
 }
 
+internal val journalMenuSwipeDistance = 144.dp
+
 internal enum class JournalSwipeStage { Reveal, Indent, Secondary }
 
 internal data class JournalSwipe(val right: Boolean, val stage: JournalSwipeStage)
@@ -70,7 +72,7 @@ internal fun Modifier.journalOutlineGestures(
     return pointerInput(Unit) {
         val revealDistance = 11.dp.toPx()
         val indentDistance = 36.dp.toPx()
-        val secondaryDistance = 104.dp.toPx()
+        val secondaryDistance = journalMenuSwipeDistance.toPx()
         val slop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

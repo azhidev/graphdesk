@@ -1,5 +1,7 @@
 package org.graphdesk.android
 
+import android.icu.text.DateFormat
+
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
@@ -53,6 +55,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -166,8 +169,9 @@ private fun TimeTrackingList(
     val names = remember(snapshot?.activities) { snapshot?.activities.orEmpty().associate { it.id to it.name } }
     val runningActivities = remember(snapshot?.running) { snapshot?.running.orEmpty().mapTo(HashSet()) { it.activityId } }
     val locale = LocalConfiguration.current.locales[0]
-    val formatter = remember(locale, state.zone) {
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withLocale(locale).withZone(state.zone)
+    val calendar = LocalWorkspaceCalendar.current
+    val formatter = remember(locale, state.zone, calendar) {
+        calendar.formatter("yMMMdjms", locale, state.zone)
     }
     val historyByDay = remember(snapshot?.history, state.zone, showHistory) {
         if (showHistory) {
@@ -223,13 +227,12 @@ private fun TimeTrackingList(
                     if (snapshot.history.isEmpty()) Text(stringResource(R.string.time_no_history))
                 }
             }
-            val dateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
             for ((day, intervals) in historyByDay) {
-                item("day:$day") { TimeHeading(dateFormatter.format(day)) }
+                item("day:$day") { TimeHeading(calendar.formatDay(day, locale, "yMMMd")) }
                 items(intervals, key = { "history:${it.id}" }) { interval ->
                     val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
                     HistoryRow(interval, name, formatter, state.zone, locale, state.canAct) {
-                        controller.editInterval(route, interval.id, interval.revision)
+                        controller.editInterval(route, interval.id, interval.revision, calendar)
                     }
                 }
             }
@@ -249,7 +252,7 @@ private fun TimeTrackingList(
             items(snapshot.running, key = { "running:${it.id}" }) { interval ->
                 val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
                 IntervalRow(interval, name, formatter, state.zone, state.canAct, onEdit = {
-                    controller.editInterval(route, interval.id, interval.revision)
+                    controller.editInterval(route, interval.id, interval.revision, calendar)
                 }, onEnd = { controller.end(route, interval.id, interval.revision) })
             }
 
@@ -298,7 +301,7 @@ private fun TimeTrackingList(
                         TextButton(
                             onClick = {
                                 chooseActivity = false
-                                controller.addInterval(route, activity.id)
+                                controller.addInterval(route, activity.id, calendar)
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { TimeName(activity.name) }
@@ -316,7 +319,7 @@ private fun TimeTrackingList(
 private fun HistoryRow(
     interval: TrackedInterval,
     name: String,
-    dateTimeFormatter: DateTimeFormatter,
+    dateTimeFormatter: DateFormat,
     zone: ZoneId,
     locale: Locale,
     enabled: Boolean,
@@ -372,7 +375,7 @@ internal fun formatElapsed(duration: Duration, locale: Locale, keepHours: Boolea
 private fun IntervalRow(
     interval: TrackedInterval,
     name: String,
-    formatter: DateTimeFormatter,
+    formatter: DateFormat,
     zone: ZoneId,
     enabled: Boolean,
     onEdit: () -> Unit,
@@ -397,9 +400,9 @@ private fun IntervalRow(
 }
 
 @Composable
-private fun IntervalTimestamp(label: Int, ms: Long, formatter: DateTimeFormatter, zone: ZoneId) {
+private fun IntervalTimestamp(label: Int, ms: Long, formatter: DateFormat, zone: ZoneId) {
     val instant = Instant.ofEpochMilli(ms)
-    val local = formatter.format(instant)
+    val local = formatter.format(Date.from(instant))
     val offset = utcOffset(zone.rules.getOffset(instant))
     Text(stringResource(label, local, offset), style = MaterialTheme.typography.bodyMedium)
 }
@@ -455,7 +458,10 @@ private fun TimeTrackingForm(state: TimeTrackingState, draft: TimeTrackingDraft,
             if (blank) Status(stringResource(R.string.time_enter_name), error = true)
         }
         is TimeTrackingDraft.Interval -> {
-            Text(stringResource(R.string.time_input_help, state.zone.id), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.time_input_help, state.zone.id, stringResource(draft.calendar.label)),
+                style = MaterialTheme.typography.bodyMedium,
+            )
             EndpointField(state, draft, TimeField.Start, controller)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val label = stringResource(R.string.time_leave_running)
@@ -478,7 +484,7 @@ private fun EndpointField(
     state: TimeTrackingState, draft: TimeTrackingDraft.Interval, field: TimeField, controller: TimeTrackingController,
 ) {
     val endpoint = draft.endpoint(field)
-    val offsets = remember(endpoint.value.text, state.zone) { endpoint.offsets(state.zone) }
+    val offsets = remember(endpoint.value.text, state.zone, draft.calendar) { endpoint.offsets(state.zone, draft.calendar) }
     val error = (state.formError as? TimeFormError.Field)?.takeIf { it.field == field }?.reason
     val label = stringResource(if (field == TimeField.Start) R.string.time_start_date_time else R.string.time_end_date_time)
     OutlinedTextField(

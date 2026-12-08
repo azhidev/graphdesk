@@ -22,12 +22,16 @@ release. A long swipe opens the block menu. Drag toward the text to indent and
 toward the margin to outdent. The directions follow the interface language.
 Hold and drag vertically to select a range, with scrolling at the screen
 edges. Use the selection bar or swipe a selected block to move the group.
-Consecutive siblings move together with their order and subtrees.
+Consecutive siblings move together with their order and subtrees. Only explicitly
+selected blocks use the selection highlight.
 
-In an active text field, start gestures on the bullet so text keeps its native
-selection gestures. The toolbar above the keyboard offers indentation, Todo
-status, a page link picker, and a link to today's journal. Links insert at the
-cursor or replace the current text selection.
+When a block is being edited, start swipes on its highlighted bullet or in the
+indentation gutter. The text area keeps its native cursor and selection gestures. The toolbar above the keyboard offers indentation, Todo
+status, a page link picker, and links to today's and yesterday's journals.
+Links insert at the cursor or replace the current text selection. Tap the
+Journal date to pick another day or browse months in the selected calendar.
+The calendar applies to page search and the displayed labels of resolved
+journal links. Journal dates and link destinations keep their ISO identities.
 
 Before saving to the graph, the editor captures completed text edits in
 private recovery storage. A failed or conflicting save preserves the typed
@@ -40,7 +44,11 @@ the Android Foundation note. Its legacy editor and draft recovery are
 available there. Resolved `[[page]]` links open their saved targets, nested
 blocks can be expanded or collapsed, and ordinary page outlines are read-only.
 The appearance menu offers English or Persian and a system, light, or dark
-theme. The workspace follows the selected language direction.
+theme. The workspace follows the selected language direction. Calendar choice
+is independent. **Follow language** uses Solar Hijri with Persian and
+Gregorian otherwise. An explicit calendar stays selected when the language
+changes. A previously saved report calendar is carried forward as an explicit
+selection.
 
 Journal pages use the existing graph schema. Older Android builds that
 expect exactly one Android Foundation page cannot open that graph after it

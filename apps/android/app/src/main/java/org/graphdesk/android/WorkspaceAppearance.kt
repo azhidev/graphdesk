@@ -29,18 +29,24 @@ internal enum class WorkspaceTheme(val label: Int) {
 internal data class WorkspaceAppearance(
     val language: WorkspaceLanguage = WorkspaceLanguage.System,
     val theme: WorkspaceTheme = WorkspaceTheme.System,
+    val calendar: WorkspaceCalendar? = null,
 )
 
 internal class WorkspaceAppearancePreferences(context: Context) {
     private val store = context.getSharedPreferences("workspace_appearance", Context.MODE_PRIVATE)
+    private val legacyReport = context.getSharedPreferences("time_report", Context.MODE_PRIVATE)
 
     fun read() = WorkspaceAppearance(
         WorkspaceLanguage.entries.firstOrNull { it.name == store.getString("language", null) } ?: WorkspaceLanguage.System,
         WorkspaceTheme.entries.firstOrNull { it.name == store.getString("theme", null) } ?: WorkspaceTheme.System,
+        WorkspaceCalendar.entries.firstOrNull {
+            it.name == (store.getString("calendar", null) ?: legacyReport.getString("calendar", null))
+        },
     )
 
     fun save(value: WorkspaceAppearance) {
-        store.edit().putString("language", value.language.name).putString("theme", value.theme.name).apply()
+        store.edit().putString("language", value.language.name).putString("theme", value.theme.name)
+            .putString("calendar", value.calendar?.name ?: "Language").apply()
     }
 }
 
@@ -77,6 +83,19 @@ internal fun WorkspaceAppearanceDialog(
                         selected = language == appearance.language,
                         onClick = { onChange(appearance.copy(language = language)) },
                         label = { Text(stringResource(language.label)) },
+                    )
+                }
+                Text(stringResource(R.string.time_report_calendar))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = appearance.calendar == null,
+                        onClick = { onChange(appearance.copy(calendar = null)) },
+                        label = { Text(stringResource(R.string.workspace_calendar_language)) },
+                    )
+                    for (calendar in WorkspaceCalendar.entries) FilterChip(
+                        selected = calendar == appearance.calendar,
+                        onClick = { onChange(appearance.copy(calendar = calendar)) },
+                        label = { Text(stringResource(calendar.label)) },
                     )
                 }
                 Text(stringResource(R.string.workspace_theme))

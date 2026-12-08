@@ -12,6 +12,8 @@ pub struct InlineReference {
     pub label: String,
     pub target_page_id: Option<Uuid>,
     pub target_title: Option<String>,
+    #[serde(skip_serializing)]
+    pub target_journal_date: Option<String>,
 }
 
 /// Byte spans and canonical keys for the same tokens used by persisted bindings.
@@ -82,11 +84,19 @@ pub(crate) fn backfill(conn: &Connection) -> Result<()> {
 impl crate::Graph {
     pub fn inline_references(&self, page: Uuid) -> Result<Vec<InlineReference>> {
         crate::require_page(&self.conn, page)?;
-        let mut stmt = self.conn.prepare("SELECT r.source_block_id,r.title_key,r.label,r.target_page_id,p.title
+        let mut stmt = self.conn.prepare("SELECT r.source_block_id,r.title_key,r.label,r.target_page_id,p.title,j.date
             FROM inline_references r JOIN blocks b ON b.id=r.source_block_id LEFT JOIN pages p ON p.id=r.target_page_id
+            LEFT JOIN journals j ON j.page_id=r.target_page_id
             WHERE b.page_id=?1 ORDER BY r.source_block_id,r.title_key")?;
-        let rows = stmt.query_map([page.to_string()], |r| Ok((r.get::<_, String>(0)?,r.get(1)?,r.get(2)?,r.get::<_, Option<String>>(3)?,r.get(4)?)))?;
-        rows.map(|r| { let (id,key,label,target,title) = r?; Ok(InlineReference { source_block_id: parse_id(&id)?, title_key:key,label,target_page_id:target.map(|t| parse_id(&t)).transpose()?,target_title:title }) }).collect()
+        let rows = stmt.query_map([page.to_string()], |r| Ok((r.get::<_, String>(0)?,r.get(1)?,r.get(2)?,r.get::<_, Option<String>>(3)?,r.get(4)?,r.get(5)?)))?;
+        rows.map(|r| {
+            let (id, key, label, target, title, journal_date) = r?;
+            Ok(InlineReference {
+                source_block_id: parse_id(&id)?, title_key: key, label,
+                target_page_id: target.map(|t| parse_id(&t)).transpose()?,
+                target_title: title, target_journal_date: journal_date,
+            })
+        }).collect()
     }
 
     pub fn incoming_links(&self, page: Uuid) -> Result<Vec<Block>> {
