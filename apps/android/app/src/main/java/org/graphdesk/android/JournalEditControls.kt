@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -57,6 +58,8 @@ internal data class JournalOutlineEditor(
     val pageId: String?,
 )
 
+internal val JournalTextInset = 5.dp
+
 @Composable
 internal fun JournalTextBox(
     value: TextFieldValue,
@@ -87,7 +90,7 @@ internal fun JournalTextBox(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
         decorationBox = { field ->
-            Box(Modifier.padding(vertical = 7.dp)) {
+            Box(Modifier.padding(vertical = JournalTextInset), contentAlignment = Alignment.CenterStart) {
                 if (placeholder && value.text.isEmpty()) Text(label, style = style.copy(color = color.onSurfaceVariant))
                 field()
             }

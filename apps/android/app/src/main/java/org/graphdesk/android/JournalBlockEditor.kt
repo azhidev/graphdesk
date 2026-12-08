@@ -153,8 +153,11 @@ internal class JournalBlockEditor(
         }
     }
 
-    fun changeIndent(session: SessionId, date: String, ids: List<String>, increase: Boolean) {
-        runStructure(session, ids, date, followFocus = false) {
+    fun changeIndent(
+        session: SessionId, date: String, ids: List<String>, increase: Boolean,
+        onFinished: (Boolean) -> Unit = {},
+    ) {
+        runStructure(session, ids, date, followFocus = false, onFinished = onFinished) {
             repository.changeJournalIndent(session, date, ids, increase)
         }
     }
@@ -164,23 +167,32 @@ internal class JournalBlockEditor(
 
     private fun runStructure(
         session: SessionId, ids: List<String>, date: String, followFocus: Boolean,
+        onFinished: (Boolean) -> Unit = {},
         change: suspend () -> GraphResult<JournalStructureResult>,
     ) {
-        val target = ids.firstOrNull() ?: return
-        val current = current(session)?.takeIf { it.ready && it.structureTarget == null } ?: return
+        val target = ids.firstOrNull()
+        val current = current(session)?.takeIf { it.ready && it.structureTarget == null }
+        if (target == null || current == null) {
+            onFinished(false)
+            return
+        }
         val affected = ids.toSet()
         if (ids.any { id -> current.edits[id]?.let {
                 it.conflict || it.discarding || it.saveProblem != null || it.recoveryProblem != null
             } == true } || current.recovered.any { it.base.id.value in affected }
         ) {
             mutableState.value = current.copy(structureProblem = target to GraphProblem.Conflict)
+            onFinished(false)
             return
         }
         mutableState.value = current.copy(structureTarget = target, structureProblem = null)
         ids.filter { it in current.edits }.forEach { finishInput(session, it) }
         scope.launch {
             val afterSave = state.first { it?.session != session || it.working.none(affected::contains) }
-            if (afterSave?.session != session) return@launch
+            if (afterSave?.session != session) {
+                onFinished(false)
+                return@launch
+            }
             val failed = ids.mapNotNull(afterSave.edits::get).firstOrNull {
                 it.dirty || it.pending != null || it.saveProblem != null || it.recoveryProblem != null
             }
@@ -189,16 +201,22 @@ internal class JournalBlockEditor(
                     structureTarget = null,
                     structureProblem = target to (failed.saveProblem ?: failed.recoveryProblem ?: GraphProblem.Internal),
                 )
+                onFinished(false)
                 return@launch
             }
             val result = change()
-            val latest = current(session) ?: return@launch
+            val latest = current(session)
+            if (latest == null) {
+                onFinished(false)
+                return@launch
+            }
             when (result) {
                 is GraphResult.Ok -> applyStructure(latest, result.value, date, followFocus && latest.focus == target)
                 is GraphResult.Failed -> mutableState.value = latest.copy(
                     structureTarget = null, structureProblem = target to result.problem,
                 )
             }
+            onFinished(result is GraphResult.Ok)
         }
     }
 

@@ -18,8 +18,9 @@ typing pause or when leaving the block, including on earlier journal pages.
 Enter on a physical keyboard adds the next block. Shift+Enter inserts a line
 break. Hold a block or its bullet and drag horizontally for one indentation
 level. Drag toward the text to indent and toward the margin to outdent. The
-directions follow the interface language. Hold and drag vertically to select a
-range, with scrolling at the screen edges. Use the selection bar or drag a
+directions follow the interface language. A valid move previews during the
+drag and saves on release. Drag back to the starting position to cancel.
+Hold and drag vertically to select a range, with scrolling at the screen edges. Use the selection bar or drag a
 selected block horizontally to move the group. Blocks can move together when
 their outermost selected roots are consecutive siblings. Each move preserves
 their order and subtrees.

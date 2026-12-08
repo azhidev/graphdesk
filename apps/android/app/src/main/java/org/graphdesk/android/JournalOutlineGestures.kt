@@ -35,29 +35,39 @@ internal fun journalIndentSelection(blocks: List<WorkspaceBlock>, selected: Set<
     return JournalIndentSelection(ordered, consecutive && start > 0, consecutive && first.parentId != null)
 }
 
+internal fun journalIndentDirection(horizontalPx: Float, thresholdPx: Float): Boolean? =
+    (horizontalPx > 0).takeIf { abs(horizontalPx) >= thresholdPx }
+
 @Composable
 internal fun Modifier.journalOutlineGestures(
     blockAt: (Offset) -> String?,
+    onPressed: (String?) -> Unit,
     onHold: (String) -> Unit,
-    onHorizontal: (String, Boolean) -> Unit,
+    onHorizontal: (String, Boolean?) -> Unit,
+    onHorizontalEnd: (Boolean) -> Unit,
     onRange: (String, Float) -> Unit,
     onRangeEnd: () -> Unit,
 ): Modifier {
     val target by rememberUpdatedState(blockAt)
+    val pressed by rememberUpdatedState(onPressed)
     val held by rememberUpdatedState(onHold)
     val horizontal by rememberUpdatedState(onHorizontal)
+    val endHorizontal by rememberUpdatedState(onHorizontalEnd)
     val range by rememberUpdatedState(onRange)
     val endRange by rememberUpdatedState(onRangeEnd)
     val haptics by rememberUpdatedState(LocalHapticFeedback.current)
     return pointerInput(Unit) {
-        val indentDistance = 32.dp.toPx()
+        val indentDistance = 16.dp.toPx()
         val axisDistance = 12.dp.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val id = target(down.position) ?: return@awaitEachGesture
             val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            pressed(id)
             var vertical: Boolean? = null
+            var previousDirection: Boolean? = null
+            var released = false
             try {
                 while (true) {
                     // After the hold, intercept the release before a nested text link or tap sees it.
@@ -70,14 +80,23 @@ internal fun Modifier.journalOutlineGestures(
                     finger.consume()
                     if (event.changes.any { it.id != hold.id && it.pressed }) break
                     if (vertical == true) range(id, finger.position.y)
+                    if (vertical == false) {
+                        val direction = journalIndentDirection(delta.x, indentDistance)
+                        if (direction != previousDirection) {
+                            previousDirection = direction
+                            horizontal(id, direction)
+                        }
+                    }
                     if (!finger.pressed) {
+                        released = true
                         if (vertical == null) held(id)
-                        else if (vertical == false && abs(delta.x) >= indentDistance) horizontal(id, delta.x > 0)
                         break
                     }
                 }
             } finally {
+                pressed(null)
                 if (vertical == true) endRange()
+                if (vertical == false) endHorizontal(released)
             }
         }
     }

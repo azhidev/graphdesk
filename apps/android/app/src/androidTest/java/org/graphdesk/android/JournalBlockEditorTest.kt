@@ -188,6 +188,14 @@ class JournalBlockEditorTest {
         assertFalse(journalIndentSelection(blocks, setOf("c", "e")).canOutdent)
     }
 
+    @Test
+    fun indentPreviewClearsInTheNeutralZoneAndCanReverse() {
+        assertEquals(true, journalIndentDirection(16f, 16f))
+        assertEquals(null, journalIndentDirection(3f, 16f))
+        assertEquals(null, journalIndentDirection(-15f, 16f))
+        assertEquals(false, journalIndentDirection(-16f, 16f))
+    }
+
     private class FakeRepository : JournalEditRepository {
         val captures = mutableListOf<StoredJournalEdit>()
         val events = mutableListOf<String>()

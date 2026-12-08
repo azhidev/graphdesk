@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -241,7 +242,10 @@ private fun GraphWorkspace(
                         else -> JournalScreen(editor, model, openPage)
                     }
                 }
-                if (!writing || !keyboardOpen) NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
+                if (!writing || !keyboardOpen) NavigationBar(
+                    modifier = if (writing) Modifier.height(64.dp) else Modifier,
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                ) {
                     for (item in WorkspaceDestination.entries) {
                         NavigationBarItem(
                             selected = item == destination,
