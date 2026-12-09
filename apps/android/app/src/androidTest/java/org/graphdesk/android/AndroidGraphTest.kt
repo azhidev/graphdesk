@@ -36,6 +36,33 @@ import kotlin.coroutines.CoroutineContext
 @RunWith(AndroidJUnit4::class)
 class AndroidGraphTest {
     @Test
+    fun journalFeedReadsExistingDaysAndKeepsGraphAndBlockIdentity() = runBlocking {
+        withFixture { fixture ->
+            val graph = AndroidGraph(fixture)
+            try {
+                val a = graph.createGraph(null, "Journal A").valueOrFail().activeOrFail()
+                val day = "2026-12-01"
+                val anchor = "2026-12-09"
+                val id = UUID.randomUUID().toString()
+                graph.appendJournalBlock(a.sessionId, day, id, "یک یادداشت").valueOrFail()
+                val pages = graph.workspacePages(a.sessionId).valueOrFail()
+                assertEquals(listOf(day), JournalHistory(anchor, pages).window(4).dates)
+                assertNull(graph.workspaceJournal(a.sessionId, anchor).valueOrFail())
+                val outline = checkNotNull(graph.workspaceJournal(a.sessionId, day).valueOrFail())
+                assertTrue(outline.blocks.any { it.id == id })
+                assertEquals(pages, graph.workspacePages(a.sessionId).valueOrFail())
+                val b = graph.createGraph(a.sessionId, "Journal B").valueOrFail().activeOrFail()
+                assertTrue(JournalHistory(anchor, graph.workspacePages(b.sessionId).valueOrFail()).window(4).dates.isEmpty())
+                assertEquals(GraphResult.Failed(GraphProblem.StaleSession), graph.workspaceJournal(a.sessionId, day))
+                val reopened = graph.openGraph(b.sessionId, a.note.graphId).valueOrFail().activeOrFail()
+                assertEquals(outline, graph.workspaceJournal(reopened.sessionId, day).valueOrFail())
+            } finally {
+                graph.close()
+            }
+        }
+    }
+
+    @Test
     fun workspaceOpensTrackingAndGuardsNavigationWhileEditing() = runBlocking {
         withFixture { fixture ->
             val application = object : Application() {

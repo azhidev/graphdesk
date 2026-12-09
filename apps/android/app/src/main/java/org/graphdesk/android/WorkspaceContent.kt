@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -113,50 +116,93 @@ internal fun JournalScreen(
     }.collectAsStateWithLifecycle(null)
     var selectedDate by rememberSaveable(session.value) { mutableStateOf<String?>(null) }
     var chooseDate by rememberSaveable(session.value) { mutableStateOf(false) }
+    var pickerDate by rememberSaveable(session.value) { mutableStateOf<String?>(null) }
+    var navigation by remember { mutableLongStateOf(0L) }
     val date = selectedDate?.let(LocalDate::parse) ?: today
     val locale = LocalConfiguration.current.locales[0]
     val calendar = LocalWorkspaceCalendar.current
     val focusManager = LocalFocusManager.current
-    val dateLabel = remember(date, locale, calendar) { calendar.formatDay(date, locale) }
-    var retry by remember { mutableLongStateOf(0L) }
-    var result by remember(session, date) { mutableStateOf<GraphResult<WorkspaceOutline?>?>(null) }
-    val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
-    LaunchedEffect(session, date, refresh?.structure) {
-        refresh?.structure?.outline?.takeIf { it.page.journalDate == date.toString() && result is GraphResult.Ok }?.let {
-            result = GraphResult.Ok(it)
+    key(session, date, navigation) {
+        val anchor = date.toString()
+        val list = rememberLazyListState()
+        val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
+        var history by remember { mutableStateOf<GraphResult<JournalHistory>?>(null) }
+        var retryHistory by remember { mutableLongStateOf(0L) }
+        var limit by rememberSaveable { mutableStateOf(JournalDaysPerBatch) }
+        LaunchedEffect(session, anchor, retryHistory) {
+            history = when (val pages = model.workspacePages(session)) {
+                is GraphResult.Ok -> GraphResult.Ok(JournalHistory(anchor, pages.value))
+                is GraphResult.Failed -> pages
+            }
+        }
+        val index = (history as? GraphResult.Ok)?.value
+        val historyWindow = remember(index, limit) { index?.window(limit) }
+        val selection = remember { OutlineSelection() }
+        val sections = mutableListOf<OutlineSection>()
+        var windowLoaded = true
+        var start = 0
+        for (day in listOf(anchor) + historyWindow?.dates.orEmpty()) {
+            val offset = start
+            val section = key(day) {
+                var retry by remember { mutableLongStateOf(0L) }
+                var result by remember { mutableStateOf<GraphResult<WorkspaceOutline?>?>(null) }
+                val structure = refresh?.structure?.takeIf { it.outline.page.journalDate == day }
+                val visible by remember(list, day, offset, result) {
+                    derivedStateOf {
+                        val items = list.layoutInfo.visibleItemsInfo
+                        val end = offset + ((result as? GraphResult.Ok)?.value?.blocks?.size ?: 0) + 2
+                        items.isNotEmpty() && items.first().index < end && items.last().index >= offset
+                    }
+                }
+                LaunchedEffect(structure) {
+                    if (structure != null) result = GraphResult.Ok(structure.outline)
+                }
+                LaunchedEffect(visible, refresh?.revision, recoveredDraftRevision, retry) {
+                    if (visible || result == null) {
+                        val loaded = model.workspaceJournal(session, day)
+                        if (loaded is GraphResult.Ok || result !is GraphResult.Ok) result = loaded
+                    }
+                }
+                if (result == null) windowLoaded = false
+                val outline = (result as? GraphResult.Ok)?.value
+                val binding = if (refresh?.ready == true && result is GraphResult.Ok)
+                    JournalOutlineEditor(model.journalEdits, session, day, outline?.page?.id) else null
+                outlineSection(outline?.blocks.orEmpty(), onOpenPage, binding, structure, model, list, day, offset, selection) {
+                    Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp)) {
+                        val localDate = LocalDate.parse(day)
+                        Text(
+                            calendar.formatDay(localDate, locale), style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.clickable(onClickLabel = stringResource(R.string.journal_choose_day)) {
+                                focusManager.clearFocus()
+                                model.journalEdits.leaveLine(session)
+                                model.journalEdits.exit(session)
+                                chooseDate = true
+                                pickerDate = day
+                            }.padding(vertical = 3.dp).semantics { heading() },
+                        )
+                        if (day == anchor) {
+                            JournalEditRecovery(session, model.journalEdits, onOpenPage)
+                            JournalDraftRecovery(editor, model, locale, calendar)
+                        }
+                        if (result !is GraphResult.Ok) WorkspaceLoadStatus(result, onRetry = { retry++ })
+                    }
+                }
+            }
+            sections.add(section)
+            start += section.size
+        }
+        OutlineList(list, sections) {
+            if (history !is GraphResult.Ok) item("history-status") {
+                WorkspaceLoadStatus(history, onRetry = { retryHistory++ })
+            }
+            if (windowLoaded && historyWindow?.hasMore == true) item("history-more") {
+                LaunchedEffect(limit) { limit += JournalDaysPerBatch }
+            }
         }
     }
-    LaunchedEffect(session, date, recoveredDraftRevision, refresh?.revision, retry) {
-        val loaded = model.workspaceJournal(session, date.toString())
-        if (loaded is GraphResult.Ok || result !is GraphResult.Ok) result = loaded
-    }
-
-    val outline = (result as? GraphResult.Ok)?.value
-    val blockEditor = if (refresh?.ready == true && result is GraphResult.Ok)
-        JournalOutlineEditor(model.journalEdits, session, date.toString(), outline?.page?.id) else null
-    key(date) {
-        OutlineView(
-            outline?.blocks.orEmpty(), onOpenPage, blockEditor, refresh?.structure, model,
-            header = {
-                Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp)) {
-                    Text(
-                        dateLabel, style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.clickable(onClickLabel = stringResource(R.string.journal_choose_day)) {
-                            focusManager.clearFocus()
-                            model.journalEdits.leaveLine(session, date.toString())
-                            model.journalEdits.exit(session)
-                            chooseDate = true
-                        }.padding(vertical = 3.dp).semantics { heading() },
-                    )
-                    JournalEditRecovery(session, model.journalEdits, onOpenPage)
-                    JournalDraftRecovery(editor, model, locale, calendar)
-                    if (result !is GraphResult.Ok) WorkspaceLoadStatus(result, onRetry = { retry++ })
-                }
-            },
-        )
-    }
-    if (chooseDate) JournalDayPicker(date, today, onSelect = { chosen ->
+    if (chooseDate) JournalDayPicker(pickerDate?.let(LocalDate::parse) ?: date, today, onSelect = { chosen ->
+        navigation++
         selectedDate = chosen.takeUnless { it == today }?.toString()
         chooseDate = false
     }, onDismiss = { chooseDate = false })
@@ -378,6 +424,51 @@ private fun OutlineView(
     model: NoteViewModel,
     header: @Composable () -> Unit,
 ) {
+    val list = rememberLazyListState()
+    val section = outlineSection(blocks, onOpenPage, editor, structure, model, list, "page", 0, remember(editor?.session, editor?.date) { OutlineSelection() }, header)
+    OutlineList(list, listOf(section))
+}
+
+private const val JournalDaysPerBatch = 4
+
+private class OutlineSelection {
+    var section by mutableStateOf<String?>(null)
+    var ids by mutableStateOf(emptySet<String>())
+}
+
+private class OutlineSection(
+    val size: Int,
+    val gestures: Modifier,
+    val rows: LazyListScope.() -> Unit,
+    val selectionBar: @Composable BoxScope.() -> Unit,
+    val keyboardTools: @Composable () -> Unit,
+)
+
+@Composable
+private fun OutlineList(
+    list: LazyListState, sections: List<OutlineSection>, footer: LazyListScope.() -> Unit = {},
+) {
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val gestures = sections.fold<OutlineSection, Modifier>(Modifier) { modifier, section -> modifier.then(section.gestures) }
+            LazyColumn(Modifier.fillMaxSize().then(gestures), state = list,
+                contentPadding = PaddingValues(horizontal = journalMargin, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                for (section in sections) section.rows(this)
+                footer()
+            }
+            for (section in sections) section.selectionBar(this)
+        }
+        for (section in sections) section.keyboardTools()
+    }
+}
+
+@Composable
+private fun outlineSection(
+    blocks: List<WorkspaceBlock>, onOpenPage: (String) -> Unit, editor: JournalOutlineEditor?,
+    structure: JournalStructureResult?, model: NoteViewModel, list: LazyListState, sectionId: String,
+    offset: Int, selectionState: OutlineSelection, header: @Composable () -> Unit,
+): OutlineSection {
     LaunchedEffect(editor?.session, editor?.pageId, blocks) {
         if (editor?.pageId != null) editor.controller.observeOutline(editor.session, editor.pageId, blocks)
     }
@@ -389,14 +480,18 @@ private fun OutlineView(
             ?.takeIf { it.content.isEmpty() && it.taskStatus == null && blocks.none { block -> block.parentId == it.id } }
     }
     var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var selectedIds by remember(editor?.session, editor?.date) { mutableStateOf(emptySet<String>()) }
+    val selectedIds = if (selectionState.section == sectionId) selectionState.ids else emptySet()
+    fun select(ids: Set<String>) {
+        selectionState.section = sectionId
+        selectionState.ids = ids
+    }
     var menuId by remember(editor?.session, editor?.date) { mutableStateOf<String?>(null) }
     var rangeDrag by remember(editor?.session, editor?.date) { mutableStateOf<JournalRangeDrag?>(null) }
     var heldId by remember(editor?.session, editor?.date) { mutableStateOf<String?>(null) }
     var indentPreview by remember(editor?.session, editor?.date) { mutableStateOf<JournalIndentPreview?>(null) }
     var swipeHint by remember(editor?.session, editor?.date) { mutableStateOf<Pair<String, JournalSwipe>?>(null) }
     val hasSelection = selectedIds.isNotEmpty()
-    BackHandler(enabled = hasSelection) { selectedIds = emptySet() }
+    BackHandler(enabled = hasSelection) { select(emptySet()) }
     val focusFlow = remember(editor?.controller, editor?.session) { editor?.controller?.focusChanges(editor.session) }
     val focused = focusFlow?.collectAsStateWithLifecycle(null)?.value
     val byId = remember(blocks) { blocks.associateBy { it.id } }
@@ -430,10 +525,9 @@ private fun OutlineView(
             }
         }
     }
-    val list = rememberLazyListState()
     LaunchedEffect(focused, rows.any { it.block.id == focused }) {
         val index = rows.indexOfFirst { it.block.id == focused }
-        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.key == focused }) list.scrollToItem(index + 1)
+        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.key == focused }) list.scrollToItem(offset + index + 1)
     }
     val linkColor = MaterialTheme.colorScheme.primary
     val linkCalendar = LocalWorkspaceCalendar.current
@@ -482,8 +576,8 @@ private fun OutlineView(
             .mapNotNull { item -> (item.key as? String)?.let(rowIndex::get)?.let { it to item } }
             .minByOrNull { (_, item) -> abs(position - position.coerceIn(item.offset.toFloat(), (item.offset + item.size).toFloat())) }
             ?.first ?: return
-        selectedIds = (minOf(anchorIndex, targetIndex)..maxOf(anchorIndex, targetIndex))
-            .mapTo(mutableSetOf()) { rows[it].block.id }
+        select((minOf(anchorIndex, targetIndex)..maxOf(anchorIndex, targetIndex))
+            .mapTo(mutableSetOf()) { rows[it].block.id })
     }
 
     LaunchedEffect(rangeDrag?.anchor, rows) {
@@ -524,7 +618,7 @@ private fun OutlineView(
             }
         },
         onPressed = { heldId = it },
-        onHold = { id -> if (hasSelection) selectedIds = selectedIds + id else menuId = id },
+        onHold = { id -> if (hasSelection) select(selectedIds + id) else menuId = id },
         onHorizontal = { id, swipe ->
             if (indentPreview?.committing != true) {
                 val increase = swipe?.right?.let { it != rtl }
@@ -561,205 +655,210 @@ private fun OutlineView(
         onRangeEnd = { rangeDrag = null },
     )
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize().then(gestures), state = list, contentPadding = PaddingValues(horizontal = journalMargin, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                item("heading") { header() }
-                items(rows, key = { it.block.id }) { row ->
-                    val block = row.block
-                    val isCollapsed = block.id in collapsed
-                    val isSelected = block.id in selectedIds
-                    val rowInteraction = remember { MutableInteractionSource() }
-                    val hovered by rowInteraction.collectIsHoveredAsState()
-                    val visualDepth = if (block.id in movingPreviewIds && preview != null) {
-                        (row.depth + if (preview.increase) 1 else -1).coerceIn(0, maxVisibleIndent)
-                    } else row.gutterLevels
-                    val animatedIndent by animateDpAsState(
-                        journalIndentStep * visualDepth,
-                        animationSpec = tween(135),
-                        label = "Journal block indentation",
-                    )
-                    val highlight = when {
-                        isSelected -> MaterialTheme.colorScheme.secondaryContainer
-                        heldId == block.id || menuId == block.id || hovered -> MaterialTheme.colorScheme.surfaceContainerHigh
-                        block.id == focused -> MaterialTheme.colorScheme.surfaceContainerLow
-                        else -> null
+    val showReadyLine = editor != null && readyBlock == null && !hasSelection
+    return OutlineSection(
+        size = 1 + rows.size + (if (showReadyLine) 1 else 0) + (if (hasSelection) 1 else 0),
+        gestures = gestures,
+        rows = {
+            item("heading:$sectionId") { header() }
+            items(rows, key = { it.block.id }) { row ->
+                val block = row.block
+                val isCollapsed = block.id in collapsed
+                val isSelected = block.id in selectedIds
+                val rowInteraction = remember { MutableInteractionSource() }
+                val hovered by rowInteraction.collectIsHoveredAsState()
+                val visualDepth = if (block.id in movingPreviewIds && preview != null) {
+                    (row.depth + if (preview.increase) 1 else -1).coerceIn(0, maxVisibleIndent)
+                } else row.gutterLevels
+                val animatedIndent by animateDpAsState(
+                    journalIndentStep * visualDepth,
+                    animationSpec = tween(135),
+                    label = "Journal block indentation",
+                )
+                val highlight = when {
+                    isSelected -> MaterialTheme.colorScheme.secondaryContainer
+                    heldId == block.id || menuId == block.id || hovered -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    block.id == focused -> MaterialTheme.colorScheme.surfaceContainerLow
+                    else -> null
+                }
+                val background = if (highlight == null) Modifier else Modifier.background(highlight, RoundedCornerShape(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = JournalRowHeight).then(background)
+                        .hoverable(rowInteraction, enabled = editor != null)
+                        .drawBehind {
+                            val indent = animatedIndent.toPx()
+                            if (indent > 0f) {
+                                val start = indent - 2.dp.toPx()
+                                val end = indent + 5.dp.toPx()
+                                val y = JournalRowHeight.toPx() / 2f
+                                val startX = if (rtl) size.width - start else start
+                                val endX = if (rtl) size.width - end else end
+                                drawLine(guides, Offset(startX, y), Offset(endX, y), strokeWidth = 1.5.dp.toPx())
+                            }
+                        }
+                        .padding(start = journalRowInset + journalIndentStep * row.gutterLevels, end = journalRowInset)
+                        .semantics { if (isSelected) selected = true },
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    val rowFlow = remember(editor?.controller, editor?.session, block.id) {
+                        editor?.controller?.rowState(editor.session, block.id)
                     }
-                    val background = if (highlight == null) Modifier else Modifier.background(highlight, RoundedCornerShape(8.dp))
+                    val state = rowFlow?.collectAsStateWithLifecycle(null)?.value
+                    val edit = state?.edit
+                    val isReadyLine = editor != null && readyBlock?.id == block.id
+                    fun toggle() {
+                        select(if (isSelected) selectedIds - block.id else selectedIds + block.id)
+                    }
+                    // Translate only the affected content. The measured row and list offsets stay fixed during the drag.
+                    val translation = Modifier.graphicsLayer {
+                        val direction = if (rtl) -1 else 1
+                        translationX = (animatedIndent - journalIndentStep * row.gutterLevels).toPx() * direction
+                    }
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = JournalRowHeight).then(background)
-                            .hoverable(rowInteraction, enabled = editor != null)
-                            .drawBehind {
-                                val indent = animatedIndent.toPx()
-                                if (indent > 0f) {
-                                    val start = indent - 2.dp.toPx()
-                                    val end = indent + 5.dp.toPx()
-                                    val y = JournalRowHeight.toPx() / 2f
-                                    val startX = if (rtl) size.width - start else start
-                                    val endX = if (rtl) size.width - end else end
-                                    drawLine(guides, Offset(startX, y), Offset(endX, y), strokeWidth = 1.5.dp.toPx())
-                                }
-                            }
-                            .padding(start = journalRowInset + journalIndentStep * row.gutterLevels, end = journalRowInset)
-                            .semantics { if (isSelected) selected = true },
+                        Modifier.weight(1f).then(translation),
                         verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(journalContentGap),
                     ) {
-                        val rowFlow = remember(editor?.controller, editor?.session, block.id) {
-                            editor?.controller?.rowState(editor.session, block.id)
+                        if (editor == null) {
+                            Text("•", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            JournalBlockMenu(
+                                editor, row, state, menuId == block.id, { menuId = if (it) block.id else null },
+                                selected = isSelected,
+                                editing = block.id == focused,
+                                onTap = { if (hasSelection) toggle() else menuId = block.id },
+                                onSelect = {
+                                    focusManager.clearFocus()
+                                    editor.controller.exit(editor.session)
+                                    toggle()
+                                    menuId = null
+                                },
+                                onIndent = { applyIndent(setOf(block.id), it) },
+                            )
                         }
-                        val state = rowFlow?.collectAsStateWithLifecycle(null)?.value
-                        val edit = state?.edit
-                        val isReadyLine = editor != null && readyBlock?.id == block.id
-                        fun toggle() {
-                            selectedIds = if (isSelected) selectedIds - block.id else selectedIds + block.id
-                        }
-                        // Translate only the affected content. The measured row and list offsets stay fixed during the drag.
-                        val translation = Modifier.graphicsLayer {
-                            val direction = if (rtl) -1 else 1
-                            translationX = (animatedIndent - journalIndentStep * row.gutterLevels).toPx() * direction
-                        }
-                        Row(
-                            Modifier.weight(1f).then(translation),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(journalContentGap),
-                        ) {
-                            if (editor == null) {
-                                Text("•", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                JournalBlockMenu(
-                                    editor, row, state, menuId == block.id, { menuId = if (it) block.id else null },
-                                    selected = isSelected,
-                                    editing = block.id == focused,
-                                    onTap = { if (hasSelection) toggle() else menuId = block.id },
-                                    onSelect = {
-                                        focusManager.clearFocus()
-                                        editor.controller.exit(editor.session)
-                                        toggle()
-                                        menuId = null
-                                    },
-                                    onIndent = { applyIndent(setOf(block.id), it) },
-                                )
-                            }
-                            if (editor != null && state?.focused == true && edit != null) {
-                                EditingJournalBlock(
-                                    editor, block.id, edit, state,
-                                    readyLine = isReadyLine,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                val editLabel = stringResource(if (hasSelection) R.string.journal_select_block else R.string.journal_edit_block)
-                                val actionsLabel = stringResource(R.string.journal_block_actions)
-                                val blockModifier = if (editor == null) Modifier else Modifier.heightIn(min = JournalRowHeight)
-                                    .semantics {
-                                        onLongClick(actionsLabel) {
-                                            menuId = block.id
-                                            true
-                                        }
-                                    }
-                                    .clickable(interactionSource = null, indication = null, onClickLabel = editLabel) {
-                                        if (hasSelection) toggle()
-                                        else editor.pageId?.let { editor.controller.begin(editor.session, it, editor.date, block) }
-                                    }
-                                Column(Modifier.weight(1f).then(blockModifier).padding(vertical = JournalTextInset), verticalArrangement = Arrangement.Center) {
-                                    val style = journalBlockTextStyle()
-                                    val content = edit?.value?.text ?: block.content
-                                    if (isReadyLine && content.isEmpty()) {
-                                        Text(stringResource(R.string.journal_capture), Modifier.fillMaxWidth(), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    } else if (block.links.isEmpty() || content != block.content) Text(content, Modifier.fillMaxWidth(), style = style)
-                                    else Text(
-                                        buildAnnotatedString {
-                                            var end = 0
-                                            for (link in block.links) {
-                                                val start = link.startUtf16.toInt()
-                                                append(content.substring(end, start))
-                                                end = link.endUtf16.toInt()
-                                                val label = link.journalDate?.let {
-                                                    "[[${linkCalendar.formatDay(LocalDate.parse(it), linkLocale, "yMMMd")}]]"
-                                                } ?: content.substring(start, end)
-                                                val labelStart = length
-                                                append(label)
-                                                addLink(
-                                                    LinkAnnotation.Clickable(
-                                                        tag = link.pageId,
-                                                        styles = TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
-                                                        linkInteractionListener = { if (hasSelection) toggle() else onOpenPage(link.pageId) },
-                                                    ), labelStart, length,
-                                                )
-                                            }
-                                            append(content.substring(end))
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        style = style,
-                                    )
-                                    if (edit != null && (edit.saveProblem != null || edit.recoveryProblem != null)) JournalEditProblem(edit)
-                                    else if (state?.problem != null) {
-                                        Text(stringResource(R.string.journal_structure_failed), color = MaterialTheme.colorScheme.error)
+                        if (editor != null && state?.focused == true && edit != null) {
+                            EditingJournalBlock(
+                                editor, block.id, edit, state,
+                                readyLine = isReadyLine,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            val editLabel = stringResource(if (hasSelection) R.string.journal_select_block else R.string.journal_edit_block)
+                            val actionsLabel = stringResource(R.string.journal_block_actions)
+                            val blockModifier = if (editor == null) Modifier else Modifier.heightIn(min = JournalRowHeight)
+                                .semantics {
+                                    onLongClick(actionsLabel) {
+                                        menuId = block.id
+                                        true
                                     }
                                 }
-                            }
-                        }
-                        Box(
-                            Modifier.width(journalDisclosureWidth).height(JournalRowHeight),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val hint = swipeHint?.takeIf { it.first == block.id }?.second
-                            if (hint != null) {
-                                val increase = hint.right != rtl
-                                val ids = if (isSelected) selectedIds else setOf(block.id)
-                                val valid = hint.stage == JournalSwipeStage.Secondary || validIndent(ids, increase) != null
-                                JournalSwipeIndicator(hint, increase, valid)
-                            } else if (row.hasChildren) {
-                                val description = stringResource(if (isCollapsed) R.string.workspace_expand_block else R.string.workspace_collapse_block)
-                                Box(
-                                    Modifier.size(28.dp).clickable(
-                                        enabled = !hasSelection,
-                                        onClickLabel = description,
-                                    ) {
-                                        if (!isCollapsed && block.id in ancestors && editor != null) editor.controller.exit(editor.session)
-                                        collapsed = ArrayList(if (isCollapsed) collapsed - block.id else collapsed + block.id)
-                                    }.semantics { contentDescription = description },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        painterResource(R.drawable.workspace_down), null,
-                                        Modifier.size(18.dp).rotate(if (!isCollapsed) 0f else if (rtl) 90f else -90f),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                .clickable(interactionSource = null, indication = null, onClickLabel = editLabel) {
+                                    if (hasSelection) toggle()
+                                    else editor.pageId?.let { editor.controller.begin(editor.session, it, editor.date, block) }
+                                }
+                            Column(Modifier.weight(1f).then(blockModifier).padding(vertical = JournalTextInset), verticalArrangement = Arrangement.Center) {
+                                val style = journalBlockTextStyle()
+                                val content = edit?.value?.text ?: block.content
+                                if (isReadyLine && content.isEmpty()) {
+                                    Text(stringResource(R.string.journal_capture), Modifier.fillMaxWidth(), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else if (block.links.isEmpty() || content != block.content) Text(content, Modifier.fillMaxWidth(), style = style)
+                                else Text(
+                                    buildAnnotatedString {
+                                        var end = 0
+                                        for (link in block.links) {
+                                            val start = link.startUtf16.toInt()
+                                            append(content.substring(end, start))
+                                            end = link.endUtf16.toInt()
+                                            val label = link.journalDate?.let {
+                                                "[[${linkCalendar.formatDay(LocalDate.parse(it), linkLocale, "yMMMd")}]]"
+                                            } ?: content.substring(start, end)
+                                            val labelStart = length
+                                            append(label)
+                                            addLink(
+                                                LinkAnnotation.Clickable(
+                                                    tag = link.pageId,
+                                                    styles = TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+                                                    linkInteractionListener = { if (hasSelection) toggle() else onOpenPage(link.pageId) },
+                                                ), labelStart, length,
+                                            )
+                                        }
+                                        append(content.substring(end))
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    style = style,
+                                )
+                                if (edit != null && (edit.saveProblem != null || edit.recoveryProblem != null)) JournalEditProblem(edit)
+                                else if (state?.problem != null) {
+                                    Text(stringResource(R.string.journal_structure_failed), color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
                     }
+                    Box(
+                        Modifier.width(journalDisclosureWidth).height(JournalRowHeight),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val hint = swipeHint?.takeIf { it.first == block.id }?.second
+                        if (hint != null) {
+                            val increase = hint.right != rtl
+                            val ids = if (isSelected) selectedIds else setOf(block.id)
+                            val valid = hint.stage == JournalSwipeStage.Secondary || validIndent(ids, increase) != null
+                            JournalSwipeIndicator(hint, increase, valid)
+                        } else if (row.hasChildren) {
+                            val description = stringResource(if (isCollapsed) R.string.workspace_expand_block else R.string.workspace_collapse_block)
+                            Box(
+                                Modifier.size(28.dp).clickable(
+                                    enabled = !hasSelection,
+                                    onClickLabel = description,
+                                ) {
+                                    if (!isCollapsed && block.id in ancestors && editor != null) editor.controller.exit(editor.session)
+                                    collapsed = ArrayList(if (isCollapsed) collapsed - block.id else collapsed + block.id)
+                                }.semantics { contentDescription = description },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.workspace_down), null,
+                                    Modifier.size(18.dp).rotate(if (!isCollapsed) 0f else if (rtl) 90f else -90f),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
-                if (editor != null && readyBlock == null && !hasSelection) {
-                    item("journal-ready-line") { JournalReadyLine(editor) }
-                }
-                if (hasSelection) item("journal-selection-space") { Spacer(Modifier.height(54.dp)) }
             }
+            if (editor != null && readyBlock == null && !hasSelection) {
+                item("journal-ready-line:$sectionId") { JournalReadyLine(editor) }
+            }
+            if (hasSelection) item("journal-selection-space:$sectionId") { Spacer(Modifier.height(54.dp)) }
+        },
+        selectionBar = {
             if (hasSelection && rangeDrag == null) {
                 JournalSelectionBar(
                     selectedIds.size, !structureBusy && selection.canIndent, !structureBusy && selection.canOutdent,
                     onIndent = { applyIndent(selectedIds, it) },
-                    onClear = { selectedIds = emptySet() },
+                    onClear = { select(emptySet()) },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
-        }
-        val activeBlock = focused?.let(byId::get)
-        if (editor != null && activeBlock != null && keyboardOpen && !hasSelection) {
-            val move = remember(blocks, activeBlock.id) { journalIndentSelection(blocks, setOf(activeBlock.id)) }
-            key(editor.session, activeBlock.id) {
-                JournalKeyboardTools(
-                    editor = editor,
-                    block = activeBlock,
-                    model = model,
-                    enabled = !structureBusy,
-                    canIndent = move.canIndent,
-                    canOutdent = move.canOutdent,
-                    onIndent = { applyIndent(setOf(activeBlock.id), it) },
-                )
+        },
+        keyboardTools = {
+            val activeBlock = focused?.let(byId::get)
+            if (editor != null && activeBlock != null && keyboardOpen && !hasSelection) {
+                val move = remember(blocks, activeBlock.id) { journalIndentSelection(blocks, setOf(activeBlock.id)) }
+                key(editor.session, activeBlock.id) {
+                    JournalKeyboardTools(
+                        editor = editor,
+                        block = activeBlock,
+                        model = model,
+                        enabled = !structureBusy,
+                        canIndent = move.canIndent,
+                        canOutdent = move.canOutdent,
+                        onIndent = { applyIndent(setOf(activeBlock.id), it) },
+                    )
+                }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
