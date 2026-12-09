@@ -631,3 +631,57 @@ fn journal_outline_actions_move_subtrees_and_insert_an_editable_sibling() {
     assert!(matches!(lib.change_journal_structure(session.clone(), "2026-12-05".into(), child, MoveUp), Err(GraphError::NotFound)));
     assert_eq!(lib.workspace_journal(session, date.into()).unwrap(), Some(raised.outline));
 }
+
+#[test]
+fn mobile_habit_outcomes_replay_persist_and_stay_in_their_graph() {
+    use super::habits::{MobileHabitChange::*, ReportKind};
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "Habits A".into()).unwrap().active.unwrap();
+    let session = a.session_id.clone();
+    let positive = Uuid::new_v4().to_string();
+    let negative = Uuid::new_v4().to_string();
+    let create = |id: &str, days| Create { id:id.into(), name:"نمونه".into(), zone:"Asia/Tehran".into(),
+        anchor: 1_700_000_000, days, after_completion:true };
+    let write = |change| lib.change_mobile_habit(session.clone(), change);
+    assert!(!lib.mobile_habits(session.clone(), false, None).unwrap().enabled);
+    assert!(write(create(&positive, Some(1))).is_err());
+    write(Enable { enabled: true }).unwrap();
+    write(create(&positive, Some(1))).unwrap();
+    write(create(&negative, None)).unwrap();
+    assert!(lib.mobile_habit_reports(session.clone(), negative.clone(), None).unwrap().is_empty());
+    let at = 1_700_000_100;
+    for (habit, kind, since) in [(&positive, ReportKind::Completion, None), (&negative, ReportKind::Lapse, None),
+        (&negative, ReportKind::Confirmation, Some(at-3600))] {
+        let change = Report { id:Uuid::new_v4().to_string(), habit:habit.clone(), kind, at, since };
+        write(change.clone()).unwrap();
+        write(change).unwrap();
+    }
+    let rows = lib.mobile_habits(session.clone(), false, None).unwrap().rows;
+    let row = rows.iter().find(|r| r.id == positive).unwrap();
+    assert_eq!(row.next, Some(at + 86_400));
+    assert_eq!(row.due, Some(true));
+    write(Archive { habit:positive.clone(), revision:row.revision, archived:true }).unwrap();
+    let archived = lib.mobile_habits(session.clone(), true, None).unwrap().rows;
+    assert_eq!(archived.len(), 1);
+    assert_eq!(archived[0].id, positive);
+    write(Archive { habit:positive.clone(), revision:archived[0].revision, archived:false }).unwrap();
+    let events = lib.mobile_habit_reports(session.clone(), negative.clone(), None).unwrap();
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().any(|e| e.kind == ReportKind::Confirmation && e.since == Some(at-3600) && e.until == Some(at)));
+    let event = &events[0];
+    write(Correct { event:event.id.clone(), revision:event.revision, voided:true }).unwrap();
+    write(Enable { enabled:false }).unwrap();
+    assert!(lib.mobile_habit_reports(session.clone(), positive.clone(), None).is_err());
+    write(Enable { enabled:true }).unwrap();
+    let b = lib.create_graph(Some(session.clone()), "Habits B".into()).unwrap().active.unwrap();
+    assert!(matches!(lib.mobile_habits(session, false, None), Err(GraphError::StaleSession)));
+    assert!(!lib.mobile_habits(b.session_id.clone(), false, None).unwrap().enabled);
+    lib.change_mobile_habit(b.session_id.clone(), Enable { enabled:true }).unwrap();
+    assert!(lib.mobile_habits(b.session_id, false, None).unwrap().rows.is_empty());
+    lib.close_library();
+    let lib = library(&dir);
+    let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
+    assert_eq!(lib.mobile_habit_reports(a.session_id.clone(), positive, None).unwrap().len(), 1);
+    assert!(lib.mobile_habit_reports(a.session_id, negative, None).unwrap().iter().any(|e| e.voided));
+}

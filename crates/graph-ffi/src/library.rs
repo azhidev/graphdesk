@@ -1,3 +1,4 @@
+pub mod habits;
 use crate::catalog::{fs_result, valid_name, Catalog, Entry, LIMIT};
 use crate::drafts::{DraftScope, StoredDraft, StoredJournalDraft, StoredJournalEdit};
 use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot};

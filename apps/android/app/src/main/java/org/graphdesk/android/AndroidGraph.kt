@@ -80,6 +80,13 @@ internal class AndroidGraph(
     suspend fun read(session: SessionId): GraphResult<NoteSnapshot> =
         withLibrary { readNote(session.native()).snapshot() }
 
+    suspend fun habits(session: SessionId, archived: Boolean, after: String?) =
+        withLibrary { mobileHabits(session.native(), archived, after) }
+    suspend fun reports(session: SessionId, habit: String, before: org.graphdesk.ffi.MobileReport?) =
+        withLibrary { mobileHabitReports(session.native(), habit, before) }
+    suspend fun changeHabit(session: SessionId, change: org.graphdesk.ffi.MobileHabitChange) =
+        withLibrary { changeMobileHabit(session.native(), change) }
+
     suspend fun workspacePages(session: SessionId) = withLibrary { workspacePages(session.native()) }
 
     suspend fun workspaceJournal(session: SessionId, date: String) = withLibrary {

@@ -85,6 +85,7 @@ internal data class DraftRecovery(
 
 internal class NoteViewModel(application: Application) : AndroidViewModel(application) {
     private val graph = AndroidGraph(application)
+    val habits = MobileHabits(graph, viewModelScope)
     val timeTracking = TimeTrackingController(graph, viewModelScope)
     val journal = JournalController(graph, viewModelScope)
     val journalEdits = JournalBlockEditor(graph, viewModelScope)

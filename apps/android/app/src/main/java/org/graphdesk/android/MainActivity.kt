@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
 private enum class WorkspaceDestination(val label: Int, val icon: Int) {
     Journal(R.string.journal, R.drawable.workspace_journal),
     Pages(R.string.workspace_pages, R.drawable.workspace_pages),
+    Habits(R.string.habits_title, R.drawable.workspace_habits),
     Time(R.string.time_tracking, R.drawable.workspace_time),
 }
 
@@ -239,6 +240,7 @@ private fun GraphWorkspace(
                         currentPage != null -> key(currentPage) {
                             WorkspacePageScreen(editor.key.sessionId, currentPage, model, openPage, closePage)
                         }
+                        home == WorkspaceDestination.Habits -> key(editor.key.sessionId) { HabitsScreen(editor.key.sessionId, model.habits) }
                         home == WorkspaceDestination.Pages -> WorkspacePagesScreen(editor.key.sessionId, model, openPage)
                         else -> JournalScreen(editor, model, openPage)
                     }

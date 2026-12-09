@@ -265,3 +265,13 @@ two habit-notification fields that the adapter includes. Both the implementation
 and expected fixture are unchanged from the baseline. An isolated baseline
 execution could not finish compiling `gio` (SIGKILL); there is no baseline
 runtime result for that test from this run. No desktop app launch was attempted.
+
+### Habits
+
+Open **Habits** and enable the extension for the current graph. Create a positive
+habit with a fixed or after-completion interval in days, anchored at save time
+in a named IANA zone. Negative habits have no schedule. Record a completion or
+lapse, or explicitly confirm a lapse-free interval by reviewing both endpoints.
+History preserves confirmations, lapses, completions and voided reports.
+Archive/restore definitions or void/restore individual reports. Disabling the
+extension keeps its data in the graph. Journal and Time Tracking remain independent.
