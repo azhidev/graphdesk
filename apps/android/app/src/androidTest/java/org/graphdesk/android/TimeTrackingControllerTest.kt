@@ -236,6 +236,25 @@ class TimeTrackingControllerTest {
     }
 
     @Test
+    fun pickerWallTimeUsesTheSelectedCalendarAndPreservesMidnightAndDstValidation() {
+        val zone = ZoneId.of("America/New_York")
+        for (calendar in WorkspaceCalendar.entries) {
+            fun endpoint(dateTime: String): TimeEndpoint {
+                val local = java.time.LocalDateTime.parse(dateTime)
+                return TimeEndpoint(TimeEndpoint.pickerValue(local, calendar)).also {
+                    assertEquals(local, it.local(calendar))
+                }
+            }
+            assertEquals(TimeEndpoint.Resolution.Valid(Instant.parse("2026-05-03T04:00:00Z").toEpochMilli()),
+                endpoint("2026-05-03T00:00").resolve(zone, calendar))
+            assertEquals(TimeEndpoint.Resolution.Invalid(TimeInputError.Gap),
+                endpoint("2026-03-08T02:30").resolve(zone, calendar))
+            assertEquals(TimeEndpoint.Resolution.Invalid(TimeInputError.ChooseOffset),
+                endpoint("2026-11-01T01:15:12.345").resolve(zone, calendar))
+        }
+    }
+
+    @Test
     fun strictLocalInputHandlesLeapDaysGapsAndBothFoldOffsets() {
         val zone = ZoneId.of("America/New_York")
         fun endpoint(text: String) = TimeEndpoint(TextFieldValue(text))

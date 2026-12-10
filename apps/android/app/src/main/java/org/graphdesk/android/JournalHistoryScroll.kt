@@ -25,15 +25,27 @@ internal fun Modifier.journalHistoryScroll(
     val connection = remember(list) {
         object : NestedScrollConnection {
             private var towardHistory = false
+            private var requestedAtItemCount = -1
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 val deltaY = consumed.y + available.y
                 if (source == NestedScrollSource.UserInput && deltaY != 0f) towardHistory = deltaY < 0f
-                if (source == NestedScrollSource.UserInput && deltaY > 0f && window.requested) retreat()
+                if (source == NestedScrollSource.UserInput && deltaY > 0f && window.requested) {
+                    requestedAtItemCount = -1
+                    retreat()
+                }
                 val layout = list.layoutInfo
-                val last = layout.visibleItemsInfo.lastOrNull()?.index ?: return Offset.Zero
+                val last = layout.visibleItemsInfo.lastOrNull() ?: return Offset.Zero
+                val count = layout.totalItemsCount
+                val atDayEnd = window.outlines.isEmpty() || last.offset + last.size <= layout.viewportEndOffset
                 // Available deltas still flow here when today's rows fit and the list cannot consume a swipe.
-                if (!window.requested && window.shouldLoad(deltaY, towardHistory, layout.totalItemsCount - 1 - last)) load()
+                // Wait for this append to reach the layout before considering another edge.
+                if (atDayEnd && !window.requested && count != requestedAtItemCount &&
+                    window.shouldLoad(deltaY, towardHistory, count - 1 - last.index)
+                ) {
+                    requestedAtItemCount = count
+                    load()
+                }
                 return Offset.Zero
             }
 

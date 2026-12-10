@@ -192,6 +192,7 @@
     <string name="journal_choose_day">Choose journal day</string>
     <string name="journal_yesterday">Yesterday</string>
     <string name="time_choose_time">Time</string>
+    <string name="time_choose_date">Date</string>
     <string name="time_choose_start">Choose start time</string>
     <string name="time_choose_end">Choose end time</string>
     <string name="time_choose_start_named">Choose start time for %1$s</string>

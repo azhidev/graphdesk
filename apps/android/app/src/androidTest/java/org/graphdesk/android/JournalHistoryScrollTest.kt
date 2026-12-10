@@ -45,16 +45,17 @@ class JournalHistoryScrollTest {
         compose.runOnIdle {
             assertEquals(listOf("2026-12-10"), feed.requests)
             feed.history = feed.history.receive(feed.history.before, batch("2026-12-09", "2026-12-08", "2026-12-07", "2026-12-06"))
+            assertEquals(listOf("2026-12-09"), feed.history.outlines.map { it.page.journalDate })
         }
 
-        repeat(5) {
+        repeat(12) {
             if (compose.runOnIdle { feed.requests.size } < 2) swipe()
         }
         compose.runOnIdle {
             assertEquals(listOf("2026-12-10", "2026-12-06"), feed.requests)
             feed.history = feed.history.receive(feed.history.before, batch("2026-12-04", "2026-12-02", "2026-11-25", "2026-11-13"))
         }
-        repeat(8) {
+        repeat(12) {
             if (compose.runOnIdle { feed.requests.size } < 3) swipe()
         }
         compose.runOnIdle {
@@ -77,7 +78,7 @@ class JournalHistoryScrollTest {
                 ) {
                     item("today") { Text(today) }
                     items(feed.history.outlines, key = { it.page.id }) { day ->
-                        Text(day.page.title, Modifier.height(132.dp))
+                        Text(day.page.title, Modifier.height(220.dp))
                     }
                     item("history:${feed.history.before}") { TextButton(onClick = feed::request) { Text("Previous days") } }
                 }
@@ -95,8 +96,8 @@ class JournalHistoryScrollTest {
         val requests = mutableListOf<String>()
 
         fun request() {
-            if (requests.lastOrNull() != history.before) requests += history.before
             history = history.reveal()
+            if (history.requested && requests.lastOrNull() != history.before) requests += history.before
         }
     }
 }

@@ -58,16 +58,13 @@ class JournalDayBoundaryTest {
             compose.runOnIdle { height.value = 320.dp }
             scroll.performTouchInput { swipeUp() }
             compose.waitUntil(10000) { dayIndex(today.minusDays(1)) >= 0 }
+            revealThrough(older)
             scroll.performScrollToNode(hasText("entry 9"))
             prior.assertIsDisplayed()
             scroll.performScrollToNode(hasText("entry 15"))
             repeat(3) { scroll.performTouchInput { swipeUp(durationMillis = 100) } }
             scroll.performTouchInput { swipeDown(durationMillis = 100) }
-            repeat(3) {
-                if (dayIndex(today.minusDays(6)) < 0) {
-                    scroll.performTouchInput { swipeUp(durationMillis = 150) }
-                }
-            }
+            revealThrough(today.minusDays(6))
             scroll.performScrollToNode(hasText("short 6"))
             scroll.performScrollToNode(hasText("entry 9"))
             prior.assertIsDisplayed()
@@ -97,6 +94,7 @@ class JournalDayBoundaryTest {
             heading(newer).assertIsDisplayed()
 
             val scroll = compose.onNode(hasScrollToIndexAction())
+            revealThrough(older)
             scroll.performScrollToNode(hasText("older"))
             assertTrue(dayIndex(missing) < 0)
             assertTrue(dayIndex(blank) < 0)
@@ -124,12 +122,22 @@ class JournalDayBoundaryTest {
             val feed = compose.onNode(hasScrollToIndexAction())
             // Current position starts at the newer entry. Seeing the saved day before the older
             // entry verifies the insertion order using the actual feed, with its stable day keys.
+            revealThrough(older)
             val savedIndex = dayIndex(missing)
             assertTrue(savedIndex >= 0 && dayIndex(newer) in 0 until savedIndex)
             assertTrue(savedIndex < dayIndex(older))
             feed.performScrollToNode(hasText("یادداشت قدیمی"))
             heading(missing).assertIsDisplayed()
         }
+    }
+
+    private fun revealThrough(day: LocalDate) {
+        val feed = compose.onNode(hasScrollToIndexAction())
+        repeat(20) {
+            if (dayIndex(day) >= 0) return
+            feed.performTouchInput { swipeUp(durationMillis = 150) }
+        }
+        assertTrue("Expected to reach $day", dayIndex(day) >= 0)
     }
 
     private fun heading(day: LocalDate) = compose.onNodeWithText(calendar.formatDay(day, locale))

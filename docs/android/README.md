@@ -13,8 +13,8 @@ the original single-graph baseline; the build instructions still apply. See
 The Android workspace opens today's **Journal**. Each day fills at least the available journal viewport.
 An empty Today shows **Write your first note** and **Previous days** above the fold.
 Swipe upward toward history or tap **Previous days** to open earlier journals, newest first.
-The feed quietly prepares up to four older days with entries. They appear only
-after you ask for history, below the current day. A tinted date heading and divider separate days.
+The feed quietly prepares up to four older days with entries and reveals one at a time
+as you scroll to the end of each day or tap **Previous days**. A tinted date heading and divider separate days.
 The date stays at the top until the next day reaches it. Tap a date heading to open any date
 in the calendar, including an empty day. Once a note saves, that day appears in date order in the feed.
 Tap the writing line at the end of the outline to start a block, or tap an existing block to edit it in

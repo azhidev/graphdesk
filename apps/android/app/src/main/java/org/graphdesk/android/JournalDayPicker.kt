@@ -1,5 +1,6 @@
 package org.graphdesk.android
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,7 @@ internal fun JournalDayPicker(
     today: LocalDate,
     onSelect: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
+    @StringRes title: Int = R.string.journal_choose_day,
 ) {
     val calendar = LocalWorkspaceCalendar.current
     val locale = LocalConfiguration.current.locales[0]
@@ -61,7 +63,7 @@ internal fun JournalDayPicker(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.journal_choose_day)) },
+        title = { Text(stringResource(title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

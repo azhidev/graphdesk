@@ -23,12 +23,22 @@ class JournalHistoryTest {
         val first = (9 downTo 6).map { outline("2026-12-0$it") }
         val second = (5 downTo 2).map { outline("2026-12-0$it") }
         val initial = JournalHistory("2026-12-10")
-        val shown = initial.receive(initial.before, JournalHistoryBatch(first, true)).reveal()
+        val warmFirst = initial.receive(initial.before, JournalHistoryBatch(first, true))
+        val one = warmFirst.reveal()
+        assertEquals(first.take(1), one.outlines)
+        assertFalse(one.needsPrefetch)
+        val two = one.reveal()
+        val three = two.reveal()
+        assertEquals(first.take(3), three.outlines)
+        assertFalse(three.needsPrefetch)
+        val shown = three.reveal()
+        assertEquals(first, shown.outlines)
+        assertTrue(shown.needsPrefetch)
         val pending = shown.reveal()
         assertTrue(pending === pending.reveal())
         val warm = pending.retreat().receive(shown.before, JournalHistoryBatch(second, false))
         assertTrue(shown.outlines === warm.outlines)
-        val all = warm.reveal()
+        val all = second.fold(warm) { state, _ -> state.reveal() }
         assertEquals(first + second, all.outlines)
         first.indices.forEach { assertTrue(first[it] === all.outlines[it]) }
     }
@@ -80,9 +90,10 @@ class JournalHistoryTest {
         val firstDays = listOf("2026-12-08", "2026-11-19").map(::outline)
         val first = today.receive(today.before, JournalHistoryBatch(firstDays, true)).reveal()
         assertEquals("2026-11-19", first.before)
-        assertTrue(first.shouldLoad(-90f, true, 4))
+        assertFalse(first.shouldLoad(-90f, true, 4))
+        assertTrue(first.shouldLoad(-90f, true, 1))
         val lastDay = outline("2025-01-01")
-        val all = first.reveal().receive(first.before, JournalHistoryBatch(listOf(lastDay), false))
+        val all = first.reveal().receive(first.before, JournalHistoryBatch(listOf(lastDay), false)).reveal()
         assertEquals("2025-01-01", all.before)
         assertEquals(firstDays + lastDay, all.outlines)
         assertFalse(all.shouldLoad(-90f, true, 0))

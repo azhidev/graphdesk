@@ -21,7 +21,7 @@ internal enum class TimeField { Start, End }
 internal enum class TimeInputError { Format, Gap, ChooseOffset }
 
 internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""), val offset: ZoneOffset? = null) {
-    private fun local(calendar: WorkspaceCalendar): LocalDateTime? {
+    fun local(calendar: WorkspaceCalendar): LocalDateTime? {
         val text = normalizeCalendarDigits(value.text.trim())
         val split = text.indexOf(' ')
         if (split < 0) return null
@@ -57,15 +57,20 @@ internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""),
     }
 
     companion object {
+        // The picker edits wall time. Resolution below still rejects gaps and requires a fold offset.
+        fun pickerValue(local: LocalDateTime, calendar: WorkspaceCalendar): TextFieldValue {
+            val time = fullDateTime.format(local)
+            val clock = when {
+                local.nano != 0 -> time
+                local.second != 0 -> time.dropLast(4)
+                else -> time.dropLast(7)
+            }
+            return TextFieldValue("${calendar.numericDate(local.toLocalDate())} $clock")
+        }
+
         fun fromMillis(ms: Long, zone: ZoneId, calendar: WorkspaceCalendar = WorkspaceCalendar.Gregorian): TimeEndpoint {
             val local = Instant.ofEpochMilli(ms).atZone(zone)
-            val full = fullDateTime.format(local)
-            val text = when {
-                local.nano != 0 -> full
-                local.second != 0 -> full.dropLast(4)
-                else -> full.dropLast(7)
-            }
-            return TimeEndpoint(TextFieldValue("${calendar.numericDate(local.toLocalDate())} $text"), local.offset)
+            return TimeEndpoint(pickerValue(local.toLocalDateTime(), calendar), local.offset)
         }
     }
 }

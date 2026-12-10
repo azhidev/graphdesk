@@ -9,8 +9,10 @@ action for each open interval. Ending one activity does not affect the others.
 Tap either action to use the current time. To use an earlier time, hold the
 action or tap **Time** beside it. **5 minutes ago** and **10 minutes ago** are
 relative to when the picker opened. **Custom date and time** uses the app's
-calendar and the tracker's local time zone. The picker shows the exact date,
-time and UTC offset before confirming. Cancel leaves the interval unchanged.
+calendar and the tracker's local time zone. Choose a **Date** and **Time**
+with the calendar and 24-hour clock, or type the date and time directly for
+second or millisecond precision. Review the exact date, time and UTC offset
+before tapping **Save**. Cancel leaves the interval unchanged.
 A manual time cannot be in the future, and a manual end cannot precede the
 stored start. The next local date is valid for overnight work.
 Use the graph name from any main destination. A running activity stays with its original

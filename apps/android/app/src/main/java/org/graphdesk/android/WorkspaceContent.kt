@@ -254,7 +254,7 @@ internal fun JournalScreen(
         }
         OutlineList(list, sections, historyScroll) {
             if (!sections.first().hasDayAction || hasOlderDays) {
-                item("journal-history-controls:${history.before}") {
+                item("journal-history-controls:${history.outlines.lastOrNull()?.page?.journalDate ?: anchor}") {
                     JournalHistoryControls(
                         history, historyProblem, onPrevious = { revealHistory(jump = false) },
                         onRetry = { retryHistory(jump = false) },
@@ -765,7 +765,7 @@ private fun outlineSection(
             if (journalHeading) stickyHeader("heading:$sectionId") { Box(measured("heading")) { header() } }
             else item("heading:$sectionId") { header() }
             if (belowHeading != null) item("details:$sectionId") { Column(measured("details")) { belowHeading() } }
-            items(rows, key = { it.block.id }) { row ->
+            items(rows, key = { it.block.id }, contentType = { "outline-row" }) { row ->
                 val block = row.block
                 val isCollapsed = block.id in collapsed
                 val isSelected = block.id in selectedIds
@@ -774,6 +774,7 @@ private fun outlineSection(
                 val visualDepth = if (block.id in movingPreviewIds && preview != null) {
                     (row.depth + if (preview.increase) 1 else -1).coerceIn(0, maxVisibleIndent)
                 } else row.gutterLevels
+                val baseIndent = journalIndentStep * row.gutterLevels
                 val animatedIndent by animateDpAsState(
                     journalIndentStep * visualDepth,
                     animationSpec = tween(135),
@@ -814,9 +815,9 @@ private fun outlineSection(
                         select(if (isSelected) selectedIds - block.id else selectedIds + block.id)
                     }
                     // Translate only the affected content. The measured row and list offsets stay fixed during the drag.
-                    val translation = Modifier.graphicsLayer {
+                    val translation = if (animatedIndent == baseIndent) Modifier else Modifier.graphicsLayer {
                         val direction = if (rtl) -1 else 1
-                        translationX = (animatedIndent - journalIndentStep * row.gutterLevels).toPx() * direction
+                        translationX = (animatedIndent - baseIndent).toPx() * direction
                     }
                     Row(
                         Modifier.weight(1f).then(translation),
@@ -1061,15 +1062,6 @@ private fun JournalBlockMenu(
     onIndent: (Boolean) -> Unit,
 ) {
     val label = stringResource(R.string.journal_block_actions)
-    val selectLabel = stringResource(R.string.journal_select_block)
-    val indentLabel = stringResource(R.string.journal_indent)
-    val outdentLabel = stringResource(R.string.journal_outdent)
-    val moveUpLabel = stringResource(R.string.journal_move_up)
-    val moveDownLabel = stringResource(R.string.journal_move_down)
-    val insertLabel = stringResource(R.string.journal_insert_after)
-    val canChange = state?.structuring != true && state?.edit?.let {
-        it.saveProblem != null || it.recoveryProblem != null || it.discarding
-    } != true
     Box {
         Box(
             Modifier.width(journalHandleWidth).height(JournalRowHeight)
@@ -1099,6 +1091,15 @@ private fun JournalBlockMenu(
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { onExpanded(false) }) {
+            val selectLabel = stringResource(R.string.journal_select_block)
+            val indentLabel = stringResource(R.string.journal_indent)
+            val outdentLabel = stringResource(R.string.journal_outdent)
+            val moveUpLabel = stringResource(R.string.journal_move_up)
+            val moveDownLabel = stringResource(R.string.journal_move_down)
+            val insertLabel = stringResource(R.string.journal_insert_after)
+            val canChange = state?.structuring != true && state?.edit?.let {
+                it.saveProblem != null || it.recoveryProblem != null || it.discarding
+            } != true
             val perform: (JournalBlockAction) -> Unit = {
                 onExpanded(false)
                 editor.controller.changeStructure(editor.session, row.block.id, it, editor.date)

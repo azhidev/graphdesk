@@ -18,21 +18,27 @@ internal data class JournalHistory(
 
     fun receive(cursor: String, batch: JournalHistoryBatch): JournalHistory {
         if (cursor != before || !needsPrefetch) return this
-        val next = copy(buffered = batch.outlines.takeIf { it.isNotEmpty() }, hasMore = batch.hasMore)
+        val next = copy(
+            before = batch.outlines.lastOrNull()?.page?.journalDate ?: before,
+            buffered = batch.outlines.takeIf { it.isNotEmpty() },
+            hasMore = batch.hasMore,
+        )
         return if (requested) next.reveal() else next
     }
 
     fun reveal(): JournalHistory {
         val days = buffered ?: return if (attempted && requested == hasMore) this
             else copy(requested = hasMore, attempted = true)
-        return copy(before = checkNotNull(days.last().page.journalDate), outlines = outlines + days,
-            buffered = null, requested = false, attempted = true)
+        return copy(outlines = outlines + days.first(),
+            buffered = days.drop(1).takeIf { it.isNotEmpty() }, requested = false, attempted = true)
     }
 
     fun retreat() = if (requested) copy(requested = false) else this
 
-    fun shouldLoad(scrollY: Float, userScroll: Boolean, itemsAfterViewport: Int): Boolean =
-        (canReveal || !attempted) && scrollY < 0 && userScroll && itemsAfterViewport <= 4
+    fun shouldLoad(scrollY: Float, userScroll: Boolean, itemsAfterViewport: Int): Boolean {
+        val edge = if (outlines.isEmpty()) 4 else 1
+        return (canReveal || !attempted) && scrollY < 0 && userScroll && itemsAfterViewport <= edge
+    }
 }
 
 /** Item spacing includes the space immediately before the footer. */
