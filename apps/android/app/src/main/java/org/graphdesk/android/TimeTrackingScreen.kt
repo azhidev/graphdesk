@@ -81,7 +81,9 @@ internal fun TimeTrackingScreen(
                 showHistory -> showHistory = false
                 else -> onBack(null)
             }
-            state.canCancelDraft -> confirmDiscard = true
+            state.canCancelDraft -> if (draft is TimeTrackingDraft.ManualTime) {
+                controller.cancelDraft(state.key, draft.id)
+            } else confirmDiscard = true
         }
     }
     BackHandler(onBack = requestBack)
@@ -89,7 +91,7 @@ internal fun TimeTrackingScreen(
     Box(Modifier.fillMaxSize()) {
         if (draft == null && showStats) {
             TimeReportScreen(state, controller, requestBack)
-        } else if (draft == null) {
+        } else if (draft == null || draft is TimeTrackingDraft.ManualTime) {
             TimeTrackingList(
                 state, controller, showHistory, { showHistory = it },
                 if (showHistory) historyScroll else overviewScroll, abandon, { showStats = true },
@@ -104,6 +106,7 @@ internal fun TimeTrackingScreen(
                 }
                 val title = when (draft) {
                     is TimeTrackingDraft.Activity -> R.string.time_add_activity
+                    is TimeTrackingDraft.ManualTime -> error("Manual time is shown in a dialog")
                     is TimeTrackingDraft.Interval ->
                         if (draft.original == null) R.string.time_add_interval else R.string.time_edit_interval
                 }
@@ -118,6 +121,10 @@ internal fun TimeTrackingScreen(
                 }
             }
         }
+    }
+
+    if (draft is TimeTrackingDraft.ManualTime) {
+        ManualTimeDialog(state, draft, controller, requestBack, abandon)
     }
 
     if (confirmDiscard && draft != null && state.canCancelDraft) {
@@ -253,7 +260,9 @@ private fun TimeTrackingList(
                 val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
                 IntervalRow(interval, name, formatter, state.zone, state.canAct, onEdit = {
                     controller.editInterval(route, interval.id, interval.revision, calendar)
-                }, onEnd = { controller.end(route, interval.id, interval.revision) })
+                }, onEnd = { controller.end(route, interval.id, interval.revision) }, onChooseEnd = {
+                    controller.chooseEndTime(route, interval.id, interval.revision, calendar)
+                })
             }
 
             item("activities") {
@@ -279,12 +288,11 @@ private fun TimeTrackingList(
                             TimeName(activity.name)
                             if (running) Text(stringResource(R.string.time_activity_running), style = MaterialTheme.typography.bodySmall)
                         }
-                        val startLabel = stringResource(R.string.time_start_named, activity.name)
-                        Button(
-                            onClick = { controller.start(route, activity.id) },
-                            enabled = state.canAct && !running,
-                            modifier = Modifier.semantics { contentDescription = startLabel },
-                        ) { Text(stringResource(R.string.time_start)) }
+                        TimerAction(
+                            label = R.string.time_start, name = activity.name, enabled = state.canAct && !running,
+                            onNow = { controller.start(route, activity.id) },
+                            onChoose = { controller.chooseStartTime(route, activity.id, calendar) },
+                        )
                     }
                 }
             }
@@ -380,6 +388,7 @@ private fun IntervalRow(
     enabled: Boolean,
     onEdit: () -> Unit,
     onEnd: () -> Unit,
+    onChooseEnd: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -389,10 +398,7 @@ private fun IntervalRow(
             TimeName(name)
             IntervalTimestamp(R.string.time_started_at, interval.startMs, formatter, zone)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val endLabel = stringResource(R.string.time_end_named, name)
-                Button(onClick = onEnd, enabled = enabled, modifier = Modifier.semantics { contentDescription = endLabel }) {
-                    Text(stringResource(R.string.time_end))
-                }
+                TimerAction(R.string.time_end, name, enabled, onEnd, onChooseEnd)
                 TextButton(onClick = onEdit, enabled = enabled) { Text(stringResource(R.string.time_edit)) }
             }
         }
@@ -408,7 +414,7 @@ private fun IntervalTimestamp(label: Int, ms: Long, formatter: DateFormat, zone:
 }
 
 @Composable
-private fun TimeTrackingFeedback(state: TimeTrackingState, controller: TimeTrackingController, onAbandon: () -> Unit) {
+internal fun TimeTrackingFeedback(state: TimeTrackingState, controller: TimeTrackingController, onAbandon: () -> Unit) {
     when (state.work) {
         TimeTrackingState.Work.Writing -> Status(stringResource(R.string.saving))
         TimeTrackingState.Work.Reading -> Status(stringResource(R.string.time_loading))
@@ -443,6 +449,7 @@ private fun TimeTrackingForm(state: TimeTrackingState, draft: TimeTrackingDraft,
     val key = state.key
     val enabled = state.canEditDraft
     when (draft) {
+        is TimeTrackingDraft.ManualTime -> Unit
         is TimeTrackingDraft.Activity -> {
             val blank = state.formError == TimeFormError.Name
             OutlinedTextField(
@@ -484,16 +491,36 @@ private fun EndpointField(
     state: TimeTrackingState, draft: TimeTrackingDraft.Interval, field: TimeField, controller: TimeTrackingController,
 ) {
     val endpoint = draft.endpoint(field)
-    val offsets = remember(endpoint.value.text, state.zone, draft.calendar) { endpoint.offsets(state.zone, draft.calendar) }
     val error = (state.formError as? TimeFormError.Field)?.takeIf { it.field == field }?.reason
+    TimeEndpointInput(
+        endpoint, state.zone, draft.calendar, field, state.canEditDraft, error,
+        reversed = field == TimeField.End && state.formError == TimeFormError.ReverseRange,
+        onEdit = { controller.editEndpoint(state.key, draft.id, field, it) },
+        onOffset = { controller.chooseOffset(state.key, draft.id, field, it) },
+    )
+}
+
+@Composable
+internal fun TimeEndpointInput(
+    endpoint: TimeEndpoint,
+    zone: ZoneId,
+    calendar: WorkspaceCalendar,
+    field: TimeField,
+    enabled: Boolean,
+    error: TimeInputError?,
+    reversed: Boolean = false,
+    onEdit: (TextFieldValue) -> Unit,
+    onOffset: (ZoneOffset) -> Unit,
+) {
+    val offsets = remember(endpoint.value.text, zone, calendar) { endpoint.offsets(zone, calendar) }
     val label = stringResource(if (field == TimeField.Start) R.string.time_start_date_time else R.string.time_end_date_time)
     OutlinedTextField(
         value = endpoint.value,
-        onValueChange = { value: TextFieldValue -> controller.editEndpoint(state.key, draft.id, field, value) },
-        enabled = state.canEditDraft,
+        onValueChange = onEdit,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         label = { Text(label) },
-        isError = error != null || (field == TimeField.End && state.formError == TimeFormError.ReverseRange),
+        isError = error != null || reversed,
         singleLine = true,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
         textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
@@ -503,9 +530,9 @@ private fun EndpointField(
         for (offset in offsets) {
             FilterChip(
                 selected = endpoint.offset == offset,
-                onClick = { controller.chooseOffset(state.key, draft.id, field, offset) },
+                onClick = { onOffset(offset) },
                 label = { Text(utcOffset(offset)) },
-                enabled = state.canEditDraft,
+                enabled = enabled,
             )
         }
     }
@@ -519,7 +546,7 @@ private fun EndpointField(
 }
 
 @Composable
-private fun utcOffset(offset: ZoneOffset): String =
+internal fun utcOffset(offset: ZoneOffset): String =
     stringResource(R.string.time_utc_offset, if (offset == ZoneOffset.UTC) "+00:00" else offset.id)
 
 @Composable

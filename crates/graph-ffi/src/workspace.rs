@@ -39,6 +39,12 @@ pub struct WorkspaceOutline {
     pub blocks: Vec<WorkspaceBlock>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JournalHistoryBatch {
+    pub outlines: Vec<WorkspaceOutline>,
+    pub has_more: bool,
+}
+
 #[derive(Debug, Clone, Copy, uniffi::Enum)]
 pub enum JournalBlockAction {
     Indent,

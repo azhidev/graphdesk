@@ -48,6 +48,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -83,6 +84,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -126,27 +128,40 @@ internal fun JournalScreen(
         val anchor = date.toString()
         val list = rememberLazyListState()
         val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
-        var history by remember { mutableStateOf<GraphResult<JournalHistory>?>(null) }
-        var retryHistory by remember { mutableLongStateOf(0L) }
-        var limit by rememberSaveable { mutableStateOf(JournalDaysPerBatch) }
-        LaunchedEffect(session, anchor, retryHistory) {
-            history = when (val pages = model.workspacePages(session)) {
-                is GraphResult.Ok -> GraphResult.Ok(JournalHistory(anchor, pages.value))
-                is GraphResult.Failed -> pages
+        var history by remember { mutableStateOf(JournalHistory(anchor)) }
+        var loadingHistory by remember { mutableStateOf(false) }
+        var historyProblem by remember { mutableStateOf<GraphProblem?>(null) }
+        val scope = rememberCoroutineScope()
+        fun loadHistory() {
+            if (loadingHistory || !history.hasMore) return
+            val window = history
+            loadingHistory = true
+            historyProblem = null
+            scope.launch {
+                try {
+                    when (val loaded = model.workspaceJournalHistory(session, window.before)) {
+                        is GraphResult.Ok -> history = window.append(loaded.value)
+                        is GraphResult.Failed -> historyProblem = loaded.problem
+                    }
+                } finally {
+                    loadingHistory = false
+                }
             }
         }
-        val index = (history as? GraphResult.Ok)?.value
-        val historyWindow = remember(index, limit) { index?.window(limit) }
+
         val selection = remember { OutlineSelection() }
         val sections = mutableListOf<OutlineSection>()
-        var windowLoaded = true
         var start = 0
-        for (day in listOf(anchor) + historyWindow?.dates.orEmpty()) {
+        for (loadedDay in listOf(null) + history.outlines) {
+            val day = loadedDay?.page?.journalDate ?: anchor
             val offset = start
             val section = key(day) {
                 var retry by remember { mutableLongStateOf(0L) }
-                var result by remember { mutableStateOf<GraphResult<WorkspaceOutline?>?>(null) }
+                var result by remember { mutableStateOf<GraphResult<WorkspaceOutline?>?>(loadedDay?.let { GraphResult.Ok(it) }) }
+                val stamp = Triple(refresh?.revision, recoveredDraftRevision, retry)
+                var lastRead by remember { mutableStateOf(stamp.takeIf { loadedDay != null }) }
                 val structure = refresh?.structure?.takeIf { it.outline.page.journalDate == day }
+                var lastStructure by remember { mutableStateOf(structure) }
                 val visible by remember(list, day, offset, result) {
                     derivedStateOf {
                         val items = list.layoutInfo.visibleItemsInfo
@@ -155,23 +170,26 @@ internal fun JournalScreen(
                     }
                 }
                 LaunchedEffect(structure) {
-                    if (structure != null) result = GraphResult.Ok(structure.outline)
+                    // A newly appended day already has a current outline from the batch read.
+                    if (structure != null && structure !== lastStructure) result = GraphResult.Ok(structure.outline)
+                    lastStructure = structure
                 }
-                LaunchedEffect(visible, refresh?.revision, recoveredDraftRevision, retry) {
-                    if (visible || result == null) {
+                LaunchedEffect(visible, stamp) {
+                    if (result == null || visible && lastRead != stamp) {
                         val loaded = model.workspaceJournal(session, day)
                         if (loaded is GraphResult.Ok || result !is GraphResult.Ok) result = loaded
+                        lastRead = stamp
                     }
                 }
-                if (result == null) windowLoaded = false
                 val outline = (result as? GraphResult.Ok)?.value
                 val binding = if (refresh?.ready == true && result is GraphResult.Ok)
                     JournalOutlineEditor(model.journalEdits, session, day, outline?.page?.id) else null
                 outlineSection(outline?.blocks.orEmpty(), onOpenPage, binding, structure, model, list, day, offset, selection) {
-                    Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp)) {
-                        val localDate = LocalDate.parse(day)
+                    Column(Modifier.padding(start = 8.dp, end = 8.dp, top = if (loadedDay == null) 0.dp else 32.dp, bottom = 6.dp)) {
+                        val localDate = remember(day) { LocalDate.parse(day) }
                         Text(
-                            calendar.formatDay(localDate, locale), style = MaterialTheme.typography.titleLarge,
+                            remember(localDate, calendar, locale) { calendar.formatDay(localDate, locale) },
+                            style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.clickable(onClickLabel = stringResource(R.string.journal_choose_day)) {
                                 focusManager.clearFocus()
@@ -192,12 +210,21 @@ internal fun JournalScreen(
             sections.add(section)
             start += section.size
         }
-        OutlineList(list, sections) {
-            if (history !is GraphResult.Ok) item("history-status") {
-                WorkspaceLoadStatus(history, onRetry = { retryHistory++ })
-            }
-            if (windowLoaded && historyWindow?.hasMore == true) item("history-more") {
-                LaunchedEffect(limit) { limit += JournalDaysPerBatch }
+        val historyScroll = Modifier.journalHistoryScroll(list, history) {
+            if (historyProblem == null) loadHistory()
+        }
+        OutlineList(list, sections, historyScroll) {
+            if (history.hasMore) item("journal-history:${history.before}") {
+                if (historyProblem != null) {
+                    WorkspaceLoadStatus(GraphResult.Failed(checkNotNull(historyProblem)), onRetry = ::loadHistory)
+                } else {
+                    TextButton(onClick = ::loadHistory, enabled = !loadingHistory) {
+                        Text(
+                            stringResource(if (loadingHistory) R.string.workspace_loading else R.string.journal_previous_days),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
             }
         }
     }
@@ -429,8 +456,6 @@ private fun OutlineView(
     OutlineList(list, listOf(section))
 }
 
-private const val JournalDaysPerBatch = 4
-
 private class OutlineSelection {
     var section by mutableStateOf<String?>(null)
     var ids by mutableStateOf(emptySet<String>())
@@ -446,12 +471,13 @@ private class OutlineSection(
 
 @Composable
 private fun OutlineList(
-    list: LazyListState, sections: List<OutlineSection>, footer: LazyListScope.() -> Unit = {},
+    list: LazyListState, sections: List<OutlineSection>, modifier: Modifier = Modifier,
+    footer: LazyListScope.() -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val gestures = sections.fold<OutlineSection, Modifier>(Modifier) { modifier, section -> modifier.then(section.gestures) }
-            LazyColumn(Modifier.fillMaxSize().then(gestures), state = list,
+            LazyColumn(Modifier.fillMaxSize().then(modifier).then(gestures), state = list,
                 contentPadding = PaddingValues(horizontal = journalMargin, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 for (section in sections) section.rows(this)

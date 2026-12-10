@@ -28,7 +28,7 @@ import java.nio.charset.CharacterCodingException
 
 internal enum class GraphProblem {
     Storage, Migration, Invalid, Conflict, NotFound, Closed, StaleSession, InUse, Internal,
-    NativeUnavailable, TimeOrder, TimeAlreadyRunning;
+    NativeUnavailable, TimeOrder, TimeAlreadyRunning, TimeFuture;
 
     val requiresReload: Boolean
         get() = this == Conflict || this == NotFound || this == StaleSession || this == Closed
@@ -91,6 +91,10 @@ internal class AndroidGraph(
 
     suspend fun workspaceJournal(session: SessionId, date: String) = withLibrary {
         workspaceJournal(session.native(), date)
+    }
+
+    suspend fun workspaceJournalHistory(session: SessionId, before: String) = withLibrary {
+        workspaceJournalHistory(session.native(), before)
     }
 
     suspend fun ensureWorkspaceJournal(session: SessionId, date: String) = withLibrary {
@@ -248,6 +252,7 @@ private inline fun <T> graphResult(action: () -> T): GraphResult<T> = try {
             is GraphException.InUse -> GraphProblem.InUse
             is GraphException.Internal -> GraphProblem.Internal
             is GraphException.TimeOrder -> GraphProblem.TimeOrder
+            is GraphException.TimeFuture -> GraphProblem.TimeFuture
             is GraphException.TimeAlreadyRunning -> GraphProblem.TimeAlreadyRunning
         },
     )

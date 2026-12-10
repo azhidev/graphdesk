@@ -11,6 +11,8 @@ pub enum TimeTrackingError {
     Graph(#[from] Error),
     #[error("The end time cannot be before the start time")]
     TimeOrder,
+    #[error("Time cannot be in the future")]
+    FutureTime,
     #[error("This activity already has an open interval")]
     AlreadyRunning,
 }
@@ -61,6 +63,8 @@ pub enum TimeTrackingChange {
     AddActivity { name: String },
     Start { activity_id: Uuid },
     End { interval_id: Uuid, expected_revision: i64 },
+    StartAt { activity_id: Uuid, start_ms: i64 },
+    EndAt { interval_id: Uuid, expected_revision: i64, end_ms: i64 },
     AddInterval { activity_id: Uuid, start_ms: i64, end_ms: Option<i64> },
     EditInterval { interval_id: Uuid, expected_revision: i64, start_ms: i64, end_ms: Option<i64> },
 }
@@ -158,19 +162,15 @@ fn apply(conn: &Connection, request: &str, change: TimeTrackingChange, now_ms: i
             }
             conn.execute("INSERT INTO time_activities(id,name) VALUES (?1,?2) ON CONFLICT(name) DO NOTHING", params![request, name])?;
         }
-        Start { activity_id } => {
-            let activity = activity_id.to_string();
-            require_activity(conn, &activity)?;
-            if !has_other_open(conn, &activity, request)? {
-                insert_interval(conn, request, &activity, now_ms(), None)?;
-            }
+        Start { activity_id } => start_interval(conn, request, activity_id, now_ms())?,
+        End { interval_id, expected_revision } => end_interval(conn, interval_id, expected_revision, now_ms())?,
+        StartAt { activity_id, start_ms } => {
+            if start_ms > now_ms() { return Err(TimeTrackingError::FutureTime); }
+            start_interval(conn, request, activity_id, start_ms)?;
         }
-        End { interval_id, expected_revision } => {
-            let interval = require_interval(conn, interval_id, expected_revision)?;
-            if interval.end_ms.is_some() {
-                return Err(conflict());
-            }
-            update_interval(conn, &interval, interval.start_ms, Some(now_ms()))?;
+        EndAt { interval_id, expected_revision, end_ms } => {
+            if end_ms > now_ms() { return Err(TimeTrackingError::FutureTime); }
+            end_interval(conn, interval_id, expected_revision, end_ms)?;
         }
         AddInterval { activity_id, start_ms, end_ms } => {
             let activity = activity_id.to_string();
@@ -183,6 +183,21 @@ fn apply(conn: &Connection, request: &str, change: TimeTrackingChange, now_ms: i
         }
     }
     Ok(())
+}
+
+fn start_interval(conn: &Connection, request: &str, activity: Uuid, start_ms: i64) -> Result<()> {
+    let activity = activity.to_string();
+    require_activity(conn, &activity)?;
+    if !has_other_open(conn, &activity, request)? {
+        insert_interval(conn, request, &activity, start_ms, None)?;
+    }
+    Ok(())
+}
+
+fn end_interval(conn: &Connection, id: Uuid, revision: i64, end_ms: i64) -> Result<()> {
+    let interval = require_interval(conn, id, revision)?;
+    if interval.end_ms.is_some() { return Err(conflict()); }
+    update_interval(conn, &interval, interval.start_ms, Some(end_ms))
 }
 
 fn require_activity(conn: &Connection, activity: &str) -> Result<()> {

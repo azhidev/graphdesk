@@ -70,12 +70,47 @@ internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""),
     }
 }
 
+internal enum class ManualTimeChoice(val minutesAgo: Long?) {
+    FiveMinutes(5), TenMinutes(10), Custom(null),
+}
+
 internal sealed interface TimeTrackingDraft {
     val id: Long
     val composing: Boolean
 
     data class Activity(override val id: Long, val name: TextFieldValue = TextFieldValue("")) : TimeTrackingDraft {
         override val composing: Boolean get() = name.composition != null
+    }
+
+    data class ManualTime(
+        override val id: Long,
+        val activityId: String,
+        val running: TrackedInterval?,
+        val openedAtMs: Long,
+        val calendar: WorkspaceCalendar,
+        val choice: ManualTimeChoice = ManualTimeChoice.FiveMinutes,
+        val custom: TimeEndpoint,
+    ) : TimeTrackingDraft {
+        val field get() = if (running == null) TimeField.Start else TimeField.End
+        override val composing get() = choice == ManualTimeChoice.Custom && custom.value.composition != null
+
+        fun resolve(zone: ZoneId): TimeEndpoint.Resolution = choice.minutesAgo?.let {
+            TimeEndpoint.Resolution.Valid(openedAtMs - it * 60_000L)
+        } ?: custom.resolve(zone, calendar)
+
+        fun submission(zone: ZoneId, nowMs: Long): TimeFormSubmission {
+            val result = resolve(zone)
+            if (result is TimeEndpoint.Resolution.Invalid) {
+                return TimeFormSubmission.Invalid(TimeFormError.Field(field, result.reason))
+            }
+            val ms = (result as TimeEndpoint.Resolution.Valid).ms
+            if (ms > nowMs) return TimeFormSubmission.Invalid(TimeFormError.FutureTime)
+            if (running != null && ms < running.startMs) return TimeFormSubmission.Invalid(TimeFormError.ReverseRange)
+            return TimeFormSubmission.Valid(
+                if (running == null) TimeTrackingChange.StartAt(activityId, ms)
+                else TimeTrackingChange.EndAt(running.id, running.revision, ms),
+            )
+        }
     }
 
     data class Interval(
@@ -99,6 +134,7 @@ internal sealed interface TimeTrackingDraft {
 internal sealed interface TimeFormError {
     data object Name : TimeFormError
     data object ReverseRange : TimeFormError
+    data object FutureTime : TimeFormError
     data class Field(val field: TimeField, val reason: TimeInputError) : TimeFormError
 }
 
@@ -107,8 +143,9 @@ internal sealed interface TimeFormSubmission {
     data class Invalid(val error: TimeFormError) : TimeFormSubmission
 }
 
-internal fun TimeTrackingDraft.submission(zone: ZoneId): TimeFormSubmission {
+internal fun TimeTrackingDraft.submission(zone: ZoneId, nowMs: Long): TimeFormSubmission {
     when (this) {
+        is TimeTrackingDraft.ManualTime -> return submission(zone, nowMs)
         is TimeTrackingDraft.Activity -> {
             if (name.text.isBlank()) return TimeFormSubmission.Invalid(TimeFormError.Name)
             return TimeFormSubmission.Valid(TimeTrackingChange.AddActivity(name.text))

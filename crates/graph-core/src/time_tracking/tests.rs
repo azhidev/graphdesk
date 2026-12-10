@@ -79,6 +79,36 @@ fn manual_add_and_correction_are_validated_and_retries_cannot_overwrite_newer_ed
 }
 
 #[test]
+fn explicit_timer_timestamps_keep_overnight_duration_and_reject_invalid_writes() {
+    let mut graph = Graph::in_memory().unwrap();
+    let activity_id = add(&mut graph, "Writing");
+    let other = add(&mut graph, "Reading");
+    let interval_id = Uuid::new_v4();
+    let end_request = Uuid::new_v4();
+    let start_ms = 86_398_000;
+    let end_ms = 86_401_000;
+    let now = || end_ms + 1_000;
+    let start = || StartAt { activity_id, start_ms };
+    assert!(matches!(graph.write_time_tracking_at(interval_id, StartAt {
+        activity_id, start_ms: now() + 1,
+    }, now), Err(TimeTrackingError::FutureTime)));
+    assert_eq!(graph.write_time_tracking_at(interval_id, start(), now).unwrap().running[0].start_ms, start_ms);
+    let same_activity = graph.write_time_tracking_at(Uuid::new_v4(), start(), now).unwrap();
+    assert_eq!(same_activity.running.len(), 1);
+    let open = graph.write_time_tracking_at(Uuid::new_v4(), StartAt { activity_id: other, start_ms }, now).unwrap();
+    assert_eq!(open.running.len(), 2);
+
+    let end_at = |ms| EndAt { interval_id, expected_revision: 0, end_ms: ms };
+    assert!(matches!(graph.write_time_tracking_at(end_request, end_at(now() + 1), now), Err(TimeTrackingError::FutureTime)));
+    assert!(matches!(graph.write_time_tracking_at(end_request, end_at(start_ms - 1), now), Err(TimeTrackingError::TimeOrder)));
+    assert_eq!(graph.read_time_tracking(0).unwrap(), open);
+    let closed = graph.write_time_tracking_at(end_request, end_at(end_ms), now).unwrap();
+    assert_eq!(closed.running.len(), 1);
+    assert_eq!(closed.history[0].end_ms.unwrap() - closed.history[0].start_ms, 3_000);
+    assert_eq!(graph.write_time_tracking_at(end_request, end_at(end_ms), || panic!("duplicate write")).unwrap(), closed);
+}
+
+#[test]
 fn sqlite_constraints_and_request_rollback_protect_intervals() {
     let mut graph = Graph::in_memory().unwrap();
     let activity_id = add(&mut graph, "Writing");

@@ -449,6 +449,44 @@ fn ready_journal_line_is_idempotent_and_saves_in_place_across_reopen() {
 }
 
 #[test]
+fn journal_history_batches_skip_missing_days_and_support_editing_an_older_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Journal feed".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let today = "2026-12-10";
+    let dates = ["2026-12-09", "2026-12-07", "2026-11-22", "2026-11-19", "2026-10-10",
+        "2026-08-03", "2026-01-01", "2025-12-20", "2025-07-14"];
+    for date in dates.iter().rev().chain([&"2026-12-11"]) {
+        lib.append_journal_block(session.clone(), (*date).into(), Uuid::new_v4().to_string(), "سلام".into()).unwrap();
+    }
+    let count = lib.workspace_pages(session.clone()).unwrap().len();
+    assert!(lib.workspace_journal(session.clone(), today.into()).unwrap().is_none());
+
+    let mut before = today.to_string();
+    let mut actual = Vec::new();
+    for size in [4, 4, 1] {
+        let batch = lib.workspace_journal_history(session.clone(), before).unwrap();
+        assert_eq!(batch.outlines.len(), size);
+        assert_eq!(batch.has_more, size == 4);
+        before = batch.outlines.last().unwrap().page.journal_date.clone().unwrap();
+        actual.extend(batch.outlines);
+    }
+    assert_eq!(actual.iter().map(|day| day.page.journal_date.as_deref().unwrap()).collect::<Vec<_>>(), dates);
+    assert!(lib.workspace_journal_history(session.clone(), before).unwrap().outlines.is_empty());
+    assert_eq!(lib.workspace_pages(session.clone()).unwrap().len(), count);
+    assert!(lib.workspace_journal(session.clone(), "2026-12-08".into()).unwrap().is_none());
+
+    let old = &actual[5].blocks[0];
+    let base = BlockSnapshot { id: crate::BlockId { value: old.id.clone() }, content: old.content.clone(), revision: old.revision };
+    lib.save_journal_edit(session.clone(), dates[5].into(), base, "ویرایش ژورنال قدیمی".into()).unwrap();
+    let updated = lib.workspace_journal_history(session, dates[3].into()).unwrap().outlines;
+    assert_eq!(updated[1].page.id, actual[5].page.id);
+    assert_eq!(updated[1].blocks[0].id, old.id);
+    assert_eq!(updated[1].blocks[0].content, "ویرایش ژورنال قدیمی");
+}
+
+#[test]
 fn journal_workspace_keeps_legacy_note_and_resolves_links_across_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

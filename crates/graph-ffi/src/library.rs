@@ -4,7 +4,7 @@ use crate::drafts::{DraftScope, StoredDraft, StoredJournalDraft, StoredJournalEd
 use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
-use crate::workspace::{self, JournalBlockAction, JournalStructureResult, WorkspaceOutline, WorkspacePage};
+use crate::workspace::{self, JournalHistoryBatch, JournalBlockAction, JournalStructureResult, WorkspaceOutline, WorkspacePage};
 use graph_core::Graph;
 use std::{collections::HashSet, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
 use uuid::Uuid;
@@ -198,6 +198,18 @@ impl GraphLibrary {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             open.editor.find_journal(&date)?
                 .map(|page| workspace::outline(open.editor.graph(), page)).transpose()
+        }))
+    }
+
+    pub fn workspace_journal_history(&self, session: SessionId, before: String) -> Result<JournalHistoryBatch> {
+        const BATCH_SIZE: u32 = 4;
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let graph = open.editor.graph();
+            let pages = graph.previous_journals(&before, BATCH_SIZE + 1)?;
+            let has_more = pages.len() > BATCH_SIZE as usize;
+            let outlines = pages.into_iter().take(BATCH_SIZE as usize)
+                .map(|page| workspace::outline(graph, page)).collect::<Result<_>>()?;
+            Ok(JournalHistoryBatch { outlines, has_more })
         }))
     }
 

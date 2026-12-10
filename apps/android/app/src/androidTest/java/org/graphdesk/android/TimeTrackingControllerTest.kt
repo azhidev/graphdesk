@@ -20,6 +20,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -250,6 +251,95 @@ class TimeTrackingControllerTest {
         val second = TimeEndpoint.fromMillis(millis + 3_600_000L, zone)
         assertEquals(fold.value.text, second.value.text)
         assertEquals(TimeEndpoint.Resolution.Valid(millis + 3_600_000L), second.resolve(zone))
+    }
+
+    @Test
+    fun normalStartAndEndStillSendCurrentTimeCommands() = runBlocking {
+        withTimeout(5_000) {
+            val a = TrackedActivity("a", "Writing")
+            val repo = FakeRepository(empty.copy(activities = listOf(a)))
+            val model = TimeTrackingController(repo, this)
+            model.enter(session, ZoneOffset.UTC)
+            val key = model.ready().key
+            model.start(key, a.id)
+            val start = repo.writes.receive()
+            assertEquals(TimeTrackingChange.Start(a.id), start.request.change)
+            val active = TrackedInterval("running", a.id, 1000, null, 0)
+            start.result.complete(GraphResult.Ok(repo.page.copy(running = listOf(active))))
+            model.ready()
+            model.end(key, active.id, active.revision)
+            val end = repo.writes.receive()
+            assertEquals(TimeTrackingChange.End(active.id, active.revision), end.request.change)
+            end.result.complete(GraphResult.Ok(repo.page))
+            assertNull(model.ready().draft)
+        }
+    }
+
+    @Test
+    fun manualPresetsAreFrozenAtOpenAndCancelSendsNoWrite() = runBlocking {
+        withTimeout(5_000) {
+            val a = TrackedActivity("a", "Writing")
+            val now = Instant.parse("2026-12-10T00:02:00Z")
+            val repo = FakeRepository(empty.copy(activities = listOf(a)))
+            val model = TimeTrackingController(repo, this, Clock.fixed(now, ZoneOffset.UTC))
+            model.enter(session, ZoneOffset.UTC)
+            val key = model.ready().key
+            model.chooseStartTime(key, a.id, WorkspaceCalendar.Gregorian)
+            val first = model.state.value?.draft as TimeTrackingDraft.ManualTime
+            assertEquals(TimeEndpoint.Resolution.Valid(now.toEpochMilli() - 300_000), first.resolve(ZoneOffset.UTC))
+            model.cancelDraft(key, first.id)
+            assertNull(model.state.value?.draft)
+            assertTrue(repo.writes.tryReceive().isFailure)
+
+            model.chooseStartTime(key, a.id, WorkspaceCalendar.Gregorian)
+            val id = checkNotNull(model.state.value?.draft).id
+            model.selectManualTime(key, id, ManualTimeChoice.TenMinutes)
+            assertTrue(repo.writes.tryReceive().isFailure)
+            model.saveDraft(key, id)
+            val write = repo.writes.receive()
+            assertEquals(TimeTrackingChange.StartAt(a.id, now.toEpochMilli() - 600_000), write.request.change)
+            write.result.complete(GraphResult.Ok(repo.page))
+            assertNull(model.ready().draft)
+        }
+    }
+
+    @Test
+    fun manualEndValidatesCustomInputAndSendsAnOvernightTimestamp() = runBlocking {
+        withTimeout(5_000) {
+            val a = TrackedActivity("a", "Writing")
+            val now = Instant.parse("2026-12-10T00:08:00Z")
+            val start = Instant.parse("2026-12-09T23:57:00Z").toEpochMilli()
+            val active = TrackedInterval("running", a.id, start, null, 2)
+            val repo = FakeRepository(empty.copy(activities = listOf(a), running = listOf(active)))
+            val model = TimeTrackingController(repo, this, Clock.fixed(now, ZoneOffset.UTC))
+            model.enter(session, ZoneOffset.UTC)
+            val key = model.ready().key
+            model.chooseEndTime(key, active.id, active.revision, WorkspaceCalendar.Gregorian)
+            val draft = model.state.value?.draft as TimeTrackingDraft.ManualTime
+            val preset = draft.submission(ZoneOffset.UTC, now.toEpochMilli()) as TimeFormSubmission.Valid
+            assertEquals(TimeTrackingChange.EndAt(active.id, 2, now.toEpochMilli() - 300_000), preset.change)
+            model.selectManualTime(key, draft.id, ManualTimeChoice.Custom)
+            val errors = listOf(
+                "invalid" to TimeFormError.Field(TimeField.End, TimeInputError.Format),
+                "2026-12-10 00:09" to TimeFormError.FutureTime,
+                "2026-12-09 23:56" to TimeFormError.ReverseRange,
+            )
+            for ((input, error) in errors) {
+                model.editManualTime(key, draft.id, TextFieldValue(input))
+                model.saveDraft(key, draft.id)
+                assertEquals(error, model.state.value?.formError)
+                assertTrue(repo.writes.tryReceive().isFailure)
+            }
+            model.editManualTime(key, draft.id, TextFieldValue("2026-12-10 00:02"))
+            model.saveDraft(key, draft.id)
+            val write = repo.writes.receive()
+            val end = Instant.parse("2026-12-10T00:02:00Z").toEpochMilli()
+            assertEquals(TimeTrackingChange.EndAt(active.id, 2, end), write.request.change)
+            val completed = active.copy(endMs = end, revision = 3)
+            write.result.complete(GraphResult.Ok(repo.page.copy(running = emptyList(), history = listOf(completed))))
+            val stored = checkNotNull(model.ready().snapshot).history.single()
+            assertEquals(Duration.ofMinutes(5), HistoryTiming(stored.startMs, checkNotNull(stored.endMs), ZoneOffset.UTC).elapsed)
+        }
     }
 
     private val session = SessionId("graph session")

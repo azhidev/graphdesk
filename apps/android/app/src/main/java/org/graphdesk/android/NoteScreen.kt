@@ -353,5 +353,6 @@ internal fun GraphProblem.messageResource(): Int = when (this) {
     GraphProblem.Internal -> R.string.error_internal
     GraphProblem.NativeUnavailable -> R.string.error_native_unavailable
     GraphProblem.TimeOrder -> R.string.time_reverse_range
+    GraphProblem.TimeFuture -> R.string.time_future
     GraphProblem.TimeAlreadyRunning -> R.string.time_already_running
 }

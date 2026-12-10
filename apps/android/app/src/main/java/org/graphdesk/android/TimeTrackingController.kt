@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.graphdesk.ffi.TrackedInterval
 import org.graphdesk.ffi.TimeTrackingChange
 import org.graphdesk.ffi.TimeActivityReport
 import org.graphdesk.ffi.TimeTrackingSnapshot
@@ -162,6 +163,37 @@ internal class TimeTrackingController(
         )
     }
 
+    fun chooseStartTime(key: TimeRouteKey, activityId: String, calendar: WorkspaceCalendar) = begin(key) { route ->
+        val snapshot = checkNotNull(route.snapshot)
+        if (snapshot.activities.none { it.id == activityId } || snapshot.running.any { it.activityId == activityId }) {
+            return@begin null
+        }
+        manualTime(route, activityId, null, calendar)
+    }
+
+    fun chooseEndTime(key: TimeRouteKey, intervalId: String, revision: Long, calendar: WorkspaceCalendar) = begin(key) { route ->
+        val running = route.snapshot?.running?.firstOrNull { it.id == intervalId && it.revision == revision }
+            ?: return@begin null
+        manualTime(route, running.activityId, running, calendar)
+    }
+
+    private fun manualTime(route: TimeTrackingState, activityId: String, running: TrackedInterval?, calendar: WorkspaceCalendar): TimeTrackingDraft.ManualTime {
+        val now = clock.millis()
+        return TimeTrackingDraft.ManualTime(
+            ++generation, activityId, running, now, calendar,
+            custom = TimeEndpoint.fromMillis(now, route.zone, calendar),
+        )
+    }
+
+    fun selectManualTime(key: TimeRouteKey, id: Long, choice: ManualTimeChoice) =
+        changeDraft<TimeTrackingDraft.ManualTime>(key, id) { it.copy(choice = choice) }
+
+    fun editManualTime(key: TimeRouteKey, id: Long, value: TextFieldValue) =
+        changeDraft<TimeTrackingDraft.ManualTime>(key, id) { it.copy(custom = it.custom.edit(value)) }
+
+    fun chooseManualOffset(key: TimeRouteKey, id: Long, offset: ZoneOffset) =
+        changeDraft<TimeTrackingDraft.ManualTime>(key, id) { it.copy(custom = it.custom.copy(offset = offset)) }
+
     private fun begin(key: TimeRouteKey, draft: (TimeTrackingState) -> TimeTrackingDraft?) {
         val route = current(key)?.takeIf { it.canAct } ?: return
         val newDraft = draft(route) ?: return
@@ -192,6 +224,9 @@ internal class TimeTrackingController(
                 before.start.value.text != after.start.value.text || before.start.offset != after.start.offset ||
                     before.end.value.text != after.end.value.text || before.end.offset != after.end.offset ||
                     before.leaveRunning != after.leaveRunning
+            before is TimeTrackingDraft.ManualTime && after is TimeTrackingDraft.ManualTime ->
+                before.choice != after.choice || before.custom.value.text != after.custom.value.text ||
+                    before.custom.offset != after.custom.offset
             else -> false
         }
         mutableState.value = route.copy(
@@ -210,7 +245,7 @@ internal class TimeTrackingController(
 
     fun saveDraft(key: TimeRouteKey, draftId: Long) {
         val route = current(key)?.takeIf { it.canSaveDraft && it.draft?.id == draftId } ?: return
-        when (val submission = checkNotNull(route.draft).submission(route.zone)) {
+        when (val submission = checkNotNull(route.draft).submission(route.zone, clock.millis())) {
             is TimeFormSubmission.Invalid -> mutableState.value = route.copy(formError = submission.error, writeProblem = null)
             is TimeFormSubmission.Valid -> submit(route, submission.change)
         }
@@ -275,4 +310,4 @@ internal class TimeTrackingController(
 
 private val GraphProblem.definitelyRejected: Boolean
     get() = requiresReload || this == GraphProblem.Invalid || this == GraphProblem.TimeOrder ||
-        this == GraphProblem.TimeAlreadyRunning
+        this == GraphProblem.TimeAlreadyRunning || this == GraphProblem.TimeFuture

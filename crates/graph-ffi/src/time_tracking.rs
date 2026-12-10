@@ -49,6 +49,8 @@ pub enum TimeTrackingChange {
     AddActivity { name: String },
     Start { activity_id: String },
     End { interval_id: String, expected_revision: i64 },
+    StartAt { activity_id: String, start_ms: i64 },
+    EndAt { interval_id: String, expected_revision: i64, end_ms: i64 },
     AddInterval { activity_id: String, start_ms: i64, end_ms: Option<i64> },
     EditInterval { interval_id: String, expected_revision: i64, start_ms: i64, end_ms: Option<i64> },
 }
@@ -68,6 +70,10 @@ impl TryFrom<TimeTrackingChange> for core::TimeTrackingChange {
             AddActivity { name } => Self::AddActivity { name },
             Start { activity_id } => Self::Start { activity_id: parse_id(&activity_id)? },
             End { interval_id, expected_revision } => Self::End { interval_id: parse_id(&interval_id)?, expected_revision },
+            StartAt { activity_id, start_ms } => Self::StartAt { activity_id: parse_id(&activity_id)?, start_ms },
+            EndAt { interval_id, expected_revision, end_ms } => Self::EndAt {
+                interval_id: parse_id(&interval_id)?, expected_revision, end_ms,
+            },
             AddInterval { activity_id, start_ms, end_ms } => Self::AddInterval { activity_id: parse_id(&activity_id)?, start_ms, end_ms },
             EditInterval { interval_id, expected_revision, start_ms, end_ms } => Self::EditInterval {
                 interval_id: parse_id(&interval_id)?, expected_revision, start_ms, end_ms,
@@ -99,6 +105,7 @@ impl From<core::TimeTrackingError> for GraphError {
         match error {
             core::TimeTrackingError::Graph(error) => error.into(),
             core::TimeTrackingError::TimeOrder => Self::TimeOrder,
+            core::TimeTrackingError::FutureTime => Self::TimeFuture,
             core::TimeTrackingError::AlreadyRunning => Self::TimeAlreadyRunning,
         }
     }

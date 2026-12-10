@@ -79,6 +79,8 @@ pub enum GraphError {
     TimeOrder,
     #[error("This activity already has an open interval")]
     TimeAlreadyRunning,
+    #[error("Time cannot be in the future")]
+    TimeFuture,
 }
 
 impl From<graph_core::Error> for GraphError {

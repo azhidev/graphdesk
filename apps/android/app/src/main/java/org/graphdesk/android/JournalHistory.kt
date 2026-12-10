@@ -1,12 +1,20 @@
 package org.graphdesk.android
 
-import org.graphdesk.ffi.WorkspacePage
+import org.graphdesk.ffi.JournalHistoryBatch
+import org.graphdesk.ffi.WorkspaceOutline
 
-/** Only page metadata is indexed. Block outlines are read as each window is displayed. */
-internal class JournalHistory(anchor: String, pages: List<WorkspacePage>) {
-    private val dates = pages.mapNotNull { it.journalDate }.filter { it < anchor }.distinct().sortedDescending()
+/** Appends complete days so loading cannot resize placeholder rows above the reader. */
+internal data class JournalHistory(
+    val before: String,
+    val outlines: List<WorkspaceOutline> = emptyList(),
+    val hasMore: Boolean = true,
+) {
+    fun append(batch: JournalHistoryBatch): JournalHistory = copy(
+        before = batch.outlines.lastOrNull()?.page?.journalDate ?: before,
+        outlines = outlines + batch.outlines,
+        hasMore = batch.hasMore,
+    )
 
-    data class Window(val dates: List<String>, val hasMore: Boolean)
-
-    fun window(limit: Int): Window = Window(dates.take(limit), limit < dates.size)
+    fun shouldLoad(scrollY: Float, userScroll: Boolean, itemsAfterViewport: Int): Boolean =
+        hasMore && scrollY < 0 && userScroll && itemsAfterViewport <= 4
 }

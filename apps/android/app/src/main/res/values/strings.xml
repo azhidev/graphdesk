@@ -190,4 +190,15 @@
     <string name="workspace_calendar_language">Follow language</string>
     <string name="journal_choose_day">Choose journal day</string>
     <string name="journal_yesterday">Yesterday</string>
+    <string name="time_choose_time">Time</string>
+    <string name="time_choose_start">Choose start time</string>
+    <string name="time_choose_end">Choose end time</string>
+    <string name="time_choose_start_named">Choose start time for %1$s</string>
+    <string name="time_choose_end_named">Choose end time for %1$s</string>
+    <string name="time_five_minutes_ago">5 minutes ago</string>
+    <string name="time_ten_minutes_ago">10 minutes ago</string>
+    <string name="time_custom_date_time">Custom date and time</string>
+    <string name="time_selected_timestamp">Selected time: %1$s (%2$s)</string>
+    <string name="time_future">Choose a time that is not in the future.</string>
+    <string name="journal_previous_days">Previous days</string>
 </resources>

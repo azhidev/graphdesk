@@ -93,6 +93,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     suspend fun workspacePages(session: SessionId) = graph.workspacePages(session)
     suspend fun workspacePage(session: SessionId, id: String) = graph.workspacePage(session, id)
     suspend fun workspaceJournal(session: SessionId, date: String) = graph.workspaceJournal(session, date)
+    suspend fun workspaceJournalHistory(session: SessionId, before: String) = graph.workspaceJournalHistory(session, before)
     suspend fun ensureWorkspaceJournal(session: SessionId, date: String) = graph.ensureWorkspaceJournal(session, date)
     // Drafts survive configuration changes but are never put into saved instance state.
     private val mutableState = MutableStateFlow<NoteScreenState>(NoteScreenState.Loading)

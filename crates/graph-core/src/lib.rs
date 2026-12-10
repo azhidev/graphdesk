@@ -179,6 +179,15 @@ impl Graph {
         lookup_journal(&self.conn, date)
     }
 
+    /// Newest saved journal pages strictly before the cursor, with no writes.
+    pub fn previous_journals(&self, before: &str, limit: u32) -> Result<Vec<Page>> {
+        validate_journal_date(before)?;
+        let mut stmt = self.conn.prepare("SELECT p.id,p.title,j.date FROM journals j
+            JOIN pages p ON p.id=j.page_id WHERE j.date<?1 ORDER BY j.date DESC LIMIT ?2")?;
+        let rows = stmt.query_map(params![before, limit], read_page)?;
+        rows.map(|row| decode_page(row?)).collect()
+    }
+
     pub fn create_block(&mut self, page: Uuid, parent: Option<Uuid>, content: &str) -> Result<Block> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let position: i64 = tx.query_row(

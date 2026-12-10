@@ -1,5 +1,7 @@
 package org.graphdesk.android
 
+import org.graphdesk.ffi.JournalHistoryBatch
+import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,27 +9,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JournalHistoryTest {
-    private fun page(date: String?) = WorkspacePage(date ?: "id", "Title", date)
+    private fun outline(date: String) = WorkspaceOutline(WorkspacePage(date, date, date), emptyList())
 
     @Test
-    fun sparseDaysExpandInOrderAndKeepStableDateKeys() {
-        val dates = listOf(null, "2025-01-01", "2026-12-10", "2026-12-08", "2026-11-19", "2026-12-09")
-        val history = JournalHistory("2026-12-09", dates.map(::page))
-        val first = history.window(2)
-        val all = history.window(4)
-        assertEquals(listOf("2026-12-08", "2026-11-19"), first.dates)
-        assertTrue(first.hasMore)
-        assertEquals(first.dates + "2025-01-01", all.dates)
-        assertFalse(all.hasMore)
-        assertEquals(all, history.window(8))
+    fun firstOpenAndNonHistoryScrollDoNotRequestOlderDays() {
+        val today = JournalHistory("2026-12-10")
+        assertTrue(today.outlines.isEmpty())
+        assertFalse(today.shouldLoad(0f, false, 0))
+        assertFalse(today.shouldLoad(-20f, false, 0))
+        assertFalse(today.shouldLoad(20f, true, 0))
+        assertFalse(today.shouldLoad(-20f, true, 12))
+        assertTrue(today.shouldLoad(-20f, true, 0))
     }
 
     @Test
-    fun emptyAndFutureOnlyCatalogsEndImmediately() {
-        for (pages in listOf(emptyList(), listOf(page(null), page("2026-12-11")))) {
-            val window = JournalHistory("2026-12-09", pages).window(4)
-            assertTrue(window.dates.isEmpty())
-            assertFalse(window.hasMore)
-        }
+    fun batchesAppendPastVisibleRowsAndAdvanceTheCursorThroughGaps() {
+        val today = JournalHistory("2026-12-10")
+        val firstDays = listOf("2026-12-08", "2026-11-19").map(::outline)
+        val first = today.append(JournalHistoryBatch(firstDays, true))
+        assertEquals("2026-11-19", first.before)
+        assertTrue(first.shouldLoad(-90f, true, 4))
+        val lastDay = outline("2025-01-01")
+        val all = first.append(JournalHistoryBatch(listOf(lastDay), false))
+        assertEquals("2025-01-01", all.before)
+        assertEquals(firstDays + lastDay, all.outlines)
+        assertFalse(all.shouldLoad(-90f, true, 0))
+    }
+
+    @Test
+    fun emptyBatchStopsHistoryForAnEmptyGraph() {
+        val today = JournalHistory("2026-12-10")
+        val done = today.append(JournalHistoryBatch(emptyList(), false))
+        assertEquals(today.before, done.before)
+        assertTrue(done.outlines.isEmpty())
+        assertFalse(done.shouldLoad(-20f, true, 0))
     }
 }

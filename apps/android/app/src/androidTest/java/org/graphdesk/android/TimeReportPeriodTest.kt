@@ -16,6 +16,22 @@ import java.util.Locale
 @RunWith(AndroidJUnit4::class)
 class TimeReportPeriodTest {
     @Test
+    fun manualTimerUsesTheChosenSolarHijriDate() {
+        val zone = ZoneId.of("Asia/Tehran")
+        val current = Instant.parse("2025-03-20T21:00:00Z").toEpochMilli()
+        val picked = Instant.parse("2025-03-20T20:25:00Z").toEpochMilli()
+        val draft = TimeTrackingDraft.ManualTime(
+            id = 1, activityId = "activity", running = null, openedAtMs = current,
+            calendar = WorkspaceCalendar.Persian, choice = ManualTimeChoice.Custom,
+            custom = TimeEndpoint(TextFieldValue("۱۴۰۳/۱۲/۳۰ ۲۳:۵۵")),
+        )
+        assertEquals(
+            TimeFormSubmission.Valid(org.graphdesk.ffi.TimeTrackingChange.StartAt("activity", picked)),
+            draft.submission(zone, current),
+        )
+    }
+
+    @Test
     fun workspaceCalendarFollowsLanguageOnlyWithoutAnExplicitChoice() {
         val fa = Locale.forLanguageTag("fa-IR")
         assertEquals(WorkspaceCalendar.Persian, workspaceCalendar(null, fa))

@@ -190,4 +190,15 @@
     <string name="workspace_calendar_language">بر اساس زبان</string>
     <string name="journal_choose_day">انتخاب روز ژورنال</string>
     <string name="journal_yesterday">دیروز</string>
+    <string name="time_choose_time">زمان</string>
+    <string name="time_choose_start">انتخاب زمان شروع</string>
+    <string name="time_choose_end">انتخاب زمان پایان</string>
+    <string name="time_choose_start_named">انتخاب زمان شروع برای %1$s</string>
+    <string name="time_choose_end_named">انتخاب زمان پایان برای %1$s</string>
+    <string name="time_five_minutes_ago">۵ دقیقه پیش</string>
+    <string name="time_ten_minutes_ago">۱۰ دقیقه پیش</string>
+    <string name="time_custom_date_time">تاریخ و ساعت دلخواه</string>
+    <string name="time_selected_timestamp">زمان انتخاب‌شده: %1$s (%2$s)</string>
+    <string name="time_future">زمان انتخاب‌شده نباید در آینده باشد.</string>
+    <string name="journal_previous_days">روزهای قبل</string>
 </resources>
