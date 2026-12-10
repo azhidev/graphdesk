@@ -16,9 +16,11 @@ import androidx.compose.ui.unit.Velocity
 internal fun Modifier.journalHistoryScroll(
     list: LazyListState,
     history: JournalHistory,
+    onRetreat: () -> Unit,
     onLoad: () -> Unit,
 ): Modifier {
     val window by rememberUpdatedState(history)
+    val retreat by rememberUpdatedState(onRetreat)
     val load by rememberUpdatedState(onLoad)
     val connection = remember(list) {
         object : NestedScrollConnection {
@@ -27,6 +29,7 @@ internal fun Modifier.journalHistoryScroll(
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 val deltaY = consumed.y + available.y
                 if (source == NestedScrollSource.UserInput && deltaY != 0f) towardHistory = deltaY < 0f
+                if (source == NestedScrollSource.UserInput && deltaY > 0f) retreat()
                 val layout = list.layoutInfo
                 val last = layout.visibleItemsInfo.lastOrNull()?.index ?: return Offset.Zero
                 // Available deltas still flow here when today's rows fit and the list cannot consume a swipe.

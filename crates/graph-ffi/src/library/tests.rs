@@ -460,6 +460,8 @@ fn journal_history_batches_skip_missing_days_and_support_editing_an_older_page()
     for date in dates.iter().rev().chain([&"2026-12-11"]) {
         lib.append_journal_block(session.clone(), (*date).into(), Uuid::new_v4().to_string(), "سلام".into()).unwrap();
     }
+    lib.ensure_workspace_journal(session.clone(), "2026-11-30".into()).unwrap();
+    lib.start_journal_line(session.clone(), "2026-11-29".into(), Uuid::new_v4().to_string()).unwrap();
     let count = lib.workspace_pages(session.clone()).unwrap().len();
     assert!(lib.workspace_journal(session.clone(), today.into()).unwrap().is_none());
 

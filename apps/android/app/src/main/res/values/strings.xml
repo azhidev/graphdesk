@@ -201,4 +201,5 @@
     <string name="time_selected_timestamp">Selected time: %1$s (%2$s)</string>
     <string name="time_future">Choose a time that is not in the future.</string>
     <string name="journal_previous_days">Previous days</string>
+    <string name="journal_history_end">Beginning of journal history</string>
 </resources>

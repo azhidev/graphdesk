@@ -183,7 +183,9 @@ impl Graph {
     pub fn previous_journals(&self, before: &str, limit: u32) -> Result<Vec<Page>> {
         validate_journal_date(before)?;
         let mut stmt = self.conn.prepare("SELECT p.id,p.title,j.date FROM journals j
-            JOIN pages p ON p.id=j.page_id WHERE j.date<?1 ORDER BY j.date DESC LIMIT ?2")?;
+            JOIN pages p ON p.id=j.page_id WHERE j.date<?1
+            AND EXISTS (SELECT 1 FROM blocks b WHERE b.page_id=p.id AND (trim(b.content)<>'' OR b.task_status IS NOT NULL))
+            ORDER BY j.date DESC LIMIT ?2")?;
         let rows = stmt.query_map(params![before, limit], read_page)?;
         rows.map(|row| decode_page(row?)).collect()
     }

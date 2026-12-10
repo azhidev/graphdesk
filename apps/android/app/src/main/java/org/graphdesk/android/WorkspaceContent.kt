@@ -48,7 +48,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -84,7 +84,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -129,23 +128,15 @@ internal fun JournalScreen(
         val list = rememberLazyListState()
         val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
         var history by remember { mutableStateOf(JournalHistory(anchor)) }
-        var loadingHistory by remember { mutableStateOf(false) }
         var historyProblem by remember { mutableStateOf<GraphProblem?>(null) }
-        val scope = rememberCoroutineScope()
-        fun loadHistory() {
-            if (loadingHistory || !history.hasMore) return
-            val window = history
-            loadingHistory = true
-            historyProblem = null
-            scope.launch {
-                try {
-                    when (val loaded = model.workspaceJournalHistory(session, window.before)) {
-                        is GraphResult.Ok -> history = window.append(loaded.value)
-                        is GraphResult.Failed -> historyProblem = loaded.problem
-                    }
-                } finally {
-                    loadingHistory = false
-                }
+        var anchorReady by remember { mutableStateOf(false) }
+        var historyRetry by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(anchorReady, history.before, history.needsPrefetch, historyRetry) {
+            if (!anchorReady || !history.needsPrefetch) return@LaunchedEffect
+            val cursor = history.before
+            when (val loaded = model.workspaceJournalHistory(session, cursor)) {
+                is GraphResult.Ok -> history = history.receive(cursor, loaded.value)
+                is GraphResult.Failed -> historyProblem = loaded.problem
             }
         }
 
@@ -179,17 +170,26 @@ internal fun JournalScreen(
                         val loaded = model.workspaceJournal(session, day)
                         if (loaded is GraphResult.Ok || result !is GraphResult.Ok) result = loaded
                         lastRead = stamp
+                        if (day == anchor) anchorReady = true
                     }
                 }
                 val outline = (result as? GraphResult.Ok)?.value
                 val binding = if (refresh?.ready == true && result is GraphResult.Ok)
                     JournalOutlineEditor(model.journalEdits, session, day, outline?.page?.id) else null
-                outlineSection(outline?.blocks.orEmpty(), onOpenPage, binding, structure, model, list, day, offset, selection) {
-                    Column(Modifier.padding(start = 8.dp, end = 8.dp, top = if (loadedDay == null) 0.dp else 32.dp, bottom = 6.dp)) {
+                outlineSection(outline?.blocks.orEmpty(), onOpenPage, binding, structure, model, list, day, offset, selection,
+                    journalHeading = true, dayGap = day != anchor,
+                    belowHeading = if (day == anchor) ({
+                        JournalEditRecovery(session, model.journalEdits, onOpenPage)
+                        JournalDraftRecovery(editor, model, locale, calendar)
+                        if (result is GraphResult.Failed) WorkspaceLoadStatus(result, onRetry = { retry++ })
+                    }) else null,
+                ) {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                        HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.primary)
                         val localDate = remember(day) { LocalDate.parse(day) }
                         Text(
                             remember(localDate, calendar, locale) { calendar.formatDay(localDate, locale) },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.clickable(onClickLabel = stringResource(R.string.journal_choose_day)) {
                                 focusManager.clearFocus()
@@ -197,33 +197,30 @@ internal fun JournalScreen(
                                 model.journalEdits.exit(session)
                                 chooseDate = true
                                 pickerDate = day
-                            }.padding(vertical = 3.dp).semantics { heading() },
+                            }.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp).semantics { heading() },
                         )
-                        if (day == anchor) {
-                            JournalEditRecovery(session, model.journalEdits, onOpenPage)
-                            JournalDraftRecovery(editor, model, locale, calendar)
-                        }
-                        if (result !is GraphResult.Ok) WorkspaceLoadStatus(result, onRetry = { retry++ })
                     }
                 }
             }
             sections.add(section)
             start += section.size
         }
-        val historyScroll = Modifier.journalHistoryScroll(list, history) {
-            if (historyProblem == null) loadHistory()
+        val historyScroll = Modifier.journalHistoryScroll(list, history, onRetreat = { history = history.retreat() }) {
+            history = history.reveal()
         }
         OutlineList(list, sections, historyScroll) {
-            if (history.hasMore) item("journal-history:${history.before}") {
-                if (historyProblem != null) {
-                    WorkspaceLoadStatus(GraphResult.Failed(checkNotNull(historyProblem)), onRetry = ::loadHistory)
-                } else {
-                    TextButton(onClick = ::loadHistory, enabled = !loadingHistory) {
-                        Text(
-                            stringResource(if (loadingHistory) R.string.workspace_loading else R.string.journal_previous_days),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+            item("journal-history-controls:${history.before}") {
+                when {
+                    historyProblem != null && history.attempted -> WorkspaceLoadStatus(GraphResult.Failed(checkNotNull(historyProblem))) {
+                        historyProblem = null
+                        history = history.reveal()
+                        historyRetry++
                     }
+                    history.canReveal || !history.attempted -> TextButton(onClick = { history = history.reveal() }) {
+                        Text(stringResource(R.string.journal_previous_days))
+                    }
+                    else -> Text(stringResource(R.string.journal_history_end),
+                        Modifier.padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite })
                 }
             }
         }
@@ -452,7 +449,7 @@ private fun OutlineView(
     header: @Composable () -> Unit,
 ) {
     val list = rememberLazyListState()
-    val section = outlineSection(blocks, onOpenPage, editor, structure, model, list, "page", 0, remember(editor?.session, editor?.date) { OutlineSelection() }, header)
+    val section = outlineSection(blocks, onOpenPage, editor, structure, model, list, "page", 0, remember(editor?.session, editor?.date) { OutlineSelection() }, header = header)
     OutlineList(list, listOf(section))
 }
 
@@ -493,7 +490,8 @@ private fun OutlineList(
 private fun outlineSection(
     blocks: List<WorkspaceBlock>, onOpenPage: (String) -> Unit, editor: JournalOutlineEditor?,
     structure: JournalStructureResult?, model: NoteViewModel, list: LazyListState, sectionId: String,
-    offset: Int, selectionState: OutlineSelection, header: @Composable () -> Unit,
+    offset: Int, selectionState: OutlineSelection, journalHeading: Boolean = false, dayGap: Boolean = false,
+    belowHeading: (@Composable () -> Unit)? = null, header: @Composable () -> Unit,
 ): OutlineSection {
     LaunchedEffect(editor?.session, editor?.pageId, blocks) {
         if (editor?.pageId != null) editor.controller.observeOutline(editor.session, editor.pageId, blocks)
@@ -551,9 +549,10 @@ private fun outlineSection(
             }
         }
     }
+    val prefixSize = 1 + (if (dayGap) 1 else 0) + (if (belowHeading != null) 1 else 0)
     LaunchedEffect(focused, rows.any { it.block.id == focused }) {
         val index = rows.indexOfFirst { it.block.id == focused }
-        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.key == focused }) list.scrollToItem(offset + index + 1)
+        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.key == focused }) list.scrollToItem(offset + index + prefixSize)
     }
     val linkColor = MaterialTheme.colorScheme.primary
     val linkCalendar = LocalWorkspaceCalendar.current
@@ -683,10 +682,13 @@ private fun outlineSection(
 
     val showReadyLine = editor != null && readyBlock == null && !hasSelection
     return OutlineSection(
-        size = 1 + rows.size + (if (showReadyLine) 1 else 0) + (if (hasSelection) 1 else 0),
+        size = prefixSize + rows.size + (if (showReadyLine) 1 else 0) + (if (hasSelection) 1 else 0),
         gestures = gestures,
         rows = {
-            item("heading:$sectionId") { header() }
+            if (dayGap) item("gap:$sectionId") { Spacer(Modifier.height(44.dp)) }
+            if (journalHeading) stickyHeader("heading:$sectionId") { header() }
+            else item("heading:$sectionId") { header() }
+            if (belowHeading != null) item("details:$sectionId") { belowHeading() }
             items(rows, key = { it.block.id }) { row ->
                 val block = row.block
                 val isCollapsed = block.id in collapsed

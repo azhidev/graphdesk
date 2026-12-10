@@ -44,7 +44,7 @@ class JournalHistoryScrollTest {
         compose.onNodeWithText("Previous days").performClick()
         compose.runOnIdle {
             assertEquals(listOf("2026-12-10"), feed.requests)
-            feed.history = feed.history.append(batch("2026-12-09", "2026-12-08", "2026-12-07", "2026-12-06"))
+            feed.history = feed.history.receive(feed.history.before, batch("2026-12-09", "2026-12-08", "2026-12-07", "2026-12-06"))
         }
 
         repeat(5) {
@@ -52,7 +52,7 @@ class JournalHistoryScrollTest {
         }
         compose.runOnIdle {
             assertEquals(listOf("2026-12-10", "2026-12-06"), feed.requests)
-            feed.history = feed.history.append(batch("2026-12-04", "2026-12-02", "2026-11-25", "2026-11-13"))
+            feed.history = feed.history.receive(feed.history.before, batch("2026-12-04", "2026-12-02", "2026-11-25", "2026-11-13"))
         }
         repeat(8) {
             if (compose.runOnIdle { feed.requests.size } < 3) swipe()
@@ -72,7 +72,7 @@ class JournalHistoryScrollTest {
             MaterialTheme {
                 val list = rememberLazyListState()
                 LazyColumn(
-                    Modifier.height(220.dp).testTag("journal").journalHistoryScroll(list, feed.history, feed::request),
+                    Modifier.height(220.dp).testTag("journal").journalHistoryScroll(list, feed.history, { feed.history = feed.history.retreat() }, feed::request),
                     state = list,
                 ) {
                     item("today") { Text(today) }
@@ -96,6 +96,7 @@ class JournalHistoryScrollTest {
 
         fun request() {
             if (requests.lastOrNull() != history.before) requests += history.before
+            history = history.reveal()
         }
     }
 }

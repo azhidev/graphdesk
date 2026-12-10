@@ -201,4 +201,5 @@
     <string name="time_selected_timestamp">زمان انتخاب‌شده: %1$s (%2$s)</string>
     <string name="time_future">زمان انتخاب‌شده نباید در آینده باشد.</string>
     <string name="journal_previous_days">روزهای قبل</string>
+    <string name="journal_history_end">به ابتدای سابقهٔ ژورنال رسیدید</string>
 </resources>

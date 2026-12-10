@@ -11,9 +11,9 @@ the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
 The Android workspace opens today's **Journal**. Swipe upward toward history
-or tap **Previous days** to open earlier journals, newest first. The feed
-appends four existing days per batch, skips dates without a journal, and
-keeps already visible blocks in place. Tap a date heading to jump with the calendar. Tap the writing line at the
+or tap **Previous days** to open earlier journals, newest first. The feed quietly prepares up to four older days with entries. They appear only
+after you ask for history, below the current blocks. A divider separates days;
+the date stays at the top until the next day reaches it. Tap a date heading to jump with the calendar. Tap the writing line at the
 end of the outline to start a block, or tap an existing block to edit it in
 place. The editor creates the page when you first tap to write. A blank final
 root block remains available as the writing line. Edits save after a brief
