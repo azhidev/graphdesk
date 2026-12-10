@@ -10,11 +10,14 @@ lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
 the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
-The Android workspace opens today's **Journal**. Swipe upward toward history
-or tap **Previous days** to open earlier journals, newest first. The feed quietly prepares up to four older days with entries. They appear only
-after you ask for history, below the current blocks. A divider separates days;
-the date stays at the top until the next day reaches it. Tap a date heading to jump with the calendar. Tap the writing line at the
-end of the outline to start a block, or tap an existing block to edit it in
+The Android workspace opens today's **Journal**. Each day fills at least the available journal viewport.
+An empty Today shows **Write your first note** and **Previous days** above the fold.
+Swipe upward toward history or tap **Previous days** to open earlier journals, newest first.
+The feed quietly prepares up to four older days with entries. They appear only
+after you ask for history, below the current day. A tinted date heading and divider separate days.
+The date stays at the top until the next day reaches it. Tap a date heading to open any date
+in the calendar, including an empty day. Once a note saves, that day appears in date order in the feed.
+Tap the writing line at the end of the outline to start a block, or tap an existing block to edit it in
 place. The editor creates the page when you first tap to write. A blank final
 root block remains available as the writing line. Edits save after a brief
 typing pause or when leaving the block, including on earlier journal pages.

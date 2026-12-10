@@ -137,6 +137,7 @@
     <string name="journal">ژورنال</string>
     <string name="journal_today">امروز</string>
     <string name="journal_capture">نوشتن در ژورنال</string>
+    <string name="journal_first_note">اولین یادداشت را بنویسید</string>
     <string name="journal_drafts">پیش‌نویس‌های بازیابی‌شده</string>
     <string name="journal_block_drafts">ویرایش‌های بازیابی‌شدهٔ بلاک‌ها</string>
     <string name="journal_block_actions">گزینه‌های بلاک</string>

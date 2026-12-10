@@ -482,10 +482,24 @@ fn journal_history_batches_skip_missing_days_and_support_editing_an_older_page()
     let old = &actual[5].blocks[0];
     let base = BlockSnapshot { id: crate::BlockId { value: old.id.clone() }, content: old.content.clone(), revision: old.revision };
     lib.save_journal_edit(session.clone(), dates[5].into(), base, "ویرایش ژورنال قدیمی".into()).unwrap();
-    let updated = lib.workspace_journal_history(session, dates[3].into()).unwrap().outlines;
+    let updated = lib.workspace_journal_history(session.clone(), dates[3].into()).unwrap().outlines;
     assert_eq!(updated[1].page.id, actual[5].page.id);
     assert_eq!(updated[1].blocks[0].id, old.id);
     assert_eq!(updated[1].blocks[0].content, "ویرایش ژورنال قدیمی");
+
+    // The calendar may start a line on a skipped date. It enters history only when saved.
+    let skipped = "2026-12-08";
+    let id = Uuid::new_v4().to_string();
+    let started = lib.start_journal_line(session.clone(), skipped.into(), id.clone()).unwrap();
+    let block = &started.outline.blocks[0];
+    let first_batch = || lib.workspace_journal_history(session.clone(), today.into()).unwrap().outlines;
+    assert_eq!(first_batch()[1].page.journal_date.as_deref(), Some(dates[1]));
+    let base = BlockSnapshot { id: crate::BlockId { value: id }, content: block.content.clone(), revision: block.revision };
+    lib.save_journal_edit(session.clone(), skipped.into(), base, "یادداشت".into()).unwrap();
+    let first = first_batch();
+    assert_eq!(first.iter().map(|day| day.page.journal_date.as_deref().unwrap()).collect::<Vec<_>>(),
+        [dates[0], skipped, dates[1], dates[2]]);
+    assert_eq!(first[1].blocks[0].content, "یادداشت");
 }
 
 #[test]

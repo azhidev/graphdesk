@@ -29,11 +29,11 @@ internal fun Modifier.journalHistoryScroll(
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 val deltaY = consumed.y + available.y
                 if (source == NestedScrollSource.UserInput && deltaY != 0f) towardHistory = deltaY < 0f
-                if (source == NestedScrollSource.UserInput && deltaY > 0f) retreat()
+                if (source == NestedScrollSource.UserInput && deltaY > 0f && window.requested) retreat()
                 val layout = list.layoutInfo
                 val last = layout.visibleItemsInfo.lastOrNull()?.index ?: return Offset.Zero
                 // Available deltas still flow here when today's rows fit and the list cannot consume a swipe.
-                if (window.shouldLoad(deltaY, towardHistory, layout.totalItemsCount - 1 - last)) load()
+                if (!window.requested && window.shouldLoad(deltaY, towardHistory, layout.totalItemsCount - 1 - last)) load()
                 return Offset.Zero
             }
 

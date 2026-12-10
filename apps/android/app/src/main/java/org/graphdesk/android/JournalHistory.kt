@@ -23,7 +23,8 @@ internal data class JournalHistory(
     }
 
     fun reveal(): JournalHistory {
-        val days = buffered ?: return copy(requested = hasMore, attempted = true)
+        val days = buffered ?: return if (attempted && requested == hasMore) this
+            else copy(requested = hasMore, attempted = true)
         return copy(before = checkNotNull(days.last().page.journalDate), outlines = outlines + days,
             buffered = null, requested = false, attempted = true)
     }
@@ -33,3 +34,7 @@ internal data class JournalHistory(
     fun shouldLoad(scrollY: Float, userScroll: Boolean, itemsAfterViewport: Int): Boolean =
         (canReveal || !attempted) && scrollY < 0 && userScroll && itemsAfterViewport <= 4
 }
+
+/** Item spacing includes the space immediately before the footer. */
+internal fun journalDayRemainder(viewport: Int, content: Int, itemCount: Int, spacing: Int): Int =
+    (viewport - content - itemCount * spacing).coerceAtLeast(0)

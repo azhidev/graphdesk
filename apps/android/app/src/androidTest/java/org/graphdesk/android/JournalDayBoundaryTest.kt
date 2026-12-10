@@ -7,11 +7,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -20,39 +24,150 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Locale
 import java.util.UUID
 
 class JournalDayBoundaryTest {
     @get:Rule val compose = createComposeRule()
 
+    private val today = LocalDate.now()
+    private val calendar = WorkspaceCalendar.Persian
+    private val locale = Locale.forLanguageTag("fa")
+
     @Test
     fun shortTodayRevealsHistoryInPlaceAndHeadingsFollowScrollBothWays() {
+        val older = today.minusDays(4)
+        val entries = (0..15).map { older to "entry $it" } +
+            (1L..7L).filterNot { it == 4L }.map { today.minusDays(it) to "short $it" }
+        withJournal(entries) { height ->
+            val current = heading(today)
+            val prior = heading(older)
+            current.assertIsDisplayed()
+            assertTrue(dayIndex(today.minusDays(1)) < 0)
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            val footer = compose.onNodeWithTag("day-end:$today", useUnmergedTree = true)
+            assertTrue(footer.getUnclippedBoundsInRoot().bottom >= scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
+            compose.runOnIdle { height.value = 240.dp }
+            assertTrue(footer.getUnclippedBoundsInRoot().bottom >= scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
+            compose.runOnIdle { height.value = 320.dp }
+            scroll.performTouchInput { swipeUp() }
+            compose.waitUntil(10000) { dayIndex(today.minusDays(1)) >= 0 }
+            scroll.performScrollToNode(hasText("entry 9"))
+            prior.assertIsDisplayed()
+            scroll.performScrollToNode(hasText("entry 15"))
+            repeat(3) { scroll.performTouchInput { swipeUp(durationMillis = 100) } }
+            scroll.performTouchInput { swipeDown(durationMillis = 100) }
+            repeat(3) {
+                if (dayIndex(today.minusDays(6)) < 0) {
+                    scroll.performTouchInput { swipeUp(durationMillis = 150) }
+                }
+            }
+            scroll.performScrollToNode(hasText("short 6"))
+            scroll.performScrollToNode(hasText("entry 9"))
+            prior.assertIsDisplayed()
+            scroll.performScrollToIndex(0)
+            current.assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun emptyTodayActionsOpenEditorAndHistoryAndCalendarNoteJoinsFeedInOrder() {
+        val newer = today.minusDays(1)
+        val missing = today.minusDays(2)
+        val older = today.minusDays(3)
+        val blank = today.minusDays(4)
+        val firstNote = { compose.onNodeWithText(label(R.string.journal_first_note)) }
+        val previous = { compose.onNodeWithText(label(R.string.journal_previous_days)) }
+        withJournal(listOf(newer to "newer", older to "older"), blank) {
+            heading(today).assertIsDisplayed()
+            assertTrue(dayIndex(newer) < 0)
+            compose.waitUntil(10000) { firstNote().isDisplayed() }
+            firstNote().assertIsDisplayed()
+            previous().assertIsDisplayed()
+            firstNote().performClick()
+            compose.onNode(hasSetTextAction()).assertIsDisplayed()
+            previous().performClick()
+            compose.waitUntil(10000) { heading(newer).isDisplayed() }
+            heading(newer).assertIsDisplayed()
+
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            scroll.performScrollToNode(hasText("older"))
+            assertTrue(dayIndex(missing) < 0)
+            assertTrue(dayIndex(blank) < 0)
+            scroll.performScrollToIndex(0)
+
+            heading(today).performClick()
+            val month = TimeReportMonth.containing(today, calendar, ZoneOffset.UTC)
+            if (missing < month.first) {
+                compose.onNodeWithContentDescription(label(R.string.time_report_previous_month)).performClick()
+            }
+            compose.onNodeWithContentDescription(calendar.formatDay(missing, locale)).performClick()
+            heading(missing).assertIsDisplayed()
+            compose.waitUntil(10000) { firstNote().isDisplayed() }
+            firstNote().performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("یادداشت قدیمی")
+
+            // Navigate away directly; the return to Today must include the completed autosave.
+            heading(missing).performClick()
+            compose.onNodeWithText(label(R.string.journal_today)).performClick()
+            heading(today).assertIsDisplayed()
+            previous().assertIsDisplayed().performClick()
+            compose.waitUntil(10000) { heading(newer).isDisplayed() }
+            heading(newer).assertIsDisplayed()
+
+            val feed = compose.onNode(hasScrollToIndexAction())
+            // Current position starts at the newer entry. Seeing the saved day before the older
+            // entry verifies the insertion order using the actual feed, with its stable day keys.
+            val savedIndex = dayIndex(missing)
+            assertTrue(savedIndex >= 0 && dayIndex(newer) in 0 until savedIndex)
+            assertTrue(savedIndex < dayIndex(older))
+            feed.performScrollToNode(hasText("یادداشت قدیمی"))
+            heading(missing).assertIsDisplayed()
+        }
+    }
+
+    private fun heading(day: LocalDate) = compose.onNodeWithText(calendar.formatDay(day, locale))
+
+    private fun label(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
+
+    private fun dayIndex(day: LocalDate): Int {
+        val feed = compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode()
+        return feed.config[SemanticsProperties.IndexForKey]("heading:$day")
+    }
+
+    private fun withJournal(
+        entries: List<Pair<LocalDate, String>>,
+        blank: LocalDate? = null,
+        test: (MutableState<Dp>) -> Unit,
+    ) {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val dir = Files.createTempDirectory(app.noBackupFilesDir.toPath(), "journal-days-").toFile()
         val fixture = object : ContextWrapper(app) {
-            override fun getNoBackupFilesDir(): File = dir
+            override fun getNoBackupFilesDir() = dir
         }
         val application = object : Application() {
-            override fun getNoBackupFilesDir(): File = dir
+            override fun getNoBackupFilesDir() = dir
         }
         val store = ViewModelStore()
-        val today = LocalDate.now()
-        val older = today.minusDays(4)
         try {
             val graph = AndroidGraph(fixture)
             val graphId = runBlocking {
                 try {
                     val created = graph.createGraph(null, "Fixture") as GraphResult.Ok
                     val active = checkNotNull(created.value.active)
-                    repeat(16) { index ->
-                        check(graph.appendJournalBlock(active.sessionId, older.toString(),
-                            UUID.randomUUID().toString(), "entry $index") is GraphResult.Ok)
+                    for ((day, text) in entries) {
+                        check(graph.appendJournalBlock(active.sessionId, day.toString(),
+                            UUID.randomUUID().toString(), text) is GraphResult.Ok)
+                    }
+                    if (blank != null) {
+                        check(graph.startJournalLine(active.sessionId, blank.toString(),
+                            UUID.randomUUID().toString()) is GraphResult.Ok)
                     }
                     active.note.graphId
                 } finally { graph.close() }
@@ -67,33 +182,21 @@ class JournalDayBoundaryTest {
                     checkNotNull(model.state.filterIsInstance<NoteScreenState.Available>().first { it.editor != null }.editor)
                 }
             }
-            val calendar = WorkspaceCalendar.Persian
             val configuration = android.content.res.Configuration(app.resources.configuration).apply {
-                setLocale(java.util.Locale.forLanguageTag("fa"))
+                setLocale(this@JournalDayBoundaryTest.locale)
             }
-            val current = calendar.formatDay(today, configuration.locales[0])
-            val prior = calendar.formatDay(older, configuration.locales[0])
-            assertNotEquals(current, prior)
+            val height = mutableStateOf(320.dp)
             compose.setContent {
                 CompositionLocalProvider(
                     LocalWorkspaceCalendar provides calendar,
                     LocalConfiguration provides configuration,
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                 ) {
-                    MaterialTheme { Box(Modifier.height(320.dp)) { JournalScreen(editor, model) {} } }
+                    MaterialTheme { Box(Modifier.height(height.value)) { JournalScreen(editor, model) {} } }
                 }
             }
-            compose.onNodeWithText(current).assertIsDisplayed()
-            compose.onNodeWithText(prior).assertDoesNotExist()
-            val scroll = compose.onNode(hasScrollToIndexAction())
-            scroll.performTouchInput { swipeUp() }
-            compose.waitUntil(10000) { compose.onAllNodesWithText(prior).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText(current).assertIsDisplayed()
-            scroll.performScrollToNode(hasText("entry 9"))
-            compose.onNodeWithText(prior).assertIsDisplayed()
-            scroll.performScrollToIndex(0)
-            compose.onNodeWithText(current).assertIsDisplayed()
-            compose.onNodeWithText(app.getString(R.string.workspace_loading)).assertDoesNotExist()
+            test(height)
+            compose.onNodeWithText(label(R.string.workspace_loading)).assertDoesNotExist()
         } finally {
             runBlocking(Dispatchers.Main) { store.clear() }
             dir.deleteRecursively()

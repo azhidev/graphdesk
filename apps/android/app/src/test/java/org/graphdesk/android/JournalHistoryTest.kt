@@ -12,6 +12,28 @@ class JournalHistoryTest {
     private fun outline(date: String) = WorkspaceOutline(WorkspacePage(date, date, date), emptyList())
 
     @Test
+    fun shortDayConsumesRemainingViewportAndLongDayHasNoExtraPage() {
+        assertEquals(217, journalDayRemainder(320, 100, 3, 1))
+        assertEquals(57, journalDayRemainder(160, 100, 3, 1))
+        assertEquals(0, journalDayRemainder(320, 700, 15, 1))
+    }
+
+    @Test
+    fun reversingAtSecondBatchKeepsFourVisibleDaysInPlace() {
+        val first = (9 downTo 6).map { outline("2026-12-0$it") }
+        val second = (5 downTo 2).map { outline("2026-12-0$it") }
+        val initial = JournalHistory("2026-12-10")
+        val shown = initial.receive(initial.before, JournalHistoryBatch(first, true)).reveal()
+        val pending = shown.reveal()
+        assertTrue(pending === pending.reveal())
+        val warm = pending.retreat().receive(shown.before, JournalHistoryBatch(second, false))
+        assertTrue(shown.outlines === warm.outlines)
+        val all = warm.reveal()
+        assertEquals(first + second, all.outlines)
+        first.indices.forEach { assertTrue(first[it] === all.outlines[it]) }
+    }
+
+    @Test
     fun warmBatchIsHiddenUntilRequestedAndFinalBatchIsRetained() {
         val initial = JournalHistory("2026-12-10")
         val days = listOf(outline("2026-12-08"))
