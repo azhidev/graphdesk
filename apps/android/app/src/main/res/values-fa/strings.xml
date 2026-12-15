@@ -135,6 +135,13 @@
     <string name="time_report_hide_days">بستن فهرست روزها</string>
     <string name="time_report_day_value">روز %1$s · %2$s</string>
     <string name="journal">ژورنال</string>
+    <string name="journal_calendar">تقویم</string>
+    <string name="journal_outline">درختی</string>
+    <string name="journal_compact">فشرده</string>
+    <string name="journal_previous_days">روزهای قبل</string>
+    <string name="journal_history_retry">روزهای قبل بارگیری نشدند. تلاش دوباره</string>
+    <string name="journal_open_day">باز کردن روز ژورنال</string>
+    <string name="journal_first_block">اولین یادداشت را بنویسید</string>
     <string name="journal_today">امروز</string>
     <string name="journal_capture">نوشتن در ژورنال</string>
     <string name="journal_drafts">پیش‌نویس‌های بازیابی‌شده</string>
