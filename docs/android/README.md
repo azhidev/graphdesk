@@ -1,5 +1,7 @@
 # Native Android foundation (M11-N1)
 
+For the upcoming journal refresh, see the [interactive journal UX reference](journal-ux-reference.md).
+
 **Partially implemented.** The Android build and physical-device acceptance
 require a provisioned host. This is a disposable development app, not a release
 or a place for personal notes. Current human/native statuses are recorded only in
