@@ -9,7 +9,7 @@ mod workspace;
 pub use library::habits::*;
 pub use drafts::{StoredDraft, StoredJournalDraft, StoredJournalEdit};
 pub use library::{ActiveGraph, GraphLibrary, LibrarySnapshot, LocalGraph, SessionId};
-pub use time_tracking::{TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedInterval};
+pub use time_tracking::{TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedDay, TrackedDayInterval, TrackedInterval};
 
 pub use workspace::{JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceBlock, WorkspaceLink, WorkspaceOutline, WorkspacePage};
 

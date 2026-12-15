@@ -50,6 +50,15 @@ In **Report settings**, choose a fixed zone such as `Asia/Tehran`, or use the
 device zone. The tracker uses device-local time. Reports read existing
 intervals without a database upgrade.
 
+## Tracked time in Journal
+
+Journal shows a collapsed **Tracked time** section under the date when that day
+has completed intervals in the active graph. Expand it to see the activities
+and their start, end and elapsed time. The section uses the time zone selected
+in Monthly stats, including the device time zone when that setting is selected.
+For example, 23:30 to 00:30 appears as 30 minutes on each date. Open a date from
+the Journal calendar to see its tracked time even if it has no saved notes.
+
 ## Storage and upgrade
 
 - Migration `011_time_tracking.sql` adds the activity, interval, and request

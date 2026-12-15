@@ -35,7 +35,7 @@ internal data class TimeReportMonth(
     val days: Int get() = (next.toEpochDay() - first.toEpochDay()).toInt()
 
     fun boundaries(): List<Long> = (0..days).map { day ->
-        first.plusDays(day.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+        first.plusDays(day.toLong()).timeReportBoundary(zone)
     }
 
     fun move(offset: Int): TimeReportMonth {
@@ -67,6 +67,9 @@ internal data class TimeReportMonth(
         }
     }
 }
+
+internal fun LocalDate.timeReportBoundary(zone: ZoneId): Long =
+    atStartOfDay(zone).toInstant().toEpochMilli()
 
 internal fun runningReportDuration(startMs: Long?, boundaries: List<Long>, nowMs: Long): Long {
     if (startMs == null) return 0L

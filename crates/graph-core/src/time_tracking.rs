@@ -56,6 +56,19 @@ pub struct TimeActivityReport {
     pub running_start_ms: Option<i64>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct TrackedDay {
+    pub total_ms: i64,
+    pub intervals: Vec<TrackedDayInterval>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct TrackedDayInterval {
+    pub name: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
 // Serialized as a durable request identity. Preserve variant and field names
 // and ordering when evolving this contract, or explicitly version the encoding.
 #[derive(Debug, Serialize)]
@@ -87,7 +100,7 @@ impl Graph {
             _ => return Err(Error::Invalid("Invalid time report range".into()).into()),
         };
         // A skipped civil date can have identical boundaries.
-        if days.iter().any(|&(start, end)| !matches!(end.checked_sub(start), Some(0..=172_800_000))) {
+        if days.iter().any(|&(start, end)| !valid_report_day(start, end)) {
             return Err(Error::Invalid("Invalid time report day".into()).into());
         }
 
@@ -109,11 +122,8 @@ impl Graph {
             });
             if let Some(end) = end {
                 for (duration, &(day_start, day_end)) in activity.completed_day_ms.iter_mut().zip(&days) {
-                    let start = day_start.max(start);
-                    let end = day_end.min(end);
-                    if start < end {
-                        *duration = duration.checked_add(end - start)
-                            .ok_or_else(|| Error::Invalid("Time report duration is too large".into()))?;
+                    if let Some((start, end)) = clip_to_day(start, end, day_start, day_end) {
+                        add_duration(duration, end - start)?;
                     }
                 }
             } else {
@@ -121,6 +131,34 @@ impl Graph {
             }
         }
         Ok(report.into_values().collect())
+    }
+
+    /// Reads one civil day, with details omitted for collapsed Journal sections.
+    pub fn read_tracked_day(&self, day_start: i64, day_end: i64, details: bool) -> Result<TrackedDay> {
+        if !valid_report_day(day_start, day_end) {
+            return Err(Error::Invalid("Invalid time report day".into()).into());
+        }
+        let mut day = TrackedDay { total_ms: 0, intervals: Vec::new() };
+        if day_start == day_end {
+            return Ok(day);
+        }
+        let mut query = self.conn.prepare_cached(
+            "SELECT i.start_ms,i.end_ms,
+                    CASE WHEN ?3 THEN (SELECT name FROM time_activities WHERE id=i.activity_id) END
+             FROM time_intervals i
+             WHERE i.end_ms IS NOT NULL AND i.end_ms > ?1 AND i.start_ms < ?2
+             ORDER BY i.start_ms,i.id",
+        )?;
+        let mut rows = query.query(params![day_start, day_end, details])?;
+        while let Some(row) = rows.next()? {
+            if let Some((start_ms, end_ms)) = clip_to_day(row.get(0)?, row.get(1)?, day_start, day_end) {
+                add_duration(&mut day.total_ms, end_ms - start_ms)?;
+                if details {
+                    day.intervals.push(TrackedDayInterval { name: row.get(2)?, start_ms, end_ms });
+                }
+            }
+        }
+        Ok(day)
     }
 
     pub fn write_time_tracking(&mut self, request: Uuid, change: TimeTrackingChange) -> Result<TimeTrackingSnapshot> {
@@ -146,6 +184,22 @@ impl Graph {
         tx.commit()?;
         Ok(view)
     }
+}
+
+fn valid_report_day(start: i64, end: i64) -> bool {
+    matches!(end.checked_sub(start), Some(0..=172_800_000))
+}
+
+fn clip_to_day(start: i64, end: i64, day_start: i64, day_end: i64) -> Option<(i64, i64)> {
+    let start = start.max(day_start);
+    let end = end.min(day_end);
+    (start < end).then_some((start, end))
+}
+
+fn add_duration(total: &mut i64, duration: i64) -> Result<()> {
+    *total = total.checked_add(duration)
+        .ok_or_else(|| Error::Invalid("Time report duration is too large".into()))?;
+    Ok(())
 }
 
 fn conflict() -> TimeTrackingError {

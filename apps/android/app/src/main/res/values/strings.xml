@@ -137,6 +137,13 @@
     <string name="time_report_hide_days">Hide daily list</string>
     <string name="time_report_day_value">Day %1$s · %2$s</string>
     <string name="journal">Journal</string>
+    <string name="journal_calendar">Calendar</string>
+    <string name="journal_outline">Outline</string>
+    <string name="journal_compact">Compact</string>
+    <string name="journal_previous_days">Previous days</string>
+    <string name="journal_history_retry">Could not load previous days. Retry</string>
+    <string name="journal_open_day">Open journal day</string>
+    <string name="journal_first_block">Write your first note</string>
     <string name="journal_today">Today</string>
     <string name="journal_capture">Write a note</string>
     <string name="journal_first_note">Write your first note</string>
@@ -221,7 +228,6 @@
     <string name="time_custom_date_time">Custom date and time</string>
     <string name="time_selected_timestamp">Selected time: %1$s (%2$s)</string>
     <string name="time_future">Choose a time that is not in the future.</string>
-    <string name="journal_previous_days">Previous days</string>
     <string name="journal_history_end">Beginning of journal history</string>
     <string name="journal_task_todo">To-do</string>
     <string name="journal_task_done">Done</string>
@@ -262,4 +268,8 @@
     <string name="pages_empty">No pages yet.</string>
     <string name="journal_drag_hint">Hold a selected block to drag.</string>
     <string name="journal_back_today">Back to today</string>
+    <string name="journal_tracked_time">Tracked time</string>
+    <string name="journal_tracked_time_error">Could not load tracked time.</string>
+    <string name="journal_tracked_time_expand">Show tracked time details</string>
+    <string name="journal_tracked_time_collapse">Hide tracked time details</string>
 </resources>

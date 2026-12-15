@@ -137,6 +137,13 @@
     <string name="time_report_hide_days">بستن فهرست روزها</string>
     <string name="time_report_day_value">روز %1$s · %2$s</string>
     <string name="journal">ژورنال</string>
+    <string name="journal_calendar">تقویم</string>
+    <string name="journal_outline">درختی</string>
+    <string name="journal_compact">فشرده</string>
+    <string name="journal_previous_days">روزهای قبل</string>
+    <string name="journal_history_retry">روزهای قبل بارگیری نشدند. تلاش دوباره</string>
+    <string name="journal_open_day">باز کردن روز ژورنال</string>
+    <string name="journal_first_block">اولین یادداشت را بنویسید</string>
     <string name="journal_today">امروز</string>
     <string name="journal_capture">یادداشت بنویسید</string>
     <string name="journal_first_note">اولین یادداشت را بنویسید</string>
@@ -221,7 +228,6 @@
     <string name="time_custom_date_time">تاریخ و ساعت دلخواه</string>
     <string name="time_selected_timestamp">زمان انتخاب‌شده: %1$s (%2$s)</string>
     <string name="time_future">زمان انتخاب‌شده نباید در آینده باشد.</string>
-    <string name="journal_previous_days">روزهای قبل</string>
     <string name="journal_history_end">به ابتدای سابقهٔ ژورنال رسیدید</string>
     <string name="journal_task_todo">انجام‌دادنی</string>
     <string name="journal_task_done">انجام‌شده</string>
@@ -262,4 +268,8 @@
     <string name="pages_empty">هنوز صفحه‌ای نیست.</string>
     <string name="journal_drag_hint">برای جابه‌جایی، نگه دارید و بکشید.</string>
     <string name="journal_back_today">برگشت به امروز</string>
+    <string name="journal_tracked_time">زمان ثبت‌شده</string>
+    <string name="journal_tracked_time_error">بارگیری زمان ثبت‌شده ممکن نشد.</string>
+    <string name="journal_tracked_time_expand">نمایش جزئیات زمان ثبت‌شده</string>
+    <string name="journal_tracked_time_collapse">پنهان کردن جزئیات زمان ثبت‌شده</string>
 </resources>

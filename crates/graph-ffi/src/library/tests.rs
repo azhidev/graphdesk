@@ -799,3 +799,28 @@ fn journal_task_undo_restores_exact_status_and_rejects_stale_changes() {
     assert_eq!(restored.content, child_text);
     assert_eq!(restored.id, id);
 }
+
+#[test]
+fn journal_tracked_day_uses_the_current_graph_session() {
+    use crate::TimeTrackingChange::*;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let request = || Uuid::new_v4().to_string();
+    let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
+    let activity = request();
+    lib.write_time_tracking(a.session_id.clone(), activity.clone(), AddActivity { name: "Writing".into() }).unwrap();
+    lib.write_time_tracking(a.session_id.clone(), request(), AddInterval {
+        activity_id: activity, start_ms: 100, end_ms: Some(200),
+    }).unwrap();
+    let day = lib.read_tracked_day(a.session_id.clone(), 0, 1000, true).unwrap();
+    assert_eq!(day.total_ms, 100);
+    assert_eq!(day.intervals[0].name, "Writing");
+
+    let b = lib.create_graph(Some(a.session_id.clone()), "B".into()).unwrap().active.unwrap();
+    assert_eq!(lib.read_tracked_day(a.session_id, 0, 1000, true), Err(GraphError::StaleSession));
+    let empty = lib.read_tracked_day(b.session_id.clone(), 0, 1000, false).unwrap();
+    assert_eq!(empty.total_ms, 0);
+    assert!(empty.intervals.is_empty());
+    let a = lib.open_graph(Some(b.session_id), a.note.graph_id).unwrap().active.unwrap();
+    assert_eq!(lib.read_tracked_day(a.session_id, 0, 1000, true).unwrap(), day);
+}

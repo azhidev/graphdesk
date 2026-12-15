@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import java.nio.file.Files
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Locale
 import java.util.UUID
@@ -33,6 +34,8 @@ import kotlin.math.abs
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import java.time.Duration
+import org.graphdesk.ffi.TimeTrackingChange
 import org.graphdesk.ffi.JournalDropPlacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -385,6 +388,43 @@ class JournalDayBoundaryTest {
         assertTrue("Expected to reach $day", dayIndex(day) >= 0)
     }
 
+    @Test
+    fun journalShowsCompletedTimeOnlyOnTheMatchingDayAndExpandsReadOnly() {
+        val prior = today.minusDays(1)
+        val section = compose.onNodeWithText(label(R.string.journal_tracked_time))
+        val study = compose.onNodeWithText("مطالعه")
+        val write = compose.onNodeWithText("نوشتن")
+        withJournal(listOf(prior to "Yesterday's note"), seed = { graph, session, zone ->
+            for ((name, hour) in listOf("مطالعه" to 10, "نوشتن" to 11)) {
+                val activity = UUID.randomUUID().toString()
+                val start = prior.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+                check(graph.writeTimeTracking(session, TimeTrackingRequest(activity, TimeTrackingChange.AddActivity(name)))
+                    is GraphResult.Ok)
+                check(graph.writeTimeTracking(session, TimeTrackingRequest(UUID.randomUUID().toString(),
+                    TimeTrackingChange.AddInterval(activity, start, start + Duration.ofMinutes(15).toMillis())))
+                    is GraphResult.Ok)
+            }
+        }) { height, _, _ ->
+            compose.runOnIdle { height.value = 520.dp }
+            val previous = compose.onNodeWithText(label(R.string.journal_previous_days))
+            compose.waitUntil(10_000) { previous.isDisplayed() }
+            section.assertDoesNotExist()
+            previous.performClick()
+            compose.waitUntil(10_000) { section.isDisplayed() }
+            compose.onNodeWithText(formatElapsed(Duration.ofMinutes(30), locale, keepHours = true)).assertIsDisplayed()
+            study.assertDoesNotExist()
+            write.assertDoesNotExist()
+            section.performClick()
+            compose.waitUntil(10_000) { write.isDisplayed() }
+            study.assertIsDisplayed()
+            write.assertIsDisplayed()
+            compose.onNode(hasSetTextAction()).assertDoesNotExist()
+            section.performClick()
+            study.assertDoesNotExist()
+            write.assertDoesNotExist()
+        }
+    }
+
     private fun heading(day: LocalDate) = compose.onNodeWithText(calendar.formatDay(day, locale))
 
     private fun label(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
@@ -398,6 +438,7 @@ class JournalDayBoundaryTest {
         entries: List<Pair<LocalDate, String>>,
         blank: LocalDate? = null,
         parents: Map<String, String> = emptyMap(),
+        seed: suspend (AndroidGraph, SessionId, ZoneId) -> Unit = { _, _, _ -> },
         test: (MutableState<Dp>, NoteViewModel, SessionId) -> Unit,
     ) {
         val app = ApplicationProvider.getApplicationContext<Context>()
@@ -432,6 +473,7 @@ class JournalDayBoundaryTest {
                         check(graph.startJournalLine(active.sessionId, blank.toString(),
                             UUID.randomUUID().toString()) is GraphResult.Ok)
                     }
+                    seed(graph, active.sessionId, TimeReportPreferences(app).read().zone())
                     active.note.graphId
                 } finally { graph.close() }
             }

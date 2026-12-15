@@ -117,6 +117,9 @@ internal class AndroidGraph(
     override suspend fun readTimeReport(session: SessionId, boundaries: List<Long>): GraphResult<List<TimeActivityReport>> =
         withLibrary { readTimeReport(session.native(), boundaries) }
 
+    suspend fun readTrackedDay(session: SessionId, start: Long, end: Long, details: Boolean) =
+        withLibrary { readTrackedDay(session.native(), start, end, details) }
+
     override suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot> =
         withLibrary { writeTimeTracking(session.native(), request.id, request.change) }
 

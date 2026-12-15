@@ -1,7 +1,7 @@
 pub mod habits;
 use crate::catalog::{fs_result, valid_name, Catalog, Entry, LIMIT};
 use crate::drafts::{DraftScope, StoredDraft, StoredJournalDraft, StoredJournalEdit};
-use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot};
+use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedDay};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
 use crate::workspace::{self, JournalHistoryBatch, JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceOutline, WorkspacePage};
@@ -244,6 +244,12 @@ impl GraphLibrary {
     pub fn read_time_report(&self, session: SessionId, boundaries: Vec<i64>) -> Result<Vec<TimeActivityReport>> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.graph().read_time_report(&boundaries)?.into_iter().map(Into::into).collect())
+        }))
+    }
+
+    pub fn read_tracked_day(&self, session: SessionId, day_start: i64, day_end: i64, details: bool) -> Result<TrackedDay> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.graph().read_tracked_day(day_start, day_end, details)?.into())
         }))
     }
 

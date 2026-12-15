@@ -44,6 +44,32 @@ impl From<core::TimeActivityReport> for TimeActivityReport {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TrackedDay {
+    pub total_ms: i64,
+    pub intervals: Vec<TrackedDayInterval>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TrackedDayInterval {
+    pub name: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+impl From<core::TrackedDay> for TrackedDay {
+    fn from(day: core::TrackedDay) -> Self {
+        Self {
+            total_ms: day.total_ms,
+            intervals: day.intervals.into_iter().map(|interval| TrackedDayInterval {
+                name: interval.name,
+                start_ms: interval.start_ms,
+                end_ms: interval.end_ms,
+            }).collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum TimeTrackingChange {
     AddActivity { name: String },

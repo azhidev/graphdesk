@@ -78,6 +78,7 @@ import androidx.compose.ui.layout.PinnableContainer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -146,10 +147,19 @@ internal fun JournalScreen(
     var chooseDate by rememberSaveable(session.value) { mutableStateOf(false) }
     var pickerDate by rememberSaveable(session.value) { mutableStateOf<String?>(null) }
     var hideCompleted by rememberSaveable(session.value) { mutableStateOf(false) }
+    var compactJournal by rememberSaveable(session.value) { mutableStateOf(false) }
     var navigation by remember { mutableLongStateOf(0L) }
     val date = selectedDate?.let(LocalDate::parse) ?: today
     val locale = LocalConfiguration.current.locales[0]
     val calendar = LocalWorkspaceCalendar.current
+    val context = LocalContext.current
+    val timePreferences = remember(context) { TimeReportPreferences(context.applicationContext) }
+    var timeZone by remember(timePreferences) { mutableStateOf(timePreferences.read().zone()) }
+    LaunchedEffect(owner, timePreferences) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            timeZone = timePreferences.read().zone()
+        }
+    }
     val focusManager = LocalFocusManager.current
     val dateFormatter = remember(calendar, locale) { calendar.formatter("EEEEyMMMMd", locale, java.time.ZoneOffset.UTC) }
     key(session, date, navigation) {
@@ -223,13 +233,19 @@ internal fun JournalScreen(
                 // Format once per revealed day, outside lazy row composition during a fling.
                 val localDate = remember(day) { LocalDate.parse(day) }
                 val heading = remember(localDate, dateFormatter) { dateFormatter.formatCivilDay(localDate) }
+                val tracked = remember(session, localDate, timeZone) { JournalTrackedTimeState() }
+                val showTracked = tracked.showSection
                 val section = outlineSection(blocks, onOpenPage, binding, structure, model, list, day, offset, selection, activity,
                     journalHeading = true,
+                    compactJournal = compactJournal,
                     hideCompleted = hideCompleted,
-                    belowHeading = if (day == anchor) ({
-                        JournalEditRecovery(session, model.journalEdits, onOpenPage)
-                        JournalDraftRecovery(editor, model, locale, calendar)
-                        if (result is GraphResult.Failed) WorkspaceLoadStatus(result, onRetry = { retry++ })
+                    belowHeading = if (day == anchor || showTracked) ({
+                        if (showTracked) JournalTrackedTime(tracked, timeZone, locale)
+                        if (day == anchor) {
+                            JournalEditRecovery(session, model.journalEdits, onOpenPage)
+                            JournalDraftRecovery(editor, model, locale, calendar)
+                            if (result is GraphResult.Failed) WorkspaceLoadStatus(result, onRetry = { retry++ })
+                        }
                     }) else null,
                     dayAction = if (emptyToday) ({
                         JournalHistoryControls(
@@ -257,6 +273,26 @@ internal fun JournalScreen(
                     })
                 }
                 val dayItems by rememberUpdatedState(offset until offset + section.size)
+                LaunchedEffect(tracked, tracked.summaryAttempt, anchorReady) {
+                    // Let the Journal open first, then read each day once on first visibility.
+                    if (!anchorReady || tracked.summary != null) return@LaunchedEffect
+                    snapshotFlow {
+                        list.layoutInfo.visibleItemsInfo.any { it.index in dayItems }
+                    }.first { it }
+                    tracked.summary = model.readTrackedDay(
+                        session, localDate.timeReportBoundary(timeZone),
+                        localDate.plusDays(1).timeReportBoundary(timeZone), details = false,
+                    )
+                }
+                LaunchedEffect(tracked, tracked.detailsAttempt) {
+                    if (tracked.detailsAttempt == 0) return@LaunchedEffect
+                    val result = model.readTrackedDay(
+                        session, localDate.timeReportBoundary(timeZone),
+                        localDate.plusDays(1).timeReportBoundary(timeZone), details = true,
+                    )
+                    tracked.details = result
+                    if (result is GraphResult.Ok) tracked.summary = result
+                }
                 LaunchedEffect(stamp) {
                     if (result == null || lastRead != stamp) {
                         val refreshing = result is GraphResult.Ok
@@ -293,7 +329,21 @@ internal fun JournalScreen(
         }) {
             revealHistory(jump = false)
         }
-        OutlineList(list, sections, historyScroll, feedback = { JournalTaskFeedback(session, model.journalEdits) }) {
+        OutlineList(list, sections, historyScroll, toolbar = {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                for (compact in listOf(false, true)) {
+                    androidx.compose.material3.FilterChip(
+                        selected = compactJournal == compact,
+                        onClick = { compactJournal = compact },
+                        label = { Text(stringResource(if (compact) R.string.journal_compact else R.string.journal_outline)) },
+                        modifier = Modifier.padding(horizontal = 3.dp).heightIn(min = 48.dp),
+                    )
+                }
+            }
+        }, feedback = { JournalTaskFeedback(session, model.journalEdits) }) {
             if (!sections.first().hasDayAction || hasOlderDays) {
                 item("journal-history-controls:${history.outlines.lastOrNull()?.page?.journalDate ?: anchor}") {
                     JournalHistoryControls(
@@ -631,6 +681,7 @@ private class OutlineSection(
 @Composable
 private fun OutlineList(
     list: LazyListState, sections: List<OutlineSection>, modifier: Modifier = Modifier,
+    toolbar: @Composable () -> Unit = {},
     feedback: @Composable () -> Unit = {},
     footer: LazyListScope.() -> Unit = {},
 ) {
@@ -638,6 +689,7 @@ private fun OutlineList(
     val density = LocalDensity.current
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     Column(Modifier.fillMaxSize()) {
+        if (!keyboardOpen) toolbar()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val viewport = constraints.maxHeight
             // Resize the visible window for the IME without resizing every short day.
@@ -677,10 +729,13 @@ private fun outlineSection(
     structure: JournalStructureResult?, model: NoteViewModel, list: LazyListState, sectionId: String,
     offset: Int, selectionState: OutlineSelection, activity: OutlineActivity, journalHeading: Boolean = false,
     hideCompleted: Boolean = false,
+    compactJournal: Boolean = false,
     belowHeading: (@Composable () -> Unit)? = null,
     dayAction: (@Composable () -> Unit)? = null,
     header: @Composable () -> Unit,
 ): OutlineSection {
+    fun outlineIndent(depth: Int) = journalIndent(depth) *
+        (if (journalHeading && !compactJournal) 1.15f else 1f)
     LaunchedEffect(editor?.session, editor?.pageId, blocks) {
         if (editor?.pageId != null) editor.controller.observeOutline(editor.session, editor.pageId, blocks)
     }
@@ -960,7 +1015,7 @@ private fun outlineSection(
         val id = key as? String ?: return null
         val row = rowIndex[id]?.let(rows::get) ?: return null
         val x = if (rtl) width - pointerX else pointerX
-        val handle = with(density) { (journalMargin + journalRowInset + journalIndent(row.depth)).toPx() }
+        val handle = with(density) { (journalMargin + journalRowInset + outlineIndent(row.depth)).toPx() }
         val handleEnd = handle + with(density) { journalHandleWidth.toPx() }
         val contentStart = handleEnd + with(density) { journalContentGap.toPx() }
         val contentEnd = width - with(density) { (journalMargin + journalRowInset + row.disclosureWidth).toPx() }
@@ -976,7 +1031,8 @@ private fun outlineSection(
         else R.string.journal_capture
     val measuredHeights = remember(sectionId) { mutableStateMapOf<String, Int>() }
     val spacing = with(density) { 1.dp.roundToPx() }
-    val minimumRow = with(density) { JournalRowHeight.roundToPx() }
+    val rowHeight = if (journalHeading && !compactJournal) 52.dp else JournalRowHeight
+    val minimumRow = with(density) { rowHeight.roundToPx() }
     // A translated or enlarged action bar may wrap. Keep its last measured height
     // while the drag preview temporarily replaces it so rows don't shift mid-drop.
     var selectionHeight by remember(density) { mutableIntStateOf(with(density) { 60.dp.roundToPx() }) }
@@ -1005,9 +1061,9 @@ private fun outlineSection(
                 val visualDepth = if (block.id in movingPreviewIds && preview != null) {
                     (row.depth + if (preview.increase) 1 else -1).coerceIn(0, maxVisibleIndent)
                 } else row.gutterLevels
-                val baseIndent = journalIndent(row.depth)
+                val baseIndent = outlineIndent(row.depth)
                 val animatedIndent by animateDpAsState(
-                    journalIndent(visualDepth),
+                    outlineIndent(visualDepth),
                     animationSpec = tween(135),
                     label = "Journal block indentation",
                 )
@@ -1026,7 +1082,7 @@ private fun outlineSection(
                 val background = if (highlight == null) Modifier else Modifier.background(highlight, RoundedCornerShape(8.dp))
                 Box(measured(block.id).fillMaxWidth()) {
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = JournalRowHeight).then(background)
+                        Modifier.fillMaxWidth().heightIn(min = rowHeight).then(background)
                             .then(if (lifting) Modifier.alpha(0.55f) else Modifier)
                             .hoverable(rowInteraction, enabled = editor != null)
                             .drawBehind {
@@ -1046,7 +1102,7 @@ private fun outlineSection(
                                     val stroke = 1.dp.toPx()
                                     for (level in 1 until visualDepth) {
                                         if (row.continuing and (1 shl level) == 0) continue
-                                        val branch = x(journalIndent(level).toPx() - 3.dp.toPx())
+                                        val branch = x(outlineIndent(level).toPx() - 3.dp.toPx())
                                         drawLine(guides, Offset(branch, 0f), Offset(branch, size.height), stroke)
                                     }
                                     val branch = x(indent - 3.dp.toPx())
@@ -1055,7 +1111,7 @@ private fun outlineSection(
                                     drawLine(guides, Offset(branch, y), Offset(x(indent + 6.dp.toPx()), y), stroke, StrokeCap.Round)
                                 }
                             }
-                            .padding(start = journalRowInset + journalIndent(row.depth), end = journalRowInset)
+                            .padding(start = journalRowInset + outlineIndent(row.depth), end = journalRowInset)
                             .semantics { if (isSelected) selected = true },
                         verticalAlignment = Alignment.Top,
                     ) {
@@ -1270,7 +1326,7 @@ private fun outlineSection(
                 drop = reorder.drop,
                 list = list,
                 rtl = rtl,
-                indentation = { depth -> journalMargin + journalRowInset + journalIndent(depth) },
+                indentation = { depth -> journalMargin + journalRowInset + outlineIndent(depth) },
                 modifier = Modifier.matchParentSize(),
             )
         },
