@@ -5,6 +5,48 @@ native Compose refresh. Both layouts share the same journal data and editing
 behavior. Outline gives each day and block more space. Compact reduces heading
 height, spacing and indentation for quicker scanning.
 
+## Visual reference for the first Compose slice
+
+These are Chrome captures of the interactive prototype at 390 × 780 CSS
+pixels, using synthetic journal data. The two Today views show the same
+content. The Persian capture shows Compact after revealing history and
+scrolling until a date is pinned below the app bar.
+
+| Outline · Today | Compact · Today | Compact · Persian history |
+| --- | --- | --- |
+| [![Outline view at 390 × 780](journal-ux-images/journal-today-outline.jpg)](journal-ux-images/journal-today-outline.jpg) | [![Compact view with the same Today entries](journal-ux-images/journal-today-compact.jpg)](journal-ux-images/journal-today-compact.jpg) | [![Persian RTL view with a sticky Jalali date](journal-ux-images/journal-history-rtl.jpg)](journal-ux-images/journal-history-rtl.jpg) |
+
+### Compose starting values
+
+| Element | Visual guidance |
+| --- | --- |
+| Screen spacing | Start with 14–16 dp horizontal padding. Use the existing app bar and place journal controls near the title. Give icon actions a 48 dp touch target, even when the visible icon is smaller. |
+| Date heading | Start with minimum heights of 80 dp in Outline and 64 dp in Compact, with 14–16 dp internal padding. Use a 20–22 sp date title in Outline, 18–20 sp in Compact and 13–14 sp supporting text. Let the heading grow for long dates and large system text. |
+| Color and artwork | Use a soft date tint, such as a themed container color, and its matching on-container text color. Keep text readable over the decoration. The landscape, exact hue and color rotation across days are optional. |
+| Notes and nesting | Use 16 sp body text in both modes. Start with a minimum row height of about 42 dp in Outline and 36 dp in Compact for read-only rows. Use about 20 dp indentation per level in Outline and 16 dp in Compact. Keep controls accessible and let wrapped or enlarged text expand any row. |
+| Layout switch | Preserve relative density through row spacing, indentation and heading height. Keep the same active day and data when switching. Use the current block or day as the scroll anchor if layout sizes change. |
+
+Treat the table as starting values for Compose, with density and font scaling
+applied by Android. The screenshot artwork, icon shapes, and exact colors may
+adapt to the app theme.
+
+### Visual acceptance checks
+
+- **Outline and Compact.** With the same seeded Today, check that Compact shows
+  more content, Outline has more separation around branches, and both scroll
+  to every block without clipping. Verify touch targets and text at enlarged
+  system font sizes.
+- **Sticky date.** Reveal earlier dates and scroll through two populated days.
+  The visible date stays below the app bar and the next date replaces it at the
+  section boundary. Neither notes nor date text overlap the app bar.
+- **Persian RTL.** Use a Persian graph with a Jalali calendar and mixed Persian
+  and Latin sample text. Align the heading to start, mirror indentation and
+  controls, and keep embedded time ranges and numbers in readable order.
+
+The screenshots describe the visual target. Use the interactive reference for
+reveal, drag and toolbar behavior. Capture the equivalent states from Compose
+to compare the first native build.
+
 ## Run the reference
 
 The private snapshot in this review checkout lives under
