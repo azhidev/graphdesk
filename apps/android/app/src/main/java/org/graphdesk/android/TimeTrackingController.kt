@@ -177,11 +177,23 @@ internal class TimeTrackingController(
         manualTime(route, running.activityId, running, calendar)
     }
 
-    private fun manualTime(route: TimeTrackingState, activityId: String, running: TrackedInterval?, calendar: WorkspaceCalendar): TimeTrackingDraft.ManualTime {
+    fun correctStartTime(key: TimeRouteKey, intervalId: String, revision: Long, calendar: WorkspaceCalendar) = begin(key) { route ->
+        val running = route.snapshot?.running?.firstOrNull { it.id == intervalId && it.revision == revision }
+            ?: return@begin null
+        manualTime(route, running.activityId, running, calendar, correctStart = true)
+    }
+
+    private fun manualTime(
+        route: TimeTrackingState, activityId: String, running: TrackedInterval?, calendar: WorkspaceCalendar,
+        correctStart: Boolean = false,
+    ): TimeTrackingDraft.ManualTime {
         val now = clock.millis()
+        val initial = if (correctStart) checkNotNull(running).startMs else now
         return TimeTrackingDraft.ManualTime(
             ++generation, activityId, running, now, calendar,
-            custom = TimeEndpoint.fromMillis(now, route.zone, calendar),
+            choice = if (correctStart) ManualTimeChoice.Custom else ManualTimeChoice.FiveMinutes,
+            custom = TimeEndpoint.fromMillis(initial, route.zone, calendar),
+            correctStart = correctStart,
         )
     }
 

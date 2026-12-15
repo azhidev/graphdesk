@@ -1,5 +1,6 @@
 package org.graphdesk.android
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,12 +8,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,7 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -43,15 +47,18 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.graphdesk.ffi.JournalBlockAction
+import org.graphdesk.ffi.JournalTaskPriority
 import org.graphdesk.ffi.StoredJournalEdit
 
 internal data class JournalOutlineEditor(
@@ -62,7 +69,7 @@ internal data class JournalOutlineEditor(
 )
 
 internal val JournalTextInset = 4.dp
-internal val JournalRowHeight = 36.dp
+internal val JournalRowHeight = 48.dp
 
 @Composable
 internal fun journalBlockTextStyle() = MaterialTheme.typography.bodyLarge.copy(
@@ -77,12 +84,16 @@ internal fun JournalTextBox(
     modifier: Modifier,
     label: String,
     placeholder: Boolean = false,
+    completed: Boolean = false,
     enabled: Boolean = true,
     readOnly: Boolean = false,
     onNext: () -> Unit,
 ) {
     val color = MaterialTheme.colorScheme
-    val style = journalBlockTextStyle().copy(color = color.onSurface)
+    val style = journalBlockTextStyle().copy(
+        color = color.onSurface,
+        textDecoration = if (completed) TextDecoration.LineThrough else null,
+    )
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -117,7 +128,9 @@ internal fun EditingJournalBlock(
     edit: JournalBlockEdit,
     state: JournalRowState,
     readyLine: Boolean,
+    completed: Boolean,
     modifier: Modifier,
+    priority: JournalTaskPriority? = null,
 ) {
     val session = binding.session
     val controller = binding.controller
@@ -144,9 +157,11 @@ internal fun EditingJournalBlock(
             },
             label = stringResource(if (readyLine) R.string.journal_capture else R.string.journal_edit_block),
             placeholder = readyLine,
+            completed = completed,
             readOnly = edit.conflict || edit.discarding,
             onNext = { perform(JournalBlockAction.INSERT_AFTER) },
         )
+        if (priority != null) JournalPriority(priority)
         if (state.problem != null && edit.saveProblem == null && edit.recoveryProblem == null) {
             Text(stringResource(R.string.journal_structure_failed), color = MaterialTheme.colorScheme.error)
         }
@@ -261,4 +276,28 @@ private fun JournalEditDiscard(onCancel: () -> Unit, onDiscard: () -> Unit) {
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
         confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(R.string.time_discard)) } },
     )
+}
+
+@Composable
+internal fun JournalPriority(priority: JournalTaskPriority) {
+    val ink = MaterialTheme.colorScheme.primary
+    val faint = MaterialTheme.colorScheme.outlineVariant
+    val level = when (priority) {
+        JournalTaskPriority.LOW -> 1
+        JournalTaskPriority.MEDIUM -> 2
+        JournalTaskPriority.HIGH -> 3
+    }
+    Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(14.dp)) {
+            for (bar in 1..3) {
+                val x = (bar * 4 - 1).dp.toPx()
+                drawLine(if (bar <= level) ink else faint, Offset(x, 12.dp.toPx()),
+                    Offset(x, (11 - bar * 3).dp.toPx()), 2.5.dp.toPx(), StrokeCap.Round)
+            }
+        }
+        Text(stringResource(R.string.journal_task_priority_badge, stringResource(priority.label)),
+            color = ink, style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (level == 3) FontWeight.Bold else FontWeight.Medium)
+    }
 }

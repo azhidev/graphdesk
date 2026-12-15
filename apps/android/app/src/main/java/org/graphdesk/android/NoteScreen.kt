@@ -1,10 +1,11 @@
 package org.graphdesk.android
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -12,6 +13,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -64,11 +66,9 @@ internal fun NoteScreen(
             is NoteScreenState.Available -> {
                 val editor = state.editor
                 if (editor == null) {
-                    Text(
-                        stringResource(R.string.local_graphs),
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
-                    )
+                    Box(Modifier.fillMaxWidth().padding(end = 44.dp)) {
+                        WorkspaceHeading(stringResource(R.string.local_graphs))
+                    }
                     GraphFeedback(state, onRefreshGraphState)
                     GraphControls(state, onOpenGraph, onCreateGraph, onCloseGraph)
                 } else key(editor.key) {
@@ -113,32 +113,27 @@ internal fun GraphControls(
     val activeId = state.editor?.note?.graphId
     var name by rememberSaveable { mutableStateOf("") }
 
-    for (graph in state.graphs) {
-        key(graph.id) {
-            if (graph.id == activeId) {
-                Text(stringResource(R.string.current_graph, graph.displayName))
-            } else {
-                TextButton(onClick = { onOpenGraph(graph.id) }, enabled = enabled) {
-                    Text(stringResource(R.string.open_named_graph, graph.displayName))
-                }
-            }
-        }
+    if (activeId != null && !enabled) Status(stringResource(R.string.graphs_wait))
+    if (state.graphs.isEmpty() && !state.changingGraph && state.graphProblem == null) {
+        WorkspaceHint(stringResource(R.string.graphs_empty))
     }
-    if (activeId != null) {
-        TextButton(onClick = onCloseGraph, enabled = enabled) {
-            Text(stringResource(R.string.close_graph))
-        }
-    }
+    GraphList(state.graphs, activeId, enabled, onOpen = onOpenGraph)
+    if (state.graphs.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
     OutlinedTextField(
         value = name,
         onValueChange = { name = it },
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
         label = { Text(stringResource(R.string.graph_name)) },
         singleLine = true,
     )
-    Button(onClick = { onCreateGraph(name) }, enabled = enabled && name.isNotBlank()) {
+    Button(onClick = { onCreateGraph(name) }, enabled = enabled && name.isNotBlank(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Text(stringResource(R.string.create_graph))
+    }
+    if (activeId != null) {
+        TextButton(onClick = onCloseGraph, enabled = enabled) { Text(stringResource(R.string.close_graph)) }
     }
 }
 

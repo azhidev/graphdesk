@@ -900,3 +900,100 @@ fn deterministic_ordering_sequences_match_tree_model_and_history() -> Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn reorder_siblings_keeps_noncontiguous_groups_and_descendants_atomic() -> Result<()> {
+    let (mut e, page, a) = setup("A")?;
+    let b = e.graph_mut().create_block(page, None, "B")?.id;
+    let c = e.graph_mut().create_block(page, None, "C")?.id;
+    let d = e.graph_mut().create_block(page, None, "D")?.id;
+    let last = e.graph_mut().create_block(page, None, "E")?.id;
+    let x = e.graph_mut().create_block(page, Some(b), "X")?.id;
+    let y = e.graph_mut().create_block(page, Some(b), "Y")?.id;
+    let z = e.graph_mut().create_block(page, Some(d), "Z")?.id;
+    let before = snapshot(&e.graph.conn, page)?;
+    for (ids, target) in [(vec![x, z], None), (vec![b, b], None), (vec![b, d], Some(x)), (vec![b, d], Some(b))] {
+        assert!(e.apply(page, EditAction::ReorderSiblings { ids, before: target }, None).is_err());
+        assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    }
+    e.apply(page, EditAction::ReorderSiblings { ids: vec![d, b], before: None }, None)?;
+    assert_eq!(ids(&e, page, None)?, vec![a, c, last, b, d]);
+    assert_eq!(ids(&e, page, Some(b))?, vec![x, y]);
+    assert_eq!(ids(&e, page, Some(d))?, vec![z]);
+    e.apply(page, EditAction::ReorderSiblings { ids: vec![y], before: Some(x) }, None)?;
+    assert_eq!(ids(&e, page, Some(b))?, vec![y, x]);
+    assert_eq!(ids(&e, page, None)?, vec![a, c, last, b, d]);
+    Ok(())
+}
+
+#[test]
+fn move_subtrees_preserves_page_order_and_commits_as_one_undoable_change() -> Result<()> {
+    let (mut editor, page, a) = setup("A")?;
+    let b = editor.graph_mut().create_block(page, None, "B")?.id;
+    let c = editor.graph_mut().create_block(page, None, "C")?.id;
+    let x = editor.graph_mut().create_block(page, Some(a), "X")?.id;
+    let y = editor.graph_mut().create_block(page, Some(b), "Y")?.id;
+    let left = editor.graph_mut().create_block(page, Some(a), "Left")?.id;
+    let right = editor.graph_mut().create_block(page, Some(b), "Right")?.id;
+    let existing = editor.graph_mut().create_block(page, Some(c), "Existing child")?.id;
+    let nested = editor.graph_mut().create_block(page, Some(x), "Nested")?.id;
+    let deep = editor.graph_mut().create_block(page, Some(nested), "Nested again")?.id;
+    let another_page = editor.graph_mut().create_page("Another day")?.id;
+    let outside = editor.graph_mut().create_block(another_page, None, "Outside")?.id;
+    let before = snapshot(&editor.graph.conn, page)?;
+    for (selected, target, placement) in [
+        (vec![x, deep, y], x, SubtreePlacement::Before),
+        (vec![x, y], nested, SubtreePlacement::AfterSubtree),
+        (vec![x, y], deep, SubtreePlacement::Inside),
+        (vec![x], outside, SubtreePlacement::Before),
+        (vec![outside, y], c, SubtreePlacement::Inside),
+    ] {
+        assert!(editor.apply(page, EditAction::MoveSubtrees { ids: selected, target, placement }, None).is_err());
+        assert_eq!(snapshot(&editor.graph.conn, page)?, before);
+        assert_eq!(editor.history_state(page), (false, false));
+    }
+
+    let moved = editor.apply(page, EditAction::MoveSubtrees {
+        ids: vec![y, deep, x], target: c, placement: SubtreePlacement::Inside,
+    }, None)?;
+    assert_eq!(moved.focus_id, Some(x));
+    assert_eq!(ids(&editor, page, Some(a))?, vec![left]);
+    assert_eq!(ids(&editor, page, Some(b))?, vec![right]);
+    assert_eq!(ids(&editor, page, Some(c))?, vec![existing, x, y]);
+    let after = snapshot(&editor.graph.conn, page)?;
+    assert_eq!(before[&nested], after[&nested]);
+    assert_eq!(before[&deep], after[&deep]);
+    editor.history(page, false)?;
+    assert_eq!(snapshot(&editor.graph.conn, page)?, before);
+    editor.history(page, true)?;
+    assert_eq!(snapshot(&editor.graph.conn, page)?, after);
+
+    editor.apply(page, EditAction::MoveSubtrees {
+        ids: vec![x], target: b, placement: SubtreePlacement::AfterSubtree,
+    }, None)?;
+    assert_eq!(ids(&editor, page, None)?, vec![a, b, x, c]);
+    assert_eq!(ids(&editor, page, Some(b))?, vec![right]);
+    editor.apply(page, EditAction::MoveSubtrees {
+        ids: vec![y], target: nested, placement: SubtreePlacement::Before,
+    }, None)?;
+    assert_eq!(ids(&editor, page, Some(x))?, vec![y, nested]);
+    assert_eq!(ids(&editor, page, Some(nested))?, vec![deep]);
+    Ok(())
+}
+
+#[test]
+fn task_priority_history_preserves_other_block_properties() -> Result<()> {
+    use crate::TaskPriority;
+    let (mut editor, page, id) = setup("Task")?;
+    editor.graph_mut().set_block_property(id, "custom", &serde_json::json!({"keep": true}))?;
+    editor.apply(page, EditAction::Task { id, expected: None, status: Some(TaskStatus::Todo) }, None)?;
+    let original = snapshot(&editor.graph.conn, page)?;
+    editor.apply(page, EditAction::SetTaskPriority { id, priority: Some(TaskPriority::High) }, None)?;
+    let prioritized = snapshot(&editor.graph.conn, page)?;
+    assert_eq!(editor.graph().task_priorities(page)?.get(&id), Some(&TaskPriority::High));
+    editor.history(page, false)?;
+    assert_eq!(snapshot(&editor.graph.conn, page)?, original);
+    editor.history(page, true)?;
+    assert_eq!(snapshot(&editor.graph.conn, page)?, prioritized);
+    Ok(())
+}

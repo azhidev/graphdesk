@@ -15,8 +15,8 @@ pub use search::normalize_persian;
 pub use extensions::{ExtensionDocument, ExtensionState};
 pub mod recovery;
 pub use references::{inline_title_tokens, InlineReference};
-pub use editor::{Editor, EditAction, EditResult, DeletePreview, SubmittedNote, NoteState};
-pub use model::{Block, Page, SearchHit, TaskFilter, TaskHit, TaskStatus};
+pub use editor::{Editor, EditAction, EditResult, DeletePreview, SubmittedNote, NoteState, SubtreePlacement};
+pub use model::{Block, Page, SearchHit, TaskFilter, TaskHit, TaskPriority, TaskStatus};
 
 use std::{fs::OpenOptions, path::Path, time::Duration};
 use chrono::NaiveDate;
@@ -282,6 +282,22 @@ impl Graph {
         self.conn.execute("INSERT INTO page_properties(page_id,key,value_json) VALUES (?1,?2,?3)
             ON CONFLICT(page_id,key) DO UPDATE SET value_json=excluded.value_json", params![id.to_string(), key, value.to_string()])?;
         Ok(())
+    }
+
+    pub fn task_priorities(&self, page: Uuid) -> Result<std::collections::HashMap<Uuid, TaskPriority>> {
+        let mut query = self.conn.prepare(
+            "SELECT b.id,p.value_json FROM blocks b JOIN block_properties p ON p.block_id=b.id
+             WHERE b.page_id=?1 AND b.task_status IS NOT NULL AND p.key='priority'",
+        )?;
+        let mut rows = query.query([page.to_string()])?;
+        let mut priorities = std::collections::HashMap::new();
+        while let Some(row) = rows.next()? {
+            let value: String = row.get(1)?;
+            if let Ok(priority) = serde_json::from_str(&value) {
+                priorities.insert(parse_id(&row.get::<_, String>(0)?)?, priority);
+            }
+        }
+        Ok(priorities)
     }
 
     pub fn set_block_property(&mut self, id: Uuid, key: &str, value: &serde_json::Value) -> Result<()> {

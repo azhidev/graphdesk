@@ -4,12 +4,14 @@ import androidx.compose.ui.text.input.TextFieldValue
 import org.graphdesk.ffi.TimeTrackingChange
 import org.graphdesk.ffi.TrackedInterval
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.time.format.DecimalStyle
 import java.time.format.ResolverStyle
 import java.util.Locale
 
@@ -20,17 +22,44 @@ private val fullDateTime = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.RO
 internal enum class TimeField { Start, End }
 internal enum class TimeInputError { Format, Gap, ChooseOffset }
 
+internal data class TimeEndpointParts(val date: LocalDate?, val time: LocalTime?) {
+    fun withFallback(fallback: LocalDateTime): LocalDateTime =
+        LocalDateTime.of(date ?: fallback.toLocalDate(), time ?: fallback.toLocalTime())
+}
+
+internal fun LocalTime.clockLabel(locale: Locale = Locale.ROOT): String {
+    val formatted = fullDateTime.withDecimalStyle(DecimalStyle.of(locale)).format(this)
+    return when {
+        nano != 0 -> formatted
+        second != 0 -> formatted.dropLast(4)
+        else -> formatted.dropLast(7)
+    }
+}
+
+internal fun parseClockPart(value: String, maximum: Int): Int? {
+    val digits = normalizeCalendarDigits(value.trim())
+    return digits.takeIf { it.length in 1..2 && it.all { digit -> digit in '0'..'9' } }
+        ?.toIntOrNull()?.takeIf { it <= maximum }
+}
+
+internal fun LocalTime.withClockMinute(hour: Int, minute: Int): LocalTime =
+    if (this.hour == hour && this.minute == minute) this else LocalTime.of(hour, minute)
+
 internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""), val offset: ZoneOffset? = null) {
-    fun local(calendar: WorkspaceCalendar): LocalDateTime? {
-        val text = normalizeCalendarDigits(value.text.trim())
-        val split = text.indexOf(' ')
-        if (split < 0) return null
-        val date = calendar.parseNumericDate(text.substring(0, split)) ?: return null
-        return try {
-            LocalDateTime.of(date, LocalTime.parse(text.substring(split + 1), inputDateTime))
+    fun parts(calendar: WorkspaceCalendar): TimeEndpointParts {
+        val text = value.text.trim()
+        val date = calendar.parseNumericDate(text.substringBefore(' '))
+        val time = try {
+            LocalTime.parse(normalizeCalendarDigits(text.substringAfter(' ', "")), inputDateTime)
         } catch (_: DateTimeParseException) {
             null
         }
+        return TimeEndpointParts(date, time)
+    }
+
+    fun local(calendar: WorkspaceCalendar): LocalDateTime? {
+        val (date, time) = parts(calendar)
+        return if (date != null && time != null) date.atTime(time) else null
     }
 
     fun offsets(zone: ZoneId, calendar: WorkspaceCalendar = WorkspaceCalendar.Gregorian): List<ZoneOffset> =
@@ -51,6 +80,17 @@ internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""),
 
     fun edit(value: TextFieldValue) = TimeEndpoint(value, offset.takeIf { value.text == this.value.text })
 
+    fun pickDate(date: LocalDate, calendar: WorkspaceCalendar): TextFieldValue {
+        val time = value.text.trim().substringAfter(' ', "")
+        val day = calendar.numericDate(date)
+        return TextFieldValue(if (time.isEmpty()) day else "$day $time")
+    }
+
+    fun pickTime(time: LocalTime, fallbackDate: LocalDate, calendar: WorkspaceCalendar): TextFieldValue {
+        val day = value.text.trim().substringBefore(' ').ifEmpty { calendar.numericDate(fallbackDate) }
+        return TextFieldValue("$day ${time.clockLabel()}")
+    }
+
     sealed interface Resolution {
         data class Invalid(val reason: TimeInputError) : Resolution
         data class Valid(val ms: Long) : Resolution
@@ -59,13 +99,7 @@ internal data class TimeEndpoint(val value: TextFieldValue = TextFieldValue(""),
     companion object {
         // The picker edits wall time. Resolution below still rejects gaps and requires a fold offset.
         fun pickerValue(local: LocalDateTime, calendar: WorkspaceCalendar): TextFieldValue {
-            val time = fullDateTime.format(local)
-            val clock = when {
-                local.nano != 0 -> time
-                local.second != 0 -> time.dropLast(4)
-                else -> time.dropLast(7)
-            }
-            return TextFieldValue("${calendar.numericDate(local.toLocalDate())} $clock")
+            return TextFieldValue("${calendar.numericDate(local.toLocalDate())} ${local.toLocalTime().clockLabel()}")
         }
 
         fun fromMillis(ms: Long, zone: ZoneId, calendar: WorkspaceCalendar = WorkspaceCalendar.Gregorian): TimeEndpoint {
@@ -95,8 +129,9 @@ internal sealed interface TimeTrackingDraft {
         val calendar: WorkspaceCalendar,
         val choice: ManualTimeChoice = ManualTimeChoice.FiveMinutes,
         val custom: TimeEndpoint,
+        val correctStart: Boolean = false,
     ) : TimeTrackingDraft {
-        val field get() = if (running == null) TimeField.Start else TimeField.End
+        val field get() = if (running == null || correctStart) TimeField.Start else TimeField.End
         override val composing get() = choice == ManualTimeChoice.Custom && custom.value.composition != null
 
         fun resolve(zone: ZoneId): TimeEndpoint.Resolution = choice.minutesAgo?.let {
@@ -110,11 +145,13 @@ internal sealed interface TimeTrackingDraft {
             }
             val ms = (result as TimeEndpoint.Resolution.Valid).ms
             if (ms > nowMs) return TimeFormSubmission.Invalid(TimeFormError.FutureTime)
-            if (running != null && ms < running.startMs) return TimeFormSubmission.Invalid(TimeFormError.ReverseRange)
-            return TimeFormSubmission.Valid(
-                if (running == null) TimeTrackingChange.StartAt(activityId, ms)
-                else TimeTrackingChange.EndAt(running.id, running.revision, ms),
-            )
+            val change = when {
+                running == null -> TimeTrackingChange.StartAt(activityId, ms)
+                correctStart -> TimeTrackingChange.EditInterval(running.id, running.revision, ms, null)
+                ms < running.startMs -> return TimeFormSubmission.Invalid(TimeFormError.ReverseRange)
+                else -> TimeTrackingChange.EndAt(running.id, running.revision, ms)
+            }
+            return TimeFormSubmission.Valid(change)
         }
     }
 

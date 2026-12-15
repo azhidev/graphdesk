@@ -2,36 +2,39 @@ package org.graphdesk.android
 
 import android.content.res.Configuration
 import android.os.Bundle
-import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -45,25 +48,32 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,7 +115,7 @@ class MainActivity : ComponentActivity() {
                 LocalLayoutDirection provides direction,
                 LocalWorkspaceCalendar provides workspaceCalendar(appearance.calendar, localConfiguration.locales[0]),
             ) {
-                MaterialTheme(colorScheme = workspaceColors(dark)) {
+                MaterialTheme(colorScheme = workspaceColors(dark), typography = workspaceTypography) {
                     val available = state as? NoteScreenState.Available
                     val editor = available?.editor
                     if (available == null || editor == null) {
@@ -134,11 +144,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class WorkspaceDestination(val label: Int, val icon: Int) {
+internal enum class WorkspaceDestination(val label: Int, val icon: Int) {
     Journal(R.string.journal, R.drawable.workspace_journal),
     Pages(R.string.workspace_pages, R.drawable.workspace_pages),
     Habits(R.string.habits_title, R.drawable.workspace_habits),
-    Time(R.string.time_tracking, R.drawable.workspace_time),
+    Time(R.string.nav_time, R.drawable.workspace_time),
 }
 
 @Composable
@@ -165,6 +175,22 @@ private fun GraphWorkspace(
     val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
     val canBrowseGraphs = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null
     var showGraphs by rememberSaveable { mutableStateOf(false) }
+    val selection = remember(session) { QuickGraphSelection() }
+    val quickOpen by remember(selection) { derivedStateOf { selection.pointer != null } }
+    val canSwitch = if (canBrowseGraphs && (showGraphs || quickOpen)) {
+        val blocksBusy by remember(model, session) {
+            model.journalEdits.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(
+            model.journalEdits.state.value?.takeIf { it.session == session }?.blocksGraphChange == true,
+        )
+        val journalBusy by remember(model, session) {
+            model.journal.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(
+            model.journal.state.value?.takeIf { it.session == session }?.blocksGraphChange == true,
+        )
+        !blocksBusy && !journalBusy
+    } else false
+    var headerHeight by remember { mutableStateOf(0.dp) }
     var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }
     var pageStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val currentPage = pageStack.lastOrNull()
@@ -196,28 +222,42 @@ private fun GraphWorkspace(
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Surface(
+                    modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        TextButton(onClick = { exitEdit(); showGraphs = true }, enabled = canBrowseGraphs, modifier = Modifier.weight(1f)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    graph?.displayName ?: stringResource(R.string.app_name),
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(painterResource(R.drawable.workspace_down), stringResource(R.string.switch_graph))
-                            }
-                        }
+                        Text(
+                            stringResource(destination.label),
+                            modifier = Modifier.widthIn(max = 112.dp).padding(end = 4.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        VerticalDivider(Modifier.height(18.dp))
+                        GraphSwitcherButton(
+                            name = graph?.displayName ?: stringResource(R.string.app_name),
+                            enabled = canBrowseGraphs,
+                            quickEnabled = canBrowseGraphs && state.graphs.any { it.id != editor.note.graphId } && !showGraphs,
+                            selection = selection,
+                            onBrowse = { exitEdit(); showGraphs = true },
+                            onChoose = { target ->
+                                if (canSwitch && target != editor.note.graphId && state.graphs.any { it.id == target }) {
+                                    exitEdit()
+                                    model.openGraph(target)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
                         IconButton(onClick = onAppearance) {
                             Icon(painterResource(R.drawable.workspace_settings), stringResource(R.string.workspace_appearance))
                         }
                     }
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 if (state.changingGraph || state.graphProblem != null || state.needsGraphRefresh) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                         GraphFeedback(state, model::refreshGraphState)
@@ -245,44 +285,37 @@ private fun GraphWorkspace(
                         else -> JournalScreen(editor, model, openPage)
                     }
                 }
-                if (!writing || !keyboardOpen) NavigationBar(
-                    modifier = if (writing) Modifier.height(64.dp) else Modifier,
-                    windowInsets = WindowInsets(0, 0, 0, 0),
-                ) {
-                    for (item in WorkspaceDestination.entries) {
-                        NavigationBarItem(
-                            selected = item == destination,
-                            enabled = canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) &&
-                                !state.editorFrozen,
-                            onClick = {
-                                exitEdit()
-                                if (item == WorkspaceDestination.Time) {
-                                    if (route == null) model.openTimeTracking(editor.key)
-                                } else {
-                                    if (route != null) model.closeTimeTracking(route.key, null)
-                                    pageStack = arrayListOf()
-                                    home = item
-                                }
-                            },
-                            icon = { Icon(painterResource(item.icon), null) },
-                            label = { Text(stringResource(item.label), maxLines = 2) },
-                        )
+                if (!writing || !keyboardOpen) {
+                    WorkspaceNavigation(destination, enabled = { item ->
+                        canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) &&
+                            !state.editorFrozen
+                    }) { item ->
+                        exitEdit()
+                        if (item == WorkspaceDestination.Time) {
+                            if (route == null) model.openTimeTracking(editor.key)
+                        } else {
+                            if (route != null) model.closeTimeTracking(route.key, null)
+                            pageStack = arrayListOf()
+                            home = item
+                        }
                     }
                 }
+            }
+            if (quickOpen && canBrowseGraphs) {
+                QuickGraphPicker(
+                    state.graphs, editor.note.graphId, canSwitch, selection,
+                    Modifier.align(Alignment.TopCenter).zIndex(1f).widthIn(max = 640.dp).fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = headerHeight + 4.dp, bottom = 12.dp)
+                        .heightIn(max = 360.dp),
+                )
             }
         }
     }
 
     if (showGraphs && canBrowseGraphs) {
-        val blocksBusy by remember(model, session) {
-            model.journalEdits.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
-        }.collectAsStateWithLifecycle(false)
-        val journalBusy by remember(model, session) {
-            model.journal.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
-        }.collectAsStateWithLifecycle(false)
         AlertDialog(
             onDismissRequest = { showGraphs = false },
-            title = { Text(stringResource(R.string.local_graphs)) },
+            title = { Text(stringResource(R.string.local_graphs), style = MaterialTheme.typography.headlineSmall) },
             text = {
                 Column(
                     Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
@@ -290,7 +323,7 @@ private fun GraphWorkspace(
                 ) {
                     GraphControls(
                         state = state,
-                        enabled = !journalBusy && !blocksBusy,
+                        enabled = canSwitch,
                         onOpenGraph = {
                             showGraphs = false
                             model.openGraph(it)
@@ -329,4 +362,44 @@ private fun Notes(state: NoteScreenState, model: NoteViewModel) {
         onRestoreDraft = model::restoreDraft,
         onDiscardDraft = model::discardDraft,
     )
+}
+
+@Composable
+internal fun WorkspaceNavigation(
+    current: WorkspaceDestination,
+    enabled: (WorkspaceDestination) -> Boolean,
+    onSelect: (WorkspaceDestination) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    HorizontalDivider(color = colors.outlineVariant)
+    Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+        for (item in WorkspaceDestination.entries) {
+            val active = item == current
+            val available = enabled(item)
+            val color = when {
+                !available -> colors.onSurface.copy(alpha = 0.42f)
+                active -> colors.primary
+                else -> colors.onSurfaceVariant
+            }
+            Column(
+                Modifier.weight(1f).heightIn(min = 56.dp)
+                    .selectable(selected = active, enabled = available, role = Role.Tab) { onSelect(item) }
+                    .drawBehind {
+                        if (active) {
+                            val y = 1.5.dp.toPx()
+                            val radius = 16.dp.toPx()
+                            drawLine(colors.primary, Offset(center.x - radius, y), Offset(center.x + radius, y),
+                                3.dp.toPx(), StrokeCap.Round)
+                        }
+                    }.padding(horizontal = 2.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            ) {
+                Icon(painterResource(item.icon), null, Modifier.size(22.dp), tint = color)
+                Text(stringResource(item.label), style = MaterialTheme.typography.labelMedium, color = color,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.Center)
+            }
+        }
+    }
 }

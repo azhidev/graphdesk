@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.graphdesk.ffi.JournalBlockAction
+import org.graphdesk.ffi.JournalDropPlacement
+import org.graphdesk.ffi.JournalTaskPriority
+import org.graphdesk.ffi.JournalTaskState
 import org.graphdesk.ffi.JournalStructureResult
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.WorkspaceBlock
@@ -22,12 +25,19 @@ internal interface JournalEditRepository {
     suspend fun changeJournalStructure(
         session: SessionId, date: String, id: String, action: JournalBlockAction,
     ): GraphResult<JournalStructureResult>
+    suspend fun reorderJournalSiblings(
+        session: SessionId, date: String, ids: List<String>, before: String?,
+    ): GraphResult<JournalStructureResult>
+    suspend fun moveJournalSubtrees(
+        session: SessionId, date: String, ids: List<String>, target: String, placement: JournalDropPlacement,
+    ): GraphResult<JournalStructureResult>
     suspend fun changeJournalIndent(
         session: SessionId, date: String, ids: List<String>, increase: Boolean,
     ): GraphResult<JournalStructureResult>
-    suspend fun setJournalTodo(
-        session: SessionId, date: String, id: String, enabled: Boolean,
+    suspend fun changeJournalTaskStatus(
+        session: SessionId, date: String, id: String, expected: String?, status: String?,
     ): GraphResult<JournalStructureResult>
+    suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?): GraphResult<JournalStructureResult>
     suspend fun listJournalEdits(session: SessionId): GraphResult<List<StoredJournalEdit>>
     suspend fun captureJournalEdit(session: SessionId, page: String, base: BlockSnapshot, content: String): GraphResult<StoredJournalEdit>
     suspend fun saveJournalEdit(session: SessionId, date: String, base: BlockSnapshot, content: String): GraphResult<BlockSnapshot>
@@ -73,6 +83,11 @@ internal data class JournalBlockEditState(
     }
 }
 
+internal data class JournalTaskChange(
+    val session: SessionId, val date: String, val id: String,
+    val previous: String?, val status: String?,
+)
+
 /** Main-confined editor. Each block serializes its own capture, CAS save and cleanup. */
 internal class JournalBlockEditor(
     private val repository: JournalEditRepository,
@@ -81,6 +96,8 @@ internal class JournalBlockEditor(
 ) {
     private val mutableState = MutableStateFlow<JournalBlockEditState?>(null)
     val state = mutableState.asStateFlow()
+    private val mutableTaskChange = MutableStateFlow<JournalTaskChange?>(null)
+    val taskChange = mutableTaskChange.asStateFlow()
     private val timers = mutableMapOf<String, Job>()
     private val lineIds = mutableMapOf<String, String>()
 
@@ -156,6 +173,20 @@ internal class JournalBlockEditor(
         }
     }
 
+    fun reorderSiblings(
+        session: SessionId, date: String, ids: List<String>, before: String?,
+        onFinished: (Boolean) -> Unit = {},
+    ) {
+        val state = current(session)
+        if (ids.any { state?.edits?.get(it)?.value?.composition != null }) {
+            onFinished(false)
+            return
+        }
+        runStructure(session, ids, date, followFocus = false, onFinished = onFinished) {
+            repository.reorderJournalSiblings(session, date, ids, before)
+        }
+    }
+
     fun changeIndent(
         session: SessionId, date: String, ids: List<String>, increase: Boolean,
         onFinished: (Boolean) -> Unit = {},
@@ -165,9 +196,46 @@ internal class JournalBlockEditor(
         }
     }
 
-    fun setTodo(session: SessionId, date: String, id: String, enabled: Boolean) {
+    fun moveSubtrees(session: SessionId, date: String, ids: List<String>, drop: JournalTreeDrop) {
+        runStructure(session, ids, date, followFocus = false) {
+            repository.moveJournalSubtrees(session, date, ids, drop.targetId, drop.placement)
+        }
+    }
+
+    fun setTaskState(session: SessionId, date: String, block: WorkspaceBlock, status: JournalTaskState) =
+        changeTaskStatus(session, date, block, status.storageStatus)
+
+    fun toggleTodo(session: SessionId, date: String, block: WorkspaceBlock) =
+        changeTaskStatus(session, date, block, "todo".takeUnless { it == block.taskStatus })
+
+    private fun changeTaskStatus(session: SessionId, date: String, block: WorkspaceBlock, status: String?) {
+        if (block.taskStatus == status) return
+        val change = JournalTaskChange(session, date, block.id, block.taskStatus, status)
+        runStructure(session, listOf(block.id), date, followFocus = false, onFinished = { saved ->
+            if (saved) mutableTaskChange.value = change
+        }) {
+            repository.changeJournalTaskStatus(session, date, block.id, change.previous, status)
+        }
+    }
+
+    fun dismissTaskChange(change: JournalTaskChange) {
+        if (mutableTaskChange.value === change) mutableTaskChange.value = null
+    }
+
+    fun undoTaskChange(change: JournalTaskChange, onFinished: (Boolean) -> Unit) {
+        if (mutableTaskChange.value !== change) {
+            onFinished(false)
+            return
+        }
+        dismissTaskChange(change)
+        runStructure(change.session, listOf(change.id), change.date, followFocus = false, onFinished = onFinished) {
+            repository.changeJournalTaskStatus(change.session, change.date, change.id, change.status, change.previous)
+        }
+    }
+
+    fun setTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?) {
         runStructure(session, listOf(id), date, followFocus = false) {
-            repository.setJournalTodo(session, date, id, enabled)
+            repository.setJournalTaskPriority(session, date, id, priority)
         }
     }
 
@@ -258,6 +326,7 @@ internal class JournalBlockEditor(
 
     fun enter(session: SessionId) {
         if (state.value?.session == session) return
+        mutableTaskChange.value = null
         timers.values.forEach { it.cancel() }
         timers.clear()
         lineIds.clear()

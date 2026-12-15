@@ -20,6 +20,8 @@ import org.graphdesk.ffi.LibrarySnapshot as NativeLibrary
 import org.graphdesk.ffi.NoteSnapshot as NativeNote
 import org.graphdesk.ffi.SessionId as NativeSessionId
 import org.graphdesk.ffi.JournalBlockAction
+import org.graphdesk.ffi.JournalDropPlacement
+import org.graphdesk.ffi.JournalTaskPriority
 import org.graphdesk.ffi.StoredDraft
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.TimeActivityReport
@@ -126,13 +128,22 @@ internal class AndroidGraph(
         changeJournalStructure(session.native(), date, id, action)
     }
 
+    override suspend fun reorderJournalSiblings(session: SessionId, date: String, ids: List<String>, before: String?) =
+        withLibrary { reorderJournalSiblings(session.native(), date, ids, before) }
+
+    override suspend fun moveJournalSubtrees(
+        session: SessionId, date: String, ids: List<String>, target: String, placement: JournalDropPlacement,
+    ) = withLibrary { moveJournalSubtrees(session.native(), date, ids, target, placement) }
+
     override suspend fun changeJournalIndent(session: SessionId, date: String, ids: List<String>, increase: Boolean) = withLibrary {
         changeJournalIndent(session.native(), date, ids, increase)
     }
 
-    override suspend fun setJournalTodo(session: SessionId, date: String, id: String, enabled: Boolean) = withLibrary {
-        setJournalTodo(session.native(), date, id, enabled)
-    }
+    override suspend fun changeJournalTaskStatus(session: SessionId, date: String, id: String, expected: String?, status: String?) =
+        withLibrary { changeJournalTaskStatus(session.native(), date, id, expected, status) }
+
+    override suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?) =
+        withLibrary { setJournalTaskPriority(session.native(), date, id, priority) }
 
     override suspend fun listJournalEdits(session: SessionId) = withLibrary {
         listJournalEdits(session.native())

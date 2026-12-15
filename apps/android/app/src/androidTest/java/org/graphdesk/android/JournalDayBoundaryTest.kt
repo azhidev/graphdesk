@@ -3,15 +3,18 @@ package org.graphdesk.android
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.foundation.layout.height
+import android.view.ViewConfiguration
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -21,17 +24,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 import java.nio.file.Files
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import org.graphdesk.ffi.JournalDropPlacement
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 
 class JournalDayBoundaryTest {
     @get:Rule val compose = createComposeRule()
@@ -45,7 +51,7 @@ class JournalDayBoundaryTest {
         val older = today.minusDays(4)
         val entries = (0..15).map { older to "entry $it" } +
             (1L..7L).filterNot { it == 4L }.map { today.minusDays(it) to "short $it" }
-        withJournal(entries) { height ->
+        withJournal(entries) { height, _, _ ->
             val current = heading(today)
             val prior = heading(older)
             current.assertIsDisplayed()
@@ -68,8 +74,12 @@ class JournalDayBoundaryTest {
             scroll.performScrollToNode(hasText("short 6"))
             scroll.performScrollToNode(hasText("entry 9"))
             prior.assertIsDisplayed()
-            scroll.performScrollToIndex(0)
+            scroll.performScrollToIndex(dayIndex(older))
+            compose.onAllNodesWithContentDescription(label(R.string.journal_back_today)).onFirst()
+                .assertHeightIsAtLeast(48.dp).performClick()
+            compose.waitUntil(10000) { current.isDisplayed() }
             current.assertIsDisplayed()
+            assertTrue(dayIndex(older) >= 0)
         }
     }
 
@@ -81,7 +91,7 @@ class JournalDayBoundaryTest {
         val blank = today.minusDays(4)
         val firstNote = { compose.onNodeWithText(label(R.string.journal_first_note)) }
         val previous = { compose.onNodeWithText(label(R.string.journal_previous_days)) }
-        withJournal(listOf(newer to "newer", older to "older"), blank) {
+        withJournal(listOf(newer to "newer", older to "older"), blank) { _, _, _ ->
             heading(today).assertIsDisplayed()
             assertTrue(dayIndex(newer) < 0)
             compose.waitUntil(10000) { firstNote().isDisplayed() }
@@ -131,6 +141,241 @@ class JournalDayBoundaryTest {
         }
     }
 
+    @Test
+    fun sharedTouchHandlerKeepsSelectionAndHorizontalActionsWithTheTouchedDay() {
+        val newer = today.minusDays(1)
+        val older = today.minusDays(2)
+        withJournal(listOf(newer to "newer first", newer to "newer second", older to "older first", older to "older second")) { _, _, _ ->
+            revealThrough(older)
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            scroll.performScrollToIndex(dayIndex(newer))
+            val first = compose.onNodeWithText("newer first")
+            val app = ApplicationProvider.getApplicationContext<Context>()
+            first.performTouchInput { longClick(durationMillis = ViewConfiguration.getLongPressTimeout() + 100L) }
+            compose.onNodeWithText(app.getString(R.string.journal_selected_count, 1)).assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.journal_selection_clear)).performClick()
+
+            scroll.performScrollToIndex(dayIndex(older))
+            val olderSecond = compose.onNodeWithText("older second")
+            olderSecond.performTouchInput {
+                down(center)
+                moveBy(Offset(-52.dp.toPx(), 0f))
+                up()
+            }
+            val collapse = compose.onNodeWithContentDescription(label(R.string.workspace_collapse_block))
+            compose.waitUntil(10000) { collapse.isDisplayed() }
+            olderSecond.performTouchInput { click() }
+            compose.onNode(hasSetTextAction() and hasText("older second")).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun bodyHoldSelectsAndGroupMoveKeepsOrderWithoutOpeningDotMenu() {
+        val entries = listOf("A", "B", "C", "D", "E").map { today to it }
+        withJournal(entries) { height, _, _ ->
+            compose.runOnIdle { height.value = 500.dp }
+            val blockB = compose.onNodeWithText("B")
+            compose.waitUntil(10_000) { blockB.isDisplayed() }
+            blockB.performTouchInput { down(center) }
+            compose.waitUntil(5_000) { compose.onAllNodes(isSelected()).fetchSemanticsNodes().size == 1 }
+            blockB.performTouchInput { up() }
+            compose.onNodeWithText(label(R.string.journal_insert_after)).assertDoesNotExist()
+            compose.onNodeWithText("D").performClick()
+            compose.onAllNodes(isSelected()).assertCountEquals(2)
+
+            fun top(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot().top
+            fun dragTowardEnd() {
+                val origin = blockB.fetchSemanticsNode().boundsInRoot.topLeft
+                val rowE = compose.onNodeWithText("E").fetchSemanticsNode().boundsInRoot
+                blockB.performTouchInput { down(center) }
+                android.os.SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 100)
+                blockB.performTouchInput {
+                    moveTo(androidx.compose.ui.geometry.Offset(rowE.center.x, rowE.bottom - 2f) - origin)
+                }
+            }
+            dragTowardEnd()
+            blockB.performTouchInput { cancel() }
+            assertTrue(top("B") < top("C") && top("D") < top("E"))
+            compose.onAllNodes(isSelected()).assertCountEquals(2)
+
+            dragTowardEnd()
+            blockB.performTouchInput { up() }
+            compose.waitUntil(10_000) { top("E") < top("B") && top("B") < top("D") }
+            compose.onAllNodes(isSelected()).assertCountEquals(2)
+
+            compose.onNodeWithText(label(R.string.journal_move)).performClick()
+            compose.onNodeWithText(label(R.string.journal_move_first)).performClick()
+            compose.waitUntil(10_000) { top("B") < top("D") && top("D") < top("A") }
+            compose.onNodeWithText(label(R.string.journal_selection_clear)).performClick()
+            compose.onAllNodesWithContentDescription(label(R.string.journal_block_actions)).onFirst()
+                .performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithText(label(R.string.journal_insert_after)).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun selectedSubtreesDropAcrossParentsInRtlAndRejectTheirOwnDescendants() {
+        val entries = listOf("First parent", "First root", "Nested child", "Second parent", "Second root", "Destination")
+            .map { today to it }
+        val parents = mapOf("First root" to "First parent", "Nested child" to "First root", "Second root" to "Second parent")
+        withJournal(entries, parents = parents) { height, model, session ->
+            compose.runOnIdle { height.value = 580.dp }
+            val first = compose.onNodeWithText("First root")
+            compose.waitUntil(10_000) { first.isDisplayed() }
+            first.performTouchInput { longClick(durationMillis = ViewConfiguration.getLongPressTimeout() + 100L) }
+            compose.onNodeWithText("Nested child").performClick()
+            compose.onNodeWithText("Second root").performClick()
+            compose.onAllNodes(isSelected()).assertCountEquals(3)
+
+            val feed = compose.onNode(hasScrollToIndexAction())
+            fun outline() = runBlocking {
+                (model.workspaceJournal(session, today.toString()) as GraphResult.Ok).value!!.blocks
+            }
+            fun dragToward(label: String) {
+                val origin = feed.fetchSemanticsNode().boundsInRoot.topLeft
+                val from = first.fetchSemanticsNode().boundsInRoot.center - origin
+                val to = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.center - origin
+                feed.performTouchInput { down(from) }
+                android.os.SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong() + 100L)
+                feed.performTouchInput { moveTo(to) }
+                val preview = compose.onNodeWithTag("journal-drag-preview").assertIsDisplayed().getUnclippedBoundsInRoot()
+                val viewport = feed.getUnclippedBoundsInRoot()
+                assertTrue(preview.left >= viewport.left - 1.dp && preview.right <= viewport.right + 1.dp)
+            }
+
+            val before = outline()
+            dragToward("Nested child")
+            compose.onNodeWithText(label(R.string.journal_drop_inside)).assertDoesNotExist()
+            feed.performTouchInput { up() }
+            compose.onNodeWithTag("journal-drag-preview").assertDoesNotExist()
+            assertEquals(before, outline())
+
+            dragToward("Destination")
+            compose.onNodeWithText(label(R.string.journal_drop_inside)).assertIsDisplayed()
+            feed.performTouchInput { up() }
+            val destination = before.single { it.content == "Destination" }.id
+            compose.waitUntil(10_000) {
+                outline().filter { it.parentId == destination }.map { it.content } == listOf("First root", "Second root")
+            }
+            assertEquals(before.single { it.content == "Nested child" }, outline().single { it.content == "Nested child" })
+        }
+    }
+
+    @Test
+    fun swipingLoadedDaysThenEditingKeepsTheDayAndSavedTextInPlace() {
+        val writingDay = today.minusDays(5)
+        val entries = (1L..16L).flatMap { offset ->
+            val day = today.minusDays(offset)
+            (if (day == writingDay) 1..36 else 1..1).map { day to "day $offset block $it" }
+        }
+        withJournal(entries) { _, model, session ->
+            revealThrough(today.minusDays(10))
+            val nextUnrevealed = (11L..16L).map(today::minusDays).first { dayIndex(it) < 0 }
+            val feed = compose.onNode(hasScrollToIndexAction())
+            fun position() = feed.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+            for (duration in listOf(420L, 130L)) {
+                // Start on a full-height short day and cross its pinned heading in both directions.
+                feed.performScrollToIndex(dayIndex(today.minusDays(3)))
+                val shortDay = position()
+                feed.performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.7f, durationMillis = duration) }
+                val earlierPosition = position()
+                assertTrue(earlierPosition < shortDay)
+                feed.performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.3f, durationMillis = duration) }
+                assertTrue(position() > earlierPosition)
+                assertTrue(dayIndex(nextUnrevealed) < 0)
+
+                feed.performScrollToIndex(dayIndex(writingDay) + 2)
+                val before = position()
+                feed.performTouchInput { swipeDown(startY = height * 0.26f, endY = height * 0.75f, durationMillis = duration) }
+                val newer = position()
+                assertTrue(newer < before)
+                feed.performTouchInput { swipeUp(startY = height * 0.75f, endY = height * 0.26f, durationMillis = duration) }
+                assertTrue(position() > newer)
+                assertTrue(dayIndex(nextUnrevealed) < 0)
+            }
+
+            feed.performScrollToIndex(dayIndex(writingDay))
+            compose.onNodeWithText("day 5 block 1").performTouchInput { click() }
+            val input = compose.onNode(hasSetTextAction())
+            input.assertIsDisplayed()
+            heading(writingDay).assertIsDisplayed()
+            val top = input.getUnclippedBoundsInRoot().top
+            val newText = "ویرایش GraphDesk"
+            input.performTextReplacement(newText)
+            compose.waitUntil(10000) {
+                val outline = runBlocking { model.workspaceJournal(session, writingDay.toString()) }
+                (outline as? GraphResult.Ok)?.value?.blocks?.firstOrNull()?.content == newText
+            }
+            compose.onNode(hasSetTextAction() and hasText(newText)).assertIsDisplayed()
+            heading(writingDay).assertIsDisplayed()
+            assertTrue(abs((input.getUnclippedBoundsInRoot().top - top).value) <= 1f)
+            // Keep the text field active while scrolling the already loaded outline.
+            val start = position()
+            feed.performTouchInput { swipeUp(startY = height * 0.86f, endY = height * 0.52f, durationMillis = 380) }
+            assertTrue(position() > start)
+            feed.performTouchInput { swipeDown(startY = height * 0.52f, endY = height * 0.86f, durationMillis = 380) }
+            input.assertIsFocused().assertTextContains(newText)
+            assertTrue(dayIndex(nextUnrevealed) < 0)
+        }
+    }
+
+    @Test
+    fun rtlTaskSwipeCanRetractAndFilterCanRestoreTheCompletedRow() {
+        withJournal(listOf(today to "تسک آزمایشی", today to "یادداشت دیگر")) { height, _, _ ->
+            compose.runOnIdle { height.value = 500.dp }
+            val task = compose.onNodeWithText("تسک آزمایشی")
+            compose.waitUntil(10_000) { task.isDisplayed() }
+            val feed = compose.onNode(hasScrollToIndexAction())
+
+            fun assignedDone(retract: Boolean) {
+                val y = task.fetchSemanticsNode().boundsInRoot.center.y - feed.fetchSemanticsNode().boundsInRoot.top
+                feed.performTouchInput {
+                    val start = androidx.compose.ui.geometry.Offset(width * 0.24f, y)
+                    down(start)
+                    moveTo(androidx.compose.ui.geometry.Offset(width * 0.88f, y))
+                    if (retract) moveTo(start)
+                    up()
+                }
+            }
+
+            assignedDone(retract = true)
+            compose.onNodeWithContentDescription(label(R.string.journal_task_filter_hide_completed)).performClick()
+            task.assertIsDisplayed()
+
+            compose.onNodeWithContentDescription(label(R.string.journal_show_completed)).performClick()
+            assignedDone(retract = false)
+            compose.onNodeWithContentDescription(label(R.string.journal_task_filter_hide_completed)).performClick()
+            compose.waitUntil(10_000) { !task.isDisplayed() }
+            compose.onNodeWithText("یادداشت دیگر").assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.journal_task_undo)).performClick()
+            compose.waitUntil(10_000) { task.isDisplayed() }
+            compose.onNodeWithContentDescription(label(R.string.journal_show_completed)).performClick()
+
+            fun openActions() {
+                compose.onAllNodesWithContentDescription(label(R.string.journal_block_actions)).onFirst().performClick()
+            }
+            openActions()
+            compose.onNodeWithText(label(R.string.journal_task_mark_done)).performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText(label(R.string.journal_task_undo)).isDisplayed() }
+
+            fun openPriority() {
+                openActions()
+                compose.onNodeWithText(label(R.string.journal_task_priority)).performClick()
+            }
+            openPriority()
+            compose.onNodeWithText(label(R.string.journal_task_priority_high)).performClick()
+            val app = ApplicationProvider.getApplicationContext<Context>()
+            val badge = compose.onNodeWithText(app.getString(R.string.journal_task_priority_badge,
+                label(R.string.journal_task_priority_high)))
+            compose.waitUntil(10_000) { badge.isDisplayed() }
+            openPriority()
+            compose.onNodeWithText(label(R.string.journal_task_priority_none)).performClick()
+            compose.waitUntil(10_000) { !badge.isDisplayed() }
+            task.assertIsDisplayed()
+        }
+    }
+
     private fun revealThrough(day: LocalDate) {
         val feed = compose.onNode(hasScrollToIndexAction())
         repeat(20) {
@@ -152,7 +397,8 @@ class JournalDayBoundaryTest {
     private fun withJournal(
         entries: List<Pair<LocalDate, String>>,
         blank: LocalDate? = null,
-        test: (MutableState<Dp>) -> Unit,
+        parents: Map<String, String> = emptyMap(),
+        test: (MutableState<Dp>, NoteViewModel, SessionId) -> Unit,
     ) {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val dir = Files.createTempDirectory(app.noBackupFilesDir.toPath(), "journal-days-").toFile()
@@ -169,9 +415,18 @@ class JournalDayBoundaryTest {
                 try {
                     val created = graph.createGraph(null, "Fixture") as GraphResult.Ok
                     val active = checkNotNull(created.value.active)
+                    val ids = mutableMapOf<String, Pair<LocalDate, String>>()
                     for ((day, text) in entries) {
-                        check(graph.appendJournalBlock(active.sessionId, day.toString(),
-                            UUID.randomUUID().toString(), text) is GraphResult.Ok)
+                        val id = UUID.randomUUID().toString()
+                        check(graph.appendJournalBlock(active.sessionId, day.toString(), id, text) is GraphResult.Ok)
+                        if (parents.isNotEmpty()) ids[text] = day to id
+                    }
+                    for ((child, parent) in parents) {
+                        val (day, id) = ids.getValue(child)
+                        val (parentDay, parentId) = ids.getValue(parent)
+                        check(day == parentDay)
+                        check(graph.moveJournalSubtrees(active.sessionId, day.toString(), listOf(id), parentId,
+                            JournalDropPlacement.INSIDE) is GraphResult.Ok)
                     }
                     if (blank != null) {
                         check(graph.startJournalLine(active.sessionId, blank.toString(),
@@ -203,7 +458,7 @@ class JournalDayBoundaryTest {
                     MaterialTheme { Box(Modifier.height(height.value)) { JournalScreen(editor, model) {} } }
                 }
             }
-            test(height)
+            test(height, model, editor.key.sessionId)
             compose.onNodeWithText(label(R.string.workspace_loading)).assertDoesNotExist()
         } finally {
             runBlocking(Dispatchers.Main) { store.clear() }

@@ -739,3 +739,63 @@ fn mobile_habit_outcomes_replay_persist_and_stay_in_their_graph() {
     assert_eq!(lib.mobile_habit_reports(a.session_id.clone(), positive, None).unwrap().len(), 1);
     assert!(lib.mobile_habit_reports(a.session_id, negative, None).unwrap().iter().any(|e| e.voided));
 }
+
+#[test]
+fn journal_task_assignment_and_priority_persist_and_clear_without_changing_text() {
+    use crate::{JournalTaskPriority::*, JournalTaskState::*};
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Tasks".into()).unwrap().active.unwrap();
+    let date = "2026-12-10";
+    let id = Uuid::new_v4().to_string();
+    let title = "مرور یادداشت";
+    let session = active.session_id.clone();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), title.into()).unwrap();
+    let set = |status| lib.set_journal_task_state(session.clone(), date.into(), id.clone(), status).unwrap().outline.blocks.remove(0);
+    let priority = |value| lib.set_journal_task_priority(session.clone(), date.into(), id.clone(), value);
+    assert!(matches!(priority(Some(Low)), Err(GraphError::Invalid)));
+    assert_eq!(set(Todo).task_status.as_deref(), Some("todo"));
+    assert_eq!(priority(Some(Medium)).unwrap().outline.blocks[0].task_priority, Some(Medium));
+    assert_eq!(priority(Some(High)).unwrap().outline.blocks[0].task_priority, Some(High));
+    assert_eq!(set(Done).task_status.as_deref(), Some("done"));
+    let completed = set(Done);
+    assert_eq!(completed.task_status.as_deref(), Some("done"));
+    assert_eq!(completed.content, title);
+    assert_eq!(completed.task_priority, Some(High));
+    drop(lib);
+
+    let lib = library(&dir);
+    let active = lib.open_graph(None, active.note.graph_id).unwrap().active.unwrap();
+    let session = active.session_id;
+    let read = || lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap().blocks.remove(0);
+    assert_eq!(read(), completed);
+    let cleared = lib.set_journal_task_priority(session.clone(), date.into(), id.clone(), None).unwrap();
+    assert_eq!(cleared.outline.blocks[0].task_priority, None);
+    assert_eq!(read().task_priority, None);
+    assert_eq!(read().task_status.as_deref(), Some("done"));
+    assert_eq!(read().content, title);
+    assert_eq!(read().id, id);
+}
+
+#[test]
+fn journal_task_undo_restores_exact_status_and_rejects_stale_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let session = lib.create_graph(None, "Undo".into()).unwrap().active.unwrap().session_id;
+    let date = "2026-12-10";
+    let id = Uuid::new_v4().to_string();
+    let child_text = "سلام GraphDesk";
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), child_text.into()).unwrap();
+    let change = |expected: Option<&str>, status: Option<&str>| lib.change_journal_task_status(
+        session.clone(), date.into(), id.clone(), expected.map(str::to_owned), status.map(str::to_owned),
+    );
+    assert_eq!(change(None, Some("done")).unwrap().outline.blocks[0].task_status.as_deref(), Some("done"));
+    assert_eq!(change(Some("done"), None).unwrap().outline.blocks[0].task_status, None);
+    change(None, Some("doing")).unwrap();
+    change(Some("doing"), Some("done")).unwrap();
+    assert!(matches!(change(Some("todo"), Some("doing")), Err(GraphError::Conflict)));
+    let restored = change(Some("done"), Some("doing")).unwrap().outline.blocks.remove(0);
+    assert_eq!(restored.task_status.as_deref(), Some("doing"));
+    assert_eq!(restored.content, child_text);
+    assert_eq!(restored.id, id);
+}

@@ -4,28 +4,31 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.graphdesk.ffi.HabitUnit
-import org.graphdesk.ffi.MobileHabitChange
-import org.graphdesk.ffi.MobileHabitPage
-import org.graphdesk.ffi.MobileReport
-import org.graphdesk.ffi.ReportKind
+import androidx.lifecycle.repeatOnLifecycle
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.UUID
+import kotlinx.coroutines.delay
+import org.graphdesk.ffi.HabitUnit
+import org.graphdesk.ffi.MobileHabitChange
+import org.graphdesk.ffi.MobileHabitPage
+import org.graphdesk.ffi.MobileReport
+import org.graphdesk.ffi.ReportKind
 
 private fun newId() = UUID.randomUUID().toString()
 
@@ -74,42 +77,45 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
     fun confirm(change: MobileHabitChange, message: String) { confirmation = change; confirmText = message }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         if (failed != null) {
-            Text(stringResource(R.string.habits_write_error), color = MaterialTheme.colorScheme.error)
-            Row {
+            Status(stringResource(R.string.habits_write_error), error = true)
+            FlowRow {
                 TextButton({ model.submit(session, failed.change) }) { Text(stringResource(R.string.retry_save)) }
                 TextButton({ model.dismiss(session); retry++ }) { Text(stringResource(R.string.habits_reload)) }
             }
         } else if (!available) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (saved == session && pending == null) Text(stringResource(R.string.habits_saved))
+        if (saved == session && pending == null) Status(stringResource(R.string.habits_saved))
         val habit = detail
         if (habit != null) {
             BackHandler { detail = null }
             HabitHistory(session, habit, title, model, available, send) { detail = null }
-        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        } else LazyColumn(contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text(stringResource(R.string.habits_title), style = MaterialTheme.typography.headlineSmall)
+                WorkspaceHeading(stringResource(if (archived) R.string.habits_archived else R.string.habits_title))
                 if (result is GraphResult.Failed) TextButton({ retry++ }) { Text(stringResource(R.string.habits_read_error)) }
                 if (result == null) LinearProgressIndicator()
             }
             if (page != null) {
                 item {
-                    Row {
-                        TextButton({ send(MobileHabitChange.Enable(!page.enabled)); after = null }, enabled = available) {
-                            Text(stringResource(if (page.enabled) R.string.habits_disable else R.string.habits_enable))
+                    if (!page.enabled) {
+                        Button({ send(MobileHabitChange.Enable(true)); after = null }, enabled = available) {
+                            Text(stringResource(R.string.habits_enable))
                         }
-                        if (page.enabled) TextButton({ archived = !archived; after = null }) {
-                            Text(stringResource(if (archived) R.string.habits_active else R.string.habits_archived))
+                    } else {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!archived) Button({ creating = true }, enabled = available) {
+                                Text(stringResource(R.string.habits_new))
+                            }
+                            OutlinedButton({ archived = !archived; after = null }) {
+                                Text(stringResource(if (archived) R.string.habits_active else R.string.habits_archived))
+                            }
                         }
+                        if (page.rows.isEmpty() && page.next == null) WorkspaceHint(stringResource(R.string.habits_empty))
                     }
-                    if (page.enabled && !archived) Button({ creating = true }, enabled = available) {
-                        Text(stringResource(R.string.habits_new))
-                    }
-                    if (page.enabled && page.rows.isEmpty() && page.next == null) Text(stringResource(R.string.habits_empty))
                 }
                 items(page.rows, key = { it.id }) { row ->
                     val archiveLabel = stringResource(if (archived) R.string.habits_restore else R.string.habits_archive)
-                    Column {
-                        Text(row.name, style = MaterialTheme.typography.titleMedium)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(row.name, style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content))
                         row.schedule?.let { schedule ->
                             val unit = stringResource(when (schedule.unit) {
                                 HabitUnit.HOURS -> R.string.habits_unit_hours
@@ -119,25 +125,27 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
                                 HabitUnit.YEARS -> R.string.habits_unit_years
                             })
                             Text(stringResource(if (schedule.afterCompletion) R.string.habits_schedule_after else R.string.habits_schedule_fixed,
-                                schedule.every.toInt(), unit, schedule.zone))
+                                schedule.every.toInt(), unit, schedule.zone),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (!archived) {
                             Text(stringResource(when (row.due) {
                                 true -> R.string.habits_due
                                 false -> R.string.habits_scheduled
                                 null -> R.string.habits_unknown
-                            }))
-                            row.next?.let { Text(stringResource(R.string.habits_next, habitTime(it))) }
+                            }), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            row.next?.let { Text(stringResource(R.string.habits_next, habitTime(it)),
+                                style = MaterialTheme.typography.bodyMedium) }
                             val action = if (row.due == null) ReportKind.LAPSE else ReportKind.COMPLETION
                             val label = stringResource(if (row.due == null) R.string.habits_log_lapse else R.string.habits_complete)
-                            TextButton({
+                            FilledTonalButton({
                                 confirm(MobileHabitChange.Report(newId(), row.id, action, Instant.now().epochSecond, null), row.name + " — " + label)
                             }, enabled = available) { Text(label) }
                             if (row.due == null) IntervalConfirmation(row.name, available) { start, end ->
                                 send(MobileHabitChange.Report(newId(), row.id, ReportKind.CONFIRMATION, end, start))
                             }
                         }
-                        Row {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton({ detail = row.id; title = row.name }) { Text(stringResource(R.string.habits_history)) }
                             TextButton({ confirm(MobileHabitChange.Archive(row.id, row.revision, !archived), row.name + " — " + archiveLabel) },
                                 enabled = available) { Text(archiveLabel) }
@@ -148,6 +156,9 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
                 item {
                     page.next?.let { cursor -> TextButton({ after = cursor }) { Text(stringResource(R.string.habits_more)) } }
                     if (after != null) TextButton({ after = null }) { Text(stringResource(R.string.habits_first)) }
+                    if (page.enabled) TextButton({ send(MobileHabitChange.Enable(false)); after = null }, enabled = available) {
+                        Text(stringResource(R.string.habits_disable))
+                    }
                 }
             }
         }
@@ -173,7 +184,7 @@ private fun IntervalConfirmation(name: String, enabled: Boolean, save: (Long, Lo
     end?.let { at ->
         val since = hours.toLongOrNull()?.takeIf { it in 1..8760 }?.let { at - it * 3600 }
         AlertDialog(onDismissRequest = { end = null }, title = { Text(name) }, text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.habits_interval_prompt))
                 OutlinedTextField(hours, { hours = it }, singleLine = true, label = { Text(stringResource(R.string.habits_hours)) })
                 since?.let { Text(habitTime(it) + " — " + habitTime(at)) }
@@ -195,7 +206,7 @@ private fun CreateHabit(onCancel: () -> Unit, onSave: (MobileHabitChange) -> Uni
         LazyColumn {
             item {
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.habits_name)) })
-                Row {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(positive, { positive = true }, { Text(stringResource(R.string.habits_positive)) })
                     FilterChip(!positive, { positive = false }, { Text(stringResource(R.string.habits_negative)) })
                 }
@@ -230,14 +241,14 @@ private fun HabitHistory(session: SessionId, habit: String, name: String, model:
     LazyColumn {
         item {
             TextButton(back) { Text(stringResource(R.string.workspace_back)) }
-            Text(name, style = MaterialTheme.typography.titleLarge)
+            WorkspaceHeading(name)
             if (result == null) LinearProgressIndicator()
             if (result is GraphResult.Failed) TextButton({ retry++ }) { Text(stringResource(R.string.habits_read_error)) }
-            if (rows?.isEmpty() == true) Text(stringResource(R.string.habits_no_reports))
+            if (rows?.isEmpty() == true) WorkspaceHint(stringResource(R.string.habits_no_reports))
         }
         items(rows.orEmpty(), key = { it.id }) { report ->
             Text(stringResource(report.kind.label), style = MaterialTheme.typography.titleMedium)
-            Text(habitTime(report.at))
+            Text(habitTime(report.at), style = MaterialTheme.typography.bodyMedium)
             report.since?.let { start -> report.until?.let { end -> Text(habitTime(start) + " — " + habitTime(end)) } }
             if (report.voided) Text(stringResource(R.string.habits_voided))
             TextButton({ correcting = report }, enabled = enabled) {
