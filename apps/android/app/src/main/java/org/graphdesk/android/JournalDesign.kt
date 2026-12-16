@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -487,9 +488,10 @@ internal fun JournalDateCard(
             .background(palette.dateCardBackground)
             .clickable(onClickLabel = stringResource(R.string.journal_choose_day), onClick = onClick),
     ) {
+        // Absolute bias: rtl is resolved here, so BiasAlignment would mirror these placements twice.
         Box(
             Modifier
-                .align(Alignment(if (rtl) -1f else 1f, 0f))
+                .align(BiasAbsoluteAlignment(if (rtl) -1f else 1f, 0f))
                 .fillMaxHeight()
                 .fillMaxWidth(artFraction),
         ) {
@@ -497,7 +499,7 @@ internal fun JournalDateCard(
         }
         Column(
             Modifier
-                .align(Alignment(if (rtl) 1f else -1f, 0f))
+                .align(BiasAbsoluteAlignment(if (rtl) 1f else -1f, 0f))
                 .padding(horizontal = metrics.datePadding),
         ) {
             Text(title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)

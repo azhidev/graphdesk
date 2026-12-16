@@ -441,9 +441,11 @@ private fun OutlineView(
     val focusFlow = remember(editor?.controller, editor?.session) { editor?.controller?.focusChanges(editor.session) }
     val focused = focusFlow?.collectAsStateWithLifecycle(null)?.value
     val byId = remember(blocks) { blocks.associateBy { it.id } }
-    val visuallySelected = remember(blocks, byId, selectedIds) {
-        if (selectedIds.isEmpty()) emptySet() else blocks.filterTo(mutableSetOf()) { block ->
-            block.id in selectedIds || generateSequence(block.parentId) { byId[it]?.parentId }.any(selectedIds::contains)
+    val visuallySelected: Set<String> = remember(blocks, byId, selectedIds) {
+        if (selectedIds.isEmpty()) emptySet() else blocks.mapNotNullTo(mutableSetOf<String>()) { block ->
+            block.id.takeIf {
+                block.id in selectedIds || generateSequence(block.parentId) { byId[it]?.parentId }.any(selectedIds::contains)
+            }
         }
     }
     val ancestors = remember(byId, focused, selectedIds) {

@@ -2,7 +2,7 @@ package org.graphdesk.android
 
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -121,6 +121,7 @@ internal fun JournalDateArtwork(modifier: Modifier = Modifier, mobile: Boolean =
                 )
             },
         contentScale = ContentScale.Crop,
-        alignment = Alignment(1f, 0f),
+        // SVG preserveAspectRatio="xMaxYMid": anchor to the right before the RTL mirror above.
+        alignment = BiasAbsoluteAlignment(1f, 0f),
     )
 }
