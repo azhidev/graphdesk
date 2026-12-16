@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -45,10 +46,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.graphdesk.ffi.JournalBlockAction
@@ -61,15 +60,6 @@ internal data class JournalOutlineEditor(
     val pageId: String?,
 )
 
-internal val JournalTextInset = 4.dp
-internal val JournalRowHeight = 36.dp
-
-@Composable
-internal fun journalBlockTextStyle() = MaterialTheme.typography.bodyLarge.copy(
-    textDirection = TextDirection.Content,
-    textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left,
-)
-
 @Composable
 internal fun JournalTextBox(
     value: TextFieldValue,
@@ -77,16 +67,20 @@ internal fun JournalTextBox(
     modifier: Modifier,
     label: String,
     placeholder: Boolean = false,
+    placeholderText: String? = null,
+    root: Boolean = false,
+    done: Boolean = false,
     enabled: Boolean = true,
     readOnly: Boolean = false,
     onNext: () -> Unit,
 ) {
-    val color = MaterialTheme.colorScheme
-    val style = journalBlockTextStyle().copy(color = color.onSurface)
+    val palette = LocalJournalColors.current
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
+    val style = journalBlockTextStyle(root = root, done = done)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.heightIn(min = JournalRowHeight).onPreviewKeyEvent {
+        modifier = modifier.heightIn(min = metrics.rowMinHeight).onPreviewKeyEvent {
             if (it.key != Key.Enter || it.isShiftPressed || !enabled || readOnly) false
             else {
                 if (it.type == KeyEventType.KeyUp) onNext()
@@ -96,13 +90,15 @@ internal fun JournalTextBox(
         enabled = enabled,
         readOnly = readOnly,
         textStyle = style,
-        cursorBrush = SolidColor(color.primary),
+        cursorBrush = SolidColor(palette.accent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
         decorationBox = { field ->
-            Box(Modifier.padding(vertical = JournalTextInset), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.padding(vertical = metrics.pad), contentAlignment = Alignment.CenterStart) {
                 Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
-                    if (placeholder && value.text.isEmpty()) Text(label, style = style.copy(color = color.onSurfaceVariant))
+                    if (placeholder && value.text.isEmpty()) {
+                        Text(placeholderText ?: label, style = style.copy(color = palette.bulletDot))
+                    }
                     field()
                 }
             }
@@ -118,6 +114,8 @@ internal fun EditingJournalBlock(
     state: JournalRowState,
     readyLine: Boolean,
     modifier: Modifier,
+    root: Boolean = false,
+    done: Boolean = false,
 ) {
     val session = binding.session
     val controller = binding.controller
@@ -143,7 +141,10 @@ internal fun EditingJournalBlock(
                 else if (everFocused) controller.exit(session, id)
             },
             label = stringResource(if (readyLine) R.string.journal_capture else R.string.journal_edit_block),
-            placeholder = readyLine,
+            placeholder = true,
+            placeholderText = stringResource(R.string.journal_write_note),
+            root = root,
+            done = done,
             readOnly = edit.conflict || edit.discarding,
             onNext = { perform(JournalBlockAction.INSERT_AFTER) },
         )

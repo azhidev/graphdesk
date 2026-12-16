@@ -22,14 +22,26 @@ release. A long swipe opens the block menu. Drag toward the text to indent and
 toward the margin to outdent. The directions follow the interface language.
 Hold and drag vertically to select a range, with scrolling at the screen
 edges. Use the selection bar or swipe a selected block to move the group.
-Consecutive siblings move together with their order and subtrees. Only explicitly
-selected blocks use the selection highlight.
+Consecutive siblings move together with their order and subtrees. Explicitly
+selected blocks and their descendants use the selection highlight; actions and
+the selected count apply to the explicitly selected blocks.
+
+The Journal surface applies the extracted prototype's visual foundation: its
+palette (with a mapped dark palette while existing system/light/dark theme
+preferences are preserved), typography and spacing, icon set, date card with
+mirrored date artwork, row rails/dots/checks, and responsive/RTL layout. The
+**Journal** header offers **Today** and **Calendar** controls alongside the date
+card. The **Outline**/**Compact** control in the top bar changes Journal density
+for the current session only; compact mode is not persisted yet and resets when
+the app restarts. Hashtag styling, filtering, drag reordering, per-block time
+records, multi-day feeds, and additional footer actions remain deferred until
+their core/API decisions are approved.
 
 When a block is being edited, start swipes on its highlighted bullet or in the
 indentation gutter. The text area keeps its native cursor and selection gestures. The toolbar above the keyboard offers indentation, Todo
 status, a page link picker, and links to today's and yesterday's journals.
 Links insert at the cursor or replace the current text selection. Tap the
-Journal date to pick another day or browse months in the selected calendar.
+Journal date card to pick another day or browse months in the selected calendar.
 The calendar applies to page search and the displayed labels of resolved
 journal links. Journal dates and link destinations keep their ISO identities.
 

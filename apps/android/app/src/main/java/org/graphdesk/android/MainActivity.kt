@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,8 +22,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +50,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -52,6 +59,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,12 +112,14 @@ class MainActivity : ComponentActivity() {
                 LocalConfiguration provides localConfiguration,
                 LocalLayoutDirection provides direction,
                 LocalWorkspaceCalendar provides workspaceCalendar(appearance.calendar, localConfiguration.locales[0]),
+                LocalJournalColors provides journalColors(dark),
             ) {
                 MaterialTheme(colorScheme = workspaceColors(dark)) {
+                    val journalPalette = journalColors(dark)
                     val available = state as? NoteScreenState.Available
                     val editor = available?.editor
                     if (available == null || editor == null) {
-                        Surface(Modifier.fillMaxSize()) {
+                        Surface(Modifier.fillMaxSize(), color = journalPalette.pageBackground, contentColor = journalPalette.bodyText) {
                             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
                                 Notes(state, model)
                                 if (available != null && !available.changingGraph) {
@@ -160,12 +170,15 @@ private fun GraphWorkspace(
         model.journalEdits.leaveLine(session)
         model.journalEdits.exit(session)
     }
+    val palette = LocalJournalColors.current
+    val configuration = LocalConfiguration.current
     val route = tracking?.takeIf { it.key.session == session }
     val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
     val canBrowseGraphs = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null
     var showGraphs by rememberSaveable { mutableStateOf(false) }
     var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }
     var pageStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var journalCompact by rememberSaveable { mutableStateOf(false) }
     val currentPage = pageStack.lastOrNull()
     val destination = when {
         route != null -> WorkspaceDestination.Time
@@ -191,30 +204,73 @@ private fun GraphWorkspace(
         }
     }
     BackHandler(enabled = route == null && currentPage != null, onBack = closePage)
+    val metrics = journalMetrics(configuration.screenWidthDp, journalCompact)
 
-    Surface(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(
+        LocalJournalCompact provides (journalCompact && destination == WorkspaceDestination.Journal),
+    ) {
+    Surface(Modifier.fillMaxSize(), color = palette.pageBackground, contentColor = palette.bodyText) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        TextButton(onClick = { exitEdit(); showGraphs = true }, enabled = canBrowseGraphs, modifier = Modifier.weight(1f)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.widthIn(max = 784.dp).fillMaxSize()) {
+                Surface(color = palette.headerBackground, contentColor = palette.bodyText) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(metrics.headerHeight).padding(
+                                start = if (metrics.narrow) 6.dp else if (metrics.mobile) 14.dp else 16.dp,
+                                end = if (metrics.narrow) 6.dp else if (metrics.mobile) 10.dp else 16.dp,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (metrics.mobile) 2.dp else 8.dp),
+                        ) {
+                            Row(
+                                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = canBrowseGraphs, role = Role.Button) {
+                                        exitEdit()
+                                        showGraphs = true
+                                    }
+                                    .alpha(if (canBrowseGraphs) 1f else 0.38f)
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(if (metrics.mobile) 6.dp else 9.dp),
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.journal_logo),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(width = metrics.brandLogoWidth, height = metrics.brandLogoHeight),
+                                    tint = palette.accent,
+                                )
                                 Text(
                                     graph?.displayName ?: stringResource(R.string.app_name),
                                     modifier = Modifier.weight(1f, fill = false),
-                                    style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = journalBrandTextStyle(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Icon(painterResource(R.drawable.workspace_down), stringResource(R.string.switch_graph))
+                                Icon(
+                                    painterResource(R.drawable.journal_down),
+                                    contentDescription = stringResource(R.string.switch_graph),
+                                    modifier = Modifier.size(18.dp),
+                                    tint = palette.navIdleText,
+                                )
                             }
+                            if (destination == WorkspaceDestination.Journal) {
+                                JournalModeTray(
+                                    compact = journalCompact,
+                                    onChange = { journalCompact = it },
+                                )
+                            }
+                            JournalToolButton(
+                                onClick = onAppearance,
+                                icon = R.drawable.workspace_settings,
+                                contentDescription = stringResource(R.string.workspace_appearance),
+                                height = 40.dp,
+                                minWidth = 40.dp,
+                                horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                iconSize = 21.dp,
+                                color = palette.bodyText,
+                            )
                         }
-                        IconButton(onClick = onAppearance) {
-                            Icon(painterResource(R.drawable.workspace_settings), stringResource(R.string.workspace_appearance))
-                        }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
                     }
                 }
                 if (state.changingGraph || state.graphProblem != null || state.needsGraphRefresh) {
@@ -243,32 +299,48 @@ private fun GraphWorkspace(
                         else -> JournalScreen(editor, model, openPage)
                     }
                 }
-                if (!writing || !keyboardOpen) NavigationBar(
-                    modifier = if (writing) Modifier.height(64.dp) else Modifier,
-                    windowInsets = WindowInsets(0, 0, 0, 0),
-                ) {
-                    for (item in WorkspaceDestination.entries) {
-                        NavigationBarItem(
-                            selected = item == destination,
-                            enabled = canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) &&
-                                !state.editorFrozen,
-                            onClick = {
-                                exitEdit()
-                                if (item == WorkspaceDestination.Time) {
-                                    if (route == null) model.openTimeTracking(editor.key)
-                                } else {
-                                    if (route != null) model.closeTimeTracking(route.key, null)
-                                    pageStack = arrayListOf()
-                                    home = item
-                                }
-                            },
-                            icon = { Icon(painterResource(item.icon), null) },
-                            label = { Text(stringResource(item.label), maxLines = 2) },
-                        )
+                if (!writing || !keyboardOpen) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
+                    NavigationBar(
+                        modifier = if (writing) Modifier.height(64.dp) else Modifier,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        containerColor = palette.actionBarBackground,
+                        contentColor = palette.navIdleText,
+                        tonalElevation = 0.dp,
+                    ) {
+                        for (item in WorkspaceDestination.entries) {
+                            NavigationBarItem(
+                                selected = item == destination,
+                                enabled = canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) &&
+                                    !state.editorFrozen,
+                                onClick = {
+                                    exitEdit()
+                                    if (item == WorkspaceDestination.Time) {
+                                        if (route == null) model.openTimeTracking(editor.key)
+                                    } else {
+                                        if (route != null) model.closeTimeTracking(route.key, null)
+                                        pageStack = arrayListOf()
+                                        home = item
+                                    }
+                                },
+                                icon = { Icon(painterResource(item.icon), null) },
+                                label = { Text(stringResource(item.label), maxLines = 2) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = palette.accent,
+                                    selectedTextColor = palette.accent,
+                                    indicatorColor = palette.buttonActiveFill,
+                                    unselectedIconColor = palette.navIdleText,
+                                    unselectedTextColor = palette.navIdleText,
+                                    disabledIconColor = palette.navIdleText.copy(alpha = 0.38f),
+                                    disabledTextColor = palette.navIdleText.copy(alpha = 0.38f),
+                                ),
+                            )
+                        }
                     }
                 }
             }
         }
+    }
     }
 
     if (showGraphs && canBrowseGraphs) {

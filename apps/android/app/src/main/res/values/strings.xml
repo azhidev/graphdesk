@@ -190,4 +190,12 @@
     <string name="workspace_calendar_language">Follow language</string>
     <string name="journal_choose_day">Choose journal day</string>
     <string name="journal_yesterday">Yesterday</string>
+    <string name="journal_outline">Outline</string>
+    <string name="journal_compact">Compact</string>
+    <string name="journal_first_note">Write your first note</string>
+    <string name="journal_new_note">New note</string>
+    <string name="journal_write_note">Write a note…</string>
+    <string name="journal_tomorrow">Tomorrow</string>
+    <string name="journal_calendar">Calendar</string>
+    <string name="journal_todo">Todo</string>
 </resources>

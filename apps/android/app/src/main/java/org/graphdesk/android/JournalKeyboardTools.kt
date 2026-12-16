@@ -1,18 +1,19 @@
 package org.graphdesk.android
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -98,8 +98,11 @@ internal fun JournalKeyboardTools(
         if (choosingPage) pageResult = model.workspacePages(session)
     }
 
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 1.dp) {
+    val palette = LocalJournalColors.current
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
+    Surface(color = palette.actionBarBackground, contentColor = palette.bodyText, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
             if (choosingPage) {
                 val status = pageResult
                 if (status is GraphResult.Ok) {
@@ -108,7 +111,7 @@ internal fun JournalKeyboardTools(
                             .sortedWith(compareByDescending<WorkspacePage> { it.journalDate }.thenBy { it.title })
                     }
                     if (pages.isEmpty()) {
-                        Text(stringResource(R.string.workspace_no_pages), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Text(stringResource(R.string.workspace_no_pages), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = journalBlockTextStyle())
                     } else {
                         LazyColumn(Modifier.heightIn(max = 144.dp).fillMaxWidth()) {
                             items(pages, key = { it.id }) { page ->
@@ -117,7 +120,7 @@ internal fun JournalKeyboardTools(
                                     Modifier.fillMaxWidth().clickable(enabled = enabled && !openingJournal) {
                                         insertPage(page.title, editor.controller.insertionTarget(session, id))
                                     }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
                                     style = journalBlockTextStyle(),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -128,7 +131,7 @@ internal fun JournalKeyboardTools(
                 } else if (status is GraphResult.Failed) {
                     TextButton(onClick = { retry++ }) { Text(stringResource(R.string.retry_open)) }
                 } else {
-                    Text(stringResource(R.string.workspace_loading), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    Text(stringResource(R.string.workspace_loading), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = journalBlockTextStyle())
                 }
             }
             linkProblem?.let { problem ->
@@ -140,37 +143,66 @@ internal fun JournalKeyboardTools(
                 )
             }
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = if (metrics.mobile) 6.dp else 10.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val canUseTools = enabled && !openingJournal
-                IconButton(enabled = canUseTools && canIndent, onClick = { onIndent(true) }) {
-                    Icon(painterResource(R.drawable.outline_indent), stringResource(R.string.journal_indent))
-                }
-                IconButton(enabled = canUseTools && canOutdent, onClick = { onIndent(false) }) {
-                    Icon(painterResource(R.drawable.outline_outdent), stringResource(R.string.journal_outdent))
-                }
+                val canUseIndent = canUseTools && canIndent
+                val canUseOutdent = canUseTools && canOutdent
+                JournalToolButton(
+                    onClick = { onIndent(true) },
+                    icon = R.drawable.journal_indent,
+                    contentDescription = stringResource(R.string.journal_indent),
+                    enabled = canUseIndent,
+                    minWidth = metrics.actionButtonMinWidth,
+                    horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                )
+                JournalToolButton(
+                    onClick = { onIndent(false) },
+                    icon = R.drawable.journal_outdent,
+                    contentDescription = stringResource(R.string.journal_outdent),
+                    enabled = canUseOutdent,
+                    minWidth = metrics.actionButtonMinWidth,
+                    horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                )
                 val isTodo = block.taskStatus == "todo"
-                TextButton(
-                    enabled = canUseTools,
+                JournalToolButton(
                     onClick = { editor.controller.setTodo(session, editor.date, id, enabled = !isTodo) },
-                ) {
-                    Text(if (isTodo) "✓ Todo" else "Todo")
-                }
-                TextButton(enabled = canUseTools, onClick = {
-                    choosingPage = !choosingPage
-                    linkProblem = null
-                    if (choosingPage) pageResult = null
-                }) {
-                    Text(stringResource(if (choosingPage) R.string.cancel else R.string.journal_link_page))
-                }
-                TextButton(enabled = canUseTools, onClick = { linkJournal(0) }) {
-                    Text(stringResource(R.string.journal_today))
-                }
-                TextButton(enabled = canUseTools, onClick = { linkJournal(1) }) {
-                    Text(stringResource(R.string.journal_yesterday))
-                }
+                    icon = if (isTodo) R.drawable.journal_ok else R.drawable.journal_task,
+                    label = stringResource(R.string.journal_todo),
+                    enabled = canUseTools,
+                    active = isTodo,
+                    activeFill = palette.toolsActiveFill,
+                    horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                )
+                JournalToolButton(
+                    onClick = {
+                        choosingPage = !choosingPage
+                        linkProblem = null
+                        if (choosingPage) pageResult = null
+                    },
+                    icon = R.drawable.journal_plus,
+                    label = stringResource(if (choosingPage) R.string.cancel else R.string.journal_link_page),
+                    enabled = canUseTools,
+                    active = choosingPage,
+                    activeFill = palette.toolsActiveFill,
+                    horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                )
+                JournalToolButton(
+                    onClick = { linkJournal(0) },
+                    icon = R.drawable.journal_calendar,
+                    label = stringResource(R.string.journal_today),
+                    enabled = canUseTools,
+                    horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                )
+                JournalToolButton(
+                    onClick = { linkJournal(1) },
+                    label = stringResource(R.string.journal_yesterday),
+                    enabled = canUseTools,
+                    horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                )
             }
         }
     }

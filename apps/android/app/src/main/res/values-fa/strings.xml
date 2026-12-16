@@ -190,4 +190,12 @@
     <string name="workspace_calendar_language">بر اساس زبان</string>
     <string name="journal_choose_day">انتخاب روز ژورنال</string>
     <string name="journal_yesterday">دیروز</string>
+    <string name="journal_outline">درختی</string>
+    <string name="journal_compact">فشرده</string>
+    <string name="journal_first_note">اولین یادداشت را بنویسید</string>
+    <string name="journal_new_note">یادداشت جدید</string>
+    <string name="journal_write_note">یادداشتی بنویسید…</string>
+    <string name="journal_tomorrow">فردا</string>
+    <string name="journal_calendar">تقویم</string>
+    <string name="journal_todo">وظیفه</string>
 </resources>

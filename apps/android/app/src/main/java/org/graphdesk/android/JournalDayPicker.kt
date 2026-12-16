@@ -51,6 +51,7 @@ internal fun JournalDayPicker(
     val calendar = LocalWorkspaceCalendar.current
     val locale = LocalConfiguration.current.locales[0]
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val palette = LocalJournalColors.current
     var anchor by rememberSaveable(selected.toString()) { mutableStateOf(selected.toString()) }
     val month = TimeReportMonth.containing(LocalDate.parse(anchor), calendar, ZoneOffset.UTC)
     val dayNumber = remember(calendar, locale) { calendar.formatter("d", locale, ZoneOffset.UTC) }
@@ -69,7 +70,11 @@ internal fun JournalDayPicker(
                         Icon(painterResource(R.drawable.workspace_down), stringResource(R.string.time_report_previous_month),
                             Modifier.rotate(if (rtl) -90f else 90f))
                     }
-                    Text(month.label(locale), Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(
+                        month.label(locale), Modifier.weight(1f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        color = palette.bodyText,
+                    )
                     IconButton(onClick = { anchor = month.move(1).first.toString() }) {
                         Icon(painterResource(R.drawable.workspace_down), stringResource(R.string.time_report_next_month),
                             Modifier.rotate(if (rtl) 90f else -90f))
@@ -77,7 +82,11 @@ internal fun JournalDayPicker(
                 }
                 Row(Modifier.fillMaxWidth()) {
                     for (i in 0L..6L) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Text(firstWeekday.plus(i).getDisplayName(TextStyle.NARROW, locale), style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            firstWeekday.plus(i).getDisplayName(TextStyle.NARROW, locale),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.navIdleText,
+                        )
                     }
                 }
                 for (week in days.chunked(7)) {
@@ -91,14 +100,18 @@ internal fun JournalDayPicker(
                                     Modifier.weight(1f).height(40.dp).selectable(
                                         selected = day == selected, role = Role.Button, onClick = { onSelect(day) },
                                     ).semantics { contentDescription = description },
-                                    color = if (day == selected) MaterialTheme.colorScheme.primaryContainer
+                                    color = if (day == selected) palette.buttonActiveFill
                                         else Color.Transparent,
                                     shape = MaterialTheme.shapes.small,
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
                                             dayNumber.formatCivilDay(day),
-                                            color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            color = when {
+                                                day == today -> palette.accent
+                                                day == selected -> palette.accent
+                                                else -> palette.bodyText
+                                            },
                                         )
                                     }
                                 }
