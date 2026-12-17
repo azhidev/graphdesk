@@ -6,11 +6,12 @@ mod library;
 mod drafts;
 mod time_tracking;
 mod workspace;
+pub use library::habits::*;
 pub use drafts::{StoredDraft, StoredJournalDraft, StoredJournalEdit};
 pub use library::{ActiveGraph, GraphLibrary, LibrarySnapshot, LocalGraph, SessionId};
-pub use time_tracking::{TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedInterval};
+pub use time_tracking::{TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedDay, TrackedDayInterval, TrackedInterval};
 
-pub use workspace::{JournalBlockAction, JournalStructureResult, WorkspaceBlock, WorkspaceLink, WorkspaceOutline, WorkspacePage};
+pub use workspace::{JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceBlock, WorkspaceLink, WorkspaceOutline, WorkspacePage};
 
 use graph_core::{EditAction, Editor, Graph, Page};
 use std::fs;
@@ -78,6 +79,8 @@ pub enum GraphError {
     TimeOrder,
     #[error("This activity already has an open interval")]
     TimeAlreadyRunning,
+    #[error("Time cannot be in the future")]
+    TimeFuture,
 }
 
 impl From<graph_core::Error> for GraphError {

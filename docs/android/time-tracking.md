@@ -6,6 +6,15 @@ graphs and **Pages** to open the original note. Its **Graph details** action
 shows the graph, page and block IDs. Add an activity once, then use
 **Start** next to its name. **Running** shows the local start time and an **End**
 action for each open interval. Ending one activity does not affect the others.
+Tap either action to use the current time. To use an earlier time, hold the
+action or tap **Time** beside it. **5 minutes ago** and **10 minutes ago** are
+relative to when the picker opened. **Custom date and time** uses the app's
+calendar and the tracker's local time zone. Choose a **Date** and **Time**
+with the calendar and 24-hour clock, or type the date and time directly for
+second or millisecond precision. Review the exact date, time and UTC offset
+before tapping **Save**. Cancel leaves the interval unchanged.
+A manual time cannot be in the future, and a manual end cannot precede the
+stored start. The next local date is valid for overnight work.
 Use the graph name from any main destination. A running activity stays with its original
 graph and continues when the app or graph is closed. An unfinished form or an
 unresolved write must be handled before switching.
@@ -40,6 +49,15 @@ preferences cannot reinterpret a partially entered date.
 In **Report settings**, choose a fixed zone such as `Asia/Tehran`, or use the
 device zone. The tracker uses device-local time. Reports read existing
 intervals without a database upgrade.
+
+## Tracked time in Journal
+
+Journal shows a collapsed **Tracked time** section under the date when that day
+has completed intervals in the active graph. Expand it to see the activities
+and their start, end and elapsed time. The section uses the time zone selected
+in Monthly stats, including the device time zone when that setting is selected.
+For example, 23:30 to 00:30 appears as 30 minutes on each date. Open a date from
+the Journal calendar to see its tracked time even if it has no saved notes.
 
 ## Storage and upgrade
 

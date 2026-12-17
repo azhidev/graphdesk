@@ -1,5 +1,5 @@
 use crate::{GraphError, Result};
-use graph_core::{inline_title_tokens, Graph, Page};
+use graph_core::{inline_title_tokens, Editor, Graph, Page, TaskStatus, TaskPriority};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -31,12 +31,45 @@ pub struct WorkspaceBlock {
     pub revision: i64,
     pub links: Vec<WorkspaceLink>,
     pub task_status: Option<String>,
+    pub task_priority: Option<JournalTaskPriority>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct WorkspaceOutline {
     pub page: WorkspacePage,
     pub blocks: Vec<WorkspaceBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JournalHistoryBatch {
+    pub outlines: Vec<WorkspaceOutline>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum JournalTaskState { Todo, Done }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum JournalTaskPriority { Low, Medium, High }
+
+impl From<TaskPriority> for JournalTaskPriority {
+    fn from(priority: TaskPriority) -> Self {
+        match priority {
+            TaskPriority::Low => Self::Low,
+            TaskPriority::Medium => Self::Medium,
+            TaskPriority::High => Self::High,
+        }
+    }
+}
+
+impl From<JournalTaskPriority> for TaskPriority {
+    fn from(priority: JournalTaskPriority) -> Self {
+        match priority {
+            JournalTaskPriority::Low => Self::Low,
+            JournalTaskPriority::Medium => Self::Medium,
+            JournalTaskPriority::High => Self::High,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, uniffi::Enum)]
@@ -46,6 +79,19 @@ pub enum JournalBlockAction {
     MoveUp,
     MoveDown,
     InsertAfter,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum JournalDropPlacement { Before, AfterSubtree, Inside }
+
+impl From<JournalDropPlacement> for graph_core::SubtreePlacement {
+    fn from(placement: JournalDropPlacement) -> Self {
+        match placement {
+            JournalDropPlacement::Before => Self::Before,
+            JournalDropPlacement::AfterSubtree => Self::AfterSubtree,
+            JournalDropPlacement::Inside => Self::Inside,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -62,6 +108,7 @@ pub(super) fn outline(graph: &Graph, page: Page) -> Result<WorkspaceOutline> {
         }
     }
     let (blocks, revisions) = graph.text_outline(page.id)?;
+    let priorities = graph.task_priorities(page.id)?;
     let blocks = blocks.into_iter().map(|block| {
         let mut links = Vec::new();
         if let Some(targets) = bindings.get(&block.id) {
@@ -89,7 +136,30 @@ pub(super) fn outline(graph: &Graph, page: Page) -> Result<WorkspaceOutline> {
             revision: *revisions.get(&block.id).ok_or(GraphError::Internal)?,
             links,
             task_status: block.task_status,
+            task_priority: priorities.get(&block.id).copied().map(Into::into),
         })
     }).collect::<Result<_>>()?;
     Ok(WorkspaceOutline { page: page.into(), blocks })
+}
+
+pub(super) fn set_task_status(
+    editor: &mut Editor, date: &str, id: uuid::Uuid, status: impl FnOnce(Option<TaskStatus>) -> Option<TaskStatus>,
+) -> Result<JournalStructureResult> {
+    let page = editor.find_journal(date)?.ok_or(GraphError::NotFound)?;
+    let current = editor.note_state(id)?.block
+        .filter(|block| block.page_id == page.id).ok_or(GraphError::NotFound)?;
+    let expected = parse_task_status(current.task_status.as_deref())?;
+    editor.apply(page.id, graph_core::EditAction::Task { id, expected, status: status(expected) }, None)?;
+    Ok(JournalStructureResult { outline: outline(editor.graph(), page)?, focus_id: id.to_string() })
+}
+
+pub(super) fn parse_task_status(value: Option<&str>) -> Result<Option<TaskStatus>> {
+    Ok(match value {
+        None => None,
+        Some("todo") => Some(TaskStatus::Todo),
+        Some("doing") => Some(TaskStatus::Doing),
+        Some("done") => Some(TaskStatus::Done),
+        Some("cancelled") => Some(TaskStatus::Cancelled),
+        Some(_) => return Err(GraphError::Invalid),
+    })
 }

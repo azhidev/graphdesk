@@ -77,6 +77,17 @@ Deferred without a date: sync, import/export and automatic backups
 (distinct from validating the existing manual backup procedure); Routines;
 third-party plugin execution and distribution; true Jalali recurrence.
 
+## Android journal UX priorities
+
+1. **AND-JOURNAL-01 — Establish the design reference.** Start here for Android
+   journal UX work. Use the [interactive prototype reference](android/journal-ux-reference.md)
+   to compare Outline and Compact and agree on the acceptance checks.
+2. **AND-JOURNAL-02 — Port the journal feed to Compose.** Implement Today,
+   on-demand history, sticky Jalali/RTL headings and the layout switch on the
+   existing Android journal route. Then validate fast scrolling on a phone.
+3. **AND-JOURNAL-03 — Port journal interactions.** Follow with group dragging,
+   completed-task filtering, keyboard customization and same-day time records.
+
 ## Prioritized backlog
 
 IDs are development work items, not new manual test IDs. P1 covers safety and

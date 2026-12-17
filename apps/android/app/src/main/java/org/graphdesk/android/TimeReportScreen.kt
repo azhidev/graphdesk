@@ -3,6 +3,7 @@ package org.graphdesk.android
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -45,15 +47,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
-import org.graphdesk.ffi.TimeActivityReport
-import org.graphdesk.ffi.TrackedActivity
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import kotlinx.coroutines.delay
+import org.graphdesk.ffi.TimeActivityReport
+import org.graphdesk.ffi.TrackedActivity
 
 @Composable
 internal fun TimeReportScreen(
@@ -109,14 +111,14 @@ internal fun TimeReportScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.time_back_to_overview)) }
             TextButton(onClick = { showSettings = true }) { Text(stringResource(R.string.time_report_settings)) }
         }
         TimeHeading(stringResource(R.string.time_report), large = true)
-        Text(stringResource(R.string.time_local_zone, zone.id), style = MaterialTheme.typography.bodySmall)
+        WorkspaceHint(stringResource(R.string.time_local_zone, zone.id))
         Text(monthLabel, style = MaterialTheme.typography.titleLarge)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { selectedMonth = month.move(-1).first.toString() }) {
                 Text(stringResource(R.string.time_report_previous_month))
             }
@@ -126,7 +128,7 @@ internal fun TimeReportScreen(
                 Text(stringResource(R.string.time_report_next_month))
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = selectedActivity != null,
                 onClick = { showFilter = true },
@@ -134,7 +136,6 @@ internal fun TimeReportScreen(
                     TimeName(activityNames.firstOrNull { it.id == selectedActivity }?.name
                         ?: stringResource(R.string.time_report_all_activities))
                 },
-                modifier = Modifier.weight(1f, fill = false),
             )
             if (month != current) {
                 TextButton(onClick = { selectedMonth = null }) { Text(stringResource(R.string.time_report_this_month)) }
@@ -142,9 +143,9 @@ internal fun TimeReportScreen(
         }
 
         when (val report = result) {
-            null -> Text(stringResource(R.string.time_report_loading))
+            null -> Status(stringResource(R.string.time_report_loading))
             is GraphResult.Failed -> {
-                Text(stringResource(R.string.time_report_error))
+                Status(stringResource(R.string.time_report_error), error = true)
                 TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.time_refresh)) }
             }
             is GraphResult.Ok -> {
@@ -206,15 +207,16 @@ private fun TimeReportContent(
     }
     val running = if (showRunning) rows.sumOf { runningReportDuration(it.runningStartMs, boundaries, now) } else 0L
 
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.time_report_total))
+            Text(stringResource(R.string.time_report_total), style = MaterialTheme.typography.labelLarge)
             Text(reportDuration(days.sum(), locale), style = MaterialTheme.typography.headlineMedium)
             if (running > 0) Text(stringResource(R.string.time_report_running, reportDuration(running, locale)))
         }
     }
     if (days.none { it > 0 }) {
-        Text(stringResource(R.string.time_report_empty))
+        WorkspaceHint(stringResource(R.string.time_report_empty))
         return
     }
 
@@ -263,9 +265,10 @@ private fun DailyReportChart(days: List<Long>, locale: Locale) {
     }
     if (showDetails) {
         days.forEachIndexed { index, duration ->
-            if (duration > 0) Text(stringResource(
-                R.string.time_report_day_value, numbers.format(index + 1), reportDuration(duration, locale),
-            ))
+            if (duration > 0) {
+                Text(stringResource(R.string.time_report_day_value, numbers.format(index + 1),
+                    reportDuration(duration, locale)), style = MaterialTheme.typography.titleMedium)
+            }
         }
     }
 }

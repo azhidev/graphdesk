@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import org.graphdesk.ffi.JournalTaskState
 import org.graphdesk.ffi.WorkspaceBlock
 import kotlin.math.abs
 
@@ -35,61 +36,92 @@ internal fun journalIndentSelection(blocks: List<WorkspaceBlock>, selected: Set<
     return JournalIndentSelection(ordered, consecutive && start > 0, consecutive && first.parentId != null)
 }
 
-internal val journalMenuSwipeDistance = 144.dp
+internal enum class JournalSwipeStage { Reveal, Indent, TaskPreview, TaskArmed }
 
-internal enum class JournalSwipeStage { Reveal, Indent, Secondary }
+internal data class JournalSwipe(val right: Boolean, val stage: JournalSwipeStage) {
+    fun taskState(rtl: Boolean): JournalTaskState? =
+        if (stage == JournalSwipeStage.TaskPreview || stage == JournalSwipeStage.TaskArmed) {
+            if (right != rtl) JournalTaskState.TODO else JournalTaskState.DONE
+        } else null
+}
 
-internal data class JournalSwipe(val right: Boolean, val stage: JournalSwipeStage)
+internal class JournalSwipeTracker(
+    private val reveal: Float, private val indent: Float, private val preview: Float, private val arm: Float,
+) {
+    private var taskGesture = false
 
-internal fun journalSwipe(horizontal: Float, reveal: Float, indent: Float, secondary: Float): JournalSwipe? =
-    when {
-        abs(horizontal) >= secondary -> JournalSwipe(horizontal > 0, JournalSwipeStage.Secondary)
-        abs(horizontal) >= indent -> JournalSwipe(horizontal > 0, JournalSwipeStage.Indent)
-        abs(horizontal) >= reveal -> JournalSwipe(horizontal > 0, JournalSwipeStage.Reveal)
-        else -> null
+    fun update(horizontal: Float): JournalSwipe? {
+        val distance = abs(horizontal)
+        if (distance >= preview) taskGesture = true
+        val stage = when {
+            distance < reveal -> return null
+            distance >= arm -> JournalSwipeStage.TaskArmed
+            taskGesture -> JournalSwipeStage.TaskPreview
+            distance >= indent -> JournalSwipeStage.Indent
+            else -> JournalSwipeStage.Reveal
+        }
+        return JournalSwipe(horizontal > 0, stage)
     }
+
+    fun release(horizontal: Float?, shown: JournalSwipe?): JournalSwipe? {
+        return horizontal?.let(::update)?.takeIf {
+            it == shown && (it.stage == JournalSwipeStage.TaskArmed || it.stage == JournalSwipeStage.Indent)
+        }
+    }
+}
 
 private enum class JournalGesture { TapOrScroll, Horizontal, Held }
 
+internal data class JournalGestureActions(
+    val onPressed: (String?) -> Unit,
+    val onBodyHold: (String) -> Unit,
+    val onDotHold: (String) -> Unit,
+    val onHorizontal: (String, JournalSwipe?) -> Unit,
+    val onHorizontalEnd: (String, JournalSwipe?) -> Unit,
+    val onDrag: (String, Offset) -> Unit,
+    val onDragEnd: (Offset?) -> Unit,
+)
+
+internal data class JournalGestureTarget(
+    val id: String,
+    val dot: Boolean,
+    val actions: androidx.compose.runtime.State<JournalGestureActions?>,
+)
+
+internal fun <T> List<T>.journalGestureSection(itemIndex: Int, start: (T) -> Int): T? {
+    val match = binarySearch { start(it).compareTo(itemIndex) }
+    return getOrNull(if (match >= 0) match else -match - 2)
+}
+
 @Composable
 internal fun Modifier.journalOutlineGestures(
-    blockAt: (Offset) -> String?,
-    onPressed: (String?) -> Unit,
-    onHold: (String) -> Unit,
-    onHorizontal: (String, JournalSwipe?) -> Unit,
-    onHorizontalEnd: (String, JournalSwipe?) -> Unit,
-    onRange: (String, Float) -> Unit,
-    onRangeEnd: () -> Unit,
+    blockAt: (Offset) -> JournalGestureTarget?,
 ): Modifier {
     val target by rememberUpdatedState(blockAt)
-    val pressed by rememberUpdatedState(onPressed)
-    val held by rememberUpdatedState(onHold)
-    val horizontal by rememberUpdatedState(onHorizontal)
-    val endHorizontal by rememberUpdatedState(onHorizontalEnd)
-    val range by rememberUpdatedState(onRange)
-    val endRange by rememberUpdatedState(onRangeEnd)
     val haptics by rememberUpdatedState(LocalHapticFeedback.current)
     return pointerInput(Unit) {
         val revealDistance = 11.dp.toPx()
         val indentDistance = 36.dp.toPx()
-        val secondaryDistance = journalMenuSwipeDistance.toPx()
+        val previewDistance = 104.dp.toPx()
+        val armDistance = 144.dp.toPx()
         val slop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val id = target(down.position) ?: return@awaitEachGesture
+            val hit = target(down.position) ?: return@awaitEachGesture
+            val id = hit.id
             var finger = down
             val gesture = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    finger = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!finger.pressed || finger.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                    finger = event.changes.singleOrNull()?.takeIf { it.id == down.id } ?: break
+                    if (hit.actions.value == null || !finger.pressed || finger.isConsumed) break
                     val delta = finger.position - down.position
                     if (maxOf(abs(delta.x), abs(delta.y)) >= slop) {
-                        if (abs(delta.x) > abs(delta.y)) {
+                        if (abs(delta.x) > abs(delta.y) * 1.25f) {
                             finger.consume()
                             return@withTimeoutOrNull JournalGesture.Horizontal
                         }
-                        break
+                        break // The list handles a vertical move before the hold.
                     }
                     val settled = awaitPointerEvent(PointerEventPass.Final)
                     if (settled.changes.any { it.isConsumed }) break
@@ -97,48 +129,62 @@ internal fun Modifier.journalOutlineGestures(
                 JournalGesture.TapOrScroll
             } ?: JournalGesture.Held
             if (gesture == JournalGesture.TapOrScroll) return@awaitEachGesture
-            if (gesture == JournalGesture.Held) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            pressed(id)
-            var vertical = if (gesture == JournalGesture.Horizontal) false else null
+            val initialActions = hit.actions.value ?: return@awaitEachGesture
+            if (gesture == JournalGesture.Held) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (!hit.dot) initialActions.onBodyHold(id)
+            }
+            initialActions.onPressed(id)
+            val swipeTracker = JournalSwipeTracker(revealDistance, indentDistance, previewDistance, armDistance)
             var swipe: JournalSwipe? = null
-            var released = false
+            var released: Offset? = null
+            var dragged = false
+            var stayedOnDot = hit.dot
             try {
                 while (true) {
+                    val actions = hit.actions.value ?: break
                     val delta = finger.position - down.position
-                    if (vertical == null && maxOf(abs(delta.x), abs(delta.y)) >= slop) {
-                        vertical = abs(delta.y) >= abs(delta.x)
-                    }
-                    if (vertical == true) range(id, finger.position.y)
-                    if (vertical == false) {
-                        val next = journalSwipe(delta.x, revealDistance, indentDistance, secondaryDistance)
+                    val moved = maxOf(abs(delta.x), abs(delta.y)) >= slop
+                    if (gesture == JournalGesture.Horizontal) {
+                        val next = swipeTracker.update(delta.x)
                         if (next != swipe) {
-                            if (next?.stage == JournalSwipeStage.Secondary && swipe?.stage != JournalSwipeStage.Secondary) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            }
                             swipe = next
-                            horizontal(id, swipe)
+                            actions.onHorizontal(id, next)
                         }
+                    } else if (hit.dot) {
+                        stayedOnDot = stayedOnDot && !moved
+                    } else if (dragged || (moved && abs(delta.y) >= abs(delta.x))) {
+                        dragged = true
+                        actions.onDrag(id, finger.position)
                     }
-                    // Capture the claimed swipe without letting the row click or the list scroll.
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     finger = event.changes.firstOrNull { it.id == down.id } ?: break
-                    // Compose delivers platform cancellation as an already-consumed up event.
-                    if (finger.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
-                    if (finger.changedToUp()) {
-                        // Only commit a stage that was shown before release and is still under the finger.
-                        released = vertical != false || swipe == journalSwipe(
-                            finger.position.x - down.position.x, revealDistance, indentDistance, secondaryDistance,
-                        )
+                    if (finger.isConsumed || hit.actions.value == null) break
+                    if (event.changes.size != 1) {
                         finger.consume()
-                        if (vertical == null) held(id)
+                        break
+                    }
+                    if (finger.changedToUp()) {
+                        finger.consume()
+                        released = finger.position
                         break
                     }
                     finger.consume()
                 }
             } finally {
-                pressed(null)
-                if (vertical == true) endRange()
-                if (vertical == false) endHorizontal(id, swipe.takeIf { released })
+                val current = hit.actions.value
+                val actions = current ?: initialActions
+                if (current == null) released = null
+                actions.onPressed(null)
+                if (gesture == JournalGesture.Horizontal) {
+                    actions.onHorizontalEnd(id, swipeTracker.release(released?.let { it.x - down.position.x }, swipe))
+                } else if (hit.dot) {
+                    if (stayedOnDot && released != null && (released - down.position).getDistance() < slop) {
+                        actions.onDotHold(id)
+                    }
+                } else if (dragged) {
+                    actions.onDragEnd(released)
+                }
             }
         }
     }

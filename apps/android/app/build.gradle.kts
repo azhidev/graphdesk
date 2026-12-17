@@ -21,7 +21,7 @@ android {
         applicationId = "org.graphdesk.android"
         minSdk = graphMinSdk
         targetSdk = 35
-        versionCode = 12
+        versionCode = 13
         versionName = "0.1.0"
         ndk.abiFilters.add(graphAbi)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -49,6 +49,10 @@ dependencies {
     // The jar alone does not package Android's libjnidispatch.so as JNI libs.
     implementation(variantOf(libs.jna) { artifactType("aar") })
 
+    testImplementation(libs.junit)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.test.junit)
+    debugImplementation(libs.compose.test.manifest)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.core)

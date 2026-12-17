@@ -1,0 +1,59 @@
+package org.graphdesk.android
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+
+@Composable
+internal fun Modifier.journalHistoryScroll(
+    list: LazyListState,
+    history: JournalHistory,
+    onRetreat: () -> Unit,
+    onLoad: () -> Unit,
+): Modifier {
+    val window by rememberUpdatedState(history)
+    val retreat by rememberUpdatedState(onRetreat)
+    val load by rememberUpdatedState(onLoad)
+    val connection = remember(list) {
+        object : NestedScrollConnection {
+            private var towardHistory = false
+            private var requestedAtItemCount = -1
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val deltaY = consumed.y + available.y
+                if (source == NestedScrollSource.UserInput && deltaY != 0f) towardHistory = deltaY < 0f
+                if (source == NestedScrollSource.UserInput && deltaY > 0f && window.requested) {
+                    requestedAtItemCount = -1
+                    retreat()
+                }
+                val layout = list.layoutInfo
+                val last = layout.visibleItemsInfo.lastOrNull() ?: return Offset.Zero
+                val count = layout.totalItemsCount
+                val atDayEnd = window.outlines.isEmpty() || last.offset + last.size <= layout.viewportEndOffset
+                // Available deltas still flow here when today's rows fit and the list cannot consume a swipe.
+                // Wait for this append to reach the layout before considering another edge.
+                if (atDayEnd && !window.requested && count != requestedAtItemCount &&
+                    window.shouldLoad(deltaY, towardHistory, count - 1 - last.index)
+                ) {
+                    requestedAtItemCount = count
+                    load()
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                towardHistory = false
+                return Velocity.Zero
+            }
+        }
+    }
+    return nestedScroll(connection)
+}

@@ -1,6 +1,6 @@
 //! Single-writer editor. SQLite remains authoritative; history stores only scoped
 //! row deltas, including timestamp/metadata guards, never a second persistent model.
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -20,15 +20,24 @@ pub enum EditAction {
     Save { id: Uuid, expected: String, content: String },
     SaveText { id: Uuid, expected: String, revision: i64, content: String },
     Task { id: Uuid, expected: Option<crate::TaskStatus>, status: Option<crate::TaskStatus> },
+    #[serde(skip)]
+    SetTaskPriority { id: Uuid, priority: Option<crate::TaskPriority> },
     Split { id: Uuid, start: usize, end: usize },
     Indent { id: Uuid },
     Outdent { id: Uuid },
     #[serde(skip)]
     ChangeIndent { ids: Vec<Uuid>, increase: bool },
     Reorder { id: Uuid, direction: i32 },
+    #[serde(skip)]
+    ReorderSiblings { ids: Vec<Uuid>, before: Option<Uuid> },
+    #[serde(skip)]
+    MoveSubtrees { ids: Vec<Uuid>, target: Uuid, placement: SubtreePlacement },
     RemoveEmpty { id: Uuid },
     Delete { id: Uuid, token: Uuid },
 }
+
+#[derive(Debug, Clone, Copy)]
+pub enum SubtreePlacement { Before, AfterSubtree, Inside }
 
 #[derive(Debug, Serialize)]
 pub struct DeletePreview { pub token: Uuid, pub count: usize, pub requires_confirmation: bool }
@@ -253,7 +262,7 @@ impl Editor {
         } else { action };
         // Debounced text saves read/retain only the touched row and its metadata.
         // Structural actions may need the complete page to compute ordering deltas.
-        let scope = match &action { EditAction::Save { id, .. } | EditAction::Task { id, .. } => Some(*id), _ => None };
+        let scope = match &action { EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::SetTaskPriority { id, .. } => Some(*id), _ => None };
         let before = snapshot_scope(&tx, page_id, scope)?;
         if let EditAction::Delete { id, token } = &action {
             let plan = self.deletion.take().ok_or_else(|| Error::Conflict("prepare deletion again".into()))?;
@@ -436,6 +445,111 @@ fn insert(conn: &Connection, page: Uuid, parent: Option<Uuid>, content: &str) ->
     Ok(id)
 }
 
+/// Move siblings as one group, in their current order. The destination is a
+/// remaining sibling, or the end when absent. Editor::apply owns the transaction.
+fn reorder_siblings(
+    conn: &Connection, page: Uuid, records: &Snapshot, ids: &[Uuid], before: Option<Uuid>,
+) -> Result<(Option<Uuid>, Option<Uuid>)> {
+    let first = *ids.first().ok_or_else(|| Error::Invalid("select at least one block".into()))?;
+    let parent = block(records, first)?.parent_id;
+    let mut selected = std::collections::HashSet::new();
+    for &id in ids {
+        if block(records, id)?.parent_id != parent || !selected.insert(id.to_string()) {
+            return Err(Error::Invalid("move requires distinct siblings".into()));
+        }
+    }
+    let original = siblings(conn, page, parent)?;
+    let (group, mut remaining): (Vec<_>, Vec<_>) =
+        original.iter().cloned().partition(|id| selected.contains(id));
+    let target = match before {
+        Some(id) => {
+            let id = id.to_string();
+            remaining.iter().position(|s| *s == id)
+                .ok_or_else(|| Error::Invalid("destination must be an unselected sibling".into()))?
+        }
+        None => remaining.len(),
+    };
+    remaining.splice(target..target, group);
+    if remaining != original {
+        crate::park(conn, &original)?;
+        crate::order(conn, &remaining)?;
+    }
+    Ok((Some(first), Some(first)))
+}
+
+/// Move the selected roots in page order. Only root parents and affected sibling positions change.
+fn move_subtrees(
+    conn: &Connection, records: &Snapshot, ids: &[Uuid], target: Uuid, placement: SubtreePlacement,
+) -> Result<(Option<Uuid>, Option<Uuid>)> {
+    let target_block = block(records, target)?;
+    for &id in ids { block(records, id)?; }
+    let selected: HashSet<_> = ids.iter().copied().collect();
+    let mut groups = BTreeMap::<Option<Uuid>, Vec<&Block>>::new();
+    for record in records.values() {
+        groups.entry(record.block.parent_id).or_default().push(&record.block);
+    }
+    for group in groups.values_mut() { group.sort_unstable_by_key(|row| row.position); }
+
+    let mut stack: Vec<_> = groups.get(&None).into_iter().flatten().rev().copied().collect();
+    let mut roots = vec![];
+    let mut target_outside_selection = false;
+    while let Some(row) = stack.pop() {
+        if selected.contains(&row.id) {
+            roots.push(row);
+            continue; // Selecting an ancestor already moves all of its descendants.
+        }
+        target_outside_selection |= row.id == target;
+        stack.extend(groups.get(&Some(row.id)).into_iter().flatten().rev().copied());
+    }
+    let first = roots.first().ok_or_else(|| Error::Invalid("select at least one block".into()))?.id;
+    if !target_outside_selection {
+        return Err(Error::Invalid("cannot drop into the moved blocks or their descendants".into()));
+    }
+
+    let destination = match placement {
+        SubtreePlacement::Before | SubtreePlacement::AfterSubtree => target_block.parent_id,
+        SubtreePlacement::Inside => Some(target),
+    };
+    let moved_ids: HashSet<_> = roots.iter().map(|row| row.id).collect();
+    let remaining = |parent| groups.get(&parent).into_iter().flatten()
+        .filter(|row| !moved_ids.contains(&row.id)).map(|row| row.id.to_string()).collect::<Vec<_>>();
+    let mut destination_rows = remaining(destination);
+    let insert_at = match placement {
+        SubtreePlacement::Inside => destination_rows.len(),
+        SubtreePlacement::Before | SubtreePlacement::AfterSubtree => {
+            let target = target.to_string();
+            let index = destination_rows.iter().position(|id| id == &target).ok_or(Error::NotFound)?;
+            index + usize::from(matches!(placement, SubtreePlacement::AfterSubtree))
+        }
+    };
+    let moving: Vec<_> = roots.iter().map(|row| row.id.to_string()).collect();
+    let sources: std::collections::BTreeSet<_> = roots.iter().map(|row| row.parent_id)
+        .filter(|parent| *parent != destination).collect();
+    if sources.is_empty() {
+        let final_order = destination_rows[..insert_at].iter().chain(&moving).chain(&destination_rows[insert_at..]);
+        let original = groups.get(&destination).into_iter().flatten().map(|row| row.id.to_string());
+        if final_order.map(String::as_str).eq(original) {
+            return Ok((Some(first), Some(first)));
+        }
+    }
+
+    // Reserve unique positions across parent groups before attaching any moved root.
+    for (offset, id) in moving.iter().enumerate() {
+        conn.execute("UPDATE blocks SET position=?2 WHERE id=?1", params![id, i64::MIN + offset as i64])?;
+    }
+    crate::park(conn, &destination_rows)?;
+    for parent in sources { crate::order(conn, &remaining(parent))?; }
+    let parent_id = destination.map(|id| id.to_string());
+    for (row, id) in roots.iter().zip(&moving) {
+        if row.parent_id != destination {
+            conn.execute("UPDATE blocks SET parent_id=?2,updated_at=unixepoch() WHERE id=?1", params![id, parent_id])?;
+        }
+    }
+    destination_rows.splice(insert_at..insert_at, moving);
+    crate::order(conn, &destination_rows)?;
+    Ok((Some(first), Some(first)))
+}
+
 fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditAction)
     -> Result<(Option<Uuid>, Option<Uuid>)>
 {
@@ -446,15 +560,23 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
     if let EditAction::ChangeIndent { ids, increase } = action {
         return change_indent(conn, page, records, &ids, increase);
     }
+    if let EditAction::ReorderSiblings { ids, before } = action {
+        return reorder_siblings(conn, page, records, &ids, before);
+    }
+    if let EditAction::MoveSubtrees { ids, target, placement } = action {
+        return move_subtrees(conn, records, &ids, target, placement);
+    }
     let id = match &action {
-        EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } => unreachable!(),
-        EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::Split { id, .. } | EditAction::Indent { id }
+        EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } | EditAction::ReorderSiblings { .. }
+        | EditAction::MoveSubtrees { .. } => unreachable!(),
+        EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::SetTaskPriority { id, .. } | EditAction::Split { id, .. } | EditAction::Indent { id }
         | EditAction::Outdent { id } | EditAction::InsertAfter { id } | EditAction::Reorder { id, .. } | EditAction::RemoveEmpty { id } | EditAction::Delete { id, .. } => *id,
     };
     let original = block(records, id)?;
     let mut focus = id;
     match action {
-        EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } => unreachable!(),
+        EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } | EditAction::ReorderSiblings { .. }
+        | EditAction::MoveSubtrees { .. } => unreachable!(),
         EditAction::Delete { .. } => {
             let ids = subtree_ids(records, id)?;
             let roots = siblings(conn, page, original.parent_id)?;
@@ -471,6 +593,21 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
             if original.task_status.as_deref() != status.map(crate::TaskStatus::as_str) {
                 conn.execute("UPDATE blocks SET task_status=?2,updated_at=unixepoch() WHERE id=?1",
                     params![id.to_string(), status.map(crate::TaskStatus::as_str)])?;
+            }
+        }
+        EditAction::SetTaskPriority { priority, .. } => {
+            if original.task_status.is_none() {
+                return Err(Error::Invalid("priority requires a task".into()));
+            }
+            if let Some(priority) = priority {
+                let json = serde_json::to_string(&priority).expect("task priority enum always serializes");
+                conn.execute(
+                    "INSERT INTO block_properties(block_id,key,value_json) VALUES (?1,'priority',?2)
+                     ON CONFLICT(block_id,key) DO UPDATE SET value_json=excluded.value_json",
+                    params![id.to_string(), json],
+                )?;
+            } else {
+                conn.execute("DELETE FROM block_properties WHERE block_id=?1 AND key='priority'", [id.to_string()])?;
             }
         }
         EditAction::Save { expected, content, .. } => {
@@ -661,6 +798,15 @@ fn replay(conn: &Connection, current: &Snapshot, entry: &Entry, redo: bool) -> R
                 }
                 for target in &record.references {
                     conn.execute("INSERT INTO page_references(source_block_id,target_page_id) VALUES (?1,?2)", params![b.id.to_string(), target])?;
+                }
+            }
+            if let Some(previous) = current.get(&delta.id) {
+                if previous.properties != record.properties {
+                    conn.execute("DELETE FROM block_properties WHERE block_id=?1", [b.id.to_string()])?;
+                    for (key, value) in &record.properties {
+                        conn.execute("INSERT INTO block_properties(block_id,key,value_json) VALUES (?1,?2,?3)",
+                            params![b.id.to_string(), key, value])?;
+                    }
                 }
             }
             crate::references::sync(conn, b.id, &b.content, Some(&record.inline))?;

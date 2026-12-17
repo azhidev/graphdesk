@@ -22,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import org.graphdesk.ffi.GraphSession
 import org.graphdesk.ffi.TimeTrackingChange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,6 +36,35 @@ import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class AndroidGraphTest {
+    @Test
+    fun journalFeedReadsExistingDaysAndKeepsGraphAndBlockIdentity() = runBlocking {
+        withFixture { fixture ->
+            val graph = AndroidGraph(fixture)
+            try {
+                val a = graph.createGraph(null, "Journal A").valueOrFail().activeOrFail()
+                val day = "2026-12-01"
+                val anchor = "2026-12-09"
+                val id = UUID.randomUUID().toString()
+                graph.appendJournalBlock(a.sessionId, day, id, "یک یادداشت").valueOrFail()
+                val pages = graph.workspacePages(a.sessionId).valueOrFail()
+                assertNull(graph.workspaceJournal(a.sessionId, anchor).valueOrFail())
+                val batch = graph.workspaceJournalHistory(a.sessionId, anchor).valueOrFail()
+                assertFalse(batch.hasMore)
+                val outline = batch.outlines.single()
+                assertEquals(day, outline.page.journalDate)
+                assertTrue(outline.blocks.any { it.id == id })
+                assertEquals(pages, graph.workspacePages(a.sessionId).valueOrFail())
+                val b = graph.createGraph(a.sessionId, "Journal B").valueOrFail().activeOrFail()
+                assertTrue(graph.workspaceJournalHistory(b.sessionId, anchor).valueOrFail().outlines.isEmpty())
+                assertEquals(GraphResult.Failed(GraphProblem.StaleSession), graph.workspaceJournalHistory(a.sessionId, anchor))
+                val reopened = graph.openGraph(b.sessionId, a.note.graphId).valueOrFail().activeOrFail()
+                assertEquals(outline, graph.workspaceJournal(reopened.sessionId, day).valueOrFail())
+            } finally {
+                graph.close()
+            }
+        }
+    }
+
     @Test
     fun workspaceOpensTrackingAndGuardsNavigationWhileEditing() = runBlocking {
         withFixture { fixture ->

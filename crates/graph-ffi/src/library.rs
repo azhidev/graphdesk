@@ -1,9 +1,10 @@
+pub mod habits;
 use crate::catalog::{fs_result, valid_name, Catalog, Entry, LIMIT};
 use crate::drafts::{DraftScope, StoredDraft, StoredJournalDraft, StoredJournalEdit};
-use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot};
+use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedDay};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
-use crate::workspace::{self, JournalBlockAction, JournalStructureResult, WorkspaceOutline, WorkspacePage};
+use crate::workspace::{self, JournalHistoryBatch, JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceOutline, WorkspacePage};
 use graph_core::Graph;
 use std::{collections::HashSet, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
 use uuid::Uuid;
@@ -200,6 +201,18 @@ impl GraphLibrary {
         }))
     }
 
+    pub fn workspace_journal_history(&self, session: SessionId, before: String) -> Result<JournalHistoryBatch> {
+        const BATCH_SIZE: u32 = 4;
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let graph = open.editor.graph();
+            let pages = graph.previous_journals(&before, BATCH_SIZE + 1)?;
+            let has_more = pages.len() > BATCH_SIZE as usize;
+            let outlines = pages.into_iter().take(BATCH_SIZE as usize)
+                .map(|page| workspace::outline(graph, page)).collect::<Result<_>>()?;
+            Ok(JournalHistoryBatch { outlines, has_more })
+        }))
+    }
+
     pub fn workspace_page(&self, session: SessionId, id: String) -> Result<WorkspaceOutline> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             let id = parse_id(&id)?;
@@ -231,6 +244,12 @@ impl GraphLibrary {
     pub fn read_time_report(&self, session: SessionId, boundaries: Vec<i64>) -> Result<Vec<TimeActivityReport>> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.graph().read_time_report(&boundaries)?.into_iter().map(Into::into).collect())
+        }))
+    }
+
+    pub fn read_tracked_day(&self, session: SessionId, day_start: i64, day_end: i64, details: bool) -> Result<TrackedDay> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.graph().read_tracked_day(day_start, day_end, details)?.into())
         }))
     }
 
@@ -273,6 +292,21 @@ impl GraphLibrary {
         }))
     }
 
+    pub fn reorder_journal_siblings(
+        &self, session: SessionId, date: String, ids: Vec<String>, before: Option<String>,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let ids = ids.iter().map(|id| parse_id(id)).collect::<Result<Vec<_>>>()?;
+            let before = before.as_deref().map(parse_id).transpose()?;
+            let receipt = open.editor.apply(page.id, graph_core::EditAction::ReorderSiblings { ids, before }, None)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(open.editor.graph(), page)?,
+                focus_id: receipt.focus_id.ok_or(GraphError::Internal)?.to_string(),
+            })
+        }))
+    }
+
     pub fn change_journal_indent(
         &self, session: SessionId, date: String, ids: Vec<String>, increase: bool,
     ) -> Result<JournalStructureResult> {
@@ -287,28 +321,74 @@ impl GraphLibrary {
         }))
     }
 
+    pub fn move_journal_subtrees(
+        &self, session: SessionId, date: String, ids: Vec<String>, target: String, placement: JournalDropPlacement,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let ids = ids.iter().map(|id| parse_id(id)).collect::<Result<Vec<_>>>()?;
+            let action = graph_core::EditAction::MoveSubtrees {
+                ids, target: parse_id(&target)?, placement: placement.into(),
+            };
+            let receipt = open.editor.apply(page.id, action, None)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(open.editor.graph(), page)?,
+                focus_id: receipt.focus_id.ok_or(GraphError::Internal)?.to_string(),
+            })
+        }))
+    }
+
     pub fn set_journal_todo(
         &self, session: SessionId, date: String, block_id: String, enabled: bool,
     ) -> Result<JournalStructureResult> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             use graph_core::TaskStatus;
+            workspace::set_task_status(&mut open.editor, &date, parse_id(&block_id)?, |current| {
+                // A repeated removal cannot unset a later state.
+                if enabled { Some(TaskStatus::Todo) } else {
+                    current.filter(|status| !matches!(status, TaskStatus::Todo))
+                }
+            })
+        }))
+    }
+
+    pub fn set_journal_task_state(
+        &self, session: SessionId, date: String, block_id: String, state: JournalTaskState,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|library| library.active(&session)?.session.with_open(|open| {
+            let status = match state {
+                JournalTaskState::Todo => graph_core::TaskStatus::Todo,
+                JournalTaskState::Done => graph_core::TaskStatus::Done,
+            };
+            workspace::set_task_status(&mut open.editor, &date, parse_id(&block_id)?, |_| Some(status))
+        }))
+    }
+
+    pub fn change_journal_task_status(
+        &self, session: SessionId, date: String, block_id: String, expected: Option<String>, status: Option<String>,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|library| library.active(&session)?.session.with_open(|open| {
             let id = parse_id(&block_id)?;
             let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
-            let current = open.editor.note_state(id)?.block
-                .filter(|block| block.page_id == page.id).ok_or(GraphError::NotFound)?;
-            let expected = match current.task_status.as_deref() {
-                None => None,
-                Some("todo") => Some(TaskStatus::Todo),
-                Some("doing") => Some(TaskStatus::Doing),
-                Some("done") => Some(TaskStatus::Done),
-                Some("cancelled") => Some(TaskStatus::Cancelled),
-                Some(_) => return Err(GraphError::Invalid),
-            };
-            // A repeated remove request can only remove TODO, never a later state.
-            let status = if enabled { Some(TaskStatus::Todo) } else {
-                expected.filter(|status| !matches!(status, TaskStatus::Todo))
-            };
+            let expected = workspace::parse_task_status(expected.as_deref())?;
+            let status = workspace::parse_task_status(status.as_deref())?;
             open.editor.apply(page.id, graph_core::EditAction::Task { id, expected, status }, None)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(open.editor.graph(), page)?,
+                focus_id: id.to_string(),
+            })
+        }))
+    }
+
+    pub fn set_journal_task_priority(
+        &self, session: SessionId, date: String, block_id: String, priority: Option<JournalTaskPriority>,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|library| library.active(&session)?.session.with_open(|open| {
+            let id = parse_id(&block_id)?;
+            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            open.editor.apply(page.id, graph_core::EditAction::SetTaskPriority {
+                id, priority: priority.map(Into::into),
+            }, None)?;
             Ok(JournalStructureResult {
                 outline: workspace::outline(open.editor.graph(), page)?,
                 focus_id: id.to_string(),

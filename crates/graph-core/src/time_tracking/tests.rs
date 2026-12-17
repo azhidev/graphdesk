@@ -79,6 +79,36 @@ fn manual_add_and_correction_are_validated_and_retries_cannot_overwrite_newer_ed
 }
 
 #[test]
+fn explicit_timer_timestamps_keep_overnight_duration_and_reject_invalid_writes() {
+    let mut graph = Graph::in_memory().unwrap();
+    let activity_id = add(&mut graph, "Writing");
+    let other = add(&mut graph, "Reading");
+    let interval_id = Uuid::new_v4();
+    let end_request = Uuid::new_v4();
+    let start_ms = 86_398_000;
+    let end_ms = 86_401_000;
+    let now = || end_ms + 1_000;
+    let start = || StartAt { activity_id, start_ms };
+    assert!(matches!(graph.write_time_tracking_at(interval_id, StartAt {
+        activity_id, start_ms: now() + 1,
+    }, now), Err(TimeTrackingError::FutureTime)));
+    assert_eq!(graph.write_time_tracking_at(interval_id, start(), now).unwrap().running[0].start_ms, start_ms);
+    let same_activity = graph.write_time_tracking_at(Uuid::new_v4(), start(), now).unwrap();
+    assert_eq!(same_activity.running.len(), 1);
+    let open = graph.write_time_tracking_at(Uuid::new_v4(), StartAt { activity_id: other, start_ms }, now).unwrap();
+    assert_eq!(open.running.len(), 2);
+
+    let end_at = |ms| EndAt { interval_id, expected_revision: 0, end_ms: ms };
+    assert!(matches!(graph.write_time_tracking_at(end_request, end_at(now() + 1), now), Err(TimeTrackingError::FutureTime)));
+    assert!(matches!(graph.write_time_tracking_at(end_request, end_at(start_ms - 1), now), Err(TimeTrackingError::TimeOrder)));
+    assert_eq!(graph.read_time_tracking(0).unwrap(), open);
+    let closed = graph.write_time_tracking_at(end_request, end_at(end_ms), now).unwrap();
+    assert_eq!(closed.running.len(), 1);
+    assert_eq!(closed.history[0].end_ms.unwrap() - closed.history[0].start_ms, 3_000);
+    assert_eq!(graph.write_time_tracking_at(end_request, end_at(end_ms), || panic!("duplicate write")).unwrap(), closed);
+}
+
+#[test]
 fn sqlite_constraints_and_request_rollback_protect_intervals() {
     let mut graph = Graph::in_memory().unwrap();
     let activity_id = add(&mut graph, "Writing");
@@ -142,4 +172,41 @@ fn monthly_report_clips_to_days_and_counts_overlaps_independently_beyond_history
     assert_eq!(company.running_start_ms, None);
     assert_eq!(project.completed_day_ms, [20, 0, 40]);
     assert_eq!(project.running_start_ms, Some(275));
+}
+
+#[test]
+fn journal_tracked_day_matches_report_and_reads_details_only_on_request() {
+    let mut graph = Graph::in_memory().unwrap();
+    let writing = add(&mut graph, "Writing");
+    let reading = add(&mut graph, "مطالعه");
+    let day = 86_400_000;
+    let half_hour = 1_800_000;
+    let mut record = |activity_id, start_ms, end_ms| {
+        graph.write_time_tracking(
+            Uuid::new_v4(), AddInterval { activity_id, start_ms, end_ms },
+        ).unwrap();
+    };
+    record(writing, day - half_hour, Some(day + half_hour));
+    record(reading, day + half_hour, Some(day + 3 * half_hour));
+    record(writing, day + 4 * half_hour, None);
+    record(reading, day + 5 * half_hour, Some(day + 5 * half_hour));
+
+    let report = graph.read_time_report(&[0, day, 2 * day, 3 * day]).unwrap();
+    for index in 0..3 {
+        let start = index as i64 * day;
+        let summary = graph.read_tracked_day(start, start + day, false).unwrap();
+        let detailed = graph.read_tracked_day(start, start + day, true).unwrap();
+        assert!(summary.intervals.is_empty());
+        assert_eq!(summary.total_ms, detailed.total_ms);
+        assert_eq!(detailed.total_ms, report.iter().map(|row| row.completed_day_ms[index]).sum::<i64>());
+        assert_eq!(detailed.total_ms, detailed.intervals.iter().map(|row| row.end_ms - row.start_ms).sum::<i64>());
+    }
+    let before = graph.read_tracked_day(0, day, true).unwrap();
+    assert_eq!(before.intervals, vec![TrackedDayInterval { name: "Writing".into(), start_ms: day - half_hour, end_ms: day }]);
+    let after = graph.read_tracked_day(day, 2 * day, true).unwrap();
+    assert_eq!(after.intervals, vec![
+        TrackedDayInterval { name: "Writing".into(), start_ms: day, end_ms: day + half_hour },
+        TrackedDayInterval { name: "مطالعه".into(), start_ms: day + half_hour, end_ms: day + 3 * half_hour },
+    ]);
+    assert_eq!(graph.read_tracked_day(day, day, true).unwrap().total_ms, 0);
 }

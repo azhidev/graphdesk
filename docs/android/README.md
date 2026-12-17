@@ -1,5 +1,7 @@
 # Native Android foundation (M11-N1)
 
+For the upcoming journal refresh, see the [interactive journal UX reference](journal-ux-reference.md).
+
 **Partially implemented.** The Android build and physical-device acceptance
 require a provisioned host. This is a disposable development app, not a release
 or a place for personal notes. Current human/native statuses are recorded only in
@@ -10,8 +12,14 @@ lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
 the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
-The Android workspace opens today's **Journal**. Tap the writing line at the
-end of the outline to start a block, or tap an existing block to edit it in
+The Android workspace opens today's **Journal**. Each day fills at least the available journal viewport.
+An empty Today shows **Write your first note** and **Previous days** above the fold.
+Swipe upward toward history or tap **Previous days** to open earlier journals, newest first.
+The feed quietly prepares up to four older days with entries and reveals one at a time
+as you scroll to the end of each day or tap **Previous days**. A tinted date heading and divider separate days.
+The date stays at the top until the next day reaches it. Tap a date heading to open any date
+in the calendar, including an empty day. Once a note saves, that day appears in date order in the feed.
+Tap the writing line at the end of the outline to start a block, or tap an existing block to edit it in
 place. The editor creates the page when you first tap to write. A blank final
 root block remains available as the writing line. Edits save after a brief
 typing pause or when leaving the block, including on earlier journal pages.
@@ -22,26 +30,14 @@ release. A long swipe opens the block menu. Drag toward the text to indent and
 toward the margin to outdent. The directions follow the interface language.
 Hold and drag vertically to select a range, with scrolling at the screen
 edges. Use the selection bar or swipe a selected block to move the group.
-Consecutive siblings move together with their order and subtrees. Explicitly
-selected blocks and their descendants use the selection highlight; actions and
-the selected count apply to the explicitly selected blocks.
-
-The Journal surface applies the extracted prototype's visual foundation: its
-palette (with a mapped dark palette while existing system/light/dark theme
-preferences are preserved), typography and spacing, icon set, date card with
-mirrored date artwork, row rails/dots/checks, and responsive/RTL layout. The
-**Journal** header offers **Today** and **Calendar** controls alongside the date
-card. The **Outline**/**Compact** control in the top bar changes Journal density
-for the current session only; compact mode is not persisted yet and resets when
-the app restarts. Hashtag styling, filtering, drag reordering, per-block time
-records, multi-day feeds, and additional footer actions remain deferred until
-their core/API decisions are approved.
+Consecutive siblings move together with their order and subtrees. Only explicitly
+selected blocks use the selection highlight.
 
 When a block is being edited, start swipes on its highlighted bullet or in the
 indentation gutter. The text area keeps its native cursor and selection gestures. The toolbar above the keyboard offers indentation, Todo
 status, a page link picker, and links to today's and yesterday's journals.
 Links insert at the cursor or replace the current text selection. Tap the
-Journal date card to pick another day or browse months in the selected calendar.
+Journal date to pick another day or browse months in the selected calendar.
 The calendar applies to page search and the displayed labels of resolved
 journal links. Journal dates and link destinations keep their ISO identities.
 
@@ -275,3 +271,13 @@ two habit-notification fields that the adapter includes. Both the implementation
 and expected fixture are unchanged from the baseline. An isolated baseline
 execution could not finish compiling `gio` (SIGKILL); there is no baseline
 runtime result for that test from this run. No desktop app launch was attempted.
+
+### Habits
+
+Open **Habits** and enable the extension for the current graph. Create a positive
+habit with a fixed or after-completion interval in days, anchored at save time
+in a named IANA zone. Negative habits have no schedule. Record a completion or
+lapse, or explicitly confirm a lapse-free interval by reviewing both endpoints.
+History preserves confirmations, lapses, completions and voided reports.
+Archive/restore definitions or void/restore individual reports. Disabling the
+extension keeps its data in the graph. Journal and Time Tracking remain independent.

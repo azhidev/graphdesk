@@ -449,6 +449,60 @@ fn ready_journal_line_is_idempotent_and_saves_in_place_across_reopen() {
 }
 
 #[test]
+fn journal_history_batches_skip_missing_days_and_support_editing_an_older_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Journal feed".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let today = "2026-12-10";
+    let dates = ["2026-12-09", "2026-12-07", "2026-11-22", "2026-11-19", "2026-10-10",
+        "2026-08-03", "2026-01-01", "2025-12-20", "2025-07-14"];
+    for date in dates.iter().rev().chain([&"2026-12-11"]) {
+        lib.append_journal_block(session.clone(), (*date).into(), Uuid::new_v4().to_string(), "سلام".into()).unwrap();
+    }
+    lib.ensure_workspace_journal(session.clone(), "2026-11-30".into()).unwrap();
+    lib.start_journal_line(session.clone(), "2026-11-29".into(), Uuid::new_v4().to_string()).unwrap();
+    let count = lib.workspace_pages(session.clone()).unwrap().len();
+    assert!(lib.workspace_journal(session.clone(), today.into()).unwrap().is_none());
+
+    let mut before = today.to_string();
+    let mut actual = Vec::new();
+    for size in [4, 4, 1] {
+        let batch = lib.workspace_journal_history(session.clone(), before).unwrap();
+        assert_eq!(batch.outlines.len(), size);
+        assert_eq!(batch.has_more, size == 4);
+        before = batch.outlines.last().unwrap().page.journal_date.clone().unwrap();
+        actual.extend(batch.outlines);
+    }
+    assert_eq!(actual.iter().map(|day| day.page.journal_date.as_deref().unwrap()).collect::<Vec<_>>(), dates);
+    assert!(lib.workspace_journal_history(session.clone(), before).unwrap().outlines.is_empty());
+    assert_eq!(lib.workspace_pages(session.clone()).unwrap().len(), count);
+    assert!(lib.workspace_journal(session.clone(), "2026-12-08".into()).unwrap().is_none());
+
+    let old = &actual[5].blocks[0];
+    let base = BlockSnapshot { id: crate::BlockId { value: old.id.clone() }, content: old.content.clone(), revision: old.revision };
+    lib.save_journal_edit(session.clone(), dates[5].into(), base, "ویرایش ژورنال قدیمی".into()).unwrap();
+    let updated = lib.workspace_journal_history(session.clone(), dates[3].into()).unwrap().outlines;
+    assert_eq!(updated[1].page.id, actual[5].page.id);
+    assert_eq!(updated[1].blocks[0].id, old.id);
+    assert_eq!(updated[1].blocks[0].content, "ویرایش ژورنال قدیمی");
+
+    // The calendar may start a line on a skipped date. It enters history only when saved.
+    let skipped = "2026-12-08";
+    let id = Uuid::new_v4().to_string();
+    let started = lib.start_journal_line(session.clone(), skipped.into(), id.clone()).unwrap();
+    let block = &started.outline.blocks[0];
+    let first_batch = || lib.workspace_journal_history(session.clone(), today.into()).unwrap().outlines;
+    assert_eq!(first_batch()[1].page.journal_date.as_deref(), Some(dates[1]));
+    let base = BlockSnapshot { id: crate::BlockId { value: id }, content: block.content.clone(), revision: block.revision };
+    lib.save_journal_edit(session.clone(), skipped.into(), base, "یادداشت".into()).unwrap();
+    let first = first_batch();
+    assert_eq!(first.iter().map(|day| day.page.journal_date.as_deref().unwrap()).collect::<Vec<_>>(),
+        [dates[0], skipped, dates[1], dates[2]]);
+    assert_eq!(first[1].blocks[0].content, "یادداشت");
+}
+
+#[test]
 fn journal_workspace_keeps_legacy_note_and_resolves_links_across_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);
@@ -630,4 +684,143 @@ fn journal_outline_actions_move_subtrees_and_insert_an_editable_sibling() {
     assert_eq!(root_ids(&raised.outline), [c, b, a]);
     assert!(matches!(lib.change_journal_structure(session.clone(), "2026-12-05".into(), child, MoveUp), Err(GraphError::NotFound)));
     assert_eq!(lib.workspace_journal(session, date.into()).unwrap(), Some(raised.outline));
+}
+
+#[test]
+fn mobile_habit_outcomes_replay_persist_and_stay_in_their_graph() {
+    use super::habits::{MobileHabitChange::*, ReportKind};
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "Habits A".into()).unwrap().active.unwrap();
+    let session = a.session_id.clone();
+    let positive = Uuid::new_v4().to_string();
+    let negative = Uuid::new_v4().to_string();
+    let create = |id: &str, days| Create { id:id.into(), name:"نمونه".into(), zone:"Asia/Tehran".into(),
+        anchor: 1_700_000_000, days, after_completion:true };
+    let write = |change| lib.change_mobile_habit(session.clone(), change);
+    assert!(!lib.mobile_habits(session.clone(), false, None).unwrap().enabled);
+    assert!(write(create(&positive, Some(1))).is_err());
+    write(Enable { enabled: true }).unwrap();
+    write(create(&positive, Some(1))).unwrap();
+    write(create(&negative, None)).unwrap();
+    assert!(lib.mobile_habit_reports(session.clone(), negative.clone(), None).unwrap().is_empty());
+    let at = 1_700_000_100;
+    for (habit, kind, since) in [(&positive, ReportKind::Completion, None), (&negative, ReportKind::Lapse, None),
+        (&negative, ReportKind::Confirmation, Some(at-3600))] {
+        let change = Report { id:Uuid::new_v4().to_string(), habit:habit.clone(), kind, at, since };
+        write(change.clone()).unwrap();
+        write(change).unwrap();
+    }
+    let rows = lib.mobile_habits(session.clone(), false, None).unwrap().rows;
+    let row = rows.iter().find(|r| r.id == positive).unwrap();
+    assert_eq!(row.next, Some(at + 86_400));
+    assert_eq!(row.due, Some(true));
+    write(Archive { habit:positive.clone(), revision:row.revision, archived:true }).unwrap();
+    let archived = lib.mobile_habits(session.clone(), true, None).unwrap().rows;
+    assert_eq!(archived.len(), 1);
+    assert_eq!(archived[0].id, positive);
+    write(Archive { habit:positive.clone(), revision:archived[0].revision, archived:false }).unwrap();
+    let events = lib.mobile_habit_reports(session.clone(), negative.clone(), None).unwrap();
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().any(|e| e.kind == ReportKind::Confirmation && e.since == Some(at-3600) && e.until == Some(at)));
+    let event = &events[0];
+    write(Correct { event:event.id.clone(), revision:event.revision, voided:true }).unwrap();
+    write(Enable { enabled:false }).unwrap();
+    assert!(lib.mobile_habit_reports(session.clone(), positive.clone(), None).is_err());
+    write(Enable { enabled:true }).unwrap();
+    let b = lib.create_graph(Some(session.clone()), "Habits B".into()).unwrap().active.unwrap();
+    assert!(matches!(lib.mobile_habits(session, false, None), Err(GraphError::StaleSession)));
+    assert!(!lib.mobile_habits(b.session_id.clone(), false, None).unwrap().enabled);
+    lib.change_mobile_habit(b.session_id.clone(), Enable { enabled:true }).unwrap();
+    assert!(lib.mobile_habits(b.session_id, false, None).unwrap().rows.is_empty());
+    lib.close_library();
+    let lib = library(&dir);
+    let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
+    assert_eq!(lib.mobile_habit_reports(a.session_id.clone(), positive, None).unwrap().len(), 1);
+    assert!(lib.mobile_habit_reports(a.session_id, negative, None).unwrap().iter().any(|e| e.voided));
+}
+
+#[test]
+fn journal_task_assignment_and_priority_persist_and_clear_without_changing_text() {
+    use crate::{JournalTaskPriority::*, JournalTaskState::*};
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Tasks".into()).unwrap().active.unwrap();
+    let date = "2026-12-10";
+    let id = Uuid::new_v4().to_string();
+    let title = "مرور یادداشت";
+    let session = active.session_id.clone();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), title.into()).unwrap();
+    let set = |status| lib.set_journal_task_state(session.clone(), date.into(), id.clone(), status).unwrap().outline.blocks.remove(0);
+    let priority = |value| lib.set_journal_task_priority(session.clone(), date.into(), id.clone(), value);
+    assert!(matches!(priority(Some(Low)), Err(GraphError::Invalid)));
+    assert_eq!(set(Todo).task_status.as_deref(), Some("todo"));
+    assert_eq!(priority(Some(Medium)).unwrap().outline.blocks[0].task_priority, Some(Medium));
+    assert_eq!(priority(Some(High)).unwrap().outline.blocks[0].task_priority, Some(High));
+    assert_eq!(set(Done).task_status.as_deref(), Some("done"));
+    let completed = set(Done);
+    assert_eq!(completed.task_status.as_deref(), Some("done"));
+    assert_eq!(completed.content, title);
+    assert_eq!(completed.task_priority, Some(High));
+    drop(lib);
+
+    let lib = library(&dir);
+    let active = lib.open_graph(None, active.note.graph_id).unwrap().active.unwrap();
+    let session = active.session_id;
+    let read = || lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap().blocks.remove(0);
+    assert_eq!(read(), completed);
+    let cleared = lib.set_journal_task_priority(session.clone(), date.into(), id.clone(), None).unwrap();
+    assert_eq!(cleared.outline.blocks[0].task_priority, None);
+    assert_eq!(read().task_priority, None);
+    assert_eq!(read().task_status.as_deref(), Some("done"));
+    assert_eq!(read().content, title);
+    assert_eq!(read().id, id);
+}
+
+#[test]
+fn journal_task_undo_restores_exact_status_and_rejects_stale_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let session = lib.create_graph(None, "Undo".into()).unwrap().active.unwrap().session_id;
+    let date = "2026-12-10";
+    let id = Uuid::new_v4().to_string();
+    let child_text = "سلام GraphDesk";
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), child_text.into()).unwrap();
+    let change = |expected: Option<&str>, status: Option<&str>| lib.change_journal_task_status(
+        session.clone(), date.into(), id.clone(), expected.map(str::to_owned), status.map(str::to_owned),
+    );
+    assert_eq!(change(None, Some("done")).unwrap().outline.blocks[0].task_status.as_deref(), Some("done"));
+    assert_eq!(change(Some("done"), None).unwrap().outline.blocks[0].task_status, None);
+    change(None, Some("doing")).unwrap();
+    change(Some("doing"), Some("done")).unwrap();
+    assert!(matches!(change(Some("todo"), Some("doing")), Err(GraphError::Conflict)));
+    let restored = change(Some("done"), Some("doing")).unwrap().outline.blocks.remove(0);
+    assert_eq!(restored.task_status.as_deref(), Some("doing"));
+    assert_eq!(restored.content, child_text);
+    assert_eq!(restored.id, id);
+}
+
+#[test]
+fn journal_tracked_day_uses_the_current_graph_session() {
+    use crate::TimeTrackingChange::*;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let request = || Uuid::new_v4().to_string();
+    let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
+    let activity = request();
+    lib.write_time_tracking(a.session_id.clone(), activity.clone(), AddActivity { name: "Writing".into() }).unwrap();
+    lib.write_time_tracking(a.session_id.clone(), request(), AddInterval {
+        activity_id: activity, start_ms: 100, end_ms: Some(200),
+    }).unwrap();
+    let day = lib.read_tracked_day(a.session_id.clone(), 0, 1000, true).unwrap();
+    assert_eq!(day.total_ms, 100);
+    assert_eq!(day.intervals[0].name, "Writing");
+
+    let b = lib.create_graph(Some(a.session_id.clone()), "B".into()).unwrap().active.unwrap();
+    assert_eq!(lib.read_tracked_day(a.session_id, 0, 1000, true), Err(GraphError::StaleSession));
+    let empty = lib.read_tracked_day(b.session_id.clone(), 0, 1000, false).unwrap();
+    assert_eq!(empty.total_ms, 0);
+    assert!(empty.intervals.is_empty());
+    let a = lib.open_graph(Some(b.session_id), a.note.graph_id).unwrap().active.unwrap();
+    assert_eq!(lib.read_tracked_day(a.session_id, 0, 1000, true).unwrap(), day);
 }

@@ -20,6 +20,8 @@ import org.graphdesk.ffi.LibrarySnapshot as NativeLibrary
 import org.graphdesk.ffi.NoteSnapshot as NativeNote
 import org.graphdesk.ffi.SessionId as NativeSessionId
 import org.graphdesk.ffi.JournalBlockAction
+import org.graphdesk.ffi.JournalDropPlacement
+import org.graphdesk.ffi.JournalTaskPriority
 import org.graphdesk.ffi.StoredDraft
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.TimeActivityReport
@@ -28,7 +30,7 @@ import java.nio.charset.CharacterCodingException
 
 internal enum class GraphProblem {
     Storage, Migration, Invalid, Conflict, NotFound, Closed, StaleSession, InUse, Internal,
-    NativeUnavailable, TimeOrder, TimeAlreadyRunning;
+    NativeUnavailable, TimeOrder, TimeAlreadyRunning, TimeFuture;
 
     val requiresReload: Boolean
         get() = this == Conflict || this == NotFound || this == StaleSession || this == Closed
@@ -80,10 +82,21 @@ internal class AndroidGraph(
     suspend fun read(session: SessionId): GraphResult<NoteSnapshot> =
         withLibrary { readNote(session.native()).snapshot() }
 
+    suspend fun habits(session: SessionId, archived: Boolean, after: String?) =
+        withLibrary { mobileHabits(session.native(), archived, after) }
+    suspend fun reports(session: SessionId, habit: String, before: org.graphdesk.ffi.MobileReport?) =
+        withLibrary { mobileHabitReports(session.native(), habit, before) }
+    suspend fun changeHabit(session: SessionId, change: org.graphdesk.ffi.MobileHabitChange) =
+        withLibrary { changeMobileHabit(session.native(), change) }
+
     suspend fun workspacePages(session: SessionId) = withLibrary { workspacePages(session.native()) }
 
     suspend fun workspaceJournal(session: SessionId, date: String) = withLibrary {
         workspaceJournal(session.native(), date)
+    }
+
+    suspend fun workspaceJournalHistory(session: SessionId, before: String) = withLibrary {
+        workspaceJournalHistory(session.native(), before)
     }
 
     suspend fun ensureWorkspaceJournal(session: SessionId, date: String) = withLibrary {
@@ -104,6 +117,9 @@ internal class AndroidGraph(
     override suspend fun readTimeReport(session: SessionId, boundaries: List<Long>): GraphResult<List<TimeActivityReport>> =
         withLibrary { readTimeReport(session.native(), boundaries) }
 
+    suspend fun readTrackedDay(session: SessionId, start: Long, end: Long, details: Boolean) =
+        withLibrary { readTrackedDay(session.native(), start, end, details) }
+
     override suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot> =
         withLibrary { writeTimeTracking(session.native(), request.id, request.change) }
 
@@ -115,13 +131,22 @@ internal class AndroidGraph(
         changeJournalStructure(session.native(), date, id, action)
     }
 
+    override suspend fun reorderJournalSiblings(session: SessionId, date: String, ids: List<String>, before: String?) =
+        withLibrary { reorderJournalSiblings(session.native(), date, ids, before) }
+
+    override suspend fun moveJournalSubtrees(
+        session: SessionId, date: String, ids: List<String>, target: String, placement: JournalDropPlacement,
+    ) = withLibrary { moveJournalSubtrees(session.native(), date, ids, target, placement) }
+
     override suspend fun changeJournalIndent(session: SessionId, date: String, ids: List<String>, increase: Boolean) = withLibrary {
         changeJournalIndent(session.native(), date, ids, increase)
     }
 
-    override suspend fun setJournalTodo(session: SessionId, date: String, id: String, enabled: Boolean) = withLibrary {
-        setJournalTodo(session.native(), date, id, enabled)
-    }
+    override suspend fun changeJournalTaskStatus(session: SessionId, date: String, id: String, expected: String?, status: String?) =
+        withLibrary { changeJournalTaskStatus(session.native(), date, id, expected, status) }
+
+    override suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?) =
+        withLibrary { setJournalTaskPriority(session.native(), date, id, priority) }
 
     override suspend fun listJournalEdits(session: SessionId) = withLibrary {
         listJournalEdits(session.native())
@@ -241,6 +266,7 @@ private inline fun <T> graphResult(action: () -> T): GraphResult<T> = try {
             is GraphException.InUse -> GraphProblem.InUse
             is GraphException.Internal -> GraphProblem.Internal
             is GraphException.TimeOrder -> GraphProblem.TimeOrder
+            is GraphException.TimeFuture -> GraphProblem.TimeFuture
             is GraphException.TimeAlreadyRunning -> GraphProblem.TimeAlreadyRunning
         },
     )

@@ -28,6 +28,11 @@ impl TaskStatus {
     }
 }
 
+/// Stored as a JSON string in the existing "priority" block property.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskPriority { Low, Medium, High }
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskFilter { Active, Todo, Doing, Done }
