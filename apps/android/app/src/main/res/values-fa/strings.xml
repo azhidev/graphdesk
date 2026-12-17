@@ -146,6 +146,9 @@
     <string name="journal_first_block">اولین یادداشت را بنویسید</string>
     <string name="journal_today">امروز</string>
     <string name="journal_capture">یادداشت بنویسید</string>
+    <string name="journal_new_note">یادداشت جدید</string>
+    <string name="journal_write_note">یادداشتی بنویسید…</string>
+    <string name="journal_todo">وظیفه</string>
     <string name="journal_first_note">اولین یادداشت را بنویسید</string>
     <string name="journal_drafts">پیش‌نویس‌های بازیابی‌شده</string>
     <string name="journal_block_drafts">ویرایش‌های بازیابی‌شدهٔ بلاک‌ها</string>

@@ -64,6 +64,8 @@ internal fun JournalDayPicker(
     val calendar = LocalWorkspaceCalendar.current
     val locale = LocalConfiguration.current.locales[0]
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val palette = LocalJournalColors.current
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     var anchor by rememberSaveable(selected.toString()) { mutableStateOf(selected.toString()) }
     val visibleDate = LocalDate.parse(anchor).let { date -> latestDate?.let { minOf(it, date) } ?: date }
     val month = TimeReportMonth.containing(visibleDate, calendar, ZoneOffset.UTC)
@@ -76,17 +78,18 @@ internal fun JournalDayPicker(
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(8.dp),
-            color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.extraLarge) {
+            color = palette.outlineSurface, contentColor = palette.bodyText,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(metrics.actionBarRadius)) {
             Column(Modifier.padding(horizontal = 4.dp, vertical = 12.dp)) {
                 Text(stringResource(title), Modifier.padding(horizontal = 16.dp).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge)
+                    style = MaterialTheme.typography.titleLarge, color = palette.bodyText)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { anchor = month.move(-1).first.toString() }) {
                         Icon(painterResource(R.drawable.workspace_down), stringResource(R.string.time_report_previous_month),
-                            Modifier.rotate(if (rtl) -90f else 90f))
+                            Modifier.rotate(if (rtl) -90f else 90f), tint = palette.navIdleText)
                     }
                     Text(
-                        month.label(locale), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        month.label(locale), Modifier.weight(1f), style = journalButtonTextStyle(palette.bodyText),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                     IconButton(
@@ -94,7 +97,7 @@ internal fun JournalDayPicker(
                         enabled = latestDate == null || nextMonth.first <= latestDate,
                     ) {
                         Icon(painterResource(R.drawable.workspace_down), stringResource(R.string.time_report_next_month),
-                            Modifier.rotate(if (rtl) 90f else -90f))
+                            Modifier.rotate(if (rtl) 90f else -90f), tint = palette.navIdleText)
                     }
                 }
                 // Seven 48 dp columns fit on a 360 dp phone. Narrow windows get full-width dates.
@@ -105,7 +108,7 @@ internal fun JournalDayPicker(
                             Row(Modifier.fillMaxWidth()) {
                                 for (i in 0L..6L) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                     Text(firstWeekday.plus(i).getDisplayName(TextStyle.NARROW, locale),
-                                        style = MaterialTheme.typography.labelSmall)
+                                        style = MaterialTheme.typography.labelSmall, color = palette.navIdleText)
                                 }
                             }
                         }
@@ -144,12 +147,13 @@ private fun CalendarDayCell(
     label: String, description: String, enabled: Boolean, selected: Boolean, today: Boolean,
     modifier: Modifier, onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val palette = LocalJournalColors.current
     Surface(
         modifier.heightIn(min = 48.dp)
             .selectable(selected = selected, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
-        color = if (selected) colors.primaryContainer else Color.Transparent,
+        color = if (selected) palette.buttonActiveFill else Color.Transparent,
+        contentColor = palette.bodyText,
         shape = MaterialTheme.shapes.small,
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -158,10 +162,9 @@ private fun CalendarDayCell(
                 fontWeight = if (selected || today) FontWeight.Bold else FontWeight.Normal,
                 textDecoration = if (today) TextDecoration.Underline else null,
                 color = when {
-                    !enabled -> colors.onSurface.copy(alpha = 0.38f)
-                    selected -> colors.onPrimaryContainer
-                    today -> colors.primary
-                    else -> colors.onSurface
+                    !enabled -> palette.bodyText.copy(alpha = 0.38f)
+                    selected || today -> palette.accent
+                    else -> palette.bodyText
                 },
             )
         }

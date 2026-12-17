@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,14 +28,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -49,8 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -62,7 +62,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -114,12 +113,14 @@ class MainActivity : ComponentActivity() {
                 LocalConfiguration provides localConfiguration,
                 LocalLayoutDirection provides direction,
                 LocalWorkspaceCalendar provides workspaceCalendar(appearance.calendar, localConfiguration.locales[0]),
+                LocalJournalColors provides journalColors(dark),
             ) {
                 MaterialTheme(colorScheme = workspaceColors(dark), typography = workspaceTypography) {
+                    val journalPalette = journalColors(dark)
                     val available = state as? NoteScreenState.Available
                     val editor = available?.editor
                     if (available == null || editor == null) {
-                        Surface(Modifier.fillMaxSize()) {
+                        Surface(Modifier.fillMaxSize(), color = journalPalette.pageBackground, contentColor = journalPalette.bodyText) {
                             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
                                 Notes(state, model)
                                 if (available != null && !available.changingGraph) {
@@ -171,6 +172,8 @@ private fun GraphWorkspace(
         model.journalEdits.leaveLine(session)
         model.journalEdits.exit(session)
     }
+    val palette = LocalJournalColors.current
+    val configuration = LocalConfiguration.current
     val route = tracking?.takeIf { it.key.session == session }
     val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
     val canBrowseGraphs = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null
@@ -193,6 +196,7 @@ private fun GraphWorkspace(
     var headerHeight by remember { mutableStateOf(0.dp) }
     var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }
     var pageStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var journalCompact by rememberSaveable { mutableStateOf(false) }
     val currentPage = pageStack.lastOrNull()
     val destination = when {
         route != null -> WorkspaceDestination.Time
@@ -218,96 +222,113 @@ private fun GraphWorkspace(
         }
     }
     BackHandler(enabled = route == null && currentPage != null, onBack = closePage)
+    val metrics = journalMetrics(configuration.screenWidthDp, journalCompact)
 
-    Surface(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-                Surface(
-                    modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
-                    color = MaterialTheme.colorScheme.surface,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    CompositionLocalProvider(
+        LocalJournalCompact provides (journalCompact && destination == WorkspaceDestination.Journal),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = palette.pageBackground, contentColor = palette.bodyText) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = 784.dp).fillMaxSize()) {
+                    Surface(
+                        modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
+                        color = palette.headerBackground,
+                        contentColor = palette.bodyText,
                     ) {
-                        Text(
-                            stringResource(destination.label),
-                            modifier = Modifier.widthIn(max = 112.dp).padding(end = 4.dp),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        VerticalDivider(Modifier.height(18.dp))
-                        GraphSwitcherButton(
-                            name = graph?.displayName ?: stringResource(R.string.app_name),
-                            enabled = canBrowseGraphs,
-                            quickEnabled = canBrowseGraphs && state.graphs.any { it.id != editor.note.graphId } && !showGraphs,
-                            selection = selection,
-                            onBrowse = { exitEdit(); showGraphs = true },
-                            onChoose = { target ->
-                                if (canSwitch && target != editor.note.graphId && state.graphs.any { it.id == target }) {
-                                    exitEdit()
-                                    model.openGraph(target)
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = metrics.headerHeight).padding(
+                                    start = if (metrics.narrow) 6.dp else if (metrics.mobile) 14.dp else 16.dp,
+                                    end = if (metrics.narrow) 6.dp else if (metrics.mobile) 10.dp else 16.dp,
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(if (metrics.mobile) 2.dp else 8.dp),
+                            ) {
+                                GraphSwitcherButton(
+                                    name = graph?.displayName ?: stringResource(R.string.app_name),
+                                    enabled = canBrowseGraphs,
+                                    quickEnabled = canBrowseGraphs && state.graphs.any { it.id != editor.note.graphId } && !showGraphs,
+                                    selection = selection,
+                                    onBrowse = { exitEdit(); showGraphs = true },
+                                    onChoose = { target ->
+                                        if (canSwitch && target != editor.note.graphId && state.graphs.any { it.id == target }) {
+                                            exitEdit()
+                                            model.openGraph(target)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (destination == WorkspaceDestination.Journal) {
+                                    JournalModeTray(
+                                        compact = journalCompact,
+                                        onChange = { journalCompact = it },
+                                    )
                                 }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = onAppearance) {
-                            Icon(painterResource(R.drawable.workspace_settings), stringResource(R.string.workspace_appearance))
+                                JournalToolButton(
+                                    onClick = onAppearance,
+                                    icon = R.drawable.workspace_settings,
+                                    contentDescription = stringResource(R.string.workspace_appearance),
+                                    height = 40.dp,
+                                    minWidth = 40.dp,
+                                    horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                    iconSize = 21.dp,
+                                    color = palette.bodyText,
+                                )
+                            }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
                         }
                     }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                if (state.changingGraph || state.graphProblem != null || state.needsGraphRefresh) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        GraphFeedback(state, model::refreshGraphState)
+                    if (state.changingGraph || state.graphProblem != null || state.needsGraphRefresh) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            GraphFeedback(state, model::refreshGraphState)
+                        }
                     }
-                }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (state.changingGraph) return@Box
-                    when {
-                        route != null -> key(route.key) {
-                            TimeTrackingScreen(route, model.timeTracking) { requestId ->
-                                model.closeTimeTracking(route.key, requestId)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (state.changingGraph) return@Box
+                        when {
+                            route != null -> key(route.key) {
+                                TimeTrackingScreen(route, model.timeTracking) { requestId ->
+                                    model.closeTimeTracking(route.key, requestId)
+                                }
+                            }
+                            editingLegacyNote -> Column {
+                                TextButton(onClick = closePage, enabled = canLeavePage) {
+                                    Text(stringResource(R.string.workspace_back))
+                                }
+                                Notes(state, model)
+                            }
+                            currentPage != null -> key(currentPage) {
+                                WorkspacePageScreen(editor.key.sessionId, currentPage, model, openPage, closePage)
+                            }
+                            home == WorkspaceDestination.Habits -> key(editor.key.sessionId) { HabitsScreen(editor.key.sessionId, model.habits) }
+                            home == WorkspaceDestination.Pages -> WorkspacePagesScreen(editor.key.sessionId, model, openPage)
+                            else -> JournalScreen(editor, model, openPage)
+                        }
+                    }
+                    if (!writing || !keyboardOpen) {
+                        WorkspaceNavigation(destination, enabled = { item ->
+                            canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) &&
+                                !state.editorFrozen
+                        }) { item ->
+                            exitEdit()
+                            if (item == WorkspaceDestination.Time) {
+                                if (route == null) model.openTimeTracking(editor.key)
+                            } else {
+                                if (route != null) model.closeTimeTracking(route.key, null)
+                                pageStack = arrayListOf()
+                                home = item
                             }
                         }
-                        editingLegacyNote -> Column {
-                            TextButton(onClick = closePage, enabled = canLeavePage) {
-                                Text(stringResource(R.string.workspace_back))
-                            }
-                            Notes(state, model)
-                        }
-                        currentPage != null -> key(currentPage) {
-                            WorkspacePageScreen(editor.key.sessionId, currentPage, model, openPage, closePage)
-                        }
-                        home == WorkspaceDestination.Habits -> key(editor.key.sessionId) { HabitsScreen(editor.key.sessionId, model.habits) }
-                        home == WorkspaceDestination.Pages -> WorkspacePagesScreen(editor.key.sessionId, model, openPage)
-                        else -> JournalScreen(editor, model, openPage)
                     }
                 }
-                if (!writing || !keyboardOpen) {
-                    WorkspaceNavigation(destination, enabled = { item ->
-                        canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) &&
-                            !state.editorFrozen
-                    }) { item ->
-                        exitEdit()
-                        if (item == WorkspaceDestination.Time) {
-                            if (route == null) model.openTimeTracking(editor.key)
-                        } else {
-                            if (route != null) model.closeTimeTracking(route.key, null)
-                            pageStack = arrayListOf()
-                            home = item
-                        }
-                    }
+                if (quickOpen && canBrowseGraphs) {
+                    QuickGraphPicker(
+                        state.graphs, editor.note.graphId, canSwitch, selection,
+                        Modifier.align(Alignment.TopCenter).zIndex(1f).widthIn(max = 784.dp).fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = headerHeight + 4.dp, bottom = 12.dp)
+                            .heightIn(max = 360.dp),
+                    )
                 }
-            }
-            if (quickOpen && canBrowseGraphs) {
-                QuickGraphPicker(
-                    state.graphs, editor.note.graphId, canSwitch, selection,
-                    Modifier.align(Alignment.TopCenter).zIndex(1f).widthIn(max = 640.dp).fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, top = headerHeight + 4.dp, bottom = 12.dp)
-                        .heightIn(max = 360.dp),
-                )
             }
         }
     }
@@ -370,35 +391,41 @@ internal fun WorkspaceNavigation(
     enabled: (WorkspaceDestination) -> Boolean,
     onSelect: (WorkspaceDestination) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    HorizontalDivider(color = colors.outlineVariant)
-    Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-        for (item in WorkspaceDestination.entries) {
-            val active = item == current
-            val available = enabled(item)
-            val color = when {
-                !available -> colors.onSurface.copy(alpha = 0.42f)
-                active -> colors.primary
-                else -> colors.onSurfaceVariant
-            }
-            Column(
-                Modifier.weight(1f).heightIn(min = 56.dp)
-                    .selectable(selected = active, enabled = available, role = Role.Tab) { onSelect(item) }
-                    .drawBehind {
-                        if (active) {
-                            val y = 1.5.dp.toPx()
-                            val radius = 16.dp.toPx()
-                            drawLine(colors.primary, Offset(center.x - radius, y), Offset(center.x + radius, y),
-                                3.dp.toPx(), StrokeCap.Round)
-                        }
-                    }.padding(horizontal = 2.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-            ) {
-                Icon(painterResource(item.icon), null, Modifier.size(22.dp), tint = color)
-                Text(stringResource(item.label), style = MaterialTheme.typography.labelMedium, color = color,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    textAlign = TextAlign.Center)
+    val palette = LocalJournalColors.current
+    Column(Modifier.fillMaxWidth().background(palette.actionBarBackground)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
+        Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            for (item in WorkspaceDestination.entries) {
+                val active = item == current
+                val available = enabled(item)
+                val color = when {
+                    !available -> palette.navIdleText.copy(alpha = 0.38f)
+                    active -> palette.accent
+                    else -> palette.navIdleText
+                }
+                Column(
+                    Modifier.weight(1f).heightIn(min = 56.dp)
+                        .selectable(selected = active, enabled = available, role = Role.Tab) { onSelect(item) }
+                        .drawBehind {
+                            if (active) {
+                                val width = 48.dp.toPx()
+                                val height = 30.dp.toPx()
+                                drawRoundRect(
+                                    color = palette.buttonActiveFill,
+                                    topLeft = Offset(center.x - width / 2f, 4.dp.toPx()),
+                                    size = Size(width, height),
+                                    cornerRadius = CornerRadius(10.dp.toPx()),
+                                )
+                            }
+                        }.padding(horizontal = 2.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(painterResource(item.icon), null, Modifier.size(22.dp), tint = color)
+                    Text(stringResource(item.label), style = MaterialTheme.typography.labelMedium, color = color,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center)
+                }
             }
         }
     }

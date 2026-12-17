@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -147,7 +148,7 @@ internal fun JournalScreen(
     var chooseDate by rememberSaveable(session.value) { mutableStateOf(false) }
     var pickerDate by rememberSaveable(session.value) { mutableStateOf<String?>(null) }
     var hideCompleted by rememberSaveable(session.value) { mutableStateOf(false) }
-    var compactJournal by rememberSaveable(session.value) { mutableStateOf(false) }
+    val compactJournal = LocalJournalCompact.current
     var navigation by remember { mutableLongStateOf(0L) }
     val date = selectedDate?.let(LocalDate::parse) ?: today
     val locale = LocalConfiguration.current.locales[0]
@@ -329,21 +330,7 @@ internal fun JournalScreen(
         }) {
             revealHistory(jump = false)
         }
-        OutlineList(list, sections, historyScroll, toolbar = {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                for (compact in listOf(false, true)) {
-                    androidx.compose.material3.FilterChip(
-                        selected = compactJournal == compact,
-                        onClick = { compactJournal = compact },
-                        label = { Text(stringResource(if (compact) R.string.journal_compact else R.string.journal_outline)) },
-                        modifier = Modifier.padding(horizontal = 3.dp).heightIn(min = 48.dp),
-                    )
-                }
-            }
-        }, feedback = { JournalTaskFeedback(session, model.journalEdits) }) {
+        OutlineList(list, sections, historyScroll, feedback = { JournalTaskFeedback(session, model.journalEdits) }) {
             if (!sections.first().hasDayAction || hasOlderDays) {
                 item("journal-history-controls:${history.outlines.lastOrNull()?.page?.journalDate ?: anchor}") {
                     JournalHistoryControls(
@@ -826,13 +813,14 @@ private fun outlineSection(
     LaunchedEffect(focused, focused != null && focused in rowIndex) {
         if (focused != null) rowIndex[focused]?.let { revealFocused(offset + it + prefixSize) }
     }
-    val linkColor = MaterialTheme.colorScheme.primary
+    val palette = LocalJournalColors.current
+    val linkColor = palette.accent
     val linkCalendar = LocalWorkspaceCalendar.current
     val linkLocale = LocalConfiguration.current.locales[0]
     val linkDates = remember(linkCalendar, linkLocale) {
         lazy(LazyThreadSafetyMode.NONE) { linkCalendar.formatter("yMMMd", linkLocale, java.time.ZoneOffset.UTC) }
     }
-    val guides = MaterialTheme.colorScheme.outline.copy(alpha = 0.48f)
+    val guides = palette.rowRail
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
@@ -1067,19 +1055,19 @@ private fun outlineSection(
                     animationSpec = tween(135),
                     label = "Journal block indentation",
                 )
-                val accent = MaterialTheme.colorScheme.primary
+                val accent = palette.accent
                 val firstPrompt = editor != null && readyBlock?.id == block.id &&
                     readyLabel == R.string.journal_first_note && block.id != focused
                 val lifting = reorder.dragging && isSelected
                 val highlight = when {
-                    lifting -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    isSelected -> MaterialTheme.colorScheme.primaryContainer
-                    heldId == block.id || menuId == block.id || hovered -> MaterialTheme.colorScheme.surfaceContainerHigh
-                    block.id == focused -> accent.copy(alpha = 0.06f)
-                    firstPrompt -> MaterialTheme.colorScheme.primaryContainer
+                    lifting -> palette.buttonActiveFill
+                    isSelected -> palette.buttonActiveFill
+                    heldId == block.id || menuId == block.id || hovered -> palette.buttonHoverFill
+                    block.id == focused -> palette.activeEditRow
+                    firstPrompt -> palette.buttonActiveFill
                     else -> null
                 }
-                val background = if (highlight == null) Modifier else Modifier.background(highlight, RoundedCornerShape(8.dp))
+                val background = if (highlight == null) Modifier else Modifier.background(highlight, RoundedCornerShape(9.dp))
                 Box(measured(block.id).fillMaxWidth()) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = rowHeight).then(background)
@@ -1088,7 +1076,7 @@ private fun outlineSection(
                             .drawBehind {
                                 // Read the current target in draw only, even when its last child is off screen.
                                 if (reorder.drop?.targetId == block.id) {
-                                    drawRoundRect(accent.copy(alpha = 0.12f), cornerRadius = CornerRadius(8.dp.toPx()))
+                                    drawRoundRect(palette.dropRow, cornerRadius = CornerRadius(8.dp.toPx()))
                                 }
                                 fun x(distance: Float) = if (rtl) size.width - distance else distance
                                 if (block.id == focused) {
@@ -1138,12 +1126,22 @@ private fun outlineSection(
                             horizontalArrangement = Arrangement.spacedBy(journalContentGap),
                         ) {
                             if (editor == null) {
-                                Text("•", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Box(
+                                    Modifier.width(journalHandleWidth).height(JournalRowHeight),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    JournalBulletDot(
+                                        root = row.depth == 0,
+                                        hasChildren = row.hasChildren,
+                                        folded = isCollapsed,
+                                    )
+                                }
                             } else {
                                 JournalBlockMenu(
                                     editor, row, state, menuId == block.id, { menuId = if (it) block.id else null },
                                     selected = isSelected,
                                     editing = block.id == focused,
+                                    folded = isCollapsed,
                                     onSelect = {
                                         focusManager.clearFocus()
                                         editor.controller.exit(editor.session)
@@ -1171,6 +1169,8 @@ private fun outlineSection(
                                     completed = block.taskStatus == "done",
                                     modifier = Modifier.weight(1f),
                                     priority = block.taskPriority,
+                                    root = row.depth == 0,
+                                    done = block.taskStatus == "done",
                                 )
                             } else {
                                 val editLabel = stringResource(if (hasSelection) R.string.journal_select_block else R.string.journal_edit_block)
@@ -1192,13 +1192,17 @@ private fun outlineSection(
                                 Column(Modifier.weight(1f).then(blockModifier), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Box(Modifier.fillMaxWidth().heightIn(min = JournalRowHeight).padding(vertical = JournalTextInset),
                                         contentAlignment = Alignment.CenterStart) {
-                                        val style = journalBlockTextStyle().let {
-                                            if (block.taskStatus == "done") it.copy(textDecoration = TextDecoration.LineThrough) else it
-                                        }
+                                        val baseStyle = journalBlockTextStyle(
+                                            root = row.depth == 0,
+                                            done = block.taskStatus == "done",
+                                        )
+                                        val style = if (isSelected && block.taskStatus != "done") {
+                                            baseStyle.copy(color = palette.accent)
+                                        } else baseStyle
                                         val content = edit?.value?.text ?: block.content
                                         if (isReadyLine && content.isEmpty()) {
                                             Text(stringResource(readyLabel), Modifier.fillMaxWidth(), style = style,
-                                                color = MaterialTheme.colorScheme.primary)
+                                                color = palette.bulletDot)
                                         } else if (block.links.isEmpty() || content != block.content) Text(content, Modifier.fillMaxWidth(), style = style)
                                         else Text(
                                             buildAnnotatedString {
@@ -1251,9 +1255,9 @@ private fun outlineSection(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    painterResource(R.drawable.workspace_down), null,
+                                    painterResource(R.drawable.journal_down), null,
                                     Modifier.size(18.dp).rotate(if (!isCollapsed) 0f else if (rtl) 90f else -90f),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (isSelected) palette.accent else palette.navIdleText,
                                 )
                             }
                         }
@@ -1264,7 +1268,7 @@ private fun outlineSection(
                         val increase = hint.right != rtl
                         val ids = if (isSelected) selectedIds else setOf(block.id)
                         Box(Modifier.align(Alignment.TopEnd).padding(end = journalRowInset)
-                            .size(journalDisclosureWidth).background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small),
+                            .size(journalDisclosureWidth).background(palette.actionBarBackground, MaterialTheme.shapes.small),
                             contentAlignment = Alignment.Center) {
                             JournalSwipeIndicator(hint, increase, validIndent(ids, increase) != null)
                         }
@@ -1362,15 +1366,19 @@ private fun outlineSection(
 
 @Composable
 private fun JournalSwipeIndicator(swipe: JournalSwipe, increase: Boolean, valid: Boolean) {
+    val palette = LocalJournalColors.current
     val active = valid && swipe.stage != JournalSwipeStage.Reveal
     val tint = when {
-        active -> MaterialTheme.colorScheme.onPrimaryContainer
-        valid -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        active -> palette.accent
+        valid -> palette.toolsText
+        else -> palette.toolsText.copy(alpha = 0.45f)
     }
-    val fill = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
-    Box(Modifier.size(36.dp).background(fill, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-        Icon(painterResource(if (increase) R.drawable.outline_indent else R.drawable.outline_outdent), null, Modifier.size(19.dp), tint)
+    val fill = if (active) Modifier.background(palette.toolsActiveFill, RoundedCornerShape(8.dp)) else Modifier
+    Box(Modifier.size(32.dp).then(fill), contentAlignment = Alignment.Center) {
+        Icon(
+            painterResource(if (increase) R.drawable.journal_indent else R.drawable.journal_outdent),
+            null, Modifier.size(19.dp), tint,
+        )
     }
 }
 
@@ -1385,35 +1393,68 @@ private fun JournalSelectionBar(
     onClear: () -> Unit,
     modifier: Modifier,
 ) {
+    val palette = LocalJournalColors.current
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
+    val padding = metrics.actionBarPadding
     var choosingMove by remember { mutableStateOf(false) }
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 4.dp) {
+    Surface(
+        modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(metrics.actionBarRadius),
+        color = palette.actionBarBackground,
+        contentColor = palette.bodyText,
+        tonalElevation = 0.dp,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, palette.actionBarBorder),
+    ) {
         FlowRow(
-            Modifier.padding(start = 12.dp, end = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            Modifier.padding(horizontal = padding, vertical = padding),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.journal_selected_count, count),
-                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                stringResource(R.string.journal_selected_count, count),
+                Modifier.padding(start = 8.dp, end = 4.dp),
+                style = journalButtonTextStyle(palette.bodyText),
+                color = palette.bodyText,
+            )
             if (count > 1 && moves.values.none { it != null } && !canIndent && !canOutdent) {
                 Text(stringResource(R.string.journal_drag_hint), Modifier.weight(1f).padding(horizontal = 8.dp),
-                    style = MaterialTheme.typography.bodySmall)
+                    style = MaterialTheme.typography.bodySmall, color = palette.navIdleText)
             } else {
                 // Compact layouts keep both indent commands in Move.
                 if ((canOutdent || canIndent) && LocalConfiguration.current.screenWidthDp >= 360 &&
                     LocalDensity.current.fontScale <= 1.15f) {
-                    IconButton(onClick = { onIndent(false) }, enabled = canOutdent) {
-                        Icon(painterResource(R.drawable.outline_outdent), stringResource(R.string.journal_outdent))
-                    }
-                    IconButton(onClick = { onIndent(true) }, enabled = canIndent) {
-                        Icon(painterResource(R.drawable.outline_indent), stringResource(R.string.journal_indent))
-                    }
+                    JournalToolButton(
+                        onClick = { onIndent(false) },
+                        icon = R.drawable.journal_outdent,
+                        contentDescription = stringResource(R.string.journal_outdent),
+                        enabled = canOutdent,
+                        height = 44.dp,
+                        minWidth = metrics.actionButtonMinWidth,
+                        horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                        color = palette.actionBarText,
+                    )
+                    JournalToolButton(
+                        onClick = { onIndent(true) },
+                        icon = R.drawable.journal_indent,
+                        contentDescription = stringResource(R.string.journal_indent),
+                        enabled = canIndent,
+                        height = 44.dp,
+                        minWidth = metrics.actionButtonMinWidth,
+                        horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                        color = palette.actionBarText,
+                    )
                 }
                 Box {
-                    TextButton(
+                    JournalToolButton(
                         onClick = { choosingMove = true },
+                        label = stringResource(R.string.journal_move),
                         enabled = moves.values.any { it != null } || canIndent || canOutdent,
-                    ) { Text(stringResource(R.string.journal_move)) }
+                        height = 44.dp,
+                        minWidth = metrics.actionButtonMinWidth,
+                        horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                        color = palette.actionBarText,
+                    )
                     DropdownMenu(expanded = choosingMove, onDismissRequest = { choosingMove = false }) {
                         JournalMoveMenuItems(moves) {
                             choosingMove = false
@@ -1430,7 +1471,14 @@ private fun JournalSelectionBar(
                     }
                 }
             }
-            TextButton(onClick = onClear) { Text(stringResource(R.string.journal_selection_clear)) }
+            JournalToolButton(
+                onClick = onClear,
+                label = stringResource(R.string.journal_selection_clear),
+                height = 44.dp,
+                minWidth = metrics.actionButtonMinWidth,
+                horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                color = palette.actionBarText,
+            )
         }
     }
 }
@@ -1440,26 +1488,34 @@ private fun JournalReadyLine(editor: JournalOutlineEditor, label: Int) {
     val line by remember(editor.controller, editor.session, editor.date) {
         editor.controller.lineState(editor.session, editor.date)
     }.collectAsStateWithLifecycle(null)
+    val palette = LocalJournalColors.current
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     val first = label == R.string.journal_first_note
-    val color = if (first) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
-    Column(if (first) Modifier.padding(vertical = 12.dp) else Modifier) {
+    val color = palette.accent
+    Column(if (first) Modifier.padding(vertical = 8.dp) else Modifier) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = if (first) 64.dp else JournalRowHeight)
+            Modifier.fillMaxWidth().heightIn(min = if (first) 56.dp else 44.dp)
                 .then(if (first)
-                    Modifier.background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.medium) else Modifier)
+                    Modifier.background(palette.buttonActiveFill, RoundedCornerShape(metrics.dateRadius)) else Modifier)
                 .clickable(enabled = line == null || line?.problem != null, role = Role.Button) {
                     editor.controller.startLine(editor.session, editor.date)
                 }.padding(horizontal = journalRowInset),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = if (first) Arrangement.Center else Arrangement.spacedBy(5.dp),
         ) {
-            Box(Modifier.width(journalHandleWidth), contentAlignment = Alignment.Center) {
-                Icon(painterResource(if (first) R.drawable.workspace_write
-                    else R.drawable.outline_add), null, Modifier.size(20.dp), tint = color)
+            if (!first) {
+                Box(Modifier.width(journalHandleWidth), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.journal_plus), null, Modifier.size(20.dp), tint = color)
+                }
+            } else {
+                Icon(painterResource(R.drawable.journal_plus), null, Modifier.size(20.dp), tint = color)
             }
-            Text(stringResource(label), color = color, modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
-                style = if (first) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                fontWeight = if (first) FontWeight.SemiBold else FontWeight.Medium)
+            Text(
+                stringResource(label), color = color,
+                modifier = Modifier.padding(vertical = 6.dp, horizontal = if (first) 7.dp else 2.dp),
+                style = journalButtonTextStyle(color),
+                fontWeight = if (first) FontWeight.SemiBold else FontWeight.Medium,
+            )
         }
         if (line?.problem != null) {
             Text(stringResource(R.string.journal_start_failed), color = MaterialTheme.colorScheme.error)
@@ -1469,37 +1525,52 @@ private fun JournalReadyLine(editor: JournalOutlineEditor, label: Int) {
 
 /** Fixed-size marks do not change the outline gutter with font scale or font fallback. */
 @Composable
-private fun JournalHandle(status: String?, selected: Boolean, editing: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    val ink = if (editing || status == "done") colors.primary else colors.onSurfaceVariant
-    Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Canvas(Modifier.size(20.dp)) {
-            val stroke = 1.8.dp.toPx()
-            val unit = size.width / 20
-            fun point(x: Int, y: Int) = Offset(x * unit, y * unit)
-            when {
-                selected -> drawCircle(colors.primary)
-                status == "todo" || status == "done" -> drawRoundRect(ink, point(2, 2),
-                    Size(16 * unit, 16 * unit), CornerRadius(4 * unit),
-                    if (status == "todo") Stroke(stroke) else androidx.compose.ui.graphics.drawscope.Fill)
-                status == "cancelled" -> {
-                    drawLine(ink, point(5, 5), point(15, 15), stroke, StrokeCap.Round)
-                    drawLine(ink, point(5, 15), point(15, 5), stroke, StrokeCap.Round)
-                }
-                status == "doing" -> {
-                    drawCircle(ink, 7 * unit, style = Stroke(stroke))
-                    drawArc(ink, -90f, 180f, true, point(3, 3), Size(14 * unit, 14 * unit))
-                }
-                else -> drawCircle(ink, if (editing) 4 * unit else 2.6f * unit)
-            }
-            if (selected || status == "done") {
-                drawLine(colors.onPrimary, point(6, 10), point(9, 13), stroke, StrokeCap.Round)
-                drawLine(colors.onPrimary, point(9, 13), point(14, 7), stroke, StrokeCap.Round)
-            }
+private fun JournalHandle(
+    status: String?,
+    selected: Boolean,
+    editing: Boolean,
+    root: Boolean,
+    hasChildren: Boolean,
+    folded: Boolean,
+) {
+    val palette = LocalJournalColors.current
+    Row(
+        Modifier.clearAndSetSemantics {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            JournalBulletDot(
+                root = root,
+                hasChildren = hasChildren,
+                folded = folded,
+                selected = selected || editing,
+            )
         }
-        Canvas(Modifier.size(8.dp, 18.dp)) {
-            for (i in -1..1) drawCircle(colors.onSurfaceVariant, 1.25.dp.toPx(), center + Offset(0f, i * 5.dp.toPx()))
+        if (status != null) {
+            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                when (status) {
+                    "done" -> Icon(
+                        painterResource(R.drawable.journal_ok), null,
+                        Modifier.size(18.dp), tint = palette.checkDone,
+                    )
+                    "todo" -> Icon(
+                        painterResource(R.drawable.journal_box), null,
+                        Modifier.size(18.dp), tint = palette.checkIdle,
+                    )
+                    "doing" -> {
+                        Icon(painterResource(R.drawable.journal_box), null,
+                            Modifier.size(18.dp), tint = palette.checkDone)
+                        Box(Modifier.size(4.dp).background(palette.checkDone, androidx.compose.foundation.shape.CircleShape))
+                    }
+                    "cancelled" -> {
+                        Icon(painterResource(R.drawable.journal_box), null,
+                            Modifier.size(18.dp), tint = palette.checkIdle)
+                        Icon(painterResource(R.drawable.journal_close), null,
+                            Modifier.size(9.dp), tint = palette.checkIdle)
+                    }
+                }
+            }
         }
     }
 }
@@ -1513,6 +1584,7 @@ private fun JournalBlockMenu(
     onExpanded: (Boolean) -> Unit,
     selected: Boolean,
     editing: Boolean,
+    folded: Boolean,
     onSelect: () -> Unit,
     onIndent: (Boolean) -> Unit,
     canChangeStructure: Boolean,
@@ -1541,7 +1613,12 @@ private fun JournalBlockMenu(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            JournalHandle(row.block.taskStatus, selected, editing)
+            JournalHandle(
+                row.block.taskStatus, selected, editing,
+                root = row.depth == 0,
+                hasChildren = row.hasChildren,
+                folded = folded,
+            )
         }
         // Avoid constructing a popup and its transition for every block entering the viewport.
         if (expanded) DropdownMenu(expanded = true, onDismissRequest = { onExpanded(false) }) {

@@ -146,6 +146,9 @@
     <string name="journal_first_block">Write your first note</string>
     <string name="journal_today">Today</string>
     <string name="journal_capture">Write a note</string>
+    <string name="journal_new_note">New note</string>
+    <string name="journal_write_note">Write a note…</string>
+    <string name="journal_todo">Todo</string>
     <string name="journal_first_note">Write your first note</string>
     <string name="journal_drafts">Recovered drafts</string>
     <string name="journal_block_drafts">Recovered block edits</string>

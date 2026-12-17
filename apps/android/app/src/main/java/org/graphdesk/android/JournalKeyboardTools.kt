@@ -1,11 +1,14 @@
 package org.graphdesk.android
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -107,9 +110,11 @@ internal fun JournalKeyboardTools(
         if (choosingPage) pageResult = model.workspacePages(session)
     }
 
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 1.dp) {
+    val palette = LocalJournalColors.current
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
+    Surface(color = palette.actionBarBackground, contentColor = palette.bodyText, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
             if (choosingPage) {
                 val status = pageResult
                 if (status is GraphResult.Ok) {
@@ -118,7 +123,8 @@ internal fun JournalKeyboardTools(
                             .sortedWith(compareByDescending<WorkspacePage> { it.journalDate }.thenBy { it.title })
                     }
                     if (pages.isEmpty()) {
-                        Text(stringResource(R.string.workspace_no_pages), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Text(stringResource(R.string.workspace_no_pages),
+                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = journalBlockTextStyle())
                     } else {
                         LazyColumn(Modifier.heightIn(max = 144.dp).fillMaxWidth()) {
                             items(pages, key = { it.id }) { page ->
@@ -138,7 +144,8 @@ internal fun JournalKeyboardTools(
                 } else if (status is GraphResult.Failed) {
                     TextButton(onClick = { retry++ }) { Text(stringResource(R.string.retry_open)) }
                 } else {
-                    Text(stringResource(R.string.workspace_loading), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    Text(stringResource(R.string.workspace_loading),
+                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = journalBlockTextStyle())
                 }
             }
             linkProblem?.let { problem ->
@@ -149,7 +156,8 @@ internal fun JournalKeyboardTools(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = if (metrics.mobile) 4.dp else 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 val canUseTools = enabled && !openingJournal
                 Row(
                     Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -159,34 +167,68 @@ internal fun JournalKeyboardTools(
                         JournalShortcut.Indent, JournalShortcut.Outdent -> {
                             val indent = shortcut == JournalShortcut.Indent
                             val allowed = if (indent) canIndent else canOutdent
-                            IconButton(enabled = canUseTools && allowed, onClick = { onIndent(indent) }) {
-                                Icon(painterResource(if (indent) R.drawable.outline_indent else R.drawable.outline_outdent),
-                                    stringResource(shortcut.label))
-                            }
+                            JournalToolButton(
+                                onClick = { onIndent(indent) },
+                                icon = if (indent) R.drawable.journal_indent else R.drawable.journal_outdent,
+                                contentDescription = stringResource(shortcut.label),
+                                enabled = canUseTools && allowed,
+                                height = 44.dp,
+                                minWidth = metrics.actionButtonMinWidth,
+                                horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                color = palette.toolsText,
+                            )
                         }
                         JournalShortcut.MoveUp, JournalShortcut.MoveDown, JournalShortcut.MoveFirst, JournalShortcut.MoveBottom -> {
                             val move = shortcut.move?.let(moves::get)
-                            TextButton(onClick = { move?.let(onMove) }, enabled = canUseTools && move != null) {
-                                Text(stringResource(shortcut.label))
-                            }
+                            JournalToolButton(
+                                onClick = { move?.let(onMove) },
+                                label = stringResource(shortcut.label),
+                                enabled = canUseTools && move != null,
+                                height = 44.dp,
+                                minWidth = metrics.actionButtonMinWidth,
+                                horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                color = palette.toolsText,
+                            )
                         }
                         JournalShortcut.Todo -> {
                             val isTodo = block.taskStatus == "todo"
-                            TextButton(enabled = canUseTools, onClick = { editor.controller.toggleTodo(session, editor.date, block) }) {
-                                Text(stringResource(if (isTodo) R.string.journal_task_clear_todo else R.string.journal_task_mark_todo))
-                            }
+                            JournalToolButton(
+                                onClick = { editor.controller.toggleTodo(session, editor.date, block) },
+                                icon = if (isTodo) R.drawable.journal_ok else R.drawable.journal_task,
+                                label = stringResource(if (isTodo) R.string.journal_task_clear_todo else R.string.journal_task_mark_todo),
+                                enabled = canUseTools,
+                                active = isTodo,
+                                activeFill = palette.toolsActiveFill,
+                                height = 44.dp,
+                                horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                color = palette.toolsText,
+                            )
                         }
-                        JournalShortcut.Page -> TextButton(enabled = canUseTools, onClick = {
-                            choosingPage = !choosingPage
-                            linkProblem = null
-                            if (choosingPage) pageResult = null
-                        }) {
-                            Text(stringResource(if (choosingPage) R.string.cancel else shortcut.label))
-                        }
+                        JournalShortcut.Page -> JournalToolButton(
+                            onClick = {
+                                choosingPage = !choosingPage
+                                linkProblem = null
+                                if (choosingPage) pageResult = null
+                            },
+                            icon = R.drawable.journal_plus,
+                            label = stringResource(if (choosingPage) R.string.cancel else shortcut.label),
+                            enabled = canUseTools,
+                            active = choosingPage,
+                            activeFill = palette.toolsActiveFill,
+                            height = 44.dp,
+                            horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                            color = palette.toolsText,
+                        )
                         JournalShortcut.Today, JournalShortcut.Yesterday, JournalShortcut.Tomorrow -> {
-                            TextButton(enabled = canUseTools, onClick = { linkJournal(shortcut) }) {
-                                Text(stringResource(shortcut.label))
-                            }
+                            JournalToolButton(
+                                onClick = { linkJournal(shortcut) },
+                                icon = if (shortcut == JournalShortcut.Today) R.drawable.journal_calendar else null,
+                                label = stringResource(shortcut.label),
+                                enabled = canUseTools,
+                                height = 44.dp,
+                                horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                color = palette.toolsText,
+                            )
                         }
                     }
                 }

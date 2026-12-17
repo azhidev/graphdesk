@@ -72,28 +72,22 @@ internal val JournalTextInset = 4.dp
 internal val JournalRowHeight = 48.dp
 
 @Composable
-internal fun journalBlockTextStyle() = MaterialTheme.typography.bodyLarge.copy(
-    textDirection = TextDirection.Content,
-    textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left,
-)
-
-@Composable
 internal fun JournalTextBox(
     value: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
     modifier: Modifier,
     label: String,
     placeholder: Boolean = false,
+    placeholderText: String? = null,
+    root: Boolean = false,
+    done: Boolean = false,
     completed: Boolean = false,
     enabled: Boolean = true,
     readOnly: Boolean = false,
     onNext: () -> Unit,
 ) {
-    val color = MaterialTheme.colorScheme
-    val style = journalBlockTextStyle().copy(
-        color = color.onSurface,
-        textDecoration = if (completed) TextDecoration.LineThrough else null,
-    )
+    val palette = LocalJournalColors.current
+    val style = journalBlockTextStyle(root = root, done = done || completed)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -107,13 +101,15 @@ internal fun JournalTextBox(
         enabled = enabled,
         readOnly = readOnly,
         textStyle = style,
-        cursorBrush = SolidColor(color.primary),
+        cursorBrush = SolidColor(palette.accent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
         decorationBox = { field ->
             Box(Modifier.padding(vertical = JournalTextInset), contentAlignment = Alignment.CenterStart) {
                 Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
-                    if (placeholder && value.text.isEmpty()) Text(label, style = style.copy(color = color.onSurfaceVariant))
+                    if (placeholder && value.text.isEmpty()) {
+                        Text(placeholderText ?: label, style = style.copy(color = palette.bulletDot))
+                    }
                     field()
                 }
             }
@@ -128,9 +124,11 @@ internal fun EditingJournalBlock(
     edit: JournalBlockEdit,
     state: JournalRowState,
     readyLine: Boolean,
-    completed: Boolean,
-    modifier: Modifier,
+    completed: Boolean = false,
+    modifier: Modifier = Modifier,
     priority: JournalTaskPriority? = null,
+    root: Boolean = false,
+    done: Boolean = false,
 ) {
     val session = binding.session
     val controller = binding.controller
@@ -156,8 +154,10 @@ internal fun EditingJournalBlock(
                 else if (everFocused) controller.exit(session, id)
             },
             label = stringResource(if (readyLine) R.string.journal_capture else R.string.journal_edit_block),
-            placeholder = readyLine,
-            completed = completed,
+            placeholder = true,
+            placeholderText = stringResource(R.string.journal_write_note),
+            root = root,
+            done = done || completed,
             readOnly = edit.conflict || edit.discarding,
             onNext = { perform(JournalBlockAction.INSERT_AFTER) },
         )
@@ -280,8 +280,9 @@ private fun JournalEditDiscard(onCancel: () -> Unit, onDiscard: () -> Unit) {
 
 @Composable
 internal fun JournalPriority(priority: JournalTaskPriority) {
-    val ink = MaterialTheme.colorScheme.primary
-    val faint = MaterialTheme.colorScheme.outlineVariant
+    val palette = LocalJournalColors.current
+    val ink = palette.accent
+    val faint = palette.divider
     val level = when (priority) {
         JournalTaskPriority.LOW -> 1
         JournalTaskPriority.MEDIUM -> 2

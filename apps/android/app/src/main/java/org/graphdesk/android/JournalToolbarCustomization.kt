@@ -54,11 +54,15 @@ import androidx.compose.ui.window.PopupProperties
 
 @Composable
 internal fun JournalToolbarCustomizationButton(settings: JournalToolbarSettings, onChange: (JournalToolbarSettings) -> Unit) {
+    val palette = LocalJournalColors.current
     var expanded by remember { mutableStateOf(false) }
     var anchorTop by remember { mutableFloatStateOf(0f) }
     Box(Modifier.onGloballyPositioned { anchorTop = it.positionInWindow().y }) {
         IconButton(onClick = { expanded = !expanded }) {
-            Icon(painterResource(R.drawable.workspace_settings), stringResource(R.string.journal_customize_toolbar))
+            Icon(
+                painterResource(R.drawable.workspace_settings), stringResource(R.string.journal_customize_toolbar),
+                tint = palette.toolsText,
+            )
         }
         if (expanded) {
             val height = with(LocalDensity.current) { (anchorTop.toDp() - 6.dp).coerceIn(0.dp, 360.dp) }
@@ -131,13 +135,17 @@ private fun JournalToolbarCustomization(
         }
     }
 
-    Surface(modifier.width(330.dp), shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
+    val palette = LocalJournalColors.current
+    Surface(
+        modifier.width(330.dp), shape = MaterialTheme.shapes.medium,
+        color = palette.outlineSurface, contentColor = palette.bodyText,
+        shadowElevation = 6.dp,
+    ) {
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.journal_customize_toolbar), Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleSmall)
-                TextButton(onClick = onClose) { Text(stringResource(R.string.journal_toolbar_done)) }
+                    style = MaterialTheme.typography.titleSmall, color = palette.bodyText)
+                TextButton(onClick = onClose) { Text(stringResource(R.string.journal_toolbar_done), color = palette.accent) }
             }
             LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).fillMaxWidth().pointerInput(list) {
                 detectDragGesturesAfterLongPress(
@@ -158,9 +166,9 @@ private fun JournalToolbarCustomization(
                 items(settings.order.size, key = { settings.order[it].name }) { index ->
                     val shortcut = settings.order[index]
                     val label = stringResource(shortcut.label)
-                    val accent = MaterialTheme.colorScheme.primary
+                    val accent = palette.accent
                     val moving = source == shortcut
-                    val background = if (moving) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier
+                    val background = if (moving) Modifier.background(palette.buttonActiveFill) else Modifier
                     Row(
                         Modifier.fillMaxWidth().then(background).heightIn(min = 48.dp)
                             .testTag("journal-shortcut-${shortcut.name}").drawBehind {
@@ -174,16 +182,18 @@ private fun JournalToolbarCustomization(
                         Checkbox(checked = shortcut !in settings.hidden,
                             onCheckedChange = { onChange(settings.setVisible(shortcut, it)) }, enabled = source == null,
                             modifier = Modifier.semantics { contentDescription = label })
-                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = palette.bodyText)
                         IconButton(onClick = { onChange(settings.moveTo(shortcut, index - 1)) },
                             enabled = index > 0 && source == null) {
-                            Icon(painterResource(R.drawable.outline_up), stringResource(R.string.journal_shortcut_move_up, label))
+                            Icon(painterResource(R.drawable.outline_up),
+                                stringResource(R.string.journal_shortcut_move_up, label), tint = palette.navIdleText)
                         }
                         IconButton(onClick = { onChange(settings.moveTo(shortcut, index + 1)) },
                             enabled = index < settings.order.lastIndex && source == null) {
-                            Icon(painterResource(R.drawable.outline_down), stringResource(R.string.journal_shortcut_move_down, label))
+                            Icon(painterResource(R.drawable.outline_down),
+                                stringResource(R.string.journal_shortcut_move_down, label), tint = palette.navIdleText)
                         }
-                        Text("≡", Modifier.padding(end = 8.dp).clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("≡", Modifier.padding(end = 8.dp).clearAndSetSemantics {}, color = palette.navIdleText)
                     }
                 }
             }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,7 @@ internal fun JournalTrackedTime(state: JournalTrackedTimeState, zone: ZoneId, lo
     val total = (result as? GraphResult.Ok)?.value?.totalMs ?: return
     val duration = remember(total, locale) { formatElapsed(Duration.ofMillis(total), locale, keepHours = true) }
     val calendar = LocalWorkspaceCalendar.current
+    val palette = LocalJournalColors.current
     val expandLabel = stringResource(if (state.expanded) R.string.journal_tracked_time_collapse else R.string.journal_tracked_time_expand)
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
         Row(
@@ -70,9 +72,14 @@ internal fun JournalTrackedTime(state: JournalTrackedTimeState, zone: ZoneId, lo
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(R.drawable.workspace_down), null, Modifier.rotate(if (state.expanded) 180f else 0f))
-            Text(stringResource(R.string.journal_tracked_time), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(duration, style = MaterialTheme.typography.labelLarge)
+            Icon(
+                painterResource(R.drawable.journal_down), null,
+                Modifier.size(18.dp).rotate(if (state.expanded) 180f else 0f),
+                tint = palette.recordClock,
+            )
+            Text(stringResource(R.string.journal_tracked_time), Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall, color = palette.recordText)
+            Text(duration, style = MaterialTheme.typography.labelLarge, color = palette.durationText)
         }
         if (state.expanded) {
             when (val details = state.details) {
@@ -106,7 +113,7 @@ internal fun JournalTrackedTime(state: JournalTrackedTimeState, zone: ZoneId, lo
                 null -> Unit
             }
         }
-        HorizontalDivider()
+        HorizontalDivider(color = palette.divider)
     }
 }
 

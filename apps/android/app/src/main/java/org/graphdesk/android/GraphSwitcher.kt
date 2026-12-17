@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -273,22 +274,28 @@ internal fun GraphSwitcherButton(
     onChoose: (GraphId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalJournalColors.current
     TextButton(
         onClick = onBrowse,
         enabled = enabled,
         modifier = modifier.heightIn(min = 48.dp).holdForGraphSelection(quickEnabled, selection, onChoose),
         contentPadding = PaddingValues(horizontal = 6.dp),
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = palette.bodyText,
+            disabledContentColor = palette.bodyText.copy(alpha = 0.38f),
+        ),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(R.drawable.workspace_graph), null, Modifier.size(18.dp))
+            Icon(painterResource(R.drawable.journal_logo), null, Modifier.size(22.dp), tint = palette.accent)
             Text(
                 name,
                 modifier = Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content),
+                style = journalBrandTextStyle(),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Icon(painterResource(R.drawable.workspace_down), stringResource(R.string.switch_graph), Modifier.size(16.dp))
+            Icon(painterResource(R.drawable.journal_down), stringResource(R.string.switch_graph), Modifier.size(16.dp),
+                tint = palette.navIdleText)
         }
     }
 }
