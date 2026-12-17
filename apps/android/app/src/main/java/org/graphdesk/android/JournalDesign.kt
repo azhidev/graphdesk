@@ -458,12 +458,50 @@ internal fun JournalToolButton(
 @Composable
 internal fun JournalBaseButtonTextStyle(color: Color? = null): TextStyle = journalButtonTextStyle(color)
 
+/**
+ * Hue rotation matching the prototype's `filter: hue-rotate(...)` on past date cards.
+ * Implemented in pure Kotlin so the same translation applies to text and vector artwork
+ * without requiring API 31 render effects.
+ */
+internal fun journalHueRotate(color: Color, degrees: Float): Color {
+    if (degrees == 0f) return color
+    val r = color.red
+    val g = color.green
+    val b = color.blue
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val value = max
+    val saturation = if (max == 0f) 0f else delta / max
+    var hue = when {
+        delta == 0f -> 0f
+        max == r -> (((g - b) / delta) % 6f + 6f) % 6f * 60f
+        max == g -> ((b - r) / delta + 2f) * 60f
+        else -> ((r - g) / delta + 4f) * 60f
+    }
+    hue = (hue + degrees) % 360f
+    if (hue < 0f) hue += 360f
+    val chroma = value * saturation
+    val x = chroma * (1f - kotlin.math.abs((hue / 60f) % 2f - 1f))
+    val m = value - chroma
+    val (r1, g1, b1) = when {
+        hue < 60f -> Triple(chroma, x, 0f)
+        hue < 120f -> Triple(x, chroma, 0f)
+        hue < 180f -> Triple(0f, chroma, x)
+        hue < 240f -> Triple(0f, x, chroma)
+        hue < 300f -> Triple(x, 0f, chroma)
+        else -> Triple(chroma, 0f, x)
+    }
+    return Color(r1 + m, g1 + m, b1 + m, color.alpha)
+}
+
 @Composable
 internal fun JournalDateCard(
     title: String,
     secondary: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    hueDegrees: Float = 0f,
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
@@ -472,20 +510,23 @@ internal fun JournalDateCard(
     val artFraction = if (metrics.mobile) 0.53f else 0.60f
     val titleLineHeight = (metrics.dateTitleSize.value * 1.22f).sp
     val secondaryLineHeight = (metrics.dateSecondarySize.value * 1.35f).sp
+    val cardText = journalHueRotate(palette.dateCardText, hueDegrees)
+    val cardSecondary = journalHueRotate(palette.dateCardSecondary, hueDegrees)
+    val cardBackground = journalHueRotate(palette.dateCardBackground, hueDegrees)
     val titleStyle = journalStyle(
         metrics.dateTitleSize, titleLineHeight, FontWeight(700), (-0.6f).sp,
-        palette.dateCardText, rtl, if (rtl) TextAlign.Right else TextAlign.Left,
+        cardText, rtl, if (rtl) TextAlign.Right else TextAlign.Left,
     )
     val secondaryStyle = journalStyle(
         metrics.dateSecondarySize, secondaryLineHeight, FontWeight(500), 0.sp,
-        palette.dateCardSecondary, rtl, if (rtl) TextAlign.Right else TextAlign.Left,
+        cardSecondary, rtl, if (rtl) TextAlign.Right else TextAlign.Left,
     )
     Box(
         modifier
             .fillMaxWidth()
-            .height(metrics.dateHeight)
+            .heightIn(min = metrics.dateHeight)
             .clip(shape)
-            .background(palette.dateCardBackground)
+            .background(cardBackground)
             .clickable(onClickLabel = stringResource(R.string.journal_choose_day), onClick = onClick),
     ) {
         // Absolute bias: rtl is resolved here, so BiasAlignment would mirror these placements twice.
@@ -495,15 +536,23 @@ internal fun JournalDateCard(
                 .fillMaxHeight()
                 .fillMaxWidth(artFraction),
         ) {
-            JournalDateArtwork(Modifier.matchParentSize(), mobile = metrics.mobile)
+            JournalDateArtwork(Modifier.matchParentSize(), mobile = metrics.mobile, hueDegrees = hueDegrees)
         }
         Column(
             Modifier
                 .align(BiasAbsoluteAlignment(if (rtl) 1f else -1f, 0f))
-                .padding(horizontal = metrics.datePadding),
+                .padding(horizontal = metrics.datePadding, vertical = 6.dp),
         ) {
-            Text(title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(secondary, style = secondaryStyle, modifier = Modifier.padding(top = 1.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = titleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (secondary.isNotEmpty()) {
+                Text(
+                    secondary,
+                    style = secondaryStyle,
+                    modifier = Modifier.padding(top = 1.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

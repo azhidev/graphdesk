@@ -174,6 +174,18 @@ private graph and confirm namespace ownership before public release. A debug APK
 uses local debug signing. Tagged test releases are signed with the project's
 existing test certificate so they can be installed over previous test releases.
 
+### Build an internal test APK without a tag
+
+The [internal Android test workflow](../../.github/workflows/android-test-build.yml)
+is started manually from **Actions → Android internal test build → Run workflow**.
+It builds the current debug APK, signs it with the existing
+`ANDROID_TEST_KEYSTORE_B64` test certificate, verifies the certificate,
+application ID (`org.graphdesk.android`) and APK packaging, and uploads the signed
+APK as the `android-test-apk` workflow artifact for 7 days. The run summary
+includes the commit SHA, `versionCode` and APK SHA-256 checksum. Download the APK
+from the run's **Artifacts** section. No tag or GitHub Release is created, and the
+workflow does not modify the app or the tagged release workflow.
+
 ### Publish a tagged Android test build
 
 The [GitHub Actions workflow](../../.github/workflows/android-test-release.yml)

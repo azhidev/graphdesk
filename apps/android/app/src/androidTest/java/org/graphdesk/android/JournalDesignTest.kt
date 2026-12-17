@@ -102,4 +102,16 @@ class JournalDesignTest {
         assertEquals(28f, journalMetrics(1360, false).step.value)
         assertEquals(25f, 25.sp.value)
     }
+
+    @Test
+    fun pastDateHueRotationMatchesPrototypeTintAndPreservesAlpha() {
+        val base = journalColors(false).dateCardBackground
+        assertEquals(base, journalHueRotate(base, 0f))
+        val firstPast = journalHueRotate(base, 32f)
+        val secondPast = journalHueRotate(base, -30f)
+        assertTrue(firstPast != base)
+        assertTrue(secondPast != base)
+        assertTrue(firstPast != secondPast)
+        assertEquals(base.alpha, firstPast.alpha, 0f)
+    }
 }

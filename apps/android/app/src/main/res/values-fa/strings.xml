@@ -263,6 +263,7 @@
     <string name="journal_task_priority_high">زیاد</string>
     <string name="journal_task_priority_badge">اولویت · %1$s</string>
     <string name="journal_show_completed">نمایش انجام‌شده‌ها</string>
+    <string name="journal_filter_open">باز</string>
     <string name="journal_hide_short">پنهان کردن انجام‌شده‌ها</string>
     <string name="journal_show_short">نمایش همه</string>
     <string name="graphs_wait">برای تغییر گراف، ابتدا باید ذخیرهٔ تغییرات تمام شود.</string>

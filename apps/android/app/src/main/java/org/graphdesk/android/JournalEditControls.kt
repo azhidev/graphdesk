@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -68,9 +69,6 @@ internal data class JournalOutlineEditor(
     val pageId: String?,
 )
 
-internal val JournalTextInset = 4.dp
-internal val JournalRowHeight = 48.dp
-
 @Composable
 internal fun JournalTextBox(
     value: TextFieldValue,
@@ -87,11 +85,12 @@ internal fun JournalTextBox(
     onNext: () -> Unit,
 ) {
     val palette = LocalJournalColors.current
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     val style = journalBlockTextStyle(root = root, done = done || completed)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.heightIn(min = JournalRowHeight).onPreviewKeyEvent {
+        modifier = modifier.heightIn(min = metrics.rowMinHeight).onPreviewKeyEvent {
             if (it.key != Key.Enter || it.isShiftPressed || !enabled || readOnly) false
             else {
                 if (it.type == KeyEventType.KeyUp) onNext()
@@ -105,7 +104,7 @@ internal fun JournalTextBox(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
         decorationBox = { field ->
-            Box(Modifier.padding(vertical = JournalTextInset), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.padding(vertical = metrics.pad), contentAlignment = Alignment.CenterStart) {
                 Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
                     if (placeholder && value.text.isEmpty()) {
                         Text(placeholderText ?: label, style = style.copy(color = palette.bulletDot))

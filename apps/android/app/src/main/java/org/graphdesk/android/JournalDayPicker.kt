@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -135,7 +136,9 @@ internal fun JournalDayPicker(
                 }
                 FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-                    TextButton(onClick = { onSelect(today) }) { Text(stringResource(R.string.journal_today)) }
+                    TextButton(onClick = { onSelect(today) }, modifier = Modifier.testTag("picker-today")) {
+                        Text(stringResource(R.string.journal_today))
+                    }
                 }
             }
         }

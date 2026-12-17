@@ -30,6 +30,55 @@ Treat the table as starting values for Compose, with density and font scaling
 applied by Android. The screenshot artwork, icon shapes, and exact colors may
 adapt to the app theme.
 
+### Compose fidelity refresh
+
+The native Compose journal now uses the local prototype's measured tokens as
+the starting point instead of only the earlier approximations:
+
+- **Composition and rows.** Page padding is 14 dp on mobile and 24 dp on
+  desktop, with the mobile row shift (-6 dp) applied as row end padding.
+  Indentation uses the exact linear step (21 dp mobile, 28 dp desktop, 16 dp
+  mobile Compact, 19 dp desktop Compact) clamped at depth 4 below 500 dp width
+  and 9 otherwise. Row minimum heights are 42 dp (36 dp Compact); copy padding
+  uses the prototype's 8/9/5 dp vertical value with 25 sp line height. Root
+  separators use full-width dividers with the 13/8/3 dp gaps and 12/8/3 dp
+  top padding. Vertical branch rails are 1 dp lines at
+  `20 dp + level × step`, matching the prototype's full-height rails; the
+  focused-row edge line and elbow connectors were removed.
+- **Date heading and tools.** Date cards use 82/94/65 dp heights, 16/11 dp
+  radii, 14/22 dp horizontal padding, 21/23/19 sp titles and 13/14/12 sp
+  supporting text. Artwork occupies 53% of the card on mobile and 60% on
+  desktop with the prototype's fade mask. Past days rotate the card hue by
+  +32°/-30° alternately using a pure-Kotlin HSV rotation plus cached
+  hue-rotated vector artwork (no API 31 `RenderEffect` dependency). The
+  title/Today/Calendar/Filter row sits above the first sticky date heading and
+  keeps 48 dp Android touch targets around the prototype's smaller visual
+  controls.
+- **Controls and bars.** Task checks are sibling controls next to the 40 dp
+  bullet menu and toggle Done/To-do directly in the row. The selection bar and
+  the floating keyboard action bar are centered with a 736 dp maximum width;
+  the keyboard bar uses a 1 dp `#dfe6e1` border, 17/20 dp radius and icon-only
+  move/to-do controls. Android keeps its existing toolbar customization,
+  page/date insertion shortcuts, preferences and accessibility labels.
+- **Android adaptations.** Calendar, language, theme, dark palette, ISO date
+  storage, schema and signing behavior are unchanged. Localized relative labels
+  and calendar-formatted supporting dates come from the graph calendar;
+  prototype-only Tehran/light assumptions are not hard-coded. The row's
+  expand/collapse chevron remains an Android accessibility control in addition
+  to the prototype's dot menu.
+
+### Android verification boundary
+
+This change was reviewed statically in the development environment on
+December 17, 2026. No JDK, Android SDK, ADB or emulator is installed there, so
+Compose compilation, instrumentation tests, rendered screenshots and
+frame-time traces were not run locally. Use the existing GitHub Actions
+Android build/device pipeline to compile, run the unit and instrumentation
+tests, compare native captures against the prototype states above, and capture
+a `perfetto`/Macrobenchmark frame trace while flinging through revealed
+history. Do not treat the automated or static checks as native visual or
+performance acceptance.
+
 ### Visual acceptance checks
 
 - **Outline and Compact.** With the same seeded Today, check that Compact shows

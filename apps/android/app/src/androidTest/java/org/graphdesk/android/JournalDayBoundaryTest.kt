@@ -62,7 +62,7 @@ class JournalDayBoundaryTest {
             val scroll = compose.onNode(hasScrollToIndexAction())
             val footer = compose.onNodeWithTag("day-end:$today", useUnmergedTree = true)
             assertTrue(footer.getUnclippedBoundsInRoot().bottom >= scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
-            compose.runOnIdle { height.value = 240.dp }
+            compose.runOnIdle { height.value = 300.dp }
             assertTrue(footer.getUnclippedBoundsInRoot().bottom >= scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
             compose.runOnIdle { height.value = 320.dp }
             scroll.performTouchInput { swipeUp() }
@@ -78,11 +78,11 @@ class JournalDayBoundaryTest {
             scroll.performScrollToNode(hasText("entry 9"))
             prior.assertIsDisplayed()
             scroll.performScrollToIndex(dayIndex(older))
-            compose.onAllNodesWithContentDescription(label(R.string.journal_back_today)).onFirst()
-                .assertHeightIsAtLeast(48.dp).performClick()
+            heading(older).performClick()
+            compose.onNodeWithTag("picker-today").performClick()
             compose.waitUntil(10000) { current.isDisplayed() }
             current.assertIsDisplayed()
-            assertTrue(dayIndex(older) >= 0)
+            assertTrue(dayIndex(older) < 0)
         }
     }
 
@@ -126,7 +126,7 @@ class JournalDayBoundaryTest {
 
             // Navigate away directly; the return to Today must include the completed autosave.
             heading(missing).performClick()
-            compose.onNodeWithText(label(R.string.journal_today)).performClick()
+            compose.onNodeWithTag("picker-today").performClick()
             heading(today).assertIsDisplayed()
             previous().assertIsDisplayed().performClick()
             compose.waitUntil(10000) { heading(newer).isDisplayed() }
@@ -425,7 +425,7 @@ class JournalDayBoundaryTest {
         }
     }
 
-    private fun heading(day: LocalDate) = compose.onNodeWithText(calendar.formatDay(day, locale))
+    private fun heading(day: LocalDate) = compose.onNodeWithTag("date-card:$day")
 
     private fun label(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
 

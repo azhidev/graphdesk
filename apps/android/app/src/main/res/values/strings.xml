@@ -263,6 +263,7 @@
     <string name="journal_task_priority_high">High</string>
     <string name="journal_task_priority_badge">Priority · %1$s</string>
     <string name="journal_show_completed">Show completed</string>
+    <string name="journal_filter_open">Open</string>
     <string name="journal_hide_short">Hide done</string>
     <string name="journal_show_short">Show done</string>
     <string name="graphs_wait">Finish saving changes before switching graphs.</string>

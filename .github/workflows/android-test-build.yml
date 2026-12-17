@@ -1,0 +1,113 @@
+name: Android internal test build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/android-native
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: android-test-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Install Rust build tools
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Build the debug APK
+        env:
+          # Maven Central rate-limits cold builds from shared runner IPs.
+          GRAPHDESK_ANDROID_CI_MAVEN_MIRROR: 'true'
+        working-directory: apps/android
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Sign and validate the APK
+        id: apk
+        env:
+          ANDROID_TEST_KEYSTORE_B64: ${{ secrets.ANDROID_TEST_KEYSTORE_B64 }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ANDROID_TEST_KEYSTORE_B64" ]]; then
+            printf 'Set the ANDROID_TEST_KEYSTORE_B64 repository secret.\n' >&2
+            exit 1
+          fi
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/graphdesk-signing.XXXXXX")
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$ANDROID_TEST_KEYSTORE_B64" | base64 --decode > "$keystore"
+          unset ANDROID_TEST_KEYSTORE_B64
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk="graphdesk-${SOURCE_COMMIT:0:7}-debug.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android --out "$apk" \
+            apps/android/app/build/outputs/apk/debug/app-debug.apk
+          signer=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          expected=6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea
+          if [[ "$signer" != "$expected" ]]; then
+            printf 'The signing certificate does not match the previous test APKs.\n' >&2
+            exit 1
+          fi
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          badging=$("$tools/aapt2" dump badging "$apk")
+          package=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging" | head -n 1)
+          version_code=$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<< "$badging" | head -n 1)
+          if [[ "$package" != "org.graphdesk.android" ]]; then
+            printf 'Unexpected application ID: %s\n' "$package" >&2
+            exit 1
+          fi
+          if [[ ! "$version_code" =~ ^[0-9]+$ ]]; then
+            printf 'Could not read a numeric versionCode from the APK.\n' >&2
+            exit 1
+          fi
+          checksum=$(sha256sum "$apk" | cut -d ' ' -f1)
+          printf 'file=%s\n' "$apk" >> "$GITHUB_OUTPUT"
+          printf 'package=%s\n' "$package" >> "$GITHUB_OUTPUT"
+          printf 'version_code=%s\n' "$version_code" >> "$GITHUB_OUTPUT"
+          printf 'checksum=%s\n' "$checksum" >> "$GITHUB_OUTPUT"
+      - name: Write the workflow summary
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+          APK_FILE: ${{ steps.apk.outputs.file }}
+          PACKAGE: ${{ steps.apk.outputs.package }}
+          VERSION_CODE: ${{ steps.apk.outputs.version_code }}
+          CHECKSUM: ${{ steps.apk.outputs.checksum }}
+        run: |
+          {
+            printf '### Android internal test build\n\n'
+            printf -- '- Commit: `%s`\n' "$SOURCE_COMMIT"
+            printf -- '- Application ID: `%s`\n' "$PACKAGE"
+            printf -- '- versionCode: `%s`\n' "$VERSION_CODE"
+            printf -- '- Signed APK: `%s`\n' "$APK_FILE"
+            printf -- '- APK SHA-256: `%s`\n' "$CHECKSUM"
+            printf -- '- Artifact: `android-test-apk` (retained 7 days)\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-test-apk
+          path: ${{ steps.apk.outputs.file }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

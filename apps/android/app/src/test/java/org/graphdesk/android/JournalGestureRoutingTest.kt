@@ -1,16 +1,19 @@
 package org.graphdesk.android
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class JournalGestureRoutingTest {
     @Test
-    fun nestedRowsHaveDistinctOffsetsWithoutUsingUpTheWritingColumn() {
+    fun nestedRowsUseALinearStepAndClampAtTheDepthLimit() {
         val offsets = (0..10).map { journalIndent(it).value.toInt() }
-        assertEquals(listOf(0, 16, 32, 48, 57, 66, 75, 80, 85, 90, 95), offsets)
+        assertEquals(listOf(0, 28, 56, 84, 112, 140, 168, 196, 224, 252, 252), offsets)
         assertEquals(journalIndent(10), journalIndent(Int.MAX_VALUE))
         assertEquals(journalIndent(0), journalIndent(-1))
+        assertEquals(0f, journalIndent(0, step = 21.dp, maxDepth = 4).value, 0f)
+        assertEquals(84f, journalIndent(6, step = 21.dp, maxDepth = 4).value, 0f)
     }
 
     @Test

@@ -1,19 +1,11 @@
 package org.graphdesk.android
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -28,17 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -77,99 +64,95 @@ internal fun journalWithoutCompleted(blocks: List<WorkspaceBlock>, focused: Stri
     return blocks.filter { it.id in keep }
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun JournalDayHeading(
     date: String, today: Boolean, hidden: Boolean, onChooseDate: () -> Unit, onToggleCompleted: () -> Unit,
     onToday: () -> Unit,
+    primary: String? = null,
+    secondary: String? = null,
+    hueDegrees: Float = 0f,
+    dayKey: String? = null,
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
-        androidx.compose.ui.unit.LayoutDirection.Rtl
-    val compact = LocalDensity.current.fontScale > 1.15f || LocalConfiguration.current.screenWidthDp < 360
-    val action = stringResource(if (hidden) R.string.journal_show_completed else R.string.journal_task_filter_hide_completed)
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(metrics.dateRadius)
-    Column(Modifier.fillMaxWidth().background(palette.pageBackground)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                Modifier.weight(1f).heightIn(min = metrics.dateHeight)
-                    .clip(shape).background(palette.dateCardBackground)
-                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.journal_choose_day), onClick = onChooseDate)
-                    .semantics { heading() },
-            ) {
-                Box(
-                    Modifier
-                        .align(androidx.compose.ui.BiasAbsoluteAlignment(if (rtl) -1f else 1f, 0f))
-                        .fillMaxHeight()
-                        .fillMaxWidth(if (metrics.mobile) 0.53f else 0.60f),
-                ) {
-                    JournalDateArtwork(Modifier.matchParentSize(), mobile = metrics.mobile)
-                }
-                Column(
-                    Modifier.align(Alignment.CenterStart).padding(horizontal = metrics.datePadding, vertical = 8.dp),
-                ) {
-                    if (today) Text(
-                        stringResource(R.string.journal_today),
-                        color = palette.accent,
-                        fontWeight = FontWeight.Bold,
-                        style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        date,
-                        style = if (today) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
-                        fontWeight = if (today) FontWeight.Medium else FontWeight.SemiBold,
-                        color = if (today) palette.dateCardSecondary else palette.dateCardText,
-                    )
-                }
-            }
-            if (!today) {
-                val back = stringResource(R.string.journal_back_today)
-                Surface(
-                    onClick = onToday,
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = back },
-                    shape = shape,
-                    color = palette.outlineSurface,
-                    contentColor = palette.accent,
-                ) {
-                    Row(
-                        Modifier.clearAndSetSemantics {}.padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(painterResource(R.drawable.journal_up), null, Modifier.size(16.dp))
-                        Text(stringResource(R.string.journal_today), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-            val showLabel = today && !compact
-            Surface(
-                onClick = onToggleCompleted,
-                modifier = Modifier.width(if (showLabel) 100.dp else 48.dp).heightIn(min = 48.dp)
-                    .semantics { contentDescription = action },
-                shape = shape,
-                color = if (hidden) palette.buttonActiveFill else palette.outlineSurface,
-                contentColor = if (hidden) palette.accent else palette.navIdleText,
-            ) {
-                Row(
-                    Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                ) {
-                    Icon(
-                        painterResource(if (hidden) R.drawable.workspace_visible else R.drawable.workspace_hidden),
-                        null, Modifier.size(20.dp),
-                    )
-                    if (showLabel) Text(
-                        stringResource(if (hidden) R.string.journal_show_short else R.string.journal_hide_short),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
-        }
-        HorizontalDivider(color = palette.divider)
+    Column(
+        Modifier.fillMaxWidth().background(palette.pageBackground)
+            .padding(horizontal = metrics.rowShift),
+    ) {
+        JournalDateCard(
+            title = primary ?: date,
+            secondary = secondary.orEmpty(),
+            onClick = onChooseDate,
+            modifier = Modifier.testTag("date-card:${dayKey ?: date}").semantics { heading() },
+            hueDegrees = hueDegrees,
+        )
+    }
+}
+
+@Composable
+internal fun JournalTools(
+    hidden: Boolean,
+    onToday: () -> Unit,
+    onCalendar: () -> Unit,
+    onToggleCompleted: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalJournalColors.current
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
+    val filterAction = stringResource(
+        if (hidden) R.string.journal_show_completed else R.string.journal_task_filter_hide_completed,
+    )
+    val buttonPadding = if (metrics.mobile) 8.dp else 10.dp
+    Row(
+        modifier.fillMaxWidth().padding(
+            start = metrics.rowShift,
+            end = metrics.rowShift,
+            top = metrics.toolsMarginTop,
+            bottom = metrics.toolsMarginBottom,
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (metrics.mobile) 3.dp else 6.dp),
+    ) {
+        Text(
+            stringResource(R.string.journal),
+            style = journalHeadingTextStyle(),
+            modifier = Modifier.weight(1f),
+        )
+        JournalToolButton(
+            onClick = onToday,
+            icon = R.drawable.journal_calendar,
+            label = stringResource(R.string.journal_today),
+            contentDescription = stringResource(R.string.journal_today),
+            outline = true,
+            height = 48.dp,
+            minWidth = 48.dp,
+            horizontalPadding = buttonPadding,
+            iconSize = 20.dp,
+            color = palette.toolsText,
+        )
+        JournalToolButton(
+            onClick = onCalendar,
+            icon = R.drawable.journal_down,
+            contentDescription = stringResource(R.string.journal_calendar),
+            outline = true,
+            height = 48.dp,
+            minWidth = 48.dp,
+            horizontalPadding = buttonPadding,
+            color = palette.toolsText,
+        )
+        JournalToolButton(
+            onClick = onToggleCompleted,
+            icon = R.drawable.journal_filter,
+            label = if (hidden) stringResource(R.string.journal_filter_open) else null,
+            contentDescription = filterAction,
+            outline = true,
+            active = hidden,
+            height = 48.dp,
+            minWidth = 48.dp,
+            horizontalPadding = buttonPadding,
+            color = palette.toolsText,
+        )
     }
 }
 

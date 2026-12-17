@@ -104,6 +104,12 @@ class WorkspacePresentationTest {
                     Surface(Modifier.width(320.dp)) {
                         Column {
                             JournalDayHeading(day, true, hidden.value, { dates++ }, { hidden.value = !hidden.value }, onToday = {})
+                            JournalTools(
+                                hidden = hidden.value,
+                                onToday = {},
+                                onCalendar = {},
+                                onToggleCompleted = { hidden.value = !hidden.value },
+                            )
                             JournalTextBox(draft.value, { draft.value = it }, Modifier.fillMaxWidth(), name, onNext = {})
                             ActivityLine(name, false) {
                                 TimerAction(R.string.time_end, name, true, { now++ }, { pickers++ })
@@ -113,7 +119,7 @@ class WorkspacePresentationTest {
                 }
             }
         }
-        compose.onNodeWithText(day).assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithTag("date-card:$day").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         val edit = compose.onNode(hasSetTextAction())
         edit.performClick().performTextInput("گزارش GraphDesk")
         compose.onNodeWithContentDescription(context.getString(R.string.journal_task_filter_hide_completed))

@@ -73,7 +73,7 @@ class JournalHistoryScrollTest {
             MaterialTheme {
                 val list = rememberLazyListState()
                 LazyColumn(
-                    Modifier.height(220.dp).testTag("journal").journalHistoryScroll(list, feed.history, { feed.history = feed.history.retreat() }, feed::request),
+                    Modifier.height(220.dp).testTag("journal").journalHistoryScroll(list, { feed.history }, { feed.history = feed.history.retreat() }, feed::request),
                     state = list,
                 ) {
                     item("today") { Text(today) }
