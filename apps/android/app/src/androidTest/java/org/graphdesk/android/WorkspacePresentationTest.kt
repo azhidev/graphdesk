@@ -32,6 +32,7 @@ import org.junit.Test
 class WorkspacePresentationTest {
     @get:Rule val compose = createComposeRule()
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
     fun emptyLineConsumesOneRemovalPerPhysicalKeyAndRespectsProtection() {
         val removable = mutableStateOf(true)

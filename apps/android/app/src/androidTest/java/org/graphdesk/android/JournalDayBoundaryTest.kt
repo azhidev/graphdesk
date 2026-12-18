@@ -497,7 +497,7 @@ class JournalDayBoundaryTest {
                     LocalConfiguration provides configuration,
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                 ) {
-                    MaterialTheme { Box(Modifier.height(height.value)) { JournalScreen(editor, model) {} } }
+                    MaterialTheme { Box(Modifier.height(height.value)) { JournalScreen(editor, model, onOpenPage = {}) } }
                 }
             }
             test(height, model, editor.key.sessionId)
