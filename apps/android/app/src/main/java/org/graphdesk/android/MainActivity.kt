@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
             val persianUi = localConfiguration.locales[0].language == "fa"
             val appContext = context.applicationContext
             val compactPreferences = remember(appContext) { JournalCompactPreferences(appContext) }
-            val activeGraphId = (state as? NoteScreenState.Available)?.editor?.note?.graphId
+            val activeGraphId = (state as? NoteScreenState.Available)?.editor?.note?.graphId?.value
             var journalCompact by remember(activeGraphId) {
                 mutableStateOf(activeGraphId?.let(compactPreferences::read) ?: false)
             }

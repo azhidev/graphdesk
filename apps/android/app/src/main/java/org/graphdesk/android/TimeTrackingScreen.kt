@@ -486,7 +486,7 @@ private fun TimeTrackingForm(state: TimeTrackingState, draft: TimeTrackingDraft,
                 label = { Text(stringResource(R.string.time_activity_name)) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
-                    .forUserContent(draft.name),
+                    .forUserContent(draft.name.text),
             )
             if (blank) Status(stringResource(R.string.time_enter_name), error = true)
         }
