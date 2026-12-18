@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<title>GraphDesk · Hybrid capture concept</title>
+<style>
+@font-face{font-family:Vazir;src:url(../../apps/android/app/src/main/res/font/vazirmatn_regular.ttf)}
+@font-face{font-family:Vazir;font-weight:bold;src:url(../../apps/android/app/src/main/res/font/vazirmatn_bold.ttf)}
+*{box-sizing:border-box}body{margin:0;background:#edf1ee;color:#222f32;font:16px/1.65 Vazir,sans-serif}
+main{max-width:490px;margin:auto;height:100vh;height:100dvh;display:flex;flex-direction:column;background:#fdfefc;position:relative}
+header,footer,.row,.day,form,button,#shortcut,article{display:flex;align-items:center}
+header,footer{flex:none;padding:0 16px;gap:14px;border-bottom:1px solid #e4e9e6;height:58px}
+header b{flex:1}svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+header svg{color:#7f908b}header svg:first-child{color:#087866;width:29px;height:29px;fill:currentColor}
+#feed{flex:1;overflow:auto;padding:0 14px 90px;scrollbar-width:none;overscroll-behavior:contain}
+.day{background:#def3e9;position:sticky;top:0;z-index:1;border-radius:14px;overflow:hidden;height:78px;box-shadow:0 -12px #fdfefc,0 7px #fdfefc}
+.day span{padding:0 14px;line-height:1.5;color:#144d42;font-size:21px;font-weight:bold;z-index:1}
+.day small{display:block;color:#36685c;font-size:13px;font-weight:normal}
+.day svg{position:absolute;left:0;width:52%;height:100%;stroke:none}
+.past .day{filter:hue-rotate(30deg)}section{padding-top:12px}section+section{margin-top:24px}
+.row,article{gap:12px;min-height:43px;padding:7px 5px;overflow-wrap:anywhere}
+.row:before,article:before,form:before{content:'';border-radius:50%;width:6px;height:6px;flex:none;background:#97a9a4}
+.root{font-weight:bold;font-size:17px;margin-top:13px}.root:before,article:before,form:before{background:#087866;width:8px;height:8px}
+.children{margin-right:8px;border-right:1px solid #dce5e0;padding-right:17px}.children+.root{border-top:1px solid #e4e9e6;padding-top:15px}
+.task:after{display:none}.check{width:19px;height:19px;border:2px solid #9dacaa;border-radius:5px}
+em{background:#ede9fc;color:#7051b2;border-radius:6px;padding:2px 7px;font:13px Vazir,sans-serif}
+input,button{font:inherit;background:transparent;color:#087866;border:none}button{justify-content:center;cursor:pointer;gap:6px;min-height:48px}
+#inline{display:flow-root}input:placeholder-shown{direction:rtl}input::placeholder{color:#667973;opacity:1}
+input{flex:1;color:#222f32;min-width:0;padding:9px 0}input:focus{outline:0}form{gap:10px;margin:10px 0;min-height:52px;padding:2px 6px;border-radius:12px}
+form:focus-within{background:#edf7f2;box-shadow:inset 0 0 0 1px #9ccbbc}form button{width:46px}form button:disabled{color:#9bada7}
+footer{border-top:1px solid #e4e9e6;height:66px;justify-content:space-around;padding:0 6px;color:#596b65;font-size:12px}
+footer span{display:grid;justify-items:center;gap:3px}footer span:first-child{color:#087866;font-weight:bold}footer svg{width:21px;height:21px}
+#shortcut{position:absolute;bottom:82px;left:16px;background:#087866;color:white;padding:0 17px;box-shadow:0 4px 13px #20473824;border-radius:24px;font-size:15px;z-index:2}
+#shortcut[hidden],#panel[hidden],footer[hidden],#notice[hidden]{display:none}
+#panel{padding:10px 16px;background:white;border-top:1px solid #dfe6e1;box-shadow:0 -4px 18px #2047380a}
+#panel label{display:flex;align-items:center;font-size:14px;color:#36685c}#panel label button{margin-right:auto;color:#546561;min-width:48px}#panel form{margin:0;padding-inline-start:14px}
+#notice{position:absolute;bottom:142px;left:16px;right:16px;z-index:3;display:flex;align-items:center;justify-content:space-between;background:#203c36;color:white;border-radius:12px;padding:3px 14px;font-size:14px}#notice button{color:#a5f1d5}
+</style>
+<main>
+<header><svg viewBox="0 0 32 32"><path d="M8 9L23 15L11 25ZM8 9L20 5L23 15"/><circle cx="8" cy="9" r="5"/><circle cx="23" cy="15" r="6"/><circle cx="11" cy="25" r="4"/><circle cx="20" cy="5" r="3"/></svg><b>دفتر شخصی</b><svg viewBox="0 0 24 24"><path d="M4 10H15a6 6 0 0 1 0 12H9M9 5l-5 5 5 5"/></svg><svg viewBox="0 0 24 24"><path d="M20 10H9a6 6 0 0 0 0 12h6M15 5l5 5-5 5"/></svg><svg viewBox="0 0 24 24"><path d="M3 6h7m4 0h7M3 17h12m4 0h2"/><circle cx="12" cy="6" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg></header>
+<div id="feed">
+<section><div class="day"><span>امروز<small>جمعه، ۲۷ آذر ۱۴۰۵</small></span></div>
+<div class="row root">طراحی نسخهٔ موبایل <em>گراف‌دسک</em></div>
+<div class="children"><div class="row">ثبت سریع بدون انتخاب پوشه</div><div class="row task"><i class="check"></i> تست با صفحه‌کلید فارسی</div><div class="row">بررسی فاصلهٔ سطرها در حالت فشرده</div></div>
+<div class="row root">برنامهٔ عصر</div><div class="children"><div class="row task"><i class="check"></i> خرید قهوه</div><div class="row">پیاده‌روی قبل از غروب</div></div>
+<div id="notes"></div><div id="inline"></div></section>
+<section class="past"><div class="day"><span>دیروز<small>پنجشنبه، ۲۶ آذر ۱۴۰۵</small></span></div>
+<div class="row root">جلسهٔ طراحی <em>گراف‌دسک</em></div><div class="children"><div class="row">خط نوشتن همیشه نزدیک آخرین فکر باشد.</div><div class="row">هنگام مرور گذشته، روز مقصد مشخص باشد.</div><div class="row task"><i class="check"></i> مقایسهٔ دو روش ثبت سریع</div></div>
+<div class="row root">یادداشت‌های مطالعه</div><div class="children"><div class="row">فصل سوم — حافظه و توجه</div><div class="row">وقتی ایده‌ای وسط مطالعه به ذهنم می‌رسد، می‌خواهم همان‌جا آن را بنویسم و به خواندن برگردم.</div></div>
+<div class="row root">خانه</div><div class="children"><div class="row">مرتب کردن کتابخانه</div><div class="row">فهرست خرید هفته</div></div>
+<div class="row root">مسیرهای پیاده‌روی</div><div class="children"><div class="row">دریاچه، پارک و کافهٔ کنار مسیر</div><div class="row">بررسی مسیر کوتاه برای روزهای سرد</div></div></section></div>
+<button id="shortcut" hidden><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>ثبت در امروز</button>
+<div id="panel" hidden><label for="draft">یادداشت برای امروز · ۲۷ آذر<button id="cancel">بستن</button></label></div>
+<form><input id="draft" dir="auto" placeholder="چیزی بنویسید…" aria-label="یادداشت امروز" autocomplete="off"><button aria-label="ثبت" disabled><svg viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button></form>
+<div id="notice" role="status" hidden>به امروز اضافه شد<button id="view">مشاهده</button></div>
+<footer><span><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="3"/><path d="M4 9h16M8 2v4m8-4v4M9 14h6"/></svg>ژورنال</span><span><svg viewBox="0 0 24 24"><path d="M7 3h13v15H7zM4 7v14h13M10 8h7m-7 4h5"/></svg>صفحه‌ها</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 6-6"/></svg>عادت‌ها</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>زمان</span></footer>
+</main>
+<template><svg viewBox="0 0 190 78" preserveAspectRatio="none" aria-hidden="true">
+<circle cx="81" cy="29" r="15" fill="#ffcd83"/><path fill="#aedac7" d="M0 36L23 24 48 34 65 28 91 42 123 23 174 48 190 70V78H0Z"/>
+<path fill="#70b9a3" d="M0 23L44 40 70 47 112 34 185 72V78H0Z"/><path fill="#358e7c" d="M0 52L23 35 53 55 90 51 140 78H0Z"/>
+<path fill="#116858" d="M0 78V47L8 29 17 50 14 50 19 57 26 38 34 56 31 55 38 65 44 48 50 63 48 63 52 68 58 53 66 72 75 59 82 71 100 76 120 78Z"/>
+<path d="M95 12l4 2 4-3m5 7 3 1 3-2" stroke="#398671" stroke-width="1.3"/></svg></template>
+<script>
+const q=s=>document.querySelector(s);
+document.querySelectorAll('.day').forEach(el=>el.append(q('template').content.cloneNode(true)));
+const feed=q('#feed'),form=q('form'),draft=q('#draft'),line=q('#inline'),panel=q('#panel'),shortcut=q('#shortcut'),notice=q('#notice');
+line.append(form);
+function update(){shortcut.hidden=!panel.hidden||line.getBoundingClientRect().bottom>feed.getBoundingClientRect().top+78}
+feed.onscroll=update;window.onresize=update;update();
+let timer,position;
+shortcut.onclick=()=>{
+  position=feed.scrollTop;notice.hidden=true;shortcut.hidden=true;line.style.height=line.getBoundingClientRect().height+'px';
+  panel.hidden=false;q('footer').hidden=true;panel.append(form);draft.focus({preventScroll:true});
+};
+function closePanel(){
+  draft.blur();line.append(form);panel.hidden=true;q('footer').hidden=false;line.style.height='';feed.scrollTop=position;update();
+}
+q('#cancel').onclick=closePanel;
+draft.oninput=()=>form.querySelector('button').disabled=!draft.value.trim();
+draft.onkeydown=e=>{if(e.key==='Escape'&&!panel.hidden)closePanel()};
+form.onsubmit=e=>{
+  e.preventDefault();if(!draft.value.trim())return;
+  const item=document.createElement('article');item.dir='auto';item.textContent=draft.value;
+  const before=q('.past').offsetTop;q('#notes').append(item);draft.value='';draft.oninput();
+  if(panel.hidden){draft.focus();line.scrollIntoView({block:'nearest'});return}
+  position+=q('.past').offsetTop-before;closePanel();notice.hidden=false;
+  clearTimeout(timer);timer=setTimeout(()=>notice.hidden=true,4000);
+};
+q('#view').onclick=()=>{notice.hidden=true;line.scrollIntoView({block:'center'})};
+</script>
+</html>
