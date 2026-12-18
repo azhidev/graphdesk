@@ -42,7 +42,17 @@ jobs:
           # Maven Central rate-limits cold builds from shared runner IPs.
           GRAPHDESK_ANDROID_CI_MAVEN_MIRROR: 'true'
         working-directory: apps/android
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+        run: |
+          set -eo pipefail
+          log="$RUNNER_TEMP/graphdesk-gradle.log"
+          if ! ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee "$log"; then
+            # Surface only compiler diagnostics and failed test names in the Checks UI.
+            # This step has no signing material. Never annotate the signing log.
+            awk '/^(e: |error(\[E[0-9]+\])?: |.*\.kt:[0-9]+:[0-9]+: error: |Execution failed for task |Android resource linking failed|.*\.xml:[0-9]+: error: | +[a-zA-Z0-9.]+(Error|Exception) at )|^[-._a-zA-Z0-9]+ > [a-zA-Z0-9_]+ FAILED$/ {
+              gsub(/%/, "%25"); gsub(/\r/, ""); print "::error::" substr($0,1,500); if (++n == 10) exit
+            }' "$log"
+            exit 1
+          fi
       - name: Sign and validate the APK
         id: apk
         env:
