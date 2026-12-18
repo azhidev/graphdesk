@@ -82,12 +82,14 @@ internal fun JournalDayHeading(
     secondary: String? = null,
     hueDegrees: Float = 0f,
     dayKey: String? = null,
+    onMenuSwipe: (() -> Unit)? = null,
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     Column(
         Modifier.fillMaxWidth().background(palette.pageBackground)
-            .padding(horizontal = metrics.rowShift),
+            .menuSwipe(androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl, onMenuSwipe)
+            .padding(horizontal = metrics.rowShift).padding(top = if (LocalJournalCompact.current) 4.dp else 8.dp),
     ) {
         JournalDateCard(
             title = primary ?: date,
@@ -112,7 +114,8 @@ internal fun JournalTools(
     val filterAction = stringResource(
         if (hidden) R.string.journal_show_completed else R.string.journal_task_filter_hide_completed,
     )
-    val buttonPadding = if (metrics.mobile) 8.dp else 10.dp
+    val buttonPadding = 6.dp
+    val icons = LocalConfiguration.current.run { screenWidthDp / fontScale >= 410 }
     Row(
         modifier.fillMaxWidth().padding(
             start = metrics.rowShift,
@@ -123,28 +126,12 @@ internal fun JournalTools(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (metrics.mobile) 3.dp else 6.dp),
     ) {
-        Text(
-            stringResource(R.string.journal),
-            style = journalHeadingTextStyle(),
-            modifier = Modifier.weight(1f),
-        )
-        JournalToolButton(
-            onClick = onToday,
-            icon = R.drawable.journal_calendar,
-            label = stringResource(R.string.journal_today),
-            contentDescription = stringResource(R.string.journal_today),
-            outline = true,
-            height = 48.dp,
-            minWidth = 48.dp,
-            horizontalPadding = buttonPadding,
-            iconSize = 20.dp,
-            color = palette.toolsText,
-        )
         JournalToolButton(
             onClick = onCalendar,
-            icon = R.drawable.journal_down,
+            modifier = Modifier.weight(1f), solid = true,
+            icon = R.drawable.journal_calendar.takeIf { icons },
+            label = stringResource(R.string.journal_calendar),
             contentDescription = stringResource(R.string.journal_calendar),
-            outline = true,
             height = 48.dp,
             minWidth = 48.dp,
             horizontalPadding = buttonPadding,
@@ -152,15 +139,24 @@ internal fun JournalTools(
         )
         JournalToolButton(
             onClick = onToggleCompleted,
-            icon = R.drawable.journal_filter,
-            label = if (hidden) stringResource(R.string.journal_filter_open) else null,
+            modifier = Modifier.weight(1f), solid = true,
+            icon = R.drawable.journal_filter.takeIf { icons },
+            label = stringResource(if (hidden) R.string.journal_filter_open else R.string.journal_filters),
             contentDescription = filterAction,
-            outline = true,
             active = hidden,
+            activeFill = palette.primaryButton, activeColor = palette.onPrimaryButton,
             height = 48.dp,
             minWidth = 48.dp,
             horizontalPadding = buttonPadding,
             color = palette.toolsText,
+        )
+        JournalToolButton(
+            onClick = onToday, modifier = Modifier.weight(1f), solid = true,
+            label = stringResource(R.string.journal_today),
+            contentDescription = stringResource(R.string.journal_today),
+            height = WorkspaceDesign.touch, minWidth = WorkspaceDesign.touch,
+            horizontalPadding = buttonPadding, active = true,
+            activeFill = palette.primaryButton, activeColor = palette.onPrimaryButton,
         )
     }
 }

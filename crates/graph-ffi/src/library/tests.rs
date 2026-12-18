@@ -97,6 +97,8 @@ fn isolated_switch_and_restart_preserve_durable_ids_and_acknowledged_text() {
     assert_ne!(again.session_id, a.session_id);
     assert_eq!(again.note, NoteSnapshot { block: saved.clone(), ..a.note.clone() });
     assert_eq!(lib.read_note(a.session_id), Err(GraphError::StaleSession));
+    // Even the exact previous save intent cannot be acknowledged on a new lease.
+    assert_eq!(lib.save_note(again.session_id.clone(), a.note.block.clone(), MIXED.into()), Err(GraphError::Conflict));
     assert_eq!(lib.save_note(again.session_id.clone(), a.note.block, "stale revision".into()), Err(GraphError::Conflict));
     assert!(lib.close_graph(again.session_id).unwrap().active.is_none());
     lib.close_library();
@@ -116,7 +118,9 @@ fn failed_candidates_and_catalog_publication_retain_the_active_session() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);
     let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
-    let b = lib.create_graph(Some(a.session_id), "B".into()).unwrap().active.unwrap();
+    // Checkpoint and close before altering the disposable database file.
+    lib.close_graph(a.session_id).unwrap();
+    let b = lib.create_graph(None, "B".into()).unwrap().active.unwrap();
     let baseline = lib.state().unwrap();
     let path = entry_path(&dir, &a.note.graph_id);
     let original = fs::read(&path).unwrap();
@@ -143,6 +147,38 @@ fn failed_candidates_and_catalog_publication_retain_the_active_session() {
     fs::rename(&renamed, &catalog_path).unwrap();
     drop(lib);
     assert_eq!(library(&dir).state().unwrap().last_graph_id, baseline.last_graph_id);
+}
+
+#[test]
+fn failed_resident_switch_keeps_history_and_external_changes_invalidate_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let date = "2026-12-17";
+    let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
+    lib.append_journal_block(a.session_id.clone(), date.into(), Uuid::new_v4().to_string(), MIXED.into()).unwrap();
+    let b = lib.create_graph(Some(a.session_id), "B".into()).unwrap().active.unwrap();
+    let catalog = dir.path().join(catalog::FILE);
+    let backup = catalog.with_extension("original");
+    fs::rename(&catalog, &backup).unwrap();
+    fs::create_dir(&catalog).unwrap();
+    assert!(lib.open_graph(Some(b.session_id.clone()), a.note.graph_id.clone()).is_err());
+    assert!(lib.list_drafts(b.session_id.clone()).unwrap().is_empty());
+    assert_eq!(lib.state().unwrap().active.as_ref(), Some(&b));
+    fs::remove_dir(&catalog).unwrap();
+    fs::rename(&backup, &catalog).unwrap();
+    let a = lib.open_graph(Some(b.session_id), a.note.graph_id).unwrap().active.unwrap();
+    assert!(lib.workspace_journal(a.session_id.clone(), date.into()).unwrap().unwrap().can_undo);
+
+    let b = lib.open_graph(Some(a.session_id), b.note.graph_id).unwrap().active.unwrap();
+    // Simulate an out-of-band commit through a second connection to the disposable graph.
+    let path = entry_path(&dir, &a.note.graph_id);
+    Graph::open(path).unwrap().update_block(parse_id(&a.note.block.id.value).unwrap(), "changed").unwrap();
+    let again = lib.open_graph(Some(b.session_id), a.note.graph_id).unwrap().active.unwrap();
+    assert_eq!(again.note.block.content, "changed");
+    assert!(again.note.block.revision > a.note.block.revision);
+    let day = lib.workspace_journal(again.session_id, date.into()).unwrap().unwrap();
+    assert!(!day.can_undo && !day.can_redo);
+    assert_eq!(day.blocks[0].content, MIXED);
 }
 
 #[test]
@@ -653,6 +689,72 @@ fn journal_edit_preserves_links_and_recovers_exact_retries_without_overwriting_n
     let b = lib.create_graph(Some(active.session_id.clone()), "Other".into()).unwrap().active.unwrap();
     assert!(lib.list_journal_edits(b.session_id).unwrap().is_empty());
     assert!(matches!(lib.list_journal_edits(active.session_id), Err(GraphError::StaleSession)));
+}
+
+#[test]
+fn graph_switch_restores_each_journals_undo_and_redo_with_a_new_lease() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let date = "2026-12-17";
+    let id = Uuid::new_v4().to_string();
+    let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
+    lib.append_journal_block(a.session_id.clone(), date.into(), id.clone(), "before".into()).unwrap();
+    let base = BlockSnapshot { id: crate::BlockId { value: id.clone() }, content: "before".into(), revision: 0 };
+    let saved = lib.save_journal_edit(a.session_id.clone(), date.into(), base, MIXED.into()).unwrap();
+    let undone = lib.undo_journal_change(a.session_id.clone(), date.into()).unwrap().outline;
+    assert!(undone.can_undo && undone.can_redo);
+    assert_eq!(undone.blocks[0].content, "before");
+    lib.ensure_workspace_journal(a.session_id.clone(), "2026-12-18".into()).unwrap();
+
+    // Even the same date and block UUID in B have independent stacks.
+    let b = lib.create_graph(Some(a.session_id.clone()), "B".into()).unwrap().active.unwrap();
+    lib.append_journal_block(b.session_id.clone(), date.into(), id, "B only".into()).unwrap();
+    let other = lib.workspace_journal(b.session_id.clone(), date.into()).unwrap().unwrap();
+    assert!(other.can_undo && !other.can_redo);
+    let again = lib.open_graph(Some(b.session_id.clone()), a.note.graph_id).unwrap().active.unwrap();
+    assert_ne!(again.session_id, a.session_id);
+    assert_eq!(lib.redo_journal_change(a.session_id.clone(), date.into()), Err(GraphError::StaleSession));
+    assert!(matches!(lib.list_drafts(a.session_id), Err(GraphError::StaleSession)));
+    assert_eq!(lib.undo_journal_change(b.session_id, date.into()), Err(GraphError::StaleSession));
+    let empty = lib.workspace_journal(again.session_id.clone(), "2026-12-18".into()).unwrap().unwrap();
+    assert!(!empty.can_undo && !empty.can_redo);
+    assert_eq!(lib.workspace_journal(again.session_id.clone(), date.into()).unwrap(), Some(undone));
+    let redo = lib.redo_journal_change(again.session_id.clone(), date.into()).unwrap().outline;
+    assert_eq!(redo.blocks[0].content, MIXED);
+    assert!(redo.blocks[0].revision > saved.revision);
+    assert_eq!(lib.save_journal_edit(again.session_id.clone(), date.into(), saved, "stale".into()), Err(GraphError::Conflict));
+    let back = lib.open_graph(Some(again.session_id), b.note.graph_id).unwrap().active.unwrap();
+    assert_eq!(lib.workspace_journal(back.session_id, date.into()).unwrap(), Some(other));
+}
+
+#[test]
+fn history_eviction_is_lru_and_explicit_close_only_forgets_the_active_editor() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let date = "2026-12-17";
+    let create = |source, name: &str| {
+        let graph = lib.create_graph(source, name.into()).unwrap().active.unwrap();
+        lib.append_journal_block(graph.session_id.clone(), date.into(), Uuid::new_v4().to_string(), name.into()).unwrap();
+        graph
+    };
+    let read = |session| lib.workspace_journal(session, date.into()).unwrap().unwrap();
+    let a = create(None, "A");
+    let b = create(Some(a.session_id), "B");
+    let c = create(Some(b.session_id), "C");
+    let a = lib.open_graph(Some(c.session_id), a.note.graph_id).unwrap().active.unwrap();
+    assert!(read(a.session_id.clone()).can_undo);
+    let d = create(Some(a.session_id), "D"); // B, not the recently reused A, is evicted.
+    let b = lib.open_graph(Some(d.session_id), b.note.graph_id).unwrap().active.unwrap();
+    let cold = read(b.session_id.clone());
+    assert!(!cold.can_undo && !cold.can_redo);
+    assert_eq!(cold.blocks[0].content, "B");
+    let a = lib.open_graph(Some(b.session_id), a.note.graph_id).unwrap().active.unwrap();
+    assert!(read(a.session_id.clone()).can_undo);
+    lib.close_graph(a.session_id).unwrap();
+    let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
+    assert!(!read(a.session_id.clone()).can_undo);
+    let d = lib.open_graph(Some(a.session_id), d.note.graph_id).unwrap().active.unwrap();
+    assert!(read(d.session_id).can_undo);
 }
 
 #[test]

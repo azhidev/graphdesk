@@ -32,6 +32,30 @@ import org.junit.Test
 class WorkspacePresentationTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test
+    fun rtlDrawerRoutesToPagesAndKeepsSettingsInsideMenu() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val current = mutableStateOf(WorkspaceDestination.Journal)
+        var settings = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme {
+                    WorkspaceMenu(current.value, { true }, { current.value = it }, { settings++ }) { open ->
+                        androidx.compose.material3.TextButton(onClick = open) {
+                            androidx.compose.material3.Text("Open drawer")
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Open drawer").performClick()
+        compose.onNodeWithText(context.getString(R.string.workspace_pages)).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(WorkspaceDestination.Pages, current.value) }
+        compose.onNodeWithText("Open drawer").performClick()
+        compose.onNodeWithText(context.getString(R.string.workspace_appearance)).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, settings) }
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun emptyLineConsumesOneRemovalPerPhysicalKeyAndRespectsProtection() {

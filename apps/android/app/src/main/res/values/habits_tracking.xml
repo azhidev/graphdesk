@@ -1,0 +1,10 @@
+<resources>
+    <string name="habits_intro">Schedule a habit and record completions, or track lapses and confirm lapse-free intervals.</string>
+    <string name="habits_days_range">Enter a whole number of days from 1 to 365.</string>
+    <string name="habits_hours_range">Enter a whole number of hours from 1 to 8,760.</string>
+    <string name="habits_shorten_name">Shorten the habit name to fit the 512-byte limit.</string>
+    <string name="habits_invalid_zone">Enter a time zone ID such as Asia/Tehran or UTC.</string>
+    <string name="time_report_peak">Most time: day %1$s · %2$s</string>
+    <string name="time_report_clear_filter">Clear filter</string>
+    <string name="time_report_filter_activity">Show only this activity</string>
+</resources>

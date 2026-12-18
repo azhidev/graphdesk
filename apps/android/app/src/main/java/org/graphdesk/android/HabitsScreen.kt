@@ -1,17 +1,27 @@
 package org.graphdesk.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -54,6 +64,7 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     var title by rememberSaveable { mutableStateOf("") }
     var creating by rememberSaveable { mutableStateOf(false) }
+    val listState = key(archived, after) { rememberLazyListState() }
     var retry by remember { mutableIntStateOf(0) }
     val revision by model.revision.collectAsStateWithLifecycle()
     val pending by model.write.collectAsStateWithLifecycle()
@@ -75,7 +86,7 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
     var confirmation by remember { mutableStateOf<MobileHabitChange?>(null) }
     var confirmText by remember { mutableStateOf("") }
     fun confirm(change: MobileHabitChange, message: String) { confirmation = change; confirmText = message }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = WorkspaceDesign.gutter)) {
         if (failed != null) {
             Status(stringResource(R.string.habits_write_error), error = true)
             FlowRow {
@@ -88,7 +99,8 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
         if (habit != null) {
             BackHandler { detail = null }
             HabitHistory(session, habit, title, model, available, send) { detail = null }
-        } else LazyColumn(contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        } else LazyColumn(state = listState, contentPadding = PaddingValues(vertical = WorkspaceDesign.gutter),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 WorkspaceHeading(stringResource(if (archived) R.string.habits_archived else R.string.habits_title))
                 if (result is GraphResult.Failed) TextButton({ retry++ }) { Text(stringResource(R.string.habits_read_error)) }
@@ -97,26 +109,40 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
             if (page != null) {
                 item {
                     if (!page.enabled) {
+                        WorkspaceHint(stringResource(R.string.habits_intro))
                         Button({ send(MobileHabitChange.Enable(true)); after = null }, enabled = available) {
                             Text(stringResource(R.string.habits_enable))
                         }
                     } else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!archived) Button({ creating = true }, enabled = available) {
+                                Icon(painterResource(R.drawable.journal_plus), null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.habits_new))
                             }
                             OutlinedButton({ archived = !archived; after = null }) {
                                 Text(stringResource(if (archived) R.string.habits_active else R.string.habits_archived))
                             }
                         }
-                        if (page.rows.isEmpty() && page.next == null) WorkspaceHint(stringResource(R.string.habits_empty))
+                        if (page.rows.isEmpty() && page.next == null) {
+                            WorkspaceHint(stringResource(R.string.habits_empty))
+                            if (!archived && after == null) WorkspaceHint(stringResource(R.string.habits_intro))
+                        }
                     }
                 }
                 items(page.rows, key = { it.id }) { row ->
                     val archiveLabel = stringResource(if (archived) R.string.habits_restore else R.string.habits_archive)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(row.name, style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content)
-                            .forUserContent(row.name))
+                    HabitCard {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            itemVerticalAlignment = Alignment.CenterVertically, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(row.name, Modifier.padding(end = 8.dp).semantics { heading() },
+                                style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content)
+                                    .forUserContent(row.name))
+                            if (!archived && row.due != null) {
+                                HabitBadge(stringResource(if (row.due == true) R.string.habits_due else R.string.habits_scheduled),
+                                    highlighted = row.due == true)
+                            }
+                        }
                         row.schedule?.let { schedule ->
                             val unit = stringResource(when (schedule.unit) {
                                 HabitUnit.HOURS -> R.string.habits_unit_hours
@@ -130,28 +156,25 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (!archived) {
-                            Text(stringResource(when (row.due) {
-                                true -> R.string.habits_due
-                                false -> R.string.habits_scheduled
-                                null -> R.string.habits_unknown
-                            }), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            if (row.due == null) Text(stringResource(R.string.habits_unknown),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             row.next?.let { Text(stringResource(R.string.habits_next, habitTime(it)),
                                 style = MaterialTheme.typography.bodyMedium) }
                             val action = if (row.due == null) ReportKind.LAPSE else ReportKind.COMPLETION
                             val label = stringResource(if (row.due == null) R.string.habits_log_lapse else R.string.habits_complete)
-                            FilledTonalButton({
+                            Button({
                                 confirm(MobileHabitChange.Report(newId(), row.id, action, Instant.now().epochSecond, null), row.name + " — " + label)
-                            }, enabled = available) { Text(label) }
+                            }, enabled = available, colors = if (row.due == true) ButtonDefaults.buttonColors()
+                                else ButtonDefaults.filledTonalButtonColors()) { Text(label) }
                             if (row.due == null) IntervalConfirmation(row.name, available) { start, end ->
                                 send(MobileHabitChange.Report(newId(), row.id, ReportKind.CONFIRMATION, end, start))
                             }
                         }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             TextButton({ detail = row.id; title = row.name }) { Text(stringResource(R.string.habits_history)) }
                             TextButton({ confirm(MobileHabitChange.Archive(row.id, row.revision, !archived), row.name + " — " + archiveLabel) },
                                 enabled = available) { Text(archiveLabel) }
                         }
-                        HorizontalDivider()
                     }
                 }
                 item {
@@ -171,9 +194,29 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
 }
 
 @Composable
+private fun HabitCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = WorkspaceDesign.shape, color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+    }
+}
+
+@Composable
+private fun HabitBadge(text: String, highlighted: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = WorkspaceDesign.shape,
+        color = if (highlighted) colors.primaryContainer else colors.surfaceContainerHigh,
+        contentColor = if (highlighted) colors.onPrimaryContainer else colors.onSurfaceVariant) {
+        Text(text, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
 private fun ConfirmHabit(message: String, cancel: () -> Unit, save: () -> Unit) {
     AlertDialog(onDismissRequest = cancel, text = {
-        Text(message, style = MaterialTheme.typography.bodyMedium.forUserContent(message))
+        Text(message, Modifier.verticalScroll(rememberScrollState()),
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content).forUserContent(message))
     },
         confirmButton = { TextButton(save) { Text(stringResource(R.string.habits_confirm)) } },
         dismissButton = { TextButton(cancel) { Text(stringResource(android.R.string.cancel)) } })
@@ -191,7 +234,10 @@ private fun IntervalConfirmation(name: String, enabled: Boolean, save: (Long, Lo
         }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.habits_interval_prompt))
-                OutlinedTextField(hours, { hours = it }, singleLine = true, label = { Text(stringResource(R.string.habits_hours)) })
+                OutlinedTextField(hours, { hours = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = since == null,
+                    label = { Text(stringResource(R.string.habits_hours)) })
+                if (since == null) Status(stringResource(R.string.habits_hours_range), error = true)
                 since?.let { Text(habitTime(it) + " — " + habitTime(at)) }
             }
         }, confirmButton = { TextButton({ since?.let { save(it, at); end = null } }, enabled = enabled && since != null) {
@@ -207,30 +253,50 @@ private fun CreateHabit(onCancel: () -> Unit, onSave: (MobileHabitChange) -> Uni
     var days by rememberSaveable { mutableStateOf("1") }
     var after by rememberSaveable { mutableStateOf(false) }
     var zone by rememberSaveable { mutableStateOf(ZoneId.systemDefault().id) }
+    val zones = remember { ZoneId.getAvailableZoneIds() }
+    val validZone = zone.trim() in zones
+    val validDays = (days.toIntOrNull() ?: 0) in 1..365
+    val longName = name.trim().toByteArray().size > 512
     AlertDialog(onDismissRequest = onCancel, title = { Text(stringResource(R.string.habits_new)) }, text = {
-        LazyColumn {
-            item {
-                OutlinedTextField(name, { name = it }, singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.forUserContent(name),
-                    label = { Text(stringResource(R.string.habits_name)) })
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(positive, { positive = true }, { Text(stringResource(R.string.habits_positive)) })
-                    FilterChip(!positive, { positive = false }, { Text(stringResource(R.string.habits_negative)) })
-                }
-                OutlinedTextField(zone, { zone = it }, singleLine = true, label = { Text(stringResource(R.string.habits_zone)) })
-                if (positive) {
-                    OutlinedTextField(days, { days = it }, singleLine = true, label = { Text(stringResource(R.string.habits_days)) })
-                    Text(stringResource(R.string.habits_anchor, zone))
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Checkbox(after, { after = it }); Text(stringResource(R.string.habits_after))
-                    }
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                isError = longName || (name.isNotEmpty() && name.isBlank()),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content).forUserContent(name),
+                label = { Text(stringResource(R.string.habits_name)) })
+            if (longName) Status(stringResource(R.string.habits_shorten_name), error = true)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(positive, { positive = true }, { Text(stringResource(R.string.habits_positive)) })
+                FilterChip(!positive, { positive = false }, { Text(stringResource(R.string.habits_negative)) })
+            }
+            OutlinedTextField(zone, { zone = it }, Modifier.fillMaxWidth(), singleLine = true, isError = !validZone,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                label = { Text(stringResource(R.string.habits_zone)) })
+            if (!validZone) {
+                Status(stringResource(R.string.habits_invalid_zone), error = true)
+                val deviceZone = ZoneId.systemDefault().id
+                if (deviceZone in zones) TextButton({ zone = deviceZone }) {
+                    Text(stringResource(R.string.time_report_device_zone, deviceZone))
                 }
             }
+            if (positive) {
+                OutlinedTextField(days, { days = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = !validDays,
+                    label = { Text(stringResource(R.string.habits_days)) })
+                if (!validDays) Status(stringResource(R.string.habits_days_range), error = true)
+                if (validZone) Text(stringResource(R.string.habits_anchor, zone.trim()), style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.fillMaxWidth().toggleable(after, role = Role.Checkbox, onValueChange = { after = it })
+                    .heightIn(min = WorkspaceDesign.touch), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Checkbox(after, onCheckedChange = null)
+                    Text(stringResource(R.string.habits_after))
+                }
+            } else WorkspaceHint(stringResource(R.string.habits_unknown))
         }
-    }, confirmButton = { TextButton({
+    }, confirmButton = { Button({
         onSave(MobileHabitChange.Create(newId(), name.trim(), zone.trim(), Instant.now().epochSecond,
             if (positive) days.toInt().toUInt() else null, after))
-    }, enabled = zone.trim() in ZoneId.getAvailableZoneIds() && name.isNotBlank() && name.trim().toByteArray().size <= 512 && (!positive || (days.toIntOrNull() ?: 0) in 1..365)) {
+    }, enabled = validZone && name.isNotBlank() && !longName && (!positive || validDays)) {
         Text(stringResource(R.string.habits_save))
     } }, dismissButton = { TextButton(onCancel) { Text(stringResource(android.R.string.cancel)) } })
 }
@@ -245,7 +311,8 @@ private fun HabitHistory(session: SessionId, habit: String, name: String, model:
     var correcting by remember { mutableStateOf<MobileReport?>(null) }
     LaunchedEffect(session, habit, cursor, revision, retry) { result = model.history(session, habit, cursor) }
     val rows = (result as? GraphResult.Ok)?.value
-    LazyColumn {
+    LazyColumn(contentPadding = PaddingValues(vertical = WorkspaceDesign.gutter),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             TextButton(back) { Text(stringResource(R.string.workspace_back)) }
             WorkspaceHeading(name)
@@ -254,14 +321,19 @@ private fun HabitHistory(session: SessionId, habit: String, name: String, model:
             if (rows?.isEmpty() == true) WorkspaceHint(stringResource(R.string.habits_no_reports))
         }
         items(rows.orEmpty(), key = { it.id }) { report ->
-            Text(stringResource(report.kind.label), style = MaterialTheme.typography.titleMedium)
-            Text(habitTime(report.at), style = MaterialTheme.typography.bodyMedium)
-            report.since?.let { start -> report.until?.let { end -> Text(habitTime(start) + " — " + habitTime(end)) } }
-            if (report.voided) Text(stringResource(R.string.habits_voided))
-            TextButton({ correcting = report }, enabled = enabled) {
-                Text(stringResource(if (report.voided) R.string.habits_restore else R.string.habits_void))
+            HabitCard {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(report.kind.label), style = MaterialTheme.typography.titleMedium)
+                    if (report.voided) HabitBadge(stringResource(R.string.habits_voided), highlighted = false)
+                }
+                Text(habitTime(report.at), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                report.since?.let { start -> report.until?.let { end -> Text(habitTime(start) + " — " + habitTime(end)) } }
+                TextButton({ correcting = report }, enabled = enabled, modifier = Modifier.align(Alignment.End)) {
+                    Text(stringResource(if (report.voided) R.string.habits_restore else R.string.habits_void))
+                }
             }
-            HorizontalDivider()
         }
         item {
             if (rows?.size == 30) TextButton({ cursor = rows.last() }) { Text(stringResource(R.string.habits_more)) }

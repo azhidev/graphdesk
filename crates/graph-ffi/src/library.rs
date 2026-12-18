@@ -6,10 +6,11 @@ use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, Grap
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
 use crate::workspace::{self, JournalHistoryBatch, JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceOutline, WorkspacePage, WorkspaceRelatedPage};
 use graph_core::Graph;
-use std::{collections::HashSet, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
+use std::{collections::{HashSet, VecDeque}, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
 use uuid::Uuid;
 
 const MANAGED: &str = "local-graphs";
+const MAX_INACTIVE: usize = 2;
 pub(super) struct RootLease(pub(super) PathBuf);
 static ROOTS: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
@@ -46,21 +47,38 @@ pub struct LibrarySnapshot {
     pub active: Option<ActiveGraph>,
 }
 
+// Only the editor and its connection survive a switch, never a caller's
+// SessionId, note snapshot, save retry intent or recovery scope.
+struct Resident {
+    id: Uuid,
+    #[cfg(unix)]
+    file_id: (u64, u64),
+    handle: Arc<GraphSession>,
+}
+
+impl std::ops::Deref for Resident {
+    type Target = GraphSession;
+    fn deref(&self) -> &GraphSession { &self.handle }
+}
+
+impl Drop for Resident {
+    fn drop(&mut self) {
+        self.handle.close_session();
+    }
+}
+
+enum Candidate { New(Resident), Inactive(usize) }
+
 struct Active {
-    session: Arc<GraphSession>,
+    session: Resident,
     snapshot: ActiveGraph,
     last_base: Option<BlockSnapshot>,
 }
 
-impl Drop for Active {
-    fn drop(&mut self) {
-        self.session.close_session();
-    }
-}
-
 struct Library {
-    // Drop the connection before releasing the in-process root lease.
+    // Drop all connections before releasing the in-process root lease.
     active: Option<Active>,
+    inactive: VecDeque<Resident>, // least recently active first
     catalog: Catalog,
     root: RootLease,
 }
@@ -86,7 +104,7 @@ impl GraphLibrary {
             None => initialize_catalog(&root.0)?,
         };
         Ok(Arc::new(Self {
-            state: Mutex::new(Some(Library { active: None, catalog, root })),
+            state: Mutex::new(Some(Library { active: None, inactive: VecDeque::new(), catalog, root })),
             drafts: Mutex::new(None),
         }))
     }
@@ -116,8 +134,13 @@ impl GraphLibrary {
                 }
                 None => state.root.0.join(FILE_NAME),
             };
-            let candidate = prepare(open_known(&path, id)?, false)?;
-            self.activate(state, candidate, state.catalog.clone(), id)
+            let candidate = if let Some(index) = state.inactive.iter().position(|session| session.id == id) {
+                state.inactive[index].validate(&path)?;
+                Candidate::Inactive(index)
+            } else {
+                Candidate::New(Resident::new(&path, id, open_known(&path, id)?, false)?)
+            };
+            self.activate(state, candidate, state.catalog.clone())
         })
     }
 
@@ -132,16 +155,16 @@ impl GraphLibrary {
             }
             let slot = Uuid::new_v4();
             let path = reserve_slot(&state.root.0, slot)?;
-            let graph = Graph::create(path)?;
+            let graph = Graph::create(&path)?;
             let id = graph.id()?;
-            let candidate = prepare(graph, true)?;
+            let candidate = Candidate::New(Resident::new(&path, id, graph, true)?);
             let mut catalog = state.catalog.clone();
             catalog.entries.push(Entry { id, name, slot: Some(slot) });
-            self.activate(state, candidate, catalog, id)
+            self.activate(state, candidate, catalog)
         })
     }
 
-    /// Closes the active session without forgetting the last successful graph.
+    /// Drop this editor instead of retaining it. Other graphs keep their history.
     pub fn close_graph(&self, source: SessionId) -> Result<LibrarySnapshot> {
         self.with_library(|state| {
             state.check_source(Some(&source))?;
@@ -212,10 +235,25 @@ impl GraphLibrary {
         }))
     }
 
+    pub fn workspace_block_search(&self, session: SessionId, phrase: String) -> Result<Vec<crate::WorkspaceBlockHit>> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            if phrase.len() > 4096 { return Err(GraphError::Invalid); }
+            Ok(open.editor.graph().block_previews(&phrase)?.into_iter().map(|hit| crate::WorkspaceBlockHit {
+                page_id: hit.page_id.to_string(), block_id: hit.id.to_string(), preview: hit.text,
+            }).collect())
+        }))
+    }
+
+    pub fn workspace_has_related_pages(&self, session: SessionId, id: String) -> Result<bool> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.graph().has_external_links_to(parse_id(&id)?)?)
+        }))
+    }
+
     pub fn workspace_page(&self, session: SessionId, id: String) -> Result<WorkspaceOutline> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             let id = parse_id(&id)?;
-            let page = open.editor.graph().pages()?.into_iter().find(|page| page.id == id).ok_or(GraphError::NotFound)?;
+            let page = open.editor.graph().page_by_id(id)?.ok_or(GraphError::NotFound)?;
             workspace::outline(&open.editor, page)
         }))
     }
@@ -277,7 +315,12 @@ impl GraphLibrary {
 
     pub fn start_journal_line(&self, session: SessionId, date: String, id: String) -> Result<JournalStructureResult> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
-            let started = open.editor.start_journal_block(&date, parse_id(&id)?)?;
+            let started = if date.starts_with("page:") {
+                let page = open.edit_page(&date)?;
+                open.editor.start_page_block(page.id, parse_id(&id)?)?
+            } else {
+                open.editor.start_journal_block(&date, parse_id(&id)?)?
+            };
             Ok(JournalStructureResult {
                 outline: workspace::outline(&open.editor, started.page)?,
                 focus_id: started.block.id.to_string(),
@@ -290,7 +333,7 @@ impl GraphLibrary {
     ) -> Result<JournalStructureResult> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             let id = parse_id(&block_id)?;
-            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let page = open.edit_page(&date)?;
             let action = match action {
                 JournalBlockAction::Indent => graph_core::EditAction::Indent { id },
                 JournalBlockAction::Outdent => graph_core::EditAction::Outdent { id },
@@ -309,7 +352,7 @@ impl GraphLibrary {
 
     pub fn undo_journal_change(&self, session: SessionId, date: String) -> Result<JournalStructureResult> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
-            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let page = open.edit_page(&date)?;
             let receipt = open.editor.history(page.id, false)?;
             Ok(JournalStructureResult {
                 outline: workspace::outline(&open.editor, page)?,
@@ -320,7 +363,7 @@ impl GraphLibrary {
 
     pub fn redo_journal_change(&self, session: SessionId, date: String) -> Result<JournalStructureResult> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
-            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let page = open.edit_page(&date)?;
             let receipt = open.editor.history(page.id, true)?;
             Ok(JournalStructureResult {
                 outline: workspace::outline(&open.editor, page)?,
@@ -333,7 +376,7 @@ impl GraphLibrary {
         &self, session: SessionId, date: String, ids: Vec<String>, before: Option<String>,
     ) -> Result<JournalStructureResult> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
-            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let page = open.edit_page(&date)?;
             let ids = ids.iter().map(|id| parse_id(id)).collect::<Result<Vec<_>>>()?;
             let before = before.as_deref().map(parse_id).transpose()?;
             let receipt = open.editor.apply(page.id, graph_core::EditAction::ReorderSiblings { ids, before }, None)?;
@@ -348,7 +391,7 @@ impl GraphLibrary {
         &self, session: SessionId, date: String, ids: Vec<String>, increase: bool,
     ) -> Result<JournalStructureResult> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
-            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let page = open.edit_page(&date)?;
             let ids = ids.iter().map(|id| parse_id(id)).collect::<Result<Vec<_>>>()?;
             let receipt = open.editor.apply(page.id, graph_core::EditAction::ChangeIndent { ids, increase }, None)?;
             Ok(JournalStructureResult {
@@ -362,7 +405,7 @@ impl GraphLibrary {
         &self, session: SessionId, date: String, ids: Vec<String>, target: String, placement: JournalDropPlacement,
     ) -> Result<JournalStructureResult> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
-            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let page = open.edit_page(&date)?;
             let ids = ids.iter().map(|id| parse_id(id)).collect::<Result<Vec<_>>>()?;
             let action = graph_core::EditAction::MoveSubtrees {
                 ids, target: parse_id(&target)?, placement: placement.into(),
@@ -406,7 +449,7 @@ impl GraphLibrary {
     ) -> Result<JournalStructureResult> {
         self.with_library(|library| library.active(&session)?.session.with_open(|open| {
             let id = parse_id(&block_id)?;
-            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let page = open.edit_page(&date)?;
             let expected = workspace::parse_task_status(expected.as_deref())?;
             let status = workspace::parse_task_status(status.as_deref())?;
             open.editor.apply(page.id, graph_core::EditAction::Task { id, expected, status }, None)?;
@@ -422,7 +465,7 @@ impl GraphLibrary {
     ) -> Result<JournalStructureResult> {
         self.with_library(|library| library.active(&session)?.session.with_open(|open| {
             let id = parse_id(&block_id)?;
-            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let page = open.edit_page(&date)?;
             open.editor.apply(page.id, graph_core::EditAction::SetTaskPriority {
                 id, priority: priority.map(Into::into),
             }, None)?;
@@ -439,7 +482,7 @@ impl GraphLibrary {
             if base.revision < 0 || base.content == content {
                 return Err(GraphError::Invalid);
             }
-            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let page = open.edit_page(&date)?;
             let previous = open.editor.note_state(id)?;
             let actual = previous.block.filter(|block| block.page_id == page.id).ok_or(GraphError::NotFound)?;
             if let Some(revision) = previous.revision {
@@ -467,7 +510,9 @@ impl GraphLibrary {
                 let pending = scope.journal_edits()?;
                 if pending.is_empty() { return Ok(Vec::new()); }
                 let dates: std::collections::HashMap<_, _> = open.editor.graph().pages()?.into_iter()
-                    .filter_map(|page| page.journal_date.map(|date| (page.id, date))).collect();
+                    .filter(|page| page.id != open.page.id)
+                    .map(|page| (page.id, page.journal_date.unwrap_or_else(|| format!("page:{}", page.id))))
+                    .collect();
                 let mut edits = Vec::new();
                 for edit in pending {
                     let date = dates.get(&edit.page_id).cloned();
@@ -552,14 +597,31 @@ impl GraphLibrary {
 }
 
 impl GraphLibrary {
-    fn activate(&self, state: &mut Library, candidate: Active, mut catalog: Catalog, id: Uuid) -> Result<LibrarySnapshot> {
-        let scope = DraftScope::new(&state.root.0, candidate.snapshot.session_id.clone(), &candidate.snapshot.note)?;
+    fn activate(&self, state: &mut Library, candidate: Candidate, mut catalog: Catalog) -> Result<LibrarySnapshot> {
+        // Borrow until publication succeeds. The library lock keeps the LRU
+        // index stable, including while waiting for the draft lock.
+        let session = match &candidate {
+            Candidate::New(session) => session,
+            Candidate::Inactive(index) => &state.inactive[*index],
+        };
+        let note = session.read_note()?;
+        let session_id = SessionId { value: Uuid::new_v4().to_string() };
+        let scope = DraftScope::new(&state.root.0, session_id.clone(), &note)?;
         let mut drafts = self.drafts.lock().map_err(|_| GraphError::Internal)?;
-        catalog.last = Some(id);
-        // A failed publication keeps the previous graph and draft scope.
+        catalog.last = Some(session.id);
         catalog.save(&state.root.0)?;
+        let session = match candidate {
+            Candidate::New(session) => session,
+            Candidate::Inactive(index) => state.inactive.remove(index).expect("validated under library lock"),
+        };
+        if let Some(previous) = state.active.take() {
+            if state.inactive.len() == MAX_INACTIVE {
+                state.inactive.pop_front();
+            }
+            state.inactive.push_back(previous.session);
+        }
         state.catalog = catalog;
-        state.active = Some(candidate);
+        state.active = Some(Active { session, snapshot: ActiveGraph { session_id, note }, last_base: None });
         *drafts = Some(scope);
         Ok(state.snapshot())
     }
@@ -603,11 +665,47 @@ impl Library {
 
 fn graph_id(id: Uuid) -> GraphId { GraphId { value: id.to_string() } }
 
-fn prepare(graph: Graph, bootstrap: bool) -> Result<Active> {
-    let session = GraphSession::from_graph(graph, bootstrap, None)?;
-    let note = session.read_note()?;
-    let session_id = SessionId { value: Uuid::new_v4().to_string() };
-    Ok(Active { session, snapshot: ActiveGraph { session_id, note }, last_base: None })
+#[cfg(unix)]
+fn file_id(path: &Path) -> Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = fs_result(fs::symlink_metadata(path))?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+impl Resident {
+    fn new(_path: &Path, id: Uuid, graph: Graph, bootstrap: bool) -> Result<Self> {
+        Ok(Self {
+            id,
+            #[cfg(unix)]
+            file_id: file_id(_path)?,
+            handle: GraphSession::from_graph(graph, bootstrap, None)?,
+        })
+    }
+
+    fn validate(&self, path: &Path) -> Result<()> {
+        if !database_exists(path)? {
+            return Err(GraphError::NotFound);
+        }
+        // On Android, reject even a same-UUID replacement before opening it
+        // alongside the retained connection's WAL.
+        #[cfg(unix)]
+        if file_id(path)? != self.file_id {
+            return Err(GraphError::Conflict);
+        }
+        if Graph::inspect_identity(path, true)? != self.id {
+            return Err(GraphError::Conflict);
+        }
+        self.with_open(|open| {
+            let graph = open.editor.graph();
+            if graph.id()? != self.id
+                || graph.page_by_id(open.page.id)?.as_ref() != Some(&open.page)
+                || !matches!(graph.page_blocks(open.page.id)?.as_slice(), [block] if block.id == open.block_id && block.parent_id.is_none())
+            {
+                return Err(GraphError::Conflict);
+            }
+            Ok(())
+        })
+    }
 }
 
 fn open_known(path: &Path, expected: Uuid) -> Result<Graph> {
@@ -633,7 +731,7 @@ fn initialize_catalog(root: &Path) -> Result<Catalog> {
     if database_exists(&path)? {
         let id = Graph::inspect_identity(&path, false)?;
         let graph = open_known(&path, id)?;
-        prepare(graph, false)?;
+        GraphSession::from_graph(graph, false, None)?.read_note()?;
         catalog.entries.push(Entry { id, name: PAGE_TITLE.to_owned(), slot: None });
         catalog.last = Some(id);
     }

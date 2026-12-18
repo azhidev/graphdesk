@@ -20,6 +20,25 @@ pub(crate) fn register(conn: &Connection) -> Result<()> {
 }
 
 impl Graph {
+    /// Ranked phrase matches for the mobile picker. Keep the original script
+    /// in previews and bound both the number and size of strings leaving SQL.
+    pub fn block_previews(&self, phrase: &str) -> Result<Vec<SearchHit>> {
+        let normalized = normalize_persian(phrase.trim());
+        if normalized.trim().is_empty() { return Ok(Vec::new()); }
+        let query = format!("\"{}\"", normalized.replace('"', "\"\""));
+        let mut stmt = self.conn.prepare(
+            "SELECT b.id,b.page_id,substr(b.content,max(1,
+                instr(lower(blocks_persian_fts.content),lower(?2))-48),240)
+             FROM blocks_persian_fts JOIN blocks b ON b.rowid=blocks_persian_fts.rowid
+             WHERE blocks_persian_fts MATCH ?1 ORDER BY rank,b.id LIMIT 100")?;
+        let rows = stmt.query_map([query, normalized], |r| Ok((r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+        rows.map(|row| {
+            let (id, page, text) = row?;
+            Ok(SearchHit { id: crate::parse_id(&id)?, page_id: crate::parse_id(&page)?, kind: "block".into(), text })
+        }).collect()
+    }
+
     pub fn search_mode(&self, text: &str, persian: bool) -> Result<Vec<SearchHit>> {
         if !persian { return self.search(text); }
         let normalized = normalize_persian(text);

@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import java.time.Duration
 import java.time.Instant
 import java.util.Date
 
@@ -55,7 +58,7 @@ internal fun TimerAction(@StringRes label: Int, name: String, enabled: Boolean, 
     val ink = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         Surface(
-            shape = MaterialTheme.shapes.medium,
+            shape = WorkspaceDesign.shape,
             color = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.1f),
             contentColor = if (enabled) colors.onPrimary else ink,
         ) {
@@ -68,12 +71,27 @@ internal fun TimerAction(@StringRes label: Int, name: String, enabled: Boolean, 
                 contentAlignment = Alignment.Center,
             ) { Text(stringResource(label), style = MaterialTheme.typography.labelLarge) }
         }
-        Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
-            IconButton(onClick = onChoose, enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Surface(shape = WorkspaceDesign.shape, color = colors.surfaceContainerHigh) {
+            IconButton(onClick = onChoose, enabled = enabled, modifier = Modifier.size(WorkspaceDesign.touch)) {
                 Icon(painterResource(R.drawable.workspace_time), chooseName, Modifier.size(22.dp), tint = ink)
             }
         }
     }
+}
+
+/** Use resolved instants, not wall-clock subtraction: intervals can cross an offset change. */
+@Composable
+internal fun IntervalPreview(startMs: Long, endMs: Long) {
+    if (endMs < startMs) {
+        Status(stringResource(R.string.time_reverse_range), error = true)
+        return
+    }
+    val locale = LocalConfiguration.current.locales[0]
+    val elapsed = remember(locale, startMs, endMs) {
+        formatElapsed(Duration.between(Instant.ofEpochMilli(startMs), Instant.ofEpochMilli(endMs)), locale)
+    }
+    Text(stringResource(R.string.time_history_duration, elapsed),
+        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
@@ -115,7 +133,8 @@ internal fun ManualTimeDialog(
             ) {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.snapshot?.activities?.firstOrNull { it.id == draft.activityId }?.let { TimeName(it.name) }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.time_local_zone, state.zone.id), style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (choice in ManualTimeChoice.entries) {
                             val label = when (choice) {
                                 ManualTimeChoice.FiveMinutes -> R.string.time_five_minutes_ago
@@ -126,12 +145,15 @@ internal fun ManualTimeDialog(
                                 selected = choice == draft.choice,
                                 onClick = { controller.selectManualTime(key, draft.id, choice) },
                                 label = { Text(stringResource(label)) },
+                                leadingIcon = if (choice == draft.choice) {
+                                    { Icon(painterResource(R.drawable.workspace_check), null, Modifier.size(18.dp)) }
+                                } else null,
                                 enabled = state.canEditDraft,
                             )
                         }
                     }
                     if (instant != null) {
-                        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                        Surface(Modifier.fillMaxWidth(), shape = WorkspaceDesign.shape,
                             color = MaterialTheme.colorScheme.primaryContainer) {
                             Text(
                                 stringResource(R.string.time_selected_timestamp, formatter.format(Date.from(instant)),
@@ -142,6 +164,7 @@ internal fun ManualTimeDialog(
                         }
                     }
                     if (draft.choice == ManualTimeChoice.Custom) {
+                        HorizontalDivider()
                         TimeEndpointInput(
                             draft.custom, state.zone, draft.calendar, draft.field,
                             Instant.ofEpochMilli(draft.openedAtMs).atZone(state.zone).toLocalDateTime(),
@@ -151,10 +174,16 @@ internal fun ManualTimeDialog(
                             onOffset = { controller.chooseManualOffset(key, draft.id, it) },
                         )
                     }
-                    when (state.formError) {
-                        TimeFormError.FutureTime -> Text(stringResource(R.string.time_future), color = MaterialTheme.colorScheme.error)
-                        TimeFormError.ReverseRange -> Text(stringResource(R.string.time_reverse_range), color = MaterialTheme.colorScheme.error)
-                        else -> Unit
+                    if (draft.field == TimeField.End && draft.running != null) {
+                        val start = Instant.ofEpochMilli(draft.running.startMs)
+                        Text(stringResource(R.string.time_started_at, formatter.format(Date.from(start)),
+                            utcOffset(state.zone.rules.getOffset(start))), style = MaterialTheme.typography.bodyMedium)
+                        if (instant != null && state.formError != TimeFormError.FutureTime) {
+                            IntervalPreview(draft.running.startMs, instant.toEpochMilli())
+                        }
+                    }
+                    if (state.formError == TimeFormError.FutureTime) {
+                        Status(stringResource(R.string.time_future), error = true)
                     }
                     TimeTrackingFeedback(state, controller, onAbandon)
                 }

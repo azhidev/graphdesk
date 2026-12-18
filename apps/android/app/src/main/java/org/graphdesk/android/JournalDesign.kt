@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -365,6 +366,24 @@ internal fun journalButtonTextStyle(color: Color? = null): TextStyle {
         family = journalFontFamily())
 }
 
+/**
+ * Shared content frame for resting and edited journal block text. Keeping the
+ * same width, vertical padding, and top alignment in both states prevents text
+ * and following rows from shifting when a block enters or leaves edit mode.
+ */
+@Composable
+internal fun JournalBlockTextFrame(
+    metrics: JournalMetrics,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier.fillMaxWidth().padding(vertical = metrics.pad),
+        contentAlignment = Alignment.TopStart,
+        content = content,
+    )
+}
+
 @Composable
 internal fun journalBlockTextStyle(root: Boolean = false, done: Boolean = false): TextStyle {
     val palette = LocalJournalColors.current
@@ -407,6 +426,7 @@ internal fun JournalToolButton(
     activeFill: Color? = null,
     activeColor: Color? = null,
     shapeRadius: Dp = 10.dp,
+    solid: Boolean = false,
 ) {
     val palette = LocalJournalColors.current
     val interaction = remember { MutableInteractionSource() }
@@ -415,6 +435,7 @@ internal fun JournalToolButton(
     val background = when {
         active -> activeFill ?: palette.buttonActiveFill
         hovered && enabled -> palette.buttonHoverFill
+        solid -> palette.headerTray
         outline -> palette.outlineSurface
         else -> Color.Transparent
     }
@@ -427,7 +448,7 @@ internal fun JournalToolButton(
     Row(
         modifier
             .defaultMinSize(minWidth = minWidth, minHeight = height)
-            .height(height)
+            .then(if (solid) Modifier.heightIn(min = height) else Modifier.height(height))
             .clip(shape)
             .background(background)
             .then(border)
@@ -446,7 +467,7 @@ internal fun JournalToolButton(
                 else Modifier,
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) {
             Icon(
@@ -461,8 +482,8 @@ internal fun JournalToolButton(
                 text = label,
                 style = journalButtonTextStyle(tint),
                 color = tint,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = if (solid) Int.MAX_VALUE else 1,
+                softWrap = solid,
             )
         }
     }

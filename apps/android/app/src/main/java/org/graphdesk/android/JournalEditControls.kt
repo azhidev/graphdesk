@@ -97,7 +97,7 @@ internal fun JournalTextBox(
                 value.composition == null && value.selection.collapsed) onRemoveEmpty()
             else onValueChange(next)
         },
-        modifier = modifier.heightIn(min = metrics.rowMinHeight).onPreviewKeyEvent {
+        modifier = modifier.onPreviewKeyEvent {
             when {
                 it.key == Key.Enter && !it.isShiftPressed && enabled && !readOnly -> {
                     if (it.type == KeyEventType.KeyUp) onNext()
@@ -118,10 +118,14 @@ internal fun JournalTextBox(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
         decorationBox = { field ->
-            Box(Modifier.padding(vertical = metrics.pad), contentAlignment = Alignment.CenterStart) {
+            JournalBlockTextFrame(metrics) {
                 Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
                     if (placeholder && value.text.isEmpty()) {
-                        Text(placeholderText ?: label, style = style.copy(color = palette.bulletDot))
+                        Text(
+                            placeholderText ?: label,
+                            Modifier.fillMaxWidth(),
+                            style = style.copy(color = palette.bulletDot),
+                        )
                     }
                     field()
                 }

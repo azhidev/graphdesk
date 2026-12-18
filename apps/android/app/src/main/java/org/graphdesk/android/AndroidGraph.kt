@@ -92,12 +92,20 @@ internal class AndroidGraph(
 
     suspend fun workspacePages(session: SessionId) = withLibrary { workspacePages(session.native()) }
 
+    suspend fun workspaceBlockSearch(session: SessionId, phrase: String) = withLibrary {
+        workspaceBlockSearch(session.native(), phrase)
+    }
+
+    suspend fun workspaceHasRelatedPages(session: SessionId, id: String) = withLibrary {
+        journalRead("Journal.linkHint") { workspaceHasRelatedPages(session.native(), id) }
+    }
+
     suspend fun workspaceJournal(session: SessionId, date: String) = withLibrary {
-        workspaceJournal(session.native(), date)
+        journalRead("Journal.outline") { workspaceJournal(session.native(), date) }
     }
 
     suspend fun workspaceJournalHistory(session: SessionId, before: String) = withLibrary {
-        workspaceJournalHistory(session.native(), before)
+        journalRead("Journal.prefetch") { workspaceJournalHistory(session.native(), before) }
     }
 
     suspend fun ensureWorkspaceJournal(session: SessionId, date: String) = withLibrary {
@@ -109,7 +117,7 @@ internal class AndroidGraph(
     }
 
     suspend fun workspaceRelatedPages(session: SessionId, id: String): GraphResult<List<WorkspaceRelatedPage>> = withLibrary {
-        workspaceRelatedPages(session.native(), id)
+        journalRead("Journal.backlinks") { workspaceRelatedPages(session.native(), id) }
     }
 
     suspend fun createWorkspacePage(session: SessionId, title: String) = withLibrary {
@@ -127,7 +135,11 @@ internal class AndroidGraph(
         withLibrary { readTimeReport(session.native(), boundaries) }
 
     suspend fun readTrackedDay(session: SessionId, start: Long, end: Long, details: Boolean) =
-        withLibrary { readTrackedDay(session.native(), start, end, details) }
+        withLibrary {
+            journalRead(if (details) "Journal.timeDetails" else "Journal.timeSummary") {
+                readTrackedDay(session.native(), start, end, details)
+            }
+        }
 
     override suspend fun writeTimeTracking(session: SessionId, request: TimeTrackingRequest): GraphResult<TimeTrackingSnapshot> =
         withLibrary { writeTimeTracking(session.native(), request.id, request.change) }
@@ -256,6 +268,13 @@ internal class AndroidGraph(
             Unit
         }
     }
+}
+
+// Trace only the synchronous native call after acquiring the library gate.
+// No dates, titles, graph identifiers or user content go into system traces.
+private inline fun <T> journalRead(section: String, read: () -> T): T {
+    android.os.Trace.beginSection(section)
+    return try { read() } finally { android.os.Trace.endSection() }
 }
 
 private fun SessionId.native() = NativeSessionId(value)

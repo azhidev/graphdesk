@@ -44,6 +44,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -219,7 +220,9 @@ private fun GraphWorkspace(
     var headerHeight by remember { mutableStateOf(0.dp) }
     var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }
     var pageStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var pendingBlock by remember { mutableStateOf<String?>(null) }
+    var pendingBlock by rememberSaveable { mutableStateOf<String?>(null) }
+    val screens = rememberSaveableStateHolder()
+    fun pageKey(depth: Int) = "outline:$depth:${pageStack[depth - 1]}"
     val currentPage = pageStack.lastOrNull()
     val destination = when {
         route != null -> WorkspaceDestination.Time
@@ -250,6 +253,7 @@ private fun GraphWorkspace(
         if (canLeavePage) {
             exitEdit()
             pendingBlock = null
+            screens.removeState(pageKey(pageStack.size))
             pageStack = ArrayList(pageStack.dropLast(1))
         }
     }
@@ -259,8 +263,26 @@ private fun GraphWorkspace(
         model.journalEdits.historyState(session)
     }.collectAsStateWithLifecycle(null)
 
+    val enabled: (WorkspaceDestination) -> Boolean = { item ->
+        canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) && !state.editorFrozen
+    }
+    val select: (WorkspaceDestination) -> Unit = { item ->
+        if (enabled(item)) {
+            exitEdit()
+            if (item == WorkspaceDestination.Time) {
+                if (route == null) model.openTimeTracking(editor.key)
+            } else {
+                if (route != null) model.closeTimeTracking(route.key, null)
+                pendingBlock = null
+                for (depth in 1..pageStack.size) screens.removeState(pageKey(depth))
+                pageStack = arrayListOf()
+                home = item
+            }
+        }
+    }
+    WorkspaceMenu(destination, enabled, select, onAppearance, graphName = graph?.displayName) { openMenu ->
     CompositionLocalProvider(
-        LocalJournalCompact provides (compact && destination == WorkspaceDestination.Journal),
+        LocalJournalCompact provides (compact && writing),
     ) {
         Surface(Modifier.fillMaxSize(), color = palette.pageBackground, contentColor = palette.bodyText) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -279,6 +301,9 @@ private fun GraphWorkspace(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(if (metrics.mobile) 2.dp else 8.dp),
                             ) {
+                                IconButton(onClick = openMenu, enabled = !state.changingGraph) {
+                                    Icon(painterResource(R.drawable.workspace_menu), stringResource(R.string.workspace_menu))
+                                }
                                 GraphSwitcherButton(
                                     name = graph?.displayName ?: stringResource(R.string.app_name),
                                     enabled = canBrowseGraphs,
@@ -302,8 +327,8 @@ private fun GraphWorkspace(
                                         icon = R.drawable.journal_undo,
                                         contentDescription = stringResource(R.string.journal_undo),
                                         enabled = journalHistory?.let { it.canUndo && !it.busy } == true,
-                                        height = 40.dp,
-                                        minWidth = 40.dp,
+                                        height = WorkspaceDesign.touch,
+                                        minWidth = WorkspaceDesign.touch,
                                         horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                                         iconSize = 21.dp,
                                         color = palette.bodyText,
@@ -313,23 +338,13 @@ private fun GraphWorkspace(
                                         icon = R.drawable.journal_redo,
                                         contentDescription = stringResource(R.string.journal_redo),
                                         enabled = journalHistory?.let { it.canRedo && !it.busy } == true,
-                                        height = 40.dp,
-                                        minWidth = 40.dp,
+                                        height = WorkspaceDesign.touch,
+                                        minWidth = WorkspaceDesign.touch,
                                         horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                                         iconSize = 21.dp,
                                         color = palette.bodyText,
                                     )
                                 }
-                                JournalToolButton(
-                                    onClick = onAppearance,
-                                    icon = R.drawable.workspace_settings,
-                                    contentDescription = stringResource(R.string.workspace_appearance),
-                                    height = 40.dp,
-                                    minWidth = 40.dp,
-                                    horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
-                                    iconSize = 21.dp,
-                                    color = palette.bodyText,
-                                )
                             }
                             Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
                         }
@@ -356,7 +371,7 @@ private fun GraphWorkspace(
                                 }
                                 Notes(state, model)
                             }
-                            currentPage != null -> key(currentPage) {
+                            currentPage != null -> screens.SaveableStateProvider(pageKey(pageStack.size)) {
                                 WorkspacePageScreen(
                                     editor.key.sessionId, currentPage, model, openPage, closePage,
                                     onOpenBlock = openBlock,
@@ -365,25 +380,21 @@ private fun GraphWorkspace(
                                 )
                             }
                             home == WorkspaceDestination.Habits -> key(editor.key.sessionId) { HabitsScreen(editor.key.sessionId, model.habits) }
-                            home == WorkspaceDestination.Pages -> WorkspacePagesScreen(editor.key.sessionId, model, openPage)
-                            else -> JournalScreen(editor, model, openPage, openBlock)
+                            home == WorkspaceDestination.Pages -> screens.SaveableStateProvider("pages") {
+                                WorkspacePagesScreen(session, model, openPage, openBlock)
+                            }
+                            else -> screens.SaveableStateProvider("journal") {
+                                JournalScreen(editor, model, openPage, openBlock, onMenuSwipe = {
+                                    val edits = model.journalEdits.state.value
+                                    if (!keyboardOpen && !state.editorFrozen && edits?.session == session &&
+                                        edits.focus == null && !edits.blocksGraphChange &&
+                                        model.journal.state.value?.blocksGraphChange != true) openMenu()
+                                })
+                            }
                         }
                     }
                     if (!writing || !keyboardOpen) {
-                        WorkspaceNavigation(destination, enabled = { item ->
-                            canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) &&
-                                !state.editorFrozen
-                        }) { item ->
-                            exitEdit()
-                            if (item == WorkspaceDestination.Time) {
-                                if (route == null) model.openTimeTracking(editor.key)
-                            } else {
-                                if (route != null) model.closeTimeTracking(route.key, null)
-                                pendingBlock = null
-                                pageStack = arrayListOf()
-                                home = item
-                            }
-                        }
+                        WorkspaceNavigation(destination, enabled, select)
                     }
                 }
                 if (quickOpen && canBrowseGraphs) {
@@ -396,6 +407,8 @@ private fun GraphWorkspace(
                 }
             }
         }
+    }
+
     }
 
     if (showGraphs && canBrowseGraphs) {

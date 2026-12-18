@@ -54,6 +54,11 @@ the starting point instead of only the earlier approximations:
   title/Today/Calendar/Filter row sits above the first sticky date heading and
   keeps 48 dp Android touch targets around the prototype's smaller visual
   controls.
+- **Block text frame.** Resting copy and inline editing share
+  `JournalBlockTextFrame`: full width, the same vertical padding and top-start
+  alignment, with row minimum height owned by the row rather than the text field.
+  This prevents vertical/horizontal shifts or extra height when entering and
+  leaving edit, including for wrapped or indented blocks.
 - **Controls and bars.** Task checks are sibling controls next to the 40 dp
   bullet menu and toggle Done/To-do directly in the row. The selection bar and
   the floating keyboard action bar are centered with a 736 dp maximum width;
@@ -116,7 +121,10 @@ reference layouts above:
 
 The earlier Compose refresh was reviewed statically on December 17, 2026. The
 v15 interaction work was reviewed statically on December 18, 2026 (XML/resource
-cross-checks and source review only). The [subsequent host checks](../roadmap.md#android-journal-ux-priorities)
+cross-checks and source review only). The block text-frame layout stability
+change was also reviewed statically on December 18, 2026; its new Compose
+instrumentation test (`JournalBlockLayoutTest`) has not been compiled or run in
+this guest. The [subsequent host checks](roadmap.md)
 cover Rust and host binding generation, not Android. Use the internal
 GitHub Actions Android build and physical-device acceptance workflow to compile,
 run the unit and instrumentation tests, compare native captures against the
@@ -125,9 +133,10 @@ while flinging through revealed history. Do not treat automated or static
 checks as native visual, input, or performance acceptance.
 
 Verify physical task swipes vs mirrored nesting in both layouts on device.
-Regular-page Undo/Redo stays disabled because the
-current history/FFI undo-redo path is journal-date scoped; cold-start vs warmed
-scroll frame timing still needs measured evidence from a provisioned device.
+The post-v15 working tree extends replay to ordinary pages by canonical ID;
+the foundation editor is excluded. Confirm that undo on a linked page leaves
+the originating journal unchanged. Cold-start vs warmed scroll frame timing
+still needs measured evidence from a provisioned device.
 
 ### Visual acceptance checks
 

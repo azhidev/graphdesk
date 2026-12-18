@@ -3,6 +3,27 @@ use graph_core::{inline_title_tokens, Editor, Graph, Page, TaskStatus, TaskPrior
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WorkspaceBlockHit {
+    pub page_id: String,
+    pub block_id: String,
+    pub preview: String,
+}
+
+// Existing journal edit clients send an ISO day. Only the outline editing
+// surface additionally accepts a tagged ordinary page, never the legacy note.
+impl crate::OpenNote {
+    pub(super) fn edit_page(&self, scope: &str) -> Result<Page> {
+        if let Some(raw) = scope.strip_prefix("page:") {
+            let id = crate::time_tracking::parse_id(raw)?;
+            return self.editor.graph().page_by_id(id)?
+                .filter(|page| page.id != self.page.id && page.journal_date.is_none())
+                .ok_or(GraphError::NotFound);
+        }
+        self.editor.find_journal(scope)?.ok_or(GraphError::NotFound)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct WorkspacePage {
     pub id: String,
     pub title: String,

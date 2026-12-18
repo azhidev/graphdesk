@@ -50,6 +50,32 @@ class JournalDayBoundaryTest {
     private val locale = Locale.forLanguageTag("fa")
 
     @Test
+    fun captureWhileReadingYesterdayAddsToTodayWithoutLeavingYesterday() {
+        val yesterday = today.minusDays(1)
+        withJournal((1..16).map { yesterday to "Yesterday $it" }) { _, model, session ->
+            compose.runOnIdle {
+                val editor = checkNotNull((model.state.value as NoteScreenState.Available).editor)
+                model.journal.enter(session, editor.note.graphId)
+                model.journalEdits.enter(session)
+            }
+            compose.waitUntil(10_000) { model.journal.state.value?.ready == true }
+            val shortcut = compose.onNodeWithText(label(R.string.capture_today))
+            shortcut.assertDoesNotExist()
+            revealThrough(yesterday)
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Yesterday 10"))
+            compose.waitUntil(10_000) { shortcut.isDisplayed() }
+            shortcut.performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("Quick یادداشت")
+            compose.waitUntil(10_000) { model.journal.state.value?.draft?.canAdd == true }
+            compose.onNodeWithText(label(R.string.journal_add)).performClick()
+            compose.waitUntil(10_000) { model.journal.state.value?.lastAddedId != null }
+            heading(yesterday).assertIsDisplayed()
+            val saved = runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok
+            assertEquals("Quick یادداشت", saved.value?.blocks?.single()?.content)
+        }
+    }
+
+    @Test
     fun shortTodayRevealsHistoryInPlaceAndHeadingsFollowScrollBothWays() {
         val older = today.minusDays(4)
         val entries = (0..15).map { older to "entry $it" } +

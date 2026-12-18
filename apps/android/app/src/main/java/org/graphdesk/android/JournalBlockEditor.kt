@@ -20,6 +20,11 @@ import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.WorkspaceBlock
 import java.util.UUID
 
+// The existing date parameter is a wire scope, never a localized title. Only
+// JournalController's independent single-note drafts require an actual date.
+internal val org.graphdesk.ffi.WorkspacePage.editScope: String
+    get() = journalDate ?: "page:$id"
+
 internal interface JournalEditRepository {
     suspend fun startJournalLine(session: SessionId, date: String, id: String): GraphResult<JournalStructureResult>
     suspend fun changeJournalStructure(
@@ -162,7 +167,7 @@ internal class JournalBlockEditor(
 
     fun startLine(session: SessionId, date: String) {
         val current = current(session)?.takeIf { it.ready && it.structureTarget == null } ?: return
-        val visibleLine = current.structureResult?.takeIf { it.outline.page.journalDate == date }?.focusId
+        val visibleLine = current.structureResult?.takeIf { it.outline.page.editScope == date }?.focusId
         if (visibleLine != null && current.focus == visibleLine &&
             current.edits[visibleLine]?.value?.text == ""
         ) return
@@ -380,7 +385,12 @@ internal class JournalBlockEditor(
             onFinished(false)
             return
         }
-        mutableState.value = current.copy(structureTarget = target, removingId = target.takeIf { removing }, structureProblem = null)
+        mutableState.value = current.copy(
+            structureTarget = target, removingId = target.takeIf { removing }, structureProblem = null,
+            // Choose the date at gesture time, not on completion after navigation.
+            historyDate = if (current.focus == null && current.historyDate?.startsWith("page:") == false &&
+                !date.startsWith("page:")) date else current.historyDate,
+        )
         ids.filter { it in current.edits }.forEach { finishInput(session, it) }
         scope.launch {
             val afterSave = state.first { it?.session != session || it.working.none(affected::contains) }
@@ -463,7 +473,7 @@ internal class JournalBlockEditor(
             structureResult = changed,
             revision = latest.revision + 1,
             history = latest.history + (date to flags),
-            historyDate = if (follow || (!replay && nextFocus == null && latest.historyDate != null)) date else latest.historyDate,
+            historyDate = if (follow) date else latest.historyDate,
         )
         if (follow && nextFocus != null && previous != null && previous != nextFocus) {
             finishInput(latest.session, previous)
@@ -515,7 +525,12 @@ internal class JournalBlockEditor(
         val id = block.id
         if (current.focus == id || current.structureTarget != null || current.edits[id]?.discarding == true) return
         val previous = current.focus
-        val stored = current.recovered.firstOrNull { it.base.id.value == id && !it.conflict }
+        if (date.startsWith("page:") && date != "page:$page") return
+        val stored = current.recovered.firstOrNull { it.base.id.value == id }
+        if (stored != null && (stored.conflict || stored.pageId != page || stored.date != date)) {
+            mutableState.value = current.copy(structureProblem = id to GraphProblem.Conflict)
+            return
+        }
         val edit = current.edits[id] ?: stored?.toEdit() ?: JournalBlockEdit(
             page, date, BlockSnapshot(id, block.content, block.revision), textField(block.content),
         )
@@ -552,6 +567,8 @@ internal class JournalBlockEditor(
         if (!changed) return
         timers.remove(id)?.cancel()
         if (value.composition != null) return
+        val latest = current(session)?.edits?.get(id) ?: return
+        if (latest.settled) return
         runWork(session, id)
         timers[id] = scope.launch {
             delay(pauseMs)
@@ -620,9 +637,16 @@ internal class JournalBlockEditor(
     }
 
     private fun requestSave(session: SessionId, id: String) {
-        if (current(session)?.edits?.containsKey(id) != true) return
         timers.remove(id)?.cancel()
-        update(session, id) { it.copy(saveRequested = true) }
+        val current = current(session) ?: return
+        val edit = current.edits[id] ?: return
+        if (edit.settled) {
+            if (current.focus != id && !edit.awaitingOutline) {
+                mutableState.value = current.copy(edits = current.edits - id)
+            }
+            return
+        }
+        mutableState.value = current.copy(edits = current.edits + (id to edit.copy(saveRequested = true)))
         runWork(session, id)
     }
 

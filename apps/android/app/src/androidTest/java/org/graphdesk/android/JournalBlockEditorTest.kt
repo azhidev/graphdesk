@@ -415,6 +415,172 @@ class JournalBlockEditorTest {
     }
 
     @Test
+    fun cleanFlushExitAndRevertedTextStartNoWorkOrGraphBlock() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 10)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("changed", composition = TextRange(0, 7)))
+            editor.change(session, block.id, TextFieldValue("before"))
+            val reverted = checkNotNull(editor.state.value)
+            assertTrue(reverted.working.isEmpty())
+            assertEquals(block.id, reverted.focus)
+            assertEquals("before", reverted.edits[block.id]?.value?.text)
+            assertFalse(reverted.blocksGraphChange)
+
+            editor.flush(session)
+            val flushed = checkNotNull(editor.state.value)
+            assertTrue(flushed.working.isEmpty())
+            assertEquals(block.id, flushed.focus)
+            assertTrue(flushed.edits.containsKey(block.id))
+            assertFalse(flushed.blocksGraphChange)
+
+            editor.exit(session)
+            val exited = checkNotNull(editor.state.value)
+            assertEquals(null, exited.focus)
+            assertFalse(exited.edits.containsKey(block.id))
+            assertTrue(exited.working.isEmpty())
+            assertFalse(exited.blocksGraphChange)
+
+            yield()
+            assertTrue(repository.events.isEmpty())
+        }
+    }
+
+    @Test
+    fun staleOutlineCannotDropSavedTextAndFreshOutlinePrunesTheUnfocusedEdit() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 10_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("saved"))
+            editor.exit(session)
+            val saved = states.first { it.working.isEmpty() && it.edits[block.id]?.awaitingOutline == true }
+            assertEquals("saved", saved.edits[block.id]?.base?.content)
+            assertEquals("saved", saved.edits[block.id]?.value?.text)
+            assertFalse(saved.blocksGraphChange)
+
+            editor.observeOutline(session, page, listOf(block.copy(content = "before", revision = 0)))
+            val stale = checkNotNull(editor.state.value)
+            assertEquals("saved", stale.edits[block.id]?.value?.text)
+            assertEquals("saved", stale.edits[block.id]?.base?.content)
+            assertTrue(stale.edits[block.id]?.awaitingOutline == true)
+
+            editor.observeOutline(session, page, listOf(block.copy(content = "saved", revision = 1)))
+            val fresh = checkNotNull(editor.state.value)
+            assertFalse(fresh.edits.containsKey(block.id))
+            assertEquals(listOf("capture:saved", "save:saved"), repository.events)
+        }
+    }
+
+    @Test
+    fun enteringANewSessionDuringAnInFlightSaveLeavesTheNewSessionUntouched() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val pending = CompletableDeferred<GraphResult<BlockSnapshot>>()
+            repository.pendingSave = pending
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("old"))
+            editor.exit(session)
+            repository.started.await()
+
+            val nextSession = SessionId("next")
+            editor.enter(nextSession)
+            states.first { it.session == nextSession && it.ready }
+            repository.pendingSave = null
+            editor.begin(nextSession, page, date, block)
+            editor.change(nextSession, block.id, TextFieldValue("new session"))
+            val newSaved = states.first { it.session == nextSession && it.revision == 1L && it.working.isEmpty() }
+            assertEquals("new session", newSaved.edits[block.id]?.base?.content)
+            assertEquals("new session", newSaved.edits[block.id]?.value?.text)
+
+            pending.complete(GraphResult.Ok(BlockSnapshot(block.id, "old", 1)))
+            yield()
+            yield()
+            assertEquals(newSaved, checkNotNull(editor.state.value))
+        }
+    }
+
+    @Test
+    fun ordinaryPageUndoRebasesOnlyItsOwnBlockAndRetainsJournalFlags() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 10_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            val ordinary = WorkspacePage("project", "Project", null)
+            assertEquals("page:project", ordinary.editScope)
+            editor.observeHistory(session, date, canUndo = false, canRedo = true)
+            editor.begin(session, ordinary.id, "page:wrong", block)
+            assertEquals(null, editor.state.value?.focus)
+            editor.begin(session, ordinary.id, ordinary.editScope, block)
+            editor.change(session, block.id, TextFieldValue("ویرایش"))
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(ordinary, listOf(block.copy(revision = 2)), true, true), block.id,
+            )
+            editor.undo(session)
+            val undone = states.first { it.revision == 2L && it.structureTarget == null }
+            assertEquals(listOf(ordinary.editScope), repository.undoScopes)
+            assertEquals(BlockSnapshot(block.id, block.content, 2), undone.edits[block.id]?.base)
+            assertEquals(JournalHistoryFlags(false, true), undone.history[date])
+            assertTrue(undone.historyControls().canRedo)
+        }
+    }
+
+    @Test
+    fun redoKeepsAFocusedBlockReconciledWithTheNewBaseRevision() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 10_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("first"))
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block.copy(content = "before", revision = 2)), true, true),
+                block.id,
+            )
+            editor.undo(session)
+            val undone = states.first { it.revision == 2L && it.structureTarget == null }
+            assertEquals(block.id, undone.focus)
+            assertEquals("before", undone.edits[block.id]?.value?.text)
+            assertEquals(BlockSnapshot(block.id, "before", 2), undone.edits[block.id]?.base)
+            assertTrue(undone.edits[block.id]?.awaitingOutline == true)
+            assertTrue(undone.historyControls().canRedo)
+
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block.copy(content = "first", revision = 3)), true, false),
+                block.id,
+            )
+            editor.redo(session)
+            val redone = states.first { it.revision == 3L && it.structureTarget == null }
+            assertEquals(block.id, redone.focus)
+            assertEquals("first", redone.edits[block.id]?.value?.text)
+            assertEquals(BlockSnapshot(block.id, "first", 3), redone.edits[block.id]?.base)
+            assertEquals(listOf("undo", "redo"), repository.historyCalls)
+
+            editor.change(session, block.id, TextFieldValue("continued"))
+            editor.exit(session)
+            val final = states.first { it.revision == 4L && it.working.isEmpty() }
+            assertEquals("continued", final.edits[block.id]?.base?.content)
+            assertEquals(SaveIntent(BlockSnapshot(block.id, "first", 3), "continued"), repository.saves.last())
+        }
+    }
+
+    @Test
     fun selectionMovesConsecutiveRootsWithTheirSelectedDescendants() {
         val a = block.copy(id = "a")
         val b = block.copy(id = "b")
@@ -509,7 +675,9 @@ class JournalBlockEditorTest {
         override suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?) =
             GraphResult.Failed(GraphProblem.Internal)
 
+        val undoScopes = mutableListOf<String>()
         override suspend fun undoJournalChange(session: SessionId, date: String): GraphResult<JournalStructureResult> {
+            undoScopes += date
             historyCalls += "undo"
             return structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
         }

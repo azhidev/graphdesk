@@ -1,7 +1,9 @@
 # Native Android foundation (M11-N1)
 
 For the journal UX reference and current implementation notes, see the
-[interactive journal UX reference](journal-ux-reference.md).
+[interactive journal UX reference](journal-ux-reference.md). The consolidated
+item-level Android priorities, unique IDs, dependencies and validation
+requirements are authoritative in the [Android roadmap](roadmap.md).
 
 **Partially implemented.** The Android build and physical-device acceptance
 require a provisioned host. This is a disposable development app, not a release
@@ -22,7 +24,11 @@ The date stays at the top until the next day reaches it. Tap a date heading to o
 in the calendar, including an empty day. Once a note saves, that day appears in date order in the feed.
 Tap the writing line at the end of the outline to start a block, or tap an existing block to edit it in
 place. The editor creates the page when you first tap to write. A blank final
-root block remains available as the writing line. Edits save after a brief
+root block remains available as the writing line. Resting copy and the inline
+editor share the same full-width, vertically padded top-aligned text frame
+inside the row, with row minimum height owned by the row, so text and following
+rows keep their position when entering or leaving edit and when indenting;
+wrapping from reduced width remains natural. Edits save after a brief
 typing pause or when leaving the block, including on earlier journal pages.
 Enter on a physical keyboard adds the next block. Shift+Enter inserts a line
 break. Backspace or Delete in an empty leaf block removes it and focuses the
@@ -55,19 +61,28 @@ resolved journal links. Journal dates and link destinations keep their ISO
 identities.
 
 Journal days and regular pages show a compact **Related pages** section built
-from stored incoming links and backlinks. It loads only when expanded, groups
+from stored incoming links and backlinks only when external sources exist.
+It loads source content only when expanded, groups
 and deduplicates linked blocks by source page, sorts linked pages for stable
 reading order, and opens either the linked page or its highlighted block.
 
 Permanent Undo and Redo buttons sit in the app header for the journal and page
 editor even when the keyboard is closed; they are disabled when history is
-unavailable and are not part of toolbar customization. Undo/Redo currently
-targets journal-date history; regular pages keep the controls disabled. Compact
+unavailable and are not part of toolbar customization. Undo/Redo targets one
+journal day or ordinary page, not the last change anywhere in the graph.
+Switching graphs retains at most two inactive histories in the current library;
+closing a graph or restarting does not replay its history. Compact
 layout is configured from the appearance settings dialog rather than the
 journal screen, is saved per graph, and is restored on startup and graph switch.
 Today's secondary journal header tools are hidden by default, reveal smoothly
 when scrolling upward toward Today, and remain visible for past-date anchors;
 Today-first history prefetching remains silent.
+
+**Quick Capture:** write directly in Today as usual. While reading an earlier
+day, use **＋ Today** to write without leaving that day. Check the date above
+the editor, then choose Add. Closing keeps a recovery draft; it does not save
+a journal block. The confirmation offers View, or simply keep reading. Uncertain
+saves retain their original ID and target date for retry.
 
 Vazirmatn Regular, Medium, SemiBold, and Bold are bundled with their OFL license.
 Persian UI text uses Vazirmatn; user content containing Persian/Arabic script
@@ -81,11 +96,13 @@ text for review. **Recovered drafts** lets you review draft text from the
 older journal composer and save it to its original date and graph. Retries
 reuse the original block ID.
 
-**Pages** lists and searches the current graph's pages, including journals and
-the Android Foundation note. Its legacy editor and draft recovery are
-available there. Resolved `[[page]]` links open their saved targets, nested
-blocks can be expanded or collapsed, and ordinary page outlines are read-only.
-The appearance menu offers English or Persian, a system, light, or dark
+**Pages** filters titles and calendar labels and searches saved block phrases
+in the active graph. Choose a preview to open the corresponding block. Ordinary
+pages use the same outline, tasks, links and recovery as journal blocks. The
+Android Foundation page retains its single-note editor and explicit Save.
+Use Menu in the header or swipe a day heading toward the reading direction
+to open the drawer. Block swipes remain editing actions. Menu → Appearance
+offers English or Persian, a system, light, or dark
 theme, and the journal Outline/Compact layout. The workspace follows the
 selected language direction. Calendar choice is independent. **Follow language**
 uses Solar Hijri with Persian and Gregorian otherwise. An explicit calendar
@@ -136,9 +153,8 @@ empty; it does not use desktop sample content. Saves call the existing
 the core has acknowledged the commit. They preserve canonical IDs, FTS and
 reference handling. The screen shows persisted content separately from input and
 does not submit text while Compose reports an active IME composition. Journal
-editing has private draft/block recovery and journal-scoped undo/redo (see the
-[journal UX reference](journal-ux-reference.md)); regular pages remain read-only
-with disabled history controls. The app has no production editor, sync, account,
+and ordinary outline editing have private block recovery and page-scoped undo/redo
+(see the [journal UX reference](journal-ux-reference.md)). The app has no sync, account,
 backup/restore, signing, or external graph handling; the internal APK workflow
 uses the existing test signing material.
 

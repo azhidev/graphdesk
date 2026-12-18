@@ -69,6 +69,14 @@ internal fun NoteScreen(
                     Box(Modifier.fillMaxWidth().padding(end = 44.dp)) {
                         WorkspaceHeading(stringResource(R.string.local_graphs))
                     }
+                    androidx.compose.material3.Surface(
+                        shape = WorkspaceDesign.shape, color = LocalJournalColors.current.dateCardBackground,
+                        contentColor = LocalJournalColors.current.dateCardText,
+                    ) {
+                        Text(stringResource(R.string.graph_local_intro),
+                            Modifier.fillMaxWidth().padding(WorkspaceDesign.gutter),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
                     GraphFeedback(state, onRefreshGraphState)
                     GraphControls(state, onOpenGraph, onCreateGraph, onCloseGraph)
                 } else key(editor.key) {
@@ -122,6 +130,7 @@ internal fun GraphControls(
     OutlinedTextField(
         value = name,
         onValueChange = { name = it },
+        shape = WorkspaceDesign.shape,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
@@ -130,7 +139,8 @@ internal fun GraphControls(
         singleLine = true,
     )
     Button(onClick = { onCreateGraph(name) }, enabled = enabled && name.isNotBlank(),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        shape = WorkspaceDesign.shape,
+        modifier = Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch)) {
         Text(stringResource(R.string.create_graph))
     }
     if (activeId != null) {

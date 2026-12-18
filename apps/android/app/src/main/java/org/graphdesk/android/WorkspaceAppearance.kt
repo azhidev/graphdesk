@@ -4,7 +4,12 @@ import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -19,9 +24,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -125,31 +132,42 @@ internal val workspaceTypography = workspaceTypographyWith(null)
 internal fun workspaceTypographyFor(persianUi: Boolean) =
     if (persianUi) workspaceTypographyWith(VazirmatnFontFamily) else workspaceTypography
 
-internal fun workspaceColors(dark: Boolean) = if (dark) darkColorScheme(
-    primary = Color(0xffa8d7b8), onPrimary = Color(0xff12291c),
-    primaryContainer = Color(0xff2d4d3a), onPrimaryContainer = Color(0xffd7f0dd),
-    secondaryContainer = Color(0xff2d4d3a), onSecondaryContainer = Color(0xffd7f0dd),
-    surface = Color(0xff171f1b), onSurface = Color(0xffe7efe7),
-    surfaceVariant = Color(0xff25342c), onSurfaceVariant = Color(0xffb1c2b7),
-    surfaceContainer = Color(0xff202a24), outline = Color(0xff83968a),
-    surfaceContainerLow = Color(0xff1d2621), surfaceContainerHigh = Color(0xff29352e),
-    surfaceContainerHighest = Color(0xff354239), surfaceContainerLowest = Color(0xff111713),
-    secondary = Color(0xffb7cfc2), onSecondary = Color(0xff14291f),
-    outlineVariant = Color(0xff3d5045), surfaceTint = Color(0xffa8d7b8),
-    inverseSurface = Color(0xffe7efe7), inverseOnSurface = Color(0xff17241d), inversePrimary = Color(0xff245541),
-) else lightColorScheme(
-    primary = Color(0xff245541), onPrimary = Color(0xffffffff),
-    primaryContainer = Color(0xffdcece0), onPrimaryContainer = Color(0xff173929),
-    secondaryContainer = Color(0xffdcece0), onSecondaryContainer = Color(0xff173929),
-    surface = Color(0xfff8faf6), onSurface = Color(0xff192822),
-    surfaceVariant = Color(0xffe3ebe3), onSurfaceVariant = Color(0xff51645a),
-    surfaceContainer = Color(0xffeef3ed), outline = Color(0xff687c70),
-    surfaceContainerLow = Color(0xfff3f6f1), surfaceContainerHigh = Color(0xffe8efe8),
-    surfaceContainerHighest = Color(0xffe1e9e2), surfaceContainerLowest = Color.White,
-    secondary = Color(0xff415f51), onSecondary = Color.White,
-    outlineVariant = Color(0xffcedad1), surfaceTint = Color(0xff245541),
-    inverseSurface = Color(0xff23372d), inverseOnSurface = Color(0xfff5faf6), inversePrimary = Color(0xffa8d7b8),
-)
+internal object WorkspaceDesign {
+    val gutter = 16.dp
+    val touch = 48.dp
+    val shape = RoundedCornerShape(12.dp)
+    const val revealMillis = 180
+}
+
+internal fun workspaceColors(dark: Boolean) = with(journalColors(dark)) {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    // The light Journal accent is for white paper. Use the darker pressed
+    // variant for Material actions which can also sit on a tinted surface.
+    val action = if (dark) accent else primaryButtonHover
+    base.copy(
+        background = pageBackground, onBackground = bodyText,
+        primary = action, onPrimary = onPrimaryButton, surfaceTint = action,
+        secondary = action, onSecondary = onPrimaryButton,
+        primaryContainer = buttonActiveFill, onPrimaryContainer = dateCardText,
+        secondaryContainer = buttonActiveFill, onSecondaryContainer = dateCardText,
+        surface = pageBackground, onSurface = bodyText,
+        surfaceVariant = headerTray, onSurfaceVariant = toolsText,
+        surfaceContainer = outlineSurface, surfaceContainerLow = actionBarBackground,
+        surfaceContainerHigh = headerTray, surfaceContainerHighest = buttonHoverFill,
+        surfaceContainerLowest = pageBackground, outline = navIdleText, outlineVariant = divider,
+        inverseSurface = if (dark) bodyText else toastBackground,
+        inverseOnSurface = if (dark) pageBackground else toastText,
+        inversePrimary = if (dark) journalColors(false).primaryButtonHover else toastUndo,
+    )
+}
+
+@Composable
+private fun SettingsGroup(label: Int, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(label), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    }
+}
 
 @Composable
 internal fun WorkspaceAppearanceDialog(
@@ -164,9 +182,9 @@ internal fun WorkspaceAppearanceDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.workspace_appearance)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.workspace_language), style = MaterialTheme.typography.titleMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                WorkspaceHint(stringResource(R.string.workspace_settings_now))
+                SettingsGroup(R.string.workspace_language) {
                     for (language in WorkspaceLanguage.entries) FilterChip(
                         selected = language == appearance.language,
                         onClick = { onChange(appearance.copy(language = language)) },
@@ -174,8 +192,7 @@ internal fun WorkspaceAppearanceDialog(
                     )
                 }
                 HorizontalDivider()
-                Text(stringResource(R.string.time_report_calendar), style = MaterialTheme.typography.titleMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsGroup(R.string.time_report_calendar) {
                     FilterChip(
                         selected = appearance.calendar == null,
                         onClick = { onChange(appearance.copy(calendar = null)) },
@@ -187,9 +204,15 @@ internal fun WorkspaceAppearanceDialog(
                         label = { Text(stringResource(calendar.label)) },
                     )
                 }
+                val locale = LocalConfiguration.current.locales[0]
+                val calendar = LocalWorkspaceCalendar.current
+                val today = java.time.LocalDate.now()
+                Text(remember(calendar, locale, today) { calendar.formatDay(today, locale) },
+                    Modifier.fillMaxWidth().background(LocalJournalColors.current.dateCardBackground, WorkspaceDesign.shape)
+                        .padding(12.dp), style = MaterialTheme.typography.titleMedium,
+                    color = LocalJournalColors.current.dateCardText)
                 HorizontalDivider()
-                Text(stringResource(R.string.workspace_theme), style = MaterialTheme.typography.titleMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsGroup(R.string.workspace_theme) {
                     for (theme in WorkspaceTheme.entries) FilterChip(
                         selected = theme == appearance.theme,
                         onClick = { onChange(appearance.copy(theme = theme)) },
@@ -198,8 +221,7 @@ internal fun WorkspaceAppearanceDialog(
                 }
                 if (onCompactChange != null) {
                     HorizontalDivider()
-                    Text(stringResource(R.string.workspace_journal_layout), style = MaterialTheme.typography.titleMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsGroup(R.string.workspace_journal_layout) {
                         FilterChip(
                             selected = !compact,
                             onClick = { onCompactChange(false) },
@@ -211,9 +233,12 @@ internal fun WorkspaceAppearanceDialog(
                             label = { Text(stringResource(R.string.journal_compact)) },
                         )
                     }
+                    WorkspaceHint(stringResource(R.string.workspace_per_graph))
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close_dialog)) } },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = WorkspaceDesign.touch)) {
+            Text(stringResource(R.string.close_dialog))
+        } },
     )
 }

@@ -91,6 +91,8 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     val journalEdits = JournalBlockEditor(graph, viewModelScope)
 
     suspend fun workspacePages(session: SessionId) = graph.workspacePages(session)
+    suspend fun workspaceBlockSearch(session: SessionId, phrase: String) = graph.workspaceBlockSearch(session, phrase)
+    suspend fun workspaceHasRelatedPages(session: SessionId, id: String) = graph.workspaceHasRelatedPages(session, id)
     suspend fun workspacePage(session: SessionId, id: String) = graph.workspacePage(session, id)
     suspend fun workspaceRelatedPages(session: SessionId, id: String) = graph.workspaceRelatedPages(session, id)
     suspend fun createWorkspacePage(session: SessionId, title: String) = graph.createWorkspacePage(session, title)

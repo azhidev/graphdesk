@@ -542,8 +542,94 @@ Milestone A follow-up (2026-12-18, uncommitted): the owner resolved the AND-009
 direction conflict. Expect physical right to toggle Todo and left to mark Done
 in both layouts; only nesting mirrors. For AND-010, include a delayed save on
 one day while editing another, then undo, redo and continue typing in the focused
-block. No device results or manual request yet. Header Undo/Redo remains disabled on ordinary pages until
-a page-scoped history/FFI path exists.
+block. No device results or manual request yet. At the time of that follow-up,
+header Undo/Redo remained disabled on ordinary pages until a page-scoped
+history/FFI path existed; the consolidated v16 pending source adds page-scoped
+history for ordinary pages (see below).
+
+### Consolidated Android v16 — Quick Capture, editor and navigation
+
+**Requested manual batch — 2026-12-18.** Requested revision:
+`feature/android-native` v16 consolidated build (the branch-head source commit
+containing this record; the internal workflow summary and delivery report give
+its exact commit SHA, `versionCode` 16 and APK SHA-256). Requested environment:
+the signed ARM64 debug APK from the internal `android-test-build` workflow on an
+authorized, disposable Android device/emulator around API 26+; record device
+model, Android/API level, locale/keyboard, and stop on lost acknowledged data
+or an uncertain save. Do not use personal graphs, enter personal notes or
+change device security/settings. Scope: numbered batch `AND-014`–`AND-016`
+only. Earlier v15 rows `AND-009`–`AND-013` remain historical `Not run` rows and
+are not requested. CI compilation/unit tests are automated checks, not manual
+device acceptance.
+
+| ID / area | Scope | Mode | Priority | Status |
+| --- | --- | --- | --- | --- |
+| AND-014 / Quick Capture and draft safety | From an earlier journal day, open `＋ Today`; verify target date, close/reopen draft preservation, Add acknowledgement/View, restart recovery, and graph-switch guard. | Human | P1 | **Awaiting feedback** — v16 requested batch |
+| AND-015 / editor save, history and gesture isolation | Delayed/failed save while editing another day/page, focused undo/redo, page-scoped history, graph switch/restart history, empty-block deletion, physical right Todo/left Done swipes and drag preview. | Human | P1 | **Awaiting feedback** — v16 requested batch |
+| AND-016 / drawer, Pages, search and Related Pages | Drawer swipe/menu/Settings/destinations, Pages direct open and block-phrase search/back, ordinary-page editing, Related Pages empty hiding/expansion/highlight, RTL and theme/compact checks. | Human | P2 | **Awaiting feedback** — v16 requested batch |
+
+#### Requested batch procedures
+
+**1. AND-014 / Quick Capture and draft safety (P1).**
+*Setup:* disposable graph with at least one saved block on an earlier day, or
+browse to an earlier day from Today. *Actions:* open an earlier day and tap
+`＋ Today`; confirm the sheet date matches today and the journal feed stays in
+place. Type text, wait for the saved indicator/recovery acknowledgement, then
+close the sheet; verify no new block was appended and the draft remains.
+Reopen with `＋ Today`/`Continue`, confirm the text remains, choose Add, and
+verify the `Added …` receipt appears and `View` opens the new block in Today.
+Rotate/background the sheet while open, and after a safe force-stop/relaunch
+check the draft is recoverable without silently committing it. If an error is
+shown after an interrupted save, retry once and confirm the target date and
+identity do not change. *Expected:* acknowledged draft survives close/restart;
+closing never saves a block; only Add acknowledgement shows the receipt and
+opens View; an occupied/other-day draft is protected during graph switching and
+unresolved saves keep their original target/ID. *Safety:* disposable graph
+only; stop on lost acknowledged text or a silently moved draft; do not use
+unsafe fault injection or personal data.
+
+**2. AND-015 / editor save, history and gesture isolation (P1).**
+*Setup:* two disposable graphs A and B with known blocks, plus a day with an
+empty root block and a nested leaf/task block. *Actions:* on day/page A begin
+typing, then quickly start or edit a block on day/page B before A's save
+finishes; return to A and verify its draft/recovery was preserved and retry
+uses the original ID. With keyboard closed, make an edit then use header
+Undo/Redo while the same block remains focused; continue typing and verify
+text/base expectations do not overwrite the redo/undo result. Repeat on a
+regular page and verify its header history updates and is page-scoped. Switch
+A → B → A and confirm A's Undo/Redo remains, B did not alter it, and ordinary
+Back/reopen does not replay history after restart. In an empty leaf and the
+last remaining root block, use Backspace/Delete and confirm nested/last-block
+safety and focus fallback. Long-swipe a resting block physically right to
+toggle Todo and left to mark Done in both LTR and RTL; drag a group with
+descendants near an edge, cancel, and check no jump/detachment. *Expected:*
+delayed/failed saves remain isolated to their day/page with recovery intact;
+focused undo/redo reconciles revision then accepts input; history is
+per-graph/per-page and not replayed after reopen; empty/last-block protections
+and direction semantics hold; drag preview is stable without animation.
+*Safety:* disposable fixture; do not induce failure by corrupting databases or
+killing writes; stop on lost acknowledged text.
+
+**3. AND-016 / drawer, Pages, search and Related Pages (P2).**
+*Setup:* disposable graph with multiple pages, a nested linked block, a page
+with backlinks and one without, and known Persian/English content. *Actions:*
+open Menu with the header button and with a day-heading swipe in the reading
+direction (mirrored in RTL); verify Menu, Journal, Pages, Habits, Time and
+Settings/Appearance are reachable and block swipes/editing do not open the
+drawer. Open Pages, tap a page row directly, return to Pages and search a
+saved block phrase; open a result, verify the nested block is revealed and
+highlighted, then Back restores the query/reading position. Open a regular
+page and edit/link a block with the keyboard, then verify recovery/draft
+behavior. Expand Related Pages with backlinks, confirm grouping/deduplication
+and page/block opening; verify a page with no backlinks renders no Related
+Pages heading/container. Repeat key checks in Persian RTL, dark theme and
+Compact/Outline; check Quick Capture entry appears only when browsing earlier
+days. *Expected:* destinations and state survive navigation; Settings remains
+in the drawer; Pages rows open directly and search returns to results;
+ordinary pages edit safely with recovery; Related Pages empty state is absent
+and non-empty state opens/highlights correctly; text, controls and gestures
+remain usable in RTL/compact/dark. *Safety:* disposable graph only; do not
+change device settings; stop on data loss or accidental save.
 
 ## M10.4 — Habits analytics
 

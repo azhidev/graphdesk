@@ -167,23 +167,35 @@ impl Editor {
     /// A tombstone or content ABA is a conflict, never permission to recreate.
     pub fn submit_note(&mut self, date: &str, id: Uuid, content: &str) -> Result<SubmittedNote> {
         if content.trim().is_empty() { return Err(Error::Invalid("note content cannot be empty".into())); }
-        self.submit_note_inner(date, id, content)
+        self.submit_note_inner(LineTarget::Journal(date), id, content)
     }
 
     /// Materialize a new root block when the inline journal editor gets focus.
     pub fn start_journal_block(&mut self, date: &str, id: Uuid) -> Result<SubmittedNote> {
-        self.submit_note_inner(date, id, "")
+        self.submit_note_inner(LineTarget::Journal(date), id, "")
     }
 
-    fn submit_note_inner(&mut self, date: &str, id: Uuid, content: &str) -> Result<SubmittedNote> {
-        crate::validate_journal_date(date)?;
+    /// Same retry/tombstone contract as a journal line, but never create a page.
+    pub fn start_page_block(&mut self, page: Uuid, id: Uuid) -> Result<SubmittedNote> {
+        self.submit_note_inner(LineTarget::Page(page), id, "")
+    }
+
+    fn submit_note_inner(&mut self, target: LineTarget<'_>, id: Uuid, content: &str) -> Result<SubmittedNote> {
         let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.history.check_version(&tx)?;
+        let destination = match target {
+            LineTarget::Journal(date) => {
+                crate::validate_journal_date(date)?;
+                crate::lookup_journal(&tx, date)?
+            }
+            LineTarget::Page(page) => Some(crate::lookup_page(&tx, page)?
+                .filter(|p| p.journal_date.is_none()).ok_or(Error::NotFound)?),
+        };
         let revision: Option<i64> = tx.query_row("SELECT revision FROM block_revisions WHERE block_id=?1", [id.to_string()], |r| r.get(0)).optional()?;
         let existing = tx.query_row("SELECT id,page_id,parent_id,position,content,task_status FROM blocks WHERE id=?1",
             [id.to_string()], read_block).optional()?.map(decode_block).transpose()?;
         if revision.is_some() || existing.is_some() {
-            if let (Some(0), Some(block), Some(page)) = (revision, existing, crate::lookup_journal(&tx, date)?) {
+            if let (Some(0), Some(block), Some(page)) = (revision, existing, destination) {
                 if block.page_id == page.id && block.content == content {
                     tx.commit()?;
                     return Ok(SubmittedNote { page, block, revision: 0 });
@@ -191,16 +203,17 @@ impl Editor {
             }
             return Err(Error::Conflict("intended note changed or was deleted; compare persisted state".into()));
         }
-        let page = match crate::lookup_journal(&tx, date)? {
+        let page = match destination {
             Some(page) => page,
             None => {
+                let LineTarget::Journal(date) = target else { return Err(Error::NotFound); };
                 let page_id = Uuid::new_v4();
                 tx.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,?2,?2)", params![page_id.to_string(), date])?;
                 tx.execute("INSERT INTO journals(page_id,date) VALUES(?1,?2)", params![page_id.to_string(), date])?;
                 crate::Page { id: page_id, title: date.into(), journal_date: Some(date.into()) }
             }
         };
-        crate::references::resolve(&tx)?;
+        if matches!(target, LineTarget::Journal(_)) { crate::references::resolve(&tx)?; }
         tx.execute("INSERT INTO blocks(id,page_id,position,content)
             SELECT ?1,?2,coalesce(max(position)+1,0),?3 FROM blocks WHERE page_id=?2 AND parent_id IS NULL",
             params![id.to_string(), page.id.to_string(), content])?;
@@ -209,7 +222,7 @@ impl Editor {
         let block = after[&id].block.clone();
         let entry = Entry { delta: differences(&Snapshot::new(), &after), focus_before: None, focus_after: Some(id), serial: 0 };
         tx.commit()?;
-        self.resolve_history(&page);
+        if matches!(target, LineTarget::Journal(_)) { self.resolve_history(&page); }
         // Creation is nondestructive: like ordinary text saves, an oversized
         // entry persists safely and clears this page's unretainable history.
         self.history.push(page.id, entry, None);
@@ -826,6 +839,9 @@ fn replay(conn: &Connection, current: &Snapshot, entry: &Entry, redo: bool) -> R
 
 #[derive(Default)]
 struct PageHistory { undo: VecDeque<Entry>, redo: Vec<Entry> }
+
+#[derive(Clone, Copy)]
+enum LineTarget<'a> { Journal(&'a str), Page(Uuid) }
 
 #[derive(Default)]
 struct History {

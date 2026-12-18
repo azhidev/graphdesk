@@ -9,7 +9,7 @@ see the [canonical registry](../manual-acceptance.md#m11-n21--android-graph-life
 | Pattern | Trade-off |
 | --- | --- |
 | N1 operation-scoped connection | Simple local `finally` and no idle connection, but reopens WAL/SQLite, checks migration history and fixture shape, and discards core Editor history on every operation. |
-| One persistent active connection (chosen) | Reuses SQLite connection and page cache and preserves the existing bounded session-local Editor history while active. Statements only benefit where the core actually caches/reuses them; this change adds no statement cache. Keeps one native connection and its memory while idle, briefly two for validated switching. Switching and closing discard history; no undo UI or history persistence. |
+| One active lease with bounded resident Editors (post-v15 source) | Retain up to two inactive graphs in least-recently-used order under the same library lock and root lease. A new candidate can temporarily add a connection during validation. An inactive Editor cannot serve requests. Returning to a resident graph preserves core per-page undo/redo but issues a fresh session and draft scope. Explicit close drops that graph, eviction drops the least recent inactive graph, and library teardown drops all Editors. Nothing serializes history. |
 | Connection pool, dedicated worker/actor, or app-wide session | Pooling adds SQLite contention and memory with only one active editor. A dedicated actor could help with long queues but an IO dispatcher plus serialization handles this bounded workload. App-wide ownership would retain open state after the Activity's owner goes away with no current use case. |
 
 Linux host microbenchmark: 3 rounds of 100 warm reads of one disposable note
@@ -26,15 +26,15 @@ CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false \
 Android's [data-layer](https://developer.android.com/topic/architecture/data-layer)
 and [coroutine guidance](https://developer.android.com/kotlin/coroutines/coroutines-best-practices)
 favor a main-safe repository and explicit work ownership. The Kotlin repository
-owns the UniFFI library handle; the Rust library owns the active `GraphSession`
-and editor. Rust and Kotlin serialize operations, and the UI sees only value
+owns the UniFFI library handle; the Rust library owns the resident `GraphSession`s
+and their editors. Rust and Kotlin serialize operations, and the UI sees only value
 snapshots. Each activation issues a new opaque lease, even returning A → B → A.
 Read, write, close and switch requests cannot cross that lease boundary.
 
 The pinned UniFFI 0.31.2 generated Kotlin `close()` delegates to `destroy()`;
 `callWithHandle` counts active calls before freeing the wrapper's reference. That
 is not domain revocation. Disposal calls `closeLibrary()` (which revokes the
-library and calls the active session's `closeSession()`) then `destroy()` in
+library and calls `closeSession()` on all resident sessions) then `destroy()` in
 `finally`, on IO behind the operation gate. A final Rust reference drop also
 releases the database and root lease. Unlike relying on a Cleaner or wrapper
 `close()` alone, this stops operations on any other references deterministically.
@@ -74,6 +74,24 @@ releases the database and root lease. Unlike relying on a Cleaner or wrapper
   its current schema and single-note fixture. Preserve UUIDs and text. An invalid
   legacy graph, malformed catalog, or missing catalog alongside managed data
   fails closed; there is no automatic catalog reconstruction or reseeding.
+
+## Graph switches and undo/redo (AND-HIST-01)
+
+A → B → A reuses A's original SQLite connection and Rust `Editor`. Each
+editor limits history across its pages to 100 entries and 8 MiB of accounted
+history allocations. With one active and two inactive graphs this allows up to
+300 entries and 24 MiB of history, excluding SQLite caches and other state.
+Journal dates select separate pages. Editing B cannot truncate A's redo stack,
+even for the same date. The core's SQLite data-version and row guards still
+apply; an unexpected external commit invalidates history.
+
+Before reactivation, Rust checks the registered path, file identity on Android,
+current migration history, graph UUID and foundation page/block. It rereads the
+note and issues a new `SessionId` and draft scope without the previous save
+retry intent. Only successful catalog publication changes the active graph or
+LRU order. Requests from either old lease remain stale after returning to A.
+Eviction, explicit graph close and library teardown lose the affected undo/redo
+stacks. Reopening reads committed SQLite data; recovery drafts are separate.
 
 ## Lifecycle and draft boundary
 

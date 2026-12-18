@@ -129,6 +129,7 @@ internal fun JournalScreen(
     model: NoteViewModel,
     onOpenPage: (String) -> Unit,
     onOpenBlock: (String, String) -> Unit = { page, _ -> onOpenPage(page) },
+    onMenuSwipe: (() -> Unit)? = null,
 ) {
     var today by remember { mutableStateOf(LocalDate.now()) }
     val owner = LocalLifecycleOwner.current
@@ -183,6 +184,23 @@ internal fun JournalScreen(
         var anchorReady by remember { mutableStateOf(false) }
         var historyRetry by remember { mutableLongStateOf(0L) }
         var jumpToHistory by remember { mutableStateOf(false) }
+        // The lazy list restores its index before the first database read. Keep
+        // only position and day count (never block text) across navigation.
+        var revealedCount by rememberSaveable(anchor) { mutableIntStateOf(0) }
+        val returnPosition = remember(list) { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
+        var restoring by remember(list) { mutableStateOf(returnPosition != (0 to 0)) }
+        LaunchedEffect(anchorReady, outlineDays.size, historyState.value.canReveal, historyProblem) {
+            if (!anchorReady) return@LaunchedEffect
+            if (restoring && outlineDays.size < revealedCount && historyState.value.canReveal && historyProblem == null) {
+                historyState.value = historyState.value.reveal()
+                return@LaunchedEffect
+            }
+            if (restoring) {
+                list.scrollToItem(returnPosition.first, returnPosition.second)
+                restoring = false
+            }
+            revealedCount = outlineDays.size
+        }
         LaunchedEffect(anchorReady, anchor, session, historyRetry) {
             if (!anchorReady) return@LaunchedEffect
             var lastCursor: String? = null
@@ -284,8 +302,8 @@ internal fun JournalScreen(
                     aboveHeader = if (dayPosition == 0) ({
                         AnimatedVisibility(
                             visible = toolsRevealed,
-                            enter = expandVertically(tween(180)),
-                            exit = shrinkVertically(tween(180)),
+                            enter = expandVertically(tween(WorkspaceDesign.revealMillis)),
+                            exit = shrinkVertically(tween(WorkspaceDesign.revealMillis)),
                         ) {
                             JournalTools(
                                 hidden = hideCompleted,
@@ -346,6 +364,7 @@ internal fun JournalScreen(
                         secondary = parts.second,
                         hueDegrees = hueDegrees,
                         dayKey = day,
+                        onMenuSwipe = onMenuSwipe?.takeIf { selection.ids.isEmpty() },
                     )
                 }
                 val dayItems by rememberUpdatedState(offset until offset + section.size)
@@ -404,7 +423,18 @@ internal fun JournalScreen(
             onLoad = { revealHistory(jump = false) },
             onUserScroll = { deltaY -> if (anchorIsToday) toolsRevealed = deltaY > 0f },
         )
-        OutlineList(list, sections, historyScroll, feedback = { JournalTaskFeedback(session, model.journalEdits) }) {
+        val pastStart = dayEntries.indexOfFirst { (it?.page?.journalDate ?: anchor) < today.toString() }
+            .takeIf { it >= 0 }?.let { sections[it].offset }
+        OutlineList(list, sections, historyScroll, feedback = {
+            JournalTaskFeedback(session, model.journalEdits)
+            JournalQuickCapture(editor, model, today, list, pastStart,
+                available = anchorReady && selection.ids.isEmpty() && activity.focus == null && activity.target == null,
+                onView = { target ->
+                    selectedDate = target.takeUnless { it == today }?.toString()
+                    navigation++
+                },
+            )
+        }) {
             if (!sections.first().hasDayAction || hasOlderDays) {
                 item("journal-history-controls:${outlineDays.lastOrNull()?.page?.journalDate ?: anchor}") {
                     JournalHistoryControls(
@@ -557,54 +587,122 @@ internal fun WorkspacePagesScreen(
     session: SessionId,
     model: NoteViewModel,
     onOpenPage: (String) -> Unit,
+    onOpenBlock: (String, String) -> Unit = { page, _ -> onOpenPage(page) },
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable(session.value) { mutableStateOf("") }
     var retry by remember { mutableLongStateOf(0L) }
     var result by remember(session) { mutableStateOf<GraphResult<List<WorkspacePage>>?>(null) }
     LaunchedEffect(session, retry) { result = model.workspacePages(session) }
+    val phrase = query.trim()
+    val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
+    var hits by remember(session, phrase) {
+        mutableStateOf<GraphResult<List<org.graphdesk.ffi.WorkspaceBlockHit>>?>(null)
+    }
+    LaunchedEffect(session, phrase, retry, refresh?.revision) {
+        if (phrase.isNotEmpty()) {
+            delay(240)
+            hits = model.workspaceBlockSearch(session, phrase)
+        }
+    }
+    val allPages = remember(result) { (result as? GraphResult.Ok)?.value.orEmpty().associateBy { it.id } }
+    val matches = (hits as? GraphResult.Ok)?.value.orEmpty()
     val locale = LocalConfiguration.current.locales[0]
     val calendar = LocalWorkspaceCalendar.current
-    val pages = remember(query, result, calendar, locale) {
-        (result as? GraphResult.Ok)?.value.orEmpty().filter { it.matchesCalendarPage(query, calendar, locale) }
+    val pages = remember(phrase, result, calendar, locale) {
+        (result as? GraphResult.Ok)?.value.orEmpty().filter { it.matchesCalendarPage(phrase, calendar, locale) }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item("heading") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                WorkspaceHeading(stringResource(R.string.workspace_pages))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.workspace_search_pages)) },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
-                        .forUserContent(query),
-                )
-                when (val loaded = result) {
-                    is GraphResult.Ok -> if (pages.isEmpty()) WorkspaceHint(
-                        stringResource(if (query.isBlank()) R.string.pages_empty else R.string.workspace_no_pages),
-                    )
-                    else -> WorkspaceLoadStatus(loaded, onRetry = { retry++ })
+    val palette = LocalJournalColors.current
+    val list = key(phrase) { rememberLazyListState() }
+    val focus = LocalFocusManager.current
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val searching by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    BackHandler(enabled = query.isNotEmpty() && !searching) { query = "" }
+    Column(Modifier.fillMaxSize().padding(horizontal = WorkspaceDesign.gutter)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!searching) WorkspaceHeading(stringResource(R.string.workspace_pages))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.workspace_search_all)) },
+                shape = WorkspaceDesign.shape,
+                trailingIcon = if (query.isEmpty()) null else ({
+                    IconButton(onClick = { query = "" }) {
+                        Icon(painterResource(R.drawable.journal_close), stringResource(R.string.workspace_search_clear))
+                    }
+                }),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+                    .forUserContent(query),
+            )
+        }
+        if (result !is GraphResult.Ok) {
+            WorkspaceLoadStatus(result, onRetry = { retry++ })
+            return@Column
+        }
+        // Do not clamp a restored lazy position against a temporary one-row list.
+        if (phrase.isNotEmpty() && hits == null && list.firstVisibleItemIndex > 0) {
+            WorkspaceHint(stringResource(R.string.workspace_loading))
+            return@Column
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item("recovery") { JournalEditRecovery(session, model.journalEdits, onOpenPage) }
+            if (phrase.isNotEmpty()) {
+                if (hits !is GraphResult.Ok) item("search-status") { WorkspaceLoadStatus(hits, onRetry = { retry++ }) }
+                if (matches.isNotEmpty()) item("blocks") {
+                    SearchGroup(R.string.workspace_blocks, matches.size)
+                }
+                items(matches, key = { "hit:${it.blockId}" }) { hit ->
+                    val page = allPages[hit.pageId] ?: return@items
+                    Column(Modifier.fillMaxWidth().background(palette.activeEditRow, WorkspaceDesign.shape)
+                        .clickable(role = Role.Button) { onOpenBlock(hit.pageId, hit.blockId) }
+                        .heightIn(min = WorkspaceDesign.touch).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val title = page.calendarTitle(calendar, locale)
+                        Text(title, style = MaterialTheme.typography.labelLarge.forUserContent(title), color = palette.accent)
+                        Text(hit.preview, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
+                                .forUserContent(hit.preview))
+                    }
+                }
+                if (pages.isNotEmpty()) item("titles") { SearchGroup(R.string.workspace_pages, pages.size) }
+            }
+            if (pages.isEmpty() && matches.isEmpty() && (phrase.isEmpty() || hits is GraphResult.Ok)) item("empty") {
+                WorkspaceHint(stringResource(if (phrase.isEmpty()) R.string.pages_empty else R.string.workspace_no_matches))
+                if (phrase.isNotEmpty()) WorkspaceHint(stringResource(R.string.workspace_search_hint))
+            }
+            items(pages, key = { it.id }) { page ->
+                Row(Modifier.fillMaxWidth().background(palette.headerTray, WorkspaceDesign.shape)
+                    .clickable(role = Role.Button) { onOpenPage(page.id) }.heightIn(min = 56.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(if (page.journalDate != null) R.drawable.workspace_calendar else R.drawable.workspace_pages),
+                        null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                    val pageTitle = remember(page, calendar, locale) { page.calendarTitle(calendar, locale) }
+                    Text(pageTitle, Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content)
+                            .forUserContent(pageTitle))
+                    Icon(painterResource(R.drawable.workspace_down), null, Modifier.size(18.dp)
+                        .rotate(if (LocalLayoutDirection.current == LayoutDirection.Rtl) 90f else -90f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        items(pages, key = { it.id }) { page ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                .clickable(role = Role.Button) { onOpenPage(page.id) }.padding(horizontal = 4.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(if (page.journalDate != null) R.drawable.workspace_calendar else R.drawable.workspace_pages),
-                    null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                val pageTitle = remember(page, calendar, locale) { page.calendarTitle(calendar, locale) }
-                Text(pageTitle, Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content)
-                        .forUserContent(pageTitle))
-                Icon(painterResource(R.drawable.workspace_down), null, Modifier.size(18.dp)
-                    .rotate(if (LocalLayoutDirection.current == LayoutDirection.Rtl) 90f else -90f),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
     }
+}
+
+@Composable
+private fun SearchGroup(label: Int, count: Int) {
+    Text(stringResource(R.string.workspace_result_count, stringResource(label), count),
+        Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() },
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -636,9 +734,9 @@ internal fun WorkspacePageScreen(
             onBlockConsumed()
         }
     }
-    val historyDate = outline?.page?.journalDate
+    val historyDate = outline?.page?.editScope
     LaunchedEffect(session, page, historyDate, outline?.canUndo, outline?.canRedo, refresh?.ready) {
-        if (outline == null) return@LaunchedEffect
+        if (outline == null || refresh?.ready != true) return@LaunchedEffect
         if (historyDate != null) {
             model.journalEdits.observeHistory(session, historyDate, outline.canUndo, outline.canRedo)
             model.journalEdits.setActiveHistoryDate(session, historyDate)
@@ -652,22 +750,28 @@ internal fun WorkspacePageScreen(
     val blockEditor = historyDate?.takeIf { refresh?.ready == true }?.let { date ->
         JournalOutlineEditor(model.journalEdits, session, date, page)
     }
-    OutlineView(outline?.blocks.orEmpty(), onOpenPage, blockEditor, refresh?.structure, model,
+    if (outline == null) {
+        Column(Modifier.padding(WorkspaceDesign.gutter)) {
+            TextButton(onClick = onBack) { Text(stringResource(R.string.workspace_back)) }
+            WorkspaceLoadStatus(result, onRetry = { retry++ })
+        }
+        return
+    }
+    OutlineView(outline.blocks, onOpenPage, blockEditor, refresh?.structure, model,
         highlightBlock = pendingBlock, onHighlightConsumed = onBlockConsumed, onOpenBlock = onOpenBlock, header = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.workspace_back)) }
-            if (outline != null) {
-                WorkspaceHeading(outline.page.calendarTitle(LocalWorkspaceCalendar.current, LocalConfiguration.current.locales[0]))
-                if (outline.blocks.isEmpty() && blockEditor == null) Text(stringResource(R.string.workspace_empty_page))
-                RelatedPagesSection(
-                    session = session,
-                    pageId = outline.page.id,
-                    model = model,
-                    onOpenPage = onOpenPage,
-                    onOpenBlock = onOpenBlock,
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
-            } else WorkspaceLoadStatus(result, onRetry = { retry++ })
+            WorkspaceHeading(outline.page.calendarTitle(LocalWorkspaceCalendar.current, LocalConfiguration.current.locales[0]))
+            JournalEditRecovery(session, model.journalEdits, onOpenPage)
+            if (outline.blocks.isEmpty() && blockEditor == null) Text(stringResource(R.string.workspace_empty_page))
+            RelatedPagesSection(
+                session = session,
+                pageId = outline.page.id,
+                model = model,
+                onOpenPage = onOpenPage,
+                onOpenBlock = onOpenBlock,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
         }
     })
 }
@@ -803,7 +907,7 @@ private fun OutlineList(
                 for (section in sections) section.rows(this, dayHeight)
                 footer()
             }
-            Column(Modifier.align(Alignment.BottomCenter)) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 feedback()
                 Box { for (section in sections) section.selectionBar(this) }
             }
@@ -814,6 +918,8 @@ private fun OutlineList(
         }
     }
 }
+
+private data class OutlineHighlight(val id: String, val token: Long)
 
 @Composable
 private fun outlineSection(
@@ -863,8 +969,8 @@ private fun outlineSection(
     BackHandler(enabled = hasSelection) { select(emptySet()) }
     val byId = remember(blocks) { blocks.associateBy { it.id } }
     val focused = activity.focus?.takeIf(byId::containsKey)
-    val ancestors = remember(byId, focused, selectedIds) {
-        (selectedIds + listOfNotNull(focused)).flatMap { id ->
+    val ancestors = remember(byId, focused, selectedIds, highlightBlock) {
+        (selectedIds + listOfNotNull(focused, highlightBlock)).flatMap { id ->
             generateSequence(byId[id]?.parentId) { byId[it]?.parentId }.toList()
         }.toSet()
     }
@@ -927,20 +1033,21 @@ private fun outlineSection(
     LaunchedEffect(focused, focused != null && focused in rowIndex) {
         if (focused != null) rowIndex[focused]?.let { revealFocused(offset + it + prefixSize) }
     }
-    var highlighted by remember(sectionId) { mutableStateOf<String?>(null) }
+    var highlightedBlock by remember(sectionId) { mutableStateOf<OutlineHighlight?>(null) }
+    var highlightToken by remember(sectionId) { mutableLongStateOf(0L) }
     LaunchedEffect(highlightBlock, blocks) {
         val target = highlightBlock ?: return@LaunchedEffect
         if (target !in rowIndex) return@LaunchedEffect
-        highlighted = target
+        highlightToken += 1
+        highlightedBlock = OutlineHighlight(target, highlightToken)
         rowIndex[target]?.let { list.scrollToItem(offset + it + prefixSize) }
         onHighlightConsumed()
     }
     // Consuming the navigation request cancels the effect above, not the highlight timer.
-    LaunchedEffect(highlighted) {
-        if (highlighted != null) {
-            delay(1600)
-            highlighted = null
-        }
+    LaunchedEffect(highlightedBlock) {
+        val shown = highlightedBlock ?: return@LaunchedEffect
+        delay(1600)
+        if (highlightedBlock?.token == shown.token) highlightedBlock = null
     }
     val palette = LocalJournalColors.current
     val linkCalendar = LocalWorkspaceCalendar.current
@@ -1213,7 +1320,7 @@ private fun outlineSection(
                 val highlight = when {
                     lifting -> palette.buttonActiveFill
                     isSelected -> palette.buttonActiveFill
-                    block.id == highlighted -> palette.toolsActiveFill
+                    block.id == highlightedBlock?.id -> palette.toolsActiveFill
                     heldId == block.id || menuId == block.id -> palette.buttonHoverFill
                     block.id == focused -> palette.activeEditRow
                     firstPrompt -> palette.buttonActiveFill
@@ -1357,8 +1464,7 @@ private fun outlineSection(
                                             }
                                         }
                                 Column(Modifier.weight(1f).then(blockModifier), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Box(Modifier.fillMaxWidth().padding(vertical = metrics.pad),
-                                        contentAlignment = Alignment.CenterStart) {
+                                    JournalBlockTextFrame(metrics) {
                                         val baseStyle = journalBlockTextStyle(
                                             root = row.depth == 0,
                                             done = block.taskStatus == "done",

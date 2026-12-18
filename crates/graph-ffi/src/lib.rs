@@ -7,6 +7,7 @@ mod drafts;
 mod time_tracking;
 mod workspace;
 pub use library::habits::*;
+pub use workspace::WorkspaceBlockHit;
 pub use drafts::{StoredDraft, StoredJournalDraft, StoredJournalEdit};
 pub use library::{ActiveGraph, GraphLibrary, LibrarySnapshot, LocalGraph, SessionId};
 pub use time_tracking::{TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedDay, TrackedDayInterval, TrackedInterval};

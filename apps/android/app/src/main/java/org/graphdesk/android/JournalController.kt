@@ -40,6 +40,7 @@ internal data class JournalSession(
     val work: Work? = null,
     val recoveryProblem: GraphProblem? = null,
     val revision: Long = 0,
+    val lastAddedId: String? = null,
 ) {
     enum class Work { Loading, Capturing, Adding, Discarding }
 
@@ -89,6 +90,23 @@ internal class JournalController(
             ),
             recoveryProblem = null,
         )
+    }
+
+    /** Preserve a different day's draft in recovery rather than silently
+     * retargeting its text or resubmitting an uncertain write. */
+    fun prepareCapture(session: SessionId, today: LocalDate): Boolean {
+        val current = current(session)?.takeIf { it.ready && it.work == null } ?: return false
+        val draft = current.draft ?: return true
+        if (draft.date == today) return true
+        val stored = draft.saved ?: return false
+        if (draft.needsCapture || draft.sealedForRetry || draft.value.composition != null) return false
+        mutableState.value = current.copy(draft = null, loadedDrafts = current.loadedDrafts + stored)
+        return true
+    }
+
+    fun finishCapture(session: SessionId) {
+        val draft = current(session)?.draft ?: return
+        if (draft.value.composition != null) edit(session, draft.date, draft.value.copy(composition = null))
     }
 
     fun edit(session: SessionId, date: LocalDate, value: TextFieldValue) {
@@ -170,7 +188,7 @@ internal class JournalController(
                         val cleanup = repository.discardJournalDraft(session, stored.id, stored.version)
                         val latest = current(session) ?: return@launch
                         mutableState.value = latest.copy(
-                            draft = null, work = null, revision = latest.revision + 1,
+                            draft = null, work = null, revision = latest.revision + 1, lastAddedId = stored.id,
                             recoveryProblem = (cleanup as? GraphResult.Failed)?.problem,
                         )
                     }

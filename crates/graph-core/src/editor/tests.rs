@@ -998,6 +998,26 @@ fn move_subtrees_preserves_page_order_and_commits_as_one_undoable_change() -> Re
 }
 
 #[test]
+fn ordinary_line_retry_is_bound_to_the_original_live_page_and_id() -> Result<()> {
+    let mut editor = Editor::new(Graph::in_memory()?);
+    let page = editor.create_page("First")?.id;
+    let other = editor.create_page("Other")?.id;
+    let journal = editor.journal("2026-12-18")?.id;
+    let id = Uuid::new_v4();
+    editor.start_page_block(page, id)?;
+    assert_eq!(editor.start_page_block(page, id)?.block.id, id);
+    assert!(editor.start_page_block(other, id).is_err());
+    assert!(editor.start_page_block(journal, Uuid::new_v4()).is_err());
+    assert_eq!(editor.graph().page_blocks(page)?.len(), 1);
+    editor.history(page, false)?;
+    assert!(editor.graph().page_blocks(page)?.is_empty());
+    assert!(editor.start_page_block(page, id).is_err());
+    editor.history(page, true)?;
+    assert_eq!(editor.graph().page_blocks(page)?[0].id, id);
+    Ok(())
+}
+
+#[test]
 fn task_priority_history_preserves_other_block_properties() -> Result<()> {
     use crate::TaskPriority;
     let (mut editor, page, id) = setup("Task")?;

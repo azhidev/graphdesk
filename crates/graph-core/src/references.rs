@@ -99,6 +99,16 @@ impl crate::Graph {
         }).collect()
     }
 
+    /// Disclosure hint only: avoid materializing source text on collapsed days.
+    pub fn has_external_links_to(&self, page: Uuid) -> Result<bool> {
+        crate::require_page(&self.conn, page)?;
+        Ok(self.conn.query_row("SELECT EXISTS(
+            SELECT 1 FROM page_references r JOIN blocks b ON b.id=r.source_block_id
+            WHERE r.target_page_id=?1 AND b.page_id<>?1
+            UNION ALL SELECT 1 FROM inline_references r JOIN blocks b ON b.id=r.source_block_id
+            WHERE r.target_page_id=?1 AND b.page_id<>?1)", [page.to_string()], |r| r.get(0))?)
+    }
+
     pub fn incoming_links(&self, page: Uuid) -> Result<Vec<Block>> {
         crate::require_page(&self.conn, page)?;
         let mut stmt = self.conn.prepare("SELECT b.id,b.page_id,b.parent_id,b.position,b.content,b.task_status FROM blocks b

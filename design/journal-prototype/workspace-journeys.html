@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GraphDesk • A quieter working day</title>
+<style>
+@font-face{font-family:Vazir;src:url(../../apps/android/app/src/main/res/font/vazirmatn_regular.ttf)}
+*{box-sizing:border-box}body{margin:0;padding:clamp(10px,4vw,48px);background:#e8eee8;color:#233733;font:16px/1.5 system-ui,Vazir,sans-serif}
+main{max-width:980px;margin:auto;display:flex;gap:clamp(16px,5vw,74px);justify-content:center;flex-wrap:wrap;align-items:center}
+aside{flex:1 1 270px;max-width:370px}h1{font-size:clamp(30px,5vw,50px);line-height:1.04;letter-spacing:-.04em;margin:16px 0}small{font-size:13px;color:var(--quiet,#50665c)}
+button,input,textarea{font:inherit;color:inherit}button{background:transparent;cursor:pointer;border:none;min-height:48px;padding:8px 12px;border-radius:14px;font-weight:600}button:hover,button:focus-visible{outline:2px solid #6bb799}aside button{margin:3px;background:#fff}
+#phone{--ink:#222f32;--paper:#fdfefc;--soft:#edf1ee;--quiet:#50645d;--mint:#def3e9;--action:#075e50;--on:#fff;--line:#dce5e0;
+color:var(--ink);background:var(--paper);width:min(100%,390px);height:min(820px,94dvh);min-height:530px;border:6px solid #203c36;border-radius:36px;overflow:hidden;position:relative;display:flex;flex-direction:column;box-shadow:0 20px 70px #1c372c24}
+#phone.dark{--ink:#e7efe7;--paper:#171f1b;--soft:#25342c;--quiet:#b1c2b7;--mint:#234438;--action:#a8d7b8;--on:#12291c;--line:#33433a}
+header,nav,.row{display:flex;align-items:center;gap:6px}header{padding:6px 12px;border-bottom:1px solid var(--line)}.push{margin-inline-start:auto}h2{font-size:26px;margin:6px 0 16px;letter-spacing:-.04em}h3{font-size:15px;margin-top:24px;color:var(--quiet)}
+section{overflow:auto;flex:1;padding:12px 16px 78px}nav{padding:8px;border-top:1px solid var(--line);justify-content:space-around}nav button{font-size:13px;padding:4px 10px}button[aria-pressed=true],.tint{color:var(--action);background:var(--mint)}
+article,.card,.tint,input,textarea{border-radius:14px;padding:14px;width:100%;margin-bottom:8px}article{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0}article:before{content:'•';color:var(--action)}.card{background:var(--soft);text-align:start}.row b{flex:1}.row small{display:block;font-weight:400}.primary{background:var(--action);color:var(--on);border-radius:24px;padding-inline:20px}
+input,textarea{background:var(--paper);border:1px solid var(--line)}textarea{resize:vertical;min-height:108px}#add{position:absolute;bottom:78px;inset-inline-end:14px;box-shadow:0 6px 12px #16382626}#panel{position:absolute;bottom:0;width:100%;background:var(--paper);border-radius:22px 22px 0 0;padding:20px;box-shadow:0 -120px 500px 500px #081e1938}#panel[hidden],#add[hidden],section[hidden]{display:none}
+output{display:block;font-size:14px;color:var(--action);margin-block:10px}.compact article{padding:4px 0}.meter{height:6px;background:var(--mint);border-radius:20px;overflow:hidden;margin-block:14px}.meter div{background:var(--action);height:100%;transition:width .18s}#phone[dir=rtl]{font-family:Vazir,system-ui,sans-serif}
+</style>
+<main><aside><small>GRAPHDESK　/　INTERACTION STUDY</small><h1>A quieter<br>working day.</h1>
+<p>Move from reading to doing without losing your place. Try a journey in the phone, then change contrast or density in Settings.</p>
+<button data-go="past">01　Capture from yesterday</button><button data-go="pages">02　Find a block</button>
+<button data-go="habits">03　Log a habit</button><button data-go="time">04　End one timer</button><button data-go="settings">05　Change appearance</button>
+<p><small>Illustrative proposal, not a native capture. Sample state lives only in this tab. The layout mirror tests direction, not translation.</small></p></aside>
+<div id="phone"><header><button aria-label="Menu" data-go="menu">☰</button><b>Field notes</b><button class="push" data-go="settings">Settings</button></header>
+<section id="menu" hidden><h2>Menu</h2><button class="card" data-go="today">Journal</button><button class="card" data-go="pages">Pages</button><button class="card" data-go="habits">Habits</button><button class="card" data-go="time">Time</button><button class="card" data-go="settings">Appearance</button></section>
+<section id="today"><div class="tint"><b>Today</b><br><small>Friday · 18 December</small></div><article>Ask Mina about the seedlings</article><article dir="auto">برنامهٔ آخر هفته</article><form id="inline"><input aria-label="New note" placeholder="Write a note… Enter to add" dir="auto"></form><button class="card" data-go="past">Yesterday　↓</button></section>
+<section id="past" hidden><div class="tint"><b>Yesterday</b><br><small>Thursday · 17 December</small></div><article>Morning walk along the river</article><article>Check the balcony plan</article><article>Pick up the library books</article><h3>Garden</h3><article>Measure the new planters</article><article>Collect seeds for spring</article><output id="receipt" aria-live="polite"></output><button data-go="today">View Today</button></section>
+<section id="pages" hidden><h2>Pages</h2><input type="search" id="search" value="garden" aria-label="Search pages and blocks"><h3>Matching blocks</h3><button class="card" id="hit" data-go="edit"><small>Weekend plans</small><br><span id="preview">Sketch the garden path after lunch</span></button><output id="empty"></output><h3>Page titles</h3><button class="card" id="title" data-go="garden">Garden notebook</button></section>
+<section id="garden" hidden><button data-go="pages">Back to results</button><h2>Garden notebook</h2><article>Three new seed trays</article></section>
+<section id="edit" hidden><button data-go="pages">Back to results</button><h2>Weekend plans</h2><article>Check the forecast</article><textarea id="block" aria-label="Edit block" dir="auto">Sketch the garden path after lunch</textarea><article>Return the borrowed tools</article></section>
+<section id="habits" hidden><h2>Habits</h2><div class="tint"><b id="count">1 of 3 today</b><div class="meter"><div id="bar" style="width:33%"></div></div></div><h3>Today</h3><div id="checks"></div><output id="habitStatus" aria-live="polite"></output></section>
+<section id="time" hidden><h2>Time</h2><h3 id="running">Running · 2</h3><div id="timers"></div><h3>History</h3><div id="log"></div></section>
+<section id="settings" hidden><h2>Appearance</h2><small>Changes apply immediately.</small><h3>Theme</h3><button id="theme" class="card" aria-pressed="false">Dark</button><div class="tint">Friday · 18 December</div><h3>Writing layout</h3><button id="compact" class="card" aria-pressed="false">Compact</button><small>Only for this graph</small><h3>Layout study</h3><button id="mirror" class="card" aria-pressed="false">Mirror direction</button></section>
+<button class="primary" id="add" hidden>＋ Today</button>
+<nav><button data-go="today">Journal</button><button data-go="pages">Pages</button><button data-go="habits">Habits</button><button data-go="time">Time</button></nav>
+<form id="panel" hidden><div class="row"><b>Today · 18 December</b><button type="button" id="dismiss">Close</button></div><textarea aria-label="Capture for Today" id="note" dir="auto" placeholder="Write a note…"></textarea><button class="primary">Add</button></form></div></main>
+<script>
+const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)];
+function show(id){$('panel').hidden=true;$('add').hidden=id!=='past';all('section').forEach(el=>el.hidden=el.id!==id);all('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go===({past:'today',edit:'pages',garden:'pages'}[id]||id)))}
+all('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));show('today');
+$('add').onclick=()=>{$('panel').hidden=false;$('note').focus()};$('dismiss').onclick=()=>{$('panel').hidden=true;$('add').focus()};
+for(const name of ['inline','panel'])$(name).onsubmit=e=>{e.preventDefault();const f=$(name).querySelector('input,textarea');if(!f.value.trim())return;const el=document.createElement('article');el.dir='auto';el.textContent=f.value;$('inline').before(el);f.value='';if(name==='panel'){$('panel').hidden=true;$('receipt').textContent='Added to Today. Your reading position is unchanged.'}};
+$('search').oninput=()=>{const q=$('search').value.toLowerCase();for(const id of ['hit','title'])$(id).hidden=!$(id).textContent.toLowerCase().includes(q);$('empty').textContent=$('hit').hidden?'No matching blocks. Try “path”.':''};
+$('block').oninput=()=>{$('preview').textContent=$('block').value;$('search').oninput()};
+for(const [i,name] of ['Read','Walk','Stretch'].entries()){const b=document.createElement('button');b.className='card';let done=i===0;function render(){b.textContent=(done?'✓　':'○　')+name;b.setAttribute('aria-pressed',done)}render();$('checks').append(b);b.onclick=()=>{done=!done;render();const n=all('#checks [aria-pressed=true]').length;$('count').textContent=n+' of 3 today';$('bar').style.width=n/3*100+'%';$('habitStatus').textContent=name+(done?' logged':' reopened')}}
+for(const name of ['Writing','Bread rising']){const row=document.createElement('div');row.className='row card';const label=document.createElement('b');label.textContent=name;const b=document.createElement('button');b.className='primary';b.textContent='End';row.append(label,b);$('timers').append(row);b.onclick=()=>{row.remove();const entry=document.createElement('article');entry.textContent=name+' · ended';$('log').prepend(entry);$('running').textContent='Running · '+$('timers').childElementCount}}
+for(const id of ['theme','compact','mirror'])$(id).onclick=()=>{const on=$(id).getAttribute('aria-pressed')!=='true';$(id).setAttribute('aria-pressed',on);if(id==='mirror')$('phone').dir=on?'rtl':'ltr';else $('phone').classList.toggle(id==='theme'?'dark':id,on)};
+</script></html>

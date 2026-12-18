@@ -145,6 +145,10 @@ impl Graph {
         Ok(())
     }
 
+    pub fn page_by_id(&self, id: Uuid) -> Result<Option<Page>> {
+        lookup_page(&self.conn, id)
+    }
+
     pub fn pages(&self) -> Result<Vec<Page>> {
         let mut stmt = self.conn.prepare("SELECT p.id,p.title,j.date FROM pages p
             LEFT JOIN journals j ON j.page_id=p.id ORDER BY p.title_key,p.id")?;
@@ -346,6 +350,10 @@ fn read_page(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawPage> {
 }
 fn decode_page(raw: RawPage) -> Result<Page> {
     Ok(Page { id: parse_id(&raw.0)?, title: raw.1, journal_date: raw.2 })
+}
+fn lookup_page(conn: &Connection, id: Uuid) -> Result<Option<Page>> {
+    conn.query_row("SELECT p.id,p.title,j.date FROM pages p LEFT JOIN journals j ON j.page_id=p.id WHERE p.id=?1",
+        [id.to_string()], read_page).optional()?.map(decode_page).transpose()
 }
 fn lookup_journal(conn: &Connection, date: &str) -> Result<Option<Page>> {
     conn.query_row("SELECT p.id,p.title,j.date FROM journals j JOIN pages p ON p.id=j.page_id WHERE j.date=?1",

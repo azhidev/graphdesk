@@ -53,6 +53,35 @@ class JournalControllerTest {
     }
 
     @Test
+    fun quickCaptureParksAnOlderDraftAndOnlyAcknowledgesTheSubmittedId() = runBlocking {
+        withTimeout(5_000) {
+            val repo = FakeRepository()
+            val controller = JournalController(repo, this)
+            val states = controller.state.filterNotNull()
+            controller.enter(session, graph)
+            states.first { it.ready }
+            controller.edit(session, date, TextFieldValue("yesterday"))
+            val previous = states.first { it.draft?.canAdd == true }.draft!!
+            val today = date.plusDays(1)
+            assertFalse(controller.prepareCapture(SessionId("expired"), today))
+            assertTrue(controller.prepareCapture(session, today))
+            controller.edit(session, today, TextFieldValue("امروز", composition = androidx.compose.ui.text.TextRange(0, 5)))
+            assertFalse(controller.prepareCapture(session, today.plusDays(1)))
+            controller.finishCapture(session)
+            val ready = states.first { it.draft?.canAdd == true }
+            assertEquals(previous.id, ready.loadedDrafts.single().id)
+            val id = ready.draft!!.id
+            repo.rejectNextAdd = true
+            controller.add(session)
+            assertNull(states.first { it.draft?.problem != null }.lastAddedId)
+            assertFalse(controller.prepareCapture(session, today.plusDays(1)))
+            controller.add(session)
+            states.first { it.lastAddedId == id }
+            assertEquals(List(2) { Triple(id, today.toString(), "امروز") }, repo.added)
+        }
+    }
+
+    @Test
     fun restoredTextKeepsItsOriginalDateAndRetriesTheSameBlock() = runBlocking {
         withTimeout(5_000) {
             val repo = FakeRepository()
