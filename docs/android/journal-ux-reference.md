@@ -67,17 +67,67 @@ the starting point instead of only the earlier approximations:
   expand/collapse chevron remains an Android accessibility control in addition
   to the prototype's dot menu.
 
+### Native v15 journal interaction implementation
+
+The current Android working tree adds these interactions on top of the
+reference layouts above:
+
+- **Empty blocks.** Backspace/Delete from a physical keyboard or an empty-value
+  Backspace from the soft keyboard removes an empty, metadata-free leaf at any
+  depth and focuses the previous sibling, next sibling, then parent. Blocks with
+  descendants, task state, priority, links, or inline metadata are rejected,
+  and the final block stays so the journal can always create a new note.
+  Journal-scoped undo/redo restores the removal and its focus.
+- **Task membership swipe.** A long horizontal swipe past the arming threshold
+  previews and applies a task state. In both layouts, physical right toggles
+  Todo and physical left marks Done. Only nesting mirrors. Applying Todo to a regular
+  block sets `todo`; applying Todo to a `todo` or `done` block clears task
+  membership. Applying Done still sets `done`. The swipe badge reports
+  clear-task/clear-todo actions when the target clears membership.
+- **Related pages.** Journal days and regular pages show a compact expandable
+  backlinks section. It reads grouped incoming links only on expansion,
+  deduplicates blocks, omits self-links, sorts ordinary pages before journal
+  pages, and opens the target page or block with a temporary highlight.
+- **Page shortcut and toolbar.** The keyboard action bar scrolls horizontally
+  with edge overflow chevrons, preserves tap targets and order in RTL, and
+  leaves page-wide swipes alone. Its distinct Page shortcut opens a searchable
+  page panel that links an existing page or creates a non-duplicate title and
+  inserts `[[title]]`; resolved references use a distinct tag-colored,
+  underlined style.
+- **Permanent history and compact setting.** Header Undo/Redo controls are
+  always reachable when the journal or page editor is showing, including with
+  the keyboard closed, with disabled states driven by the existing outline
+  history. They are outside toolbar customization. Compact now lives in the
+  appearance/settings dialog, persists per graph, and restores synchronously on
+  start and graph switch.
+- **Today header reveal.** Today's secondary header/tools start hidden and
+  reveal/shrink smoothly on upward scrolling toward Today; past-date anchors
+  keep tools visible. Today-first history prefetching and sticky dates remain.
+- **Pointer-anchored drag.** Drag previews retain the initial grab offset from
+  the row's top-left, use viewport coordinates during edge auto-scroll, and
+  avoid preview animation; selection, nesting, RTL, cancellation, and undo/redo
+  behavior is preserved.
+- **Typography.** Bundled Vazirmatn Regular/Medium/SemiBold/Bold and OFL are
+  used for Persian UI and for user content containing Persian/Arabic script in
+  any graph/UI language; Latin text keeps platform typography and mixed text
+  retains content direction. No runtime font download occurs.
+
 ### Android verification boundary
 
-This change was reviewed statically in the development environment on
-December 17, 2026. No JDK, Android SDK, ADB or emulator is installed there, so
-Compose compilation, instrumentation tests, rendered screenshots and
-frame-time traces were not run locally. Use the existing GitHub Actions
-Android build/device pipeline to compile, run the unit and instrumentation
-tests, compare native captures against the prototype states above, and capture
-a `perfetto`/Macrobenchmark frame trace while flinging through revealed
-history. Do not treat the automated or static checks as native visual or
-performance acceptance.
+The earlier Compose refresh was reviewed statically on December 17, 2026. The
+v15 interaction work was reviewed statically on December 18, 2026 (XML/resource
+cross-checks and source review only). The [subsequent host checks](../roadmap.md#android-journal-ux-priorities)
+cover Rust and host binding generation, not Android. Use the internal
+GitHub Actions Android build and physical-device acceptance workflow to compile,
+run the unit and instrumentation tests, compare native captures against the
+prototype states above, and capture a `perfetto`/Macrobenchmark frame trace
+while flinging through revealed history. Do not treat automated or static
+checks as native visual, input, or performance acceptance.
+
+Verify physical task swipes vs mirrored nesting in both layouts on device.
+Regular-page Undo/Redo stays disabled because the
+current history/FFI undo-redo path is journal-date scoped; cold-start vs warmed
+scroll frame timing still needs measured evidence from a provisioned device.
 
 ### Visual acceptance checks
 

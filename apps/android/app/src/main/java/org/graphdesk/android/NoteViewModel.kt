@@ -92,6 +92,8 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
 
     suspend fun workspacePages(session: SessionId) = graph.workspacePages(session)
     suspend fun workspacePage(session: SessionId, id: String) = graph.workspacePage(session, id)
+    suspend fun workspaceRelatedPages(session: SessionId, id: String) = graph.workspaceRelatedPages(session, id)
+    suspend fun createWorkspacePage(session: SessionId, title: String) = graph.createWorkspacePage(session, title)
     suspend fun workspaceJournal(session: SessionId, date: String) = graph.workspaceJournal(session, date)
     suspend fun readTrackedDay(session: SessionId, start: Long, end: Long, details: Boolean) =
         graph.readTrackedDay(session, start, end, details)

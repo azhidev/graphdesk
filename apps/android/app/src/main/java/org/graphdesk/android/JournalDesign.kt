@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -315,6 +316,7 @@ private fun journalStyle(
     rtl: Boolean,
     textAlign: TextAlign,
     decoration: TextDecoration? = null,
+    family: FontFamily? = null,
 ): TextStyle = TextStyle(
     color = color,
     fontSize = size,
@@ -324,7 +326,12 @@ private fun journalStyle(
     textDecoration = decoration,
     textAlign = textAlign,
     textDirection = TextDirection.Content,
+    fontFamily = family,
 )
+
+/** Persian UI uses the bundled Vazirmatn family; Latin UI keeps the platform default. */
+@Composable
+private fun journalFontFamily(): FontFamily? = if (LocalPersianUi.current) VazirmatnFontFamily else null
 
 @Composable
 internal fun journalBrandTextStyle(): TextStyle {
@@ -336,7 +343,8 @@ internal fun journalBrandTextStyle(): TextStyle {
         metrics.mobile -> 23.sp
         else -> 26.sp
     }
-    return journalStyle(metrics.brandSize, lineHeight, FontWeight(730), (-0.8f).sp, palette.bodyText, rtl, TextAlign.Start)
+    return journalStyle(metrics.brandSize, lineHeight, FontWeight(730), (-0.8f).sp, palette.bodyText, rtl, TextAlign.Start,
+        family = journalFontFamily())
 }
 
 @Composable
@@ -345,14 +353,16 @@ internal fun journalHeadingTextStyle(): TextStyle {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     val lineHeight = if (metrics.mobile) 36.sp else 44.sp
-    return journalStyle(metrics.headingSize, lineHeight, FontWeight(700), (-1.3f).sp, palette.bodyText, rtl, TextAlign.Start)
+    return journalStyle(metrics.headingSize, lineHeight, FontWeight(700), (-1.3f).sp, palette.bodyText, rtl, TextAlign.Start,
+        family = journalFontFamily())
 }
 
 @Composable
 internal fun journalButtonTextStyle(color: Color? = null): TextStyle {
     val palette = LocalJournalColors.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    return journalStyle(14.sp, 20.sp, FontWeight(550), 0.sp, color ?: palette.bodyText, rtl, TextAlign.Start)
+    return journalStyle(14.sp, 20.sp, FontWeight(550), 0.sp, color ?: palette.bodyText, rtl, TextAlign.Start,
+        family = journalFontFamily())
 }
 
 @Composable
@@ -375,6 +385,7 @@ internal fun journalBlockTextStyle(root: Boolean = false, done: Boolean = false)
         rtl = rtl,
         textAlign = if (rtl) TextAlign.Right else TextAlign.Left,
         decoration = if (done) TextDecoration.LineThrough else null,
+        family = journalFontFamily(),
     )
 }
 
@@ -518,10 +529,12 @@ internal fun JournalDateCard(
     val titleStyle = journalStyle(
         metrics.dateTitleSize, titleLineHeight, FontWeight(700), (-0.6f).sp,
         cardText, rtl, if (rtl) TextAlign.Right else TextAlign.Left,
+        family = journalFontFamily(),
     )
     val secondaryStyle = journalStyle(
         metrics.dateSecondarySize, secondaryLineHeight, FontWeight(500), 0.sp,
         cardSecondary, rtl, if (rtl) TextAlign.Right else TextAlign.Left,
+        family = journalFontFamily(),
     )
     Box(
         modifier
@@ -555,72 +568,6 @@ internal fun JournalDateCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-    }
-}
-
-@Composable
-internal fun JournalModeTray(compact: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val palette = LocalJournalColors.current
-    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, compact)
-    Row(
-        modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.headerTray)
-            .padding(if (metrics.mobile) 3.dp else 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        JournalModeButton(
-            selected = !compact,
-            icon = R.drawable.journal_outline,
-            label = stringResource(R.string.journal_outline),
-            showLabel = !metrics.mobile,
-            mobile = metrics.mobile,
-            onClick = { onChange(false) },
-        )
-        JournalModeButton(
-            selected = compact,
-            icon = R.drawable.journal_compact,
-            label = stringResource(R.string.journal_compact),
-            showLabel = !metrics.mobile,
-            mobile = metrics.mobile,
-            onClick = { onChange(true) },
-        )
-    }
-}
-
-@Composable
-private fun JournalModeButton(
-    selected: Boolean,
-    icon: Int,
-    label: String,
-    showLabel: Boolean,
-    mobile: Boolean,
-    onClick: () -> Unit,
-) {
-    val palette = LocalJournalColors.current
-    val shape = RoundedCornerShape(9.dp)
-    val tint = if (selected) palette.accent else palette.navIdleText
-    val shadow = if (selected) Modifier.shadow(1.dp, shape, clip = false) else Modifier
-    Row(
-        Modifier
-            .then(shadow)
-            .clip(shape)
-            .background(if (selected) palette.navSelectedSurface else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick)
-            .defaultMinSize(minHeight = 32.dp)
-            .padding(horizontal = if (mobile) 9.dp else 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = if (showLabel) null else label,
-            modifier = Modifier.size(if (mobile) 19.dp else 17.dp),
-            tint = tint,
-        )
-        if (showLabel) {
-            Text(label, style = journalButtonTextStyle(tint), color = tint, maxLines = 1, softWrap = false)
         }
     }
 }

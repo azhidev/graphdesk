@@ -46,8 +46,8 @@ private const val previewRowLimit = 3
 
 @Composable
 internal fun JournalDragOverlay(
-    roots: List<WorkspaceBlock>, pointer: () -> Offset?, drop: JournalTreeDrop?, list: LazyListState,
-    rtl: Boolean, indentation: (Int) -> Dp, modifier: Modifier = Modifier,
+    roots: List<WorkspaceBlock>, pointer: () -> Offset?, grab: () -> Offset, drop: JournalTreeDrop?,
+    list: LazyListState, rtl: Boolean, indentation: (Int) -> Dp, modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier.clipToBounds()) {
         val viewportWidth = constraints.maxWidth
@@ -72,14 +72,12 @@ internal fun JournalDragOverlay(
             // The pointer is measured from the physical left in both layout directions.
             Modifier.align(AbsoluteAlignment.TopLeft).width(previewWidth).absoluteOffset {
                 val finger = pointer() ?: return@absoluteOffset IntOffset.Zero
-                val gap = 14.dp.roundToPx()
+                // Capture the pointer-to-block offset once at drag start so the preview never
+                // drifts or detaches from the finger while the list auto-scrolls underneath.
+                val held = grab()
                 val width = previewWidth.roundToPx()
-                val right = finger.x.roundToInt() + gap
-                val left = if (right + width <= viewportWidth) right else finger.x.roundToInt() - gap - width
-                val above = finger.y.roundToInt() - previewHeight - gap
-                val below = finger.y.roundToInt() + gap
-                val indicatorBelow = drop?.let { list.layoutInfo.dropLineY(it) >= finger.y } ?: false
-                val top = if (indicatorBelow && above >= 0 || below + previewHeight > viewportHeight) above else below
+                val left = (finger.x - held.x).roundToInt()
+                val top = (finger.y - held.y).roundToInt()
                 IntOffset(left.coerceIn(0, (viewportWidth - width).coerceAtLeast(0)),
                     top.coerceIn(0, (viewportHeight - previewHeight).coerceAtLeast(0)))
             }.onSizeChanged { previewHeight = it.height }.clearAndSetSemantics { testTag = "journal-drag-preview" },
@@ -94,7 +92,8 @@ internal fun JournalDragOverlay(
                         Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                         Text(root.content.ifBlank { stringResource(R.string.journal_empty_block) }, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content))
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
+                                .forUserContent(root.content))
                     }
                 }
                 if (roots.size > 1) {

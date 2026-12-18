@@ -259,7 +259,8 @@ private fun GraphListRow(
         Text(graph.displayName, Modifier.weight(1f), color = foreground, maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal))
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                .forUserContent(graph.displayName))
         if (active && LocalDensity.current.fontScale <= 1.4f) Text(stringResource(R.string.graph_active_label), color = foreground,
             style = MaterialTheme.typography.labelMedium)
         else if (highlighted && eligible) Icon(painterResource(R.drawable.workspace_check), null,
@@ -299,7 +300,7 @@ internal fun GraphSwitcherButton(
             Text(
                 name,
                 modifier = Modifier.weight(1f, fill = false),
-                style = journalBrandTextStyle(),
+                style = journalBrandTextStyle().forUserContent(name),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Icon(painterResource(R.drawable.journal_down), stringResource(R.string.switch_graph), Modifier.size(16.dp),

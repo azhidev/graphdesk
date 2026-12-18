@@ -45,6 +45,15 @@ internal val JournalTaskState.storageStatus: String
         JournalTaskState.DONE -> "done"
     }
 
+/**
+ * Long-swipe toward To-do toggles task membership, so both open and completed tasks clear to a
+ * regular block. Swiping the opposite way still marks the block done.
+ */
+internal fun JournalTaskState.swipedStatus(current: String?): String? = when (this) {
+    JournalTaskState.TODO -> if (current == null) "todo" else null
+    JournalTaskState.DONE -> "done"
+}
+
 internal val JournalTaskPriority.label: Int
     get() = when (this) {
         JournalTaskPriority.LOW -> R.string.journal_task_priority_low
@@ -184,7 +193,12 @@ internal fun JournalTaskFeedback(session: SessionId, controller: JournalBlockEdi
 }
 
 @Composable
-internal fun JournalTaskSwipeBadge(task: JournalTaskState, armed: Boolean, modifier: Modifier = Modifier) {
+internal fun JournalTaskSwipeBadge(
+    task: JournalTaskState?,
+    armed: Boolean,
+    modifier: Modifier = Modifier,
+    current: String? = null,
+) {
     val palette = LocalJournalColors.current
     Surface(
         modifier,
@@ -192,7 +206,10 @@ internal fun JournalTaskSwipeBadge(task: JournalTaskState, armed: Boolean, modif
         color = if (armed) palette.primaryButton else palette.tagBackground,
         contentColor = if (armed) palette.onPrimaryButton else palette.tagText,
     ) {
-        val action = stringResource(task.label)
+        // A null target clears task membership, so the badge must say so rather than hiding.
+        val action = stringResource(
+            task?.label ?: if (current == "done") R.string.journal_task_clear_task else R.string.journal_task_clear_todo,
+        )
         Text(
             stringResource(if (armed) R.string.journal_task_release else R.string.journal_task_swipe_further, action),
             Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

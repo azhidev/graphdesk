@@ -21,7 +21,7 @@ android {
         applicationId = "org.graphdesk.android"
         minSdk = graphMinSdk
         targetSdk = 35
-        versionCode = 14
+        versionCode = 15
         versionName = "0.1.0"
         ndk.abiFilters.add(graphAbi)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -40,6 +40,7 @@ kotlin.compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
+    implementation(libs.compose.animation)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui)
     implementation(libs.activity.compose)

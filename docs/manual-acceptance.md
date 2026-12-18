@@ -520,6 +520,31 @@ APK SHA-256 `6f79ea0eaa3da565dc625904dd0c199533fbbf5f1c6fc7d327d02ebef7f75d84`).
 Device model and Android version were not reported. This covers the concurrent
 start and independent end path of AND-007.
 
+### Android journal interaction and typography v15
+
+Static review only. Current source is `feature/android-native` at base
+`a679183` plus the uncommitted v15 working-tree changes; no APK hash, build,
+device, keyboard, or performance environment exists for these rows. No local
+JDK, Android SDK, Gradle, Rust/Cargo, ADB, emulator, or physical device was
+available, so compilation, unit/instrumentation tests, and frame timing were
+not executed. These IDs are recorded for later selection; they are **not**
+requested for manual testing and are not `Awaiting feedback`.
+
+| ID / area | Scope | Mode | Priority | Status |
+| --- | --- | --- | --- | --- |
+| AND-009 / empty blocks and task swipe | On a disposable ARM64 build, use physical Backspace/Delete and a real soft keyboard in empty root and nested leaf blocks; verify focus fallback, child/last-block safety, undo/redo, and persistence. Long-swipe regular, Todo, and Done blocks in LTR and RTL; verify Todo membership toggling, Done preservation, badges, haptics, retraction, and the documented RTL physical-direction conflict. | Human | P1 | Not run |
+| AND-010 / history, compact, and Today tools | With the keyboard closed, use header Undo/Redo in the journal and on a regular page; verify enabled/disabled states, focus restoration, and journal-date scope. Change Compact in appearance settings, switch graphs and restart; verify graph-scoped restoration. On Today, scroll up/down to reveal/hide secondary tools and check sticky dates, history prefetch, scroll position, and keyboard behavior. | Human | P2 | Not run |
+| AND-011 / related pages and page shortcut | On a journal day and a regular page with known backlinks, expand Related pages; verify lazy read, grouping/deduplication, stable order, page/block opening and highlight. Use the keyboard toolbar's Page shortcut to search/link an existing page and to create a valid new title; verify duplicate rejection, cursor insertion, RTL overflow chevrons, and distinct reference rendering. | Human | P2 | Not run |
+| AND-012 / drag preview, RTL, and typography | Drag a group with nested descendants from several grab points, including edge auto-scroll, RTL, cancellation, and undo; verify no jump/detachment and no preview animation. With Persian UI and with English UI containing Persian/Arabic user content, verify bundled Vazirmatn weights, Latin fallback, mixed-direction layout, and no network font load. | Human | P2 | Not run |
+| AND-013 / cold/warm scroll evidence | On a provisioned device, capture `perfetto`/Macrobenchmark traces for first cold-start journal scroll and a warmed repeat with Today-first prefetch, reveal, sticky dates, and tools expansion. Compare frame timing and report evidence; do not infer performance from static review. | Host | P3 | Not run |
+
+Milestone A follow-up (2026-12-18, uncommitted): the owner resolved the AND-009
+direction conflict. Expect physical right to toggle Todo and left to mark Done
+in both layouts; only nesting mirrors. For AND-010, include a delayed save on
+one day while editing another, then undo, redo and continue typing in the focused
+block. No device results or manual request yet. Header Undo/Redo remains disabled on ordinary pages until
+a page-scoped history/FFI path exists.
+
 ## M10.4 — Habits analytics
 
 | ID / priority | Scenario | Expected result | Status |

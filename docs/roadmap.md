@@ -79,14 +79,71 @@ third-party plugin execution and distribution; true Jalali recurrence.
 
 ## Android journal UX priorities
 
-1. **AND-JOURNAL-01 — Establish the design reference.** Start here for Android
-   journal UX work. Use the [interactive prototype reference](android/journal-ux-reference.md)
-   to compare Outline and Compact and agree on the acceptance checks.
-2. **AND-JOURNAL-02 — Port the journal feed to Compose.** Implement Today,
-   on-demand history, sticky Jalali/RTL headings and the layout switch on the
-   existing Android journal route. Then validate fast scrolling on a phone.
-3. **AND-JOURNAL-03 — Port journal interactions.** Follow with group dragging,
-   completed-task filtering, keyboard customization and same-day time records.
+**Current Android roadmap (2026-12-18).** This supersedes the historical Android
+slice descriptions above for planning. Keep manual outcomes only in the
+[acceptance registry](manual-acceptance.md#android-journal-interaction-and-typography-v15).
+AND-JOURNAL-01–03 now have a [prototype](../design/journal-prototype/DESIGN_SPEC.md)
+and [Compose implementation](android/journal-ux-reference.md), not native sign-off.
+
+**Approved direction.** Journal-first, frictionless capture in a local-first
+writing space where a thought can become a task
+or lead back to a project without copying it. Preserve graph isolation, recovery,
+English/Persian input, independent calendar choice, dark mode and both densities.
+Keep writing space clear, give gestures visible alternatives and reuse existing
+tokens. Long right toggles Todo; long left marks Done regardless of language.
+Indentation mirrors. Editable ordinary pages and block search follow stabilization.
+
+**v15 evidence.** `feature/android-native` at `a679183` plus local v15 changes,
+including untracked Related Pages, redo asset and title-key test. Ubuntu 24.04
+x86-64, Rust 1.99.1, clean temporary target, `CARGO_PROFILE_TEST_DEBUG=0
+CARGO_INCREMENTAL=0 cargo test --frozen -j 2 -p graph-core -p graph-ffi`:
+136 Core and 34 FFI tests passed; the Milestone A rerun passed all 35 FFI tests
+including cross-day recovery and post-redo revision checks. The existing host bindgen generated Kotlin
+from the newly built Linux `debug/deps/libgraph_ffi.so` using the
+[documented options](android/README.md#build-on-a-provisioned-host). This does
+not compile Kotlin or validate Android ABI, UI, persistence on upgrade or speed.
+
+### Milestones and exit criteria
+
+1. **P1 — Reproduce the build and protect edits.** Assemble the exact reviewed
+   inputs with the [internal workflow](../.github/workflows/android-test-build.yml)
+   only after Git approval. Local Gradle stopped before compilation (no Java).
+   CI now includes `:app:testDebugUnitTest` and `:app:assembleDebugAndroidTest`;
+   instrumentation execution still requires a device.
+   Record SHA, APK hash, increasing versionCode, identity and signer; verify an
+   in-place upgrade on disposable data. In `JournalBlockEditor.applyStructure`,
+   one-day results now prune only that page's edits. Verify a
+   delayed or failed save on A while starting or moving a block on B. Preserve
+   A's draft, save guard and recovery until acknowledged. Undo on a still-focused
+   block must reconcile text and base revision before further typing. Confirm
+   focus after nested deletion, empty task safety, last-line protection, IME
+   composition and graph switches. Stop on any acknowledged data loss.
+2. **P1 — Measure interaction reliability.** Repeat identical Today-to-history
+   flings on one seeded graph and phone, first after process start, then warm.
+   Separate debug from release-equivalent results; compare missed deadlines and
+   p50/p95/p99 frame times. Correlate Perfetto frames with four-day prefetch,
+   visible-day time reads, Compose layout, text/art and GC before optimizing.
+   Verify swipe cancellation vs scroll, group drag at both edges, nesting and
+   Undo in both directions. Test that consuming a backlink target does not
+   cancel the highlight timeout (now keyed independently of navigation).
+3. **P2 — Close the capture-to-retrieval loop (proposal).** Page creation links
+   to a read-only ordinary outline; Pages filters titles/dates, not block text.
+   Compare an editable linked page with a backlink-only index. Prefer scoped
+   editing using existing Rust per-page history, not graph-wide undo. Require
+   session + page ID checks, safe draft recovery, explicit multi-page operation
+   boundaries and no history replay after reopen. Test create/link, Back to
+   original position, find a phrase, revisit its block and edit again.
+4. **P2 — Audit the complete day before visual changes.** Walk first graph →
+   first note → task filter → habit report/correction → concurrent timers →
+   review by day → graph switch/restart. Include empty, failed and recovered
+   states, insights and notification availability. Compare native captures
+   against the prototype on small/large phones and tablet, both densities,
+   FA/EN, mixed text, Jalali/Gregorian, dark/light, large text and TalkBack.
+   Check 48 dp interaction areas independently of visual sizes, especially
+   36–40 dp Related Pages rows. Require reachable actions and no clipped input.
+
+**Open:** Where should quick capture live when reading earlier days? Compare
+inline writing with a persistent shortcut before changing navigation.
 
 ## Prioritized backlog
 

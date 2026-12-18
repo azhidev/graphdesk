@@ -38,6 +38,20 @@ pub struct WorkspaceBlock {
 pub struct WorkspaceOutline {
     pub page: WorkspacePage,
     pub blocks: Vec<WorkspaceBlock>,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WorkspaceRelatedBlock {
+    pub id: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WorkspaceRelatedPage {
+    pub page: WorkspacePage,
+    pub blocks: Vec<WorkspaceRelatedBlock>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -79,6 +93,7 @@ pub enum JournalBlockAction {
     MoveUp,
     MoveDown,
     InsertAfter,
+    RemoveEmpty,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -100,7 +115,8 @@ pub struct JournalStructureResult {
     pub focus_id: String,
 }
 
-pub(super) fn outline(graph: &Graph, page: Page) -> Result<WorkspaceOutline> {
+pub(super) fn outline(editor: &Editor, page: Page) -> Result<WorkspaceOutline> {
+    let graph = editor.graph();
     let mut bindings = HashMap::<_, HashMap<_, _>>::new();
     for link in graph.inline_references(page.id)? {
         if let Some(target) = link.target_page_id {
@@ -139,7 +155,36 @@ pub(super) fn outline(graph: &Graph, page: Page) -> Result<WorkspaceOutline> {
             task_priority: priorities.get(&block.id).copied().map(Into::into),
         })
     }).collect::<Result<_>>()?;
-    Ok(WorkspaceOutline { page: page.into(), blocks })
+    let (can_undo, can_redo) = editor.history_state(page.id);
+    Ok(WorkspaceOutline { page: page.into(), blocks, can_undo, can_redo })
+}
+
+/// Group incoming links by their source page. Self-links are omitted and
+/// ordinary pages sort before journal days for compact disclosure.
+pub(super) fn related_pages(graph: &Graph, page_id: uuid::Uuid) -> Result<Vec<WorkspaceRelatedPage>> {
+    let target = graph.pages()?.into_iter().find(|page| page.id == page_id).ok_or(GraphError::NotFound)?;
+    let pages: HashMap<uuid::Uuid, Page> = graph.pages()?.into_iter().map(|page| (page.id, page)).collect();
+    let mut sources: std::collections::HashMap<uuid::Uuid, Vec<WorkspaceRelatedBlock>> = HashMap::new();
+    for block in graph.incoming_links(target.id)? {
+        if block.page_id == target.id { continue; }
+        sources.entry(block.page_id).or_default().push(WorkspaceRelatedBlock {
+            id: block.id.to_string(),
+            content: block.content,
+        });
+    }
+    let mut related: Vec<_> = sources.into_iter().filter_map(|(id, mut blocks)| {
+        blocks.sort_by(|a, b| a.id.cmp(&b.id));
+        blocks.dedup_by(|a, b| a.id == b.id);
+        pages.get(&id).cloned().map(|page| {
+            let is_journal = page.journal_date.is_some();
+            (is_journal, page.title.to_lowercase(), page, blocks)
+        })
+    }).collect();
+    related.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.id.cmp(&b.2.id)));
+    Ok(related.into_iter().map(|(_, _, page, blocks)| WorkspaceRelatedPage {
+        page: page.into(),
+        blocks,
+    }).collect())
 }
 
 pub(super) fn set_task_status(
@@ -150,7 +195,7 @@ pub(super) fn set_task_status(
         .filter(|block| block.page_id == page.id).ok_or(GraphError::NotFound)?;
     let expected = parse_task_status(current.task_status.as_deref())?;
     editor.apply(page.id, graph_core::EditAction::Task { id, expected, status: status(expected) }, None)?;
-    Ok(JournalStructureResult { outline: outline(editor.graph(), page)?, focus_id: id.to_string() })
+    Ok(JournalStructureResult { outline: outline(editor, page)?, focus_id: id.to_string() })
 }
 
 pub(super) fn parse_task_status(value: Option<&str>) -> Result<Option<TaskStatus>> {

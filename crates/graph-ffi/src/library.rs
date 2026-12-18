@@ -4,7 +4,7 @@ use crate::drafts::{DraftScope, StoredDraft, StoredJournalDraft, StoredJournalEd
 use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedDay};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
-use crate::workspace::{self, JournalHistoryBatch, JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceOutline, WorkspacePage};
+use crate::workspace::{self, JournalHistoryBatch, JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceOutline, WorkspacePage, WorkspaceRelatedPage};
 use graph_core::Graph;
 use std::{collections::HashSet, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
 use uuid::Uuid;
@@ -197,18 +197,17 @@ impl GraphLibrary {
     pub fn workspace_journal(&self, session: SessionId, date: String) -> Result<Option<WorkspaceOutline>> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             open.editor.find_journal(&date)?
-                .map(|page| workspace::outline(open.editor.graph(), page)).transpose()
+                .map(|page| workspace::outline(&open.editor, page)).transpose()
         }))
     }
 
     pub fn workspace_journal_history(&self, session: SessionId, before: String) -> Result<JournalHistoryBatch> {
         const BATCH_SIZE: u32 = 4;
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
-            let graph = open.editor.graph();
-            let pages = graph.previous_journals(&before, BATCH_SIZE + 1)?;
+            let pages = open.editor.graph().previous_journals(&before, BATCH_SIZE + 1)?;
             let has_more = pages.len() > BATCH_SIZE as usize;
             let outlines = pages.into_iter().take(BATCH_SIZE as usize)
-                .map(|page| workspace::outline(graph, page)).collect::<Result<_>>()?;
+                .map(|page| workspace::outline(&open.editor, page)).collect::<Result<_>>()?;
             Ok(JournalHistoryBatch { outlines, has_more })
         }))
     }
@@ -216,15 +215,30 @@ impl GraphLibrary {
     pub fn workspace_page(&self, session: SessionId, id: String) -> Result<WorkspaceOutline> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             let id = parse_id(&id)?;
-            let graph = open.editor.graph();
-            let page = graph.pages()?.into_iter().find(|page| page.id == id).ok_or(GraphError::NotFound)?;
-            workspace::outline(graph, page)
+            let page = open.editor.graph().pages()?.into_iter().find(|page| page.id == id).ok_or(GraphError::NotFound)?;
+            workspace::outline(&open.editor, page)
+        }))
+    }
+
+    /// Grouped incoming links for the compact Related Pages section. This is
+    /// loaded only when expanded; it never walks journal history.
+    pub fn workspace_related_pages(&self, session: SessionId, id: String) -> Result<Vec<WorkspaceRelatedPage>> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            workspace::related_pages(open.editor.graph(), parse_id(&id)?)
         }))
     }
 
     pub fn ensure_workspace_journal(&self, session: SessionId, date: String) -> Result<WorkspacePage> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.journal(&date)?.into())
+        }))
+    }
+
+    /// Create an ordinary page for a typed `[[title]]` link. Empty titles are
+    /// rejected by the core; an existing page is never silently reused.
+    pub fn create_workspace_page(&self, session: SessionId, title: String) -> Result<WorkspacePage> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.create_page(&title)?.into())
         }))
     }
 
@@ -265,7 +279,7 @@ impl GraphLibrary {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             let started = open.editor.start_journal_block(&date, parse_id(&id)?)?;
             Ok(JournalStructureResult {
-                outline: workspace::outline(open.editor.graph(), started.page)?,
+                outline: workspace::outline(&open.editor, started.page)?,
                 focus_id: started.block.id.to_string(),
             })
         }))
@@ -283,11 +297,34 @@ impl GraphLibrary {
                 JournalBlockAction::MoveUp => graph_core::EditAction::Reorder { id, direction: -1 },
                 JournalBlockAction::MoveDown => graph_core::EditAction::Reorder { id, direction: 1 },
                 JournalBlockAction::InsertAfter => graph_core::EditAction::InsertAfter { id },
+                JournalBlockAction::RemoveEmpty => graph_core::EditAction::RemoveEmpty { id },
             };
             let receipt = open.editor.apply(page.id, action, None)?;
             Ok(JournalStructureResult {
-                outline: workspace::outline(open.editor.graph(), page)?,
+                outline: workspace::outline(&open.editor, page)?,
                 focus_id: receipt.focus_id.unwrap_or(id).to_string(),
+            })
+        }))
+    }
+
+    pub fn undo_journal_change(&self, session: SessionId, date: String) -> Result<JournalStructureResult> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let receipt = open.editor.history(page.id, false)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(&open.editor, page)?,
+                focus_id: receipt.focus_id.map(|id| id.to_string()).unwrap_or_default(),
+            })
+        }))
+    }
+
+    pub fn redo_journal_change(&self, session: SessionId, date: String) -> Result<JournalStructureResult> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let page = open.editor.find_journal(&date)?.ok_or(GraphError::NotFound)?;
+            let receipt = open.editor.history(page.id, true)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(&open.editor, page)?,
+                focus_id: receipt.focus_id.map(|id| id.to_string()).unwrap_or_default(),
             })
         }))
     }
@@ -301,7 +338,7 @@ impl GraphLibrary {
             let before = before.as_deref().map(parse_id).transpose()?;
             let receipt = open.editor.apply(page.id, graph_core::EditAction::ReorderSiblings { ids, before }, None)?;
             Ok(JournalStructureResult {
-                outline: workspace::outline(open.editor.graph(), page)?,
+                outline: workspace::outline(&open.editor, page)?,
                 focus_id: receipt.focus_id.ok_or(GraphError::Internal)?.to_string(),
             })
         }))
@@ -315,7 +352,7 @@ impl GraphLibrary {
             let ids = ids.iter().map(|id| parse_id(id)).collect::<Result<Vec<_>>>()?;
             let receipt = open.editor.apply(page.id, graph_core::EditAction::ChangeIndent { ids, increase }, None)?;
             Ok(JournalStructureResult {
-                outline: workspace::outline(open.editor.graph(), page)?,
+                outline: workspace::outline(&open.editor, page)?,
                 focus_id: receipt.focus_id.ok_or(GraphError::Internal)?.to_string(),
             })
         }))
@@ -332,7 +369,7 @@ impl GraphLibrary {
             };
             let receipt = open.editor.apply(page.id, action, None)?;
             Ok(JournalStructureResult {
-                outline: workspace::outline(open.editor.graph(), page)?,
+                outline: workspace::outline(&open.editor, page)?,
                 focus_id: receipt.focus_id.ok_or(GraphError::Internal)?.to_string(),
             })
         }))
@@ -374,7 +411,7 @@ impl GraphLibrary {
             let status = workspace::parse_task_status(status.as_deref())?;
             open.editor.apply(page.id, graph_core::EditAction::Task { id, expected, status }, None)?;
             Ok(JournalStructureResult {
-                outline: workspace::outline(open.editor.graph(), page)?,
+                outline: workspace::outline(&open.editor, page)?,
                 focus_id: id.to_string(),
             })
         }))
@@ -390,7 +427,7 @@ impl GraphLibrary {
                 id, priority: priority.map(Into::into),
             }, None)?;
             Ok(JournalStructureResult {
-                outline: workspace::outline(open.editor.graph(), page)?,
+                outline: workspace::outline(&open.editor, page)?,
                 focus_id: id.to_string(),
             })
         }))

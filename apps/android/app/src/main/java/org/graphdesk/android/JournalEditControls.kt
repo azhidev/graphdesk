@@ -82,19 +82,33 @@ internal fun JournalTextBox(
     completed: Boolean = false,
     enabled: Boolean = true,
     readOnly: Boolean = false,
+    canRemoveEmpty: Boolean = false,
+    onRemoveEmpty: () -> Unit = {},
     onNext: () -> Unit,
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
-    val style = journalBlockTextStyle(root = root, done = done || completed)
+    val style = journalBlockTextStyle(root = root, done = done || completed).forUserContent(value.text)
     BasicTextField(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = { next ->
+            // Soft keyboards repeat the current empty value for Backspace instead of a key event.
+            if (canRemoveEmpty && enabled && !readOnly && value.text.isEmpty() && next == value &&
+                value.composition == null && value.selection.collapsed) onRemoveEmpty()
+            else onValueChange(next)
+        },
         modifier = modifier.heightIn(min = metrics.rowMinHeight).onPreviewKeyEvent {
-            if (it.key != Key.Enter || it.isShiftPressed || !enabled || readOnly) false
-            else {
-                if (it.type == KeyEventType.KeyUp) onNext()
-                true
+            when {
+                it.key == Key.Enter && !it.isShiftPressed && enabled && !readOnly -> {
+                    if (it.type == KeyEventType.KeyUp) onNext()
+                    true
+                }
+                (it.key == Key.Backspace || it.key == Key.Delete) && canRemoveEmpty &&
+                    value.text.isEmpty() && value.composition == null && value.selection.collapsed && enabled && !readOnly -> {
+                    if (it.type == KeyEventType.KeyDown) onRemoveEmpty()
+                    true
+                }
+                else -> false
             }
         }.semantics { contentDescription = label },
         enabled = enabled,
@@ -128,6 +142,10 @@ internal fun EditingJournalBlock(
     priority: JournalTaskPriority? = null,
     root: Boolean = false,
     done: Boolean = false,
+    canRemoveEmpty: Boolean = false,
+    suppressFocusExit: Boolean = false,
+    refocusTrigger: Int = 0,
+    onFocused: () -> Unit = {},
 ) {
     val session = binding.session
     val controller = binding.controller
@@ -135,10 +153,14 @@ internal fun EditingJournalBlock(
     val keyboard = LocalSoftwareKeyboardController.current
     var everFocused by remember(id) { mutableStateOf(false) }
     var discard by remember(id) { mutableStateOf(false) }
-    val canStructure = !state.structuring && !edit.conflict && !edit.discarding &&
+    val canStructure = !state.structuring && !state.inputLocked && !edit.conflict && !edit.discarding &&
         edit.saveProblem == null && edit.recoveryProblem == null
     val perform: (JournalBlockAction) -> Unit = { if (canStructure) controller.changeStructure(session, id, it) }
-    LaunchedEffect(id) {
+    fun removeEmpty() {
+        if (!canRemoveEmpty || !canStructure) return
+        controller.changeStructure(session, id, JournalBlockAction.REMOVE_EMPTY, binding.date)
+    }
+    LaunchedEffect(id, refocusTrigger) {
         focus.requestFocus()
         keyboard?.show()
     }
@@ -149,15 +171,19 @@ internal fun EditingJournalBlock(
             value = edit.value,
             onValueChange = { controller.change(session, id, it) },
             modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged {
-                if (it.isFocused) everFocused = true
-                else if (everFocused) controller.exit(session, id)
+                if (it.isFocused) {
+                    everFocused = true
+                    onFocused()
+                } else if (everFocused && !suppressFocusExit) controller.exit(session, id)
             },
             label = stringResource(if (readyLine) R.string.journal_capture else R.string.journal_edit_block),
             placeholder = true,
             placeholderText = stringResource(R.string.journal_write_note),
             root = root,
             done = done || completed,
-            readOnly = edit.conflict || edit.discarding,
+            readOnly = state.inputLocked || edit.conflict || edit.discarding,
+            canRemoveEmpty = canRemoveEmpty,
+            onRemoveEmpty = ::removeEmpty,
             onNext = { perform(JournalBlockAction.INSERT_AFTER) },
         )
         if (priority != null) JournalPriority(priority)
@@ -227,7 +253,8 @@ internal fun JournalEditRecovery(
         Column {
             Text(
                 record.content, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
+                    .forUserContent(record.content),
             )
             TextButton(onClick = {
                 if (record.conflict) review = record
@@ -249,7 +276,11 @@ internal fun JournalEditRecovery(
                 ) {
                     Text(stringResource(R.string.journal_edit_conflict))
                     SelectionContainer {
-                        Text(record.content, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content))
+                        Text(
+                            record.content,
+                            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+                                .forUserContent(record.content),
+                        )
                     }
                 }
             },

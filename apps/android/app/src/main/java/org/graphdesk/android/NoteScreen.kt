@@ -124,7 +124,8 @@ internal fun GraphControls(
         onValueChange = { name = it },
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+            .forUserContent(name),
         label = { Text(stringResource(R.string.graph_name)) },
         singleLine = true,
     )
@@ -154,7 +155,8 @@ private fun ReadyNote(
 
     Text(
         text = note.pageTitle,
-        style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content),
+        style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content)
+            .forUserContent(note.pageTitle),
         modifier = Modifier.semantics { heading() },
     )
     OutlinedTextField(
@@ -165,7 +167,8 @@ private fun ReadyNote(
         label = { Text(stringResource(R.string.note_label)) },
         minLines = 3,
         maxLines = 8,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+            .forUserContent(editor.draft.text),
     )
     Button(onClick = onSave, enabled = !editorFrozen && editor.canSave) {
         Text(stringResource(if (editor.pendingSave == null) R.string.save else R.string.retry_save))
@@ -203,7 +206,8 @@ private fun ReadyNote(
             Text(stringResource(R.string.acknowledged_note), style = MaterialTheme.typography.titleSmall)
             Text(
                 text = note.block.content.ifEmpty { stringResource(R.string.empty_saved_note) },
-                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
+                    .forUserContent(note.block.content),
             )
         }
     }
@@ -316,7 +320,8 @@ private fun RecoveryControls(
 private fun RecoveryText(content: String) {
     Text(
         content.ifEmpty { stringResource(R.string.recovery_empty_text) },
-        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
+            .forUserContent(content),
     )
 }
 

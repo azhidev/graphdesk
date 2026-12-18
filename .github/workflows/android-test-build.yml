@@ -37,12 +37,12 @@ jobs:
         run: |
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Build the debug APK
+      - name: Run unit tests and compile debug and instrumentation APKs
         env:
           # Maven Central rate-limits cold builds from shared runner IPs.
           GRAPHDESK_ANDROID_CI_MAVEN_MIRROR: 'true'
         working-directory: apps/android
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Sign and validate the APK
         id: apk
         env:

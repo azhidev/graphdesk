@@ -588,15 +588,14 @@ fn indent_outdent_reorder_subtree_and_history() -> Result<()> {
 }
 
 #[test]
-fn remove_empty_is_safe_root_leaf_only_and_reversible() -> Result<()> {
-    for guard in ["last", "content", "whitespace", "child", "nested", "task", "property", "reference"] {
+fn remove_empty_is_safe_leaf_only_and_reversible() -> Result<()> {
+    for guard in ["last", "content", "whitespace", "child", "task", "property", "reference"] {
         let (mut e, page, id) = setup("")?;
         if guard != "last" { e.graph_mut().create_block(page, None, "other")?; }
         match guard {
             "content" => e.graph_mut().update_block(id, "text")?,
             "whitespace" => e.graph_mut().update_block(id, " ")?,
             "child" => { e.graph_mut().create_block(page, Some(id), "child")?; }
-            "nested" => { let parent = e.graph_mut().create_block(page, None, "parent")?.id; e.graph_mut().move_block(id, Some(parent), 0)?; }
             "task" => e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?,
             "property" => e.graph_mut().set_block_property(id, "p", &serde_json::json!(null))?,
             "reference" => e.graph_mut().add_reference(id, page)?,
@@ -623,6 +622,23 @@ fn remove_empty_is_safe_root_leaf_only_and_reversible() -> Result<()> {
     assert_eq!(snapshot(&e.graph.conn, page)?, after);
     let result = e.apply(page, EditAction::RemoveEmpty { id: first }, None)?;
     assert_eq!(result.focus_id, Some(third));
+
+    // A nested empty leaf is removable at any depth; focus falls back from the
+    // previous sibling to the next sibling, then to the parent.
+    let (mut e, page, parent) = setup("parent")?;
+    let only = e.graph_mut().create_block(page, Some(parent), "")?.id;
+    let first_child = e.graph_mut().create_block(page, Some(parent), "")?.id;
+    let second_child = e.graph_mut().create_block(page, Some(parent), "")?.id;
+    let before = snapshot(&e.graph.conn, page)?;
+    let result = e.apply(page, EditAction::RemoveEmpty { id: only }, None)?;
+    assert_eq!(result.focus_id, Some(first_child));
+    let result = e.apply(page, EditAction::RemoveEmpty { id: first_child }, None)?;
+    assert_eq!(result.focus_id, Some(second_child));
+    let result = e.apply(page, EditAction::RemoveEmpty { id: second_child }, None)?;
+    assert_eq!(result.focus_id, Some(parent));
+    assert_eq!(ids(&e, page, Some(parent))?, Vec::<Uuid>::new());
+    for _ in 0..3 { e.history(page, false)?; }
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
     Ok(())
 }
 

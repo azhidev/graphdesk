@@ -10,6 +10,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -30,6 +31,28 @@ import org.junit.Test
 
 class WorkspacePresentationTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun emptyLineConsumesOneRemovalPerPhysicalKeyAndRespectsProtection() {
+        val removable = mutableStateOf(true)
+        var removals = 0
+        compose.setContent {
+            MaterialTheme {
+                JournalTextBox(TextFieldValue(""), {}, Modifier.fillMaxWidth(), "Empty row",
+                    canRemoveEmpty = removable.value, onRemoveEmpty = { removals++ }, onNext = {})
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick().performKeyInput { pressKey(Key.Backspace) }
+        compose.runOnIdle { assertEquals(1, removals) }
+        field.performKeyInput { pressKey(Key.Delete) }
+        compose.runOnIdle {
+            assertEquals(2, removals)
+            removable.value = false
+        }
+        field.performKeyInput { pressKey(Key.Backspace); pressKey(Key.Delete) }
+        compose.runOnIdle { assertEquals(2, removals) }
+    }
 
     @Test
     fun compactShellExposesSelectedTabAndRespectsNavigationGuards() {

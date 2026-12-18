@@ -1,6 +1,7 @@
 # Native Android foundation (M11-N1)
 
-For the upcoming journal refresh, see the [interactive journal UX reference](journal-ux-reference.md).
+For the journal UX reference and current implementation notes, see the
+[interactive journal UX reference](journal-ux-reference.md).
 
 **Partially implemented.** The Android build and physical-device acceptance
 require a provisioned host. This is a disposable development app, not a release
@@ -24,22 +25,55 @@ place. The editor creates the page when you first tap to write. A blank final
 root block remains available as the writing line. Edits save after a brief
 typing pause or when leaving the block, including on earlier journal pages.
 Enter on a physical keyboard adds the next block. Shift+Enter inserts a line
-break. Swipe horizontally on a resting block or its bullet to reveal the indent
-action. Swipe farther until the icon is highlighted to apply one level on
-release. A long swipe opens the block menu. Drag toward the text to indent and
-toward the margin to outdent. The directions follow the interface language.
+break. Backspace or Delete in an empty leaf block removes it and focuses the
+previous sibling, next sibling, or parent; the last remaining block and blocks
+with children, task status, priority, links, or inline metadata are kept, and
+the removal is undoable. Swipe horizontally on a resting block or its bullet to
+reveal the indent action. Swipe farther until the icon is highlighted to apply
+one level on release. In both LTR and RTL a long physical right swipe toggles
+Todo membership (clearing existing tasks, including Done); a long physical left
+swipe marks Done. Drag toward the text to indent and toward the margin to outdent; the
+directions follow the interface language.
 Hold and drag vertically to select a range, with scrolling at the screen
 edges. Use the selection bar or swipe a selected block to move the group.
 Consecutive siblings move together with their order and subtrees. Only explicitly
-selected blocks use the selection highlight.
+selected blocks use the selection highlight. The drag preview keeps the initial
+pointer-to-block grab offset and pointer coordinates, including during edge
+auto-scroll, without a preview animation.
 
 When a block is being edited, start swipes on its highlighted bullet or in the
-indentation gutter. The text area keeps its native cursor and selection gestures. The toolbar above the keyboard offers indentation, Todo
-status, a page link picker, and links to today's and yesterday's journals.
-Links insert at the cursor or replace the current text selection. Tap the
-Journal date to pick another day or browse months in the selected calendar.
-The calendar applies to page search and the displayed labels of resolved
-journal links. Journal dates and link destinations keep their ISO identities.
+indentation gutter. The text area keeps its native cursor and selection gestures. The toolbar above the keyboard offers horizontally sliding indentation,
+Todo status, a page link picker, and links to today's, yesterday's, and
+tomorrow's journals, with overflow chevrons in both directions and mirrored
+gestures in RTL. It does not change pages with a global horizontal swipe. The
+Page shortcut is a labelled, outlined action that opens a searchable page list;
+typing a new title offers page creation after normalized duplicate checks, and
+selected or created pages are inserted as `[[title]]` at the cursor or
+selection. Tap the Journal date to pick another day or browse months in the
+selected calendar. The calendar applies to page search and the displayed labels of
+resolved journal links. Journal dates and link destinations keep their ISO
+identities.
+
+Journal days and regular pages show a compact **Related pages** section built
+from stored incoming links and backlinks. It loads only when expanded, groups
+and deduplicates linked blocks by source page, sorts linked pages for stable
+reading order, and opens either the linked page or its highlighted block.
+
+Permanent Undo and Redo buttons sit in the app header for the journal and page
+editor even when the keyboard is closed; they are disabled when history is
+unavailable and are not part of toolbar customization. Undo/Redo currently
+targets journal-date history; regular pages keep the controls disabled. Compact
+layout is configured from the appearance settings dialog rather than the
+journal screen, is saved per graph, and is restored on startup and graph switch.
+Today's secondary journal header tools are hidden by default, reveal smoothly
+when scrolling upward toward Today, and remain visible for past-date anchors;
+Today-first history prefetching remains silent.
+
+Vazirmatn Regular, Medium, SemiBold, and Bold are bundled with their OFL license.
+Persian UI text uses Vazirmatn; user content containing Persian/Arabic script
+uses it regardless of the graph or UI language while Latin text keeps the
+platform default and mixed-direction text retains content direction. Fonts are
+packaged with the app and never downloaded at runtime.
 
 Before saving to the graph, the editor captures completed text edits in
 private recovery storage. A failed or conflicting save preserves the typed
@@ -51,12 +85,12 @@ reuse the original block ID.
 the Android Foundation note. Its legacy editor and draft recovery are
 available there. Resolved `[[page]]` links open their saved targets, nested
 blocks can be expanded or collapsed, and ordinary page outlines are read-only.
-The appearance menu offers English or Persian and a system, light, or dark
-theme. The workspace follows the selected language direction. Calendar choice
-is independent. **Follow language** uses Solar Hijri with Persian and
-Gregorian otherwise. An explicit calendar stays selected when the language
-changes. A previously saved report calendar is carried forward as an explicit
-selection.
+The appearance menu offers English or Persian, a system, light, or dark
+theme, and the journal Outline/Compact layout. The workspace follows the
+selected language direction. Calendar choice is independent. **Follow language**
+uses Solar Hijri with Persian and Gregorian otherwise. An explicit calendar
+stays selected when the language changes. A previously saved report calendar
+is carried forward as an explicit selection.
 
 Journal pages use the existing graph schema. Older Android builds that
 expect exactly one Android Foundation page cannot open that graph after it
@@ -101,10 +135,12 @@ empty; it does not use desktop sample content. Saves call the existing
 `EditAction::SaveText` with expected content and revision, and return only after
 the core has acknowledged the commit. They preserve canonical IDs, FTS and
 reference handling. The screen shows persisted content separately from input and
-does not submit text while Compose reports an active IME composition.
-Unsaved text is memory-only and can be lost on process death. There is no mobile
-recovery store, undo UI, production editor, sync, account, backup/restore,
-signing, or external graph handling in this milestone.
+does not submit text while Compose reports an active IME composition. Journal
+editing has private draft/block recovery and journal-scoped undo/redo (see the
+[journal UX reference](journal-ux-reference.md)); regular pages remain read-only
+with disabled history controls. The app has no production editor, sync, account,
+backup/restore, signing, or external graph handling; the internal APK workflow
+uses the existing test signing material.
 
 Desktop-specific orchestration stays where it is: Tauri commands own graph leases,
 activation, recent/profile state, recovery storage locations, dialogs, and native
@@ -177,8 +213,10 @@ existing test certificate so they can be installed over previous test releases.
 ### Build an internal test APK without a tag
 
 The [internal Android test workflow](../../.github/workflows/android-test-build.yml)
-is started manually from **Actions → Android internal test build → Run workflow**.
-It builds the current debug APK, signs it with the existing
+runs on pushes to `feature/android-native` or manually from **Actions → Android
+internal test build → Run workflow**. It runs debug unit tests, compiles the
+instrumentation APK (device execution is separate), builds the debug APK,
+signs the app with the existing
 `ANDROID_TEST_KEYSTORE_B64` test certificate, verifies the certificate,
 application ID (`org.graphdesk.android`) and APK packaging, and uploads the signed
 APK as the `android-test-apk` workflow artifact for 7 days. The run summary

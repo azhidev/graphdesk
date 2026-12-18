@@ -115,7 +115,8 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
                 items(page.rows, key = { it.id }) { row ->
                     val archiveLabel = stringResource(if (archived) R.string.habits_restore else R.string.habits_archive)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(row.name, style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content))
+                        Text(row.name, style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content)
+                            .forUserContent(row.name))
                         row.schedule?.let { schedule ->
                             val unit = stringResource(when (schedule.unit) {
                                 HabitUnit.HOURS -> R.string.habits_unit_hours
@@ -171,7 +172,9 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
 
 @Composable
 private fun ConfirmHabit(message: String, cancel: () -> Unit, save: () -> Unit) {
-    AlertDialog(onDismissRequest = cancel, text = { Text(message) },
+    AlertDialog(onDismissRequest = cancel, text = {
+        Text(message, style = MaterialTheme.typography.bodyMedium.forUserContent(message))
+    },
         confirmButton = { TextButton(save) { Text(stringResource(R.string.habits_confirm)) } },
         dismissButton = { TextButton(cancel) { Text(stringResource(android.R.string.cancel)) } })
 }
@@ -183,7 +186,9 @@ private fun IntervalConfirmation(name: String, enabled: Boolean, save: (Long, Lo
     TextButton({ end = Instant.now().epochSecond }, enabled = enabled) { Text(stringResource(R.string.habits_interval)) }
     end?.let { at ->
         val since = hours.toLongOrNull()?.takeIf { it in 1..8760 }?.let { at - it * 3600 }
-        AlertDialog(onDismissRequest = { end = null }, title = { Text(name) }, text = {
+        AlertDialog(onDismissRequest = { end = null }, title = {
+            Text(name, style = MaterialTheme.typography.headlineSmall.forUserContent(name))
+        }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.habits_interval_prompt))
                 OutlinedTextField(hours, { hours = it }, singleLine = true, label = { Text(stringResource(R.string.habits_hours)) })
@@ -205,7 +210,9 @@ private fun CreateHabit(onCancel: () -> Unit, onSave: (MobileHabitChange) -> Uni
     AlertDialog(onDismissRequest = onCancel, title = { Text(stringResource(R.string.habits_new)) }, text = {
         LazyColumn {
             item {
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.habits_name)) })
+                OutlinedTextField(name, { name = it }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.forUserContent(name),
+                    label = { Text(stringResource(R.string.habits_name)) })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(positive, { positive = true }, { Text(stringResource(R.string.habits_positive)) })
                     FilterChip(!positive, { positive = false }, { Text(stringResource(R.string.habits_negative)) })

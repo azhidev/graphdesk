@@ -18,10 +18,12 @@ internal fun Modifier.journalHistoryScroll(
     history: () -> JournalHistory,
     onRetreat: () -> Unit,
     onLoad: () -> Unit,
+    onUserScroll: (Float) -> Unit = {},
 ): Modifier {
     val window by rememberUpdatedState(history)
     val retreat by rememberUpdatedState(onRetreat)
     val load by rememberUpdatedState(onLoad)
+    val userScroll by rememberUpdatedState(onUserScroll)
     val connection = remember(list) {
         object : NestedScrollConnection {
             private var towardHistory = false
@@ -29,7 +31,11 @@ internal fun Modifier.journalHistoryScroll(
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 val deltaY = consumed.y + available.y
-                if (source == NestedScrollSource.UserInput && deltaY != 0f) towardHistory = deltaY < 0f
+                if (source == NestedScrollSource.UserInput && deltaY != 0f) {
+                    towardHistory = deltaY < 0f
+                    // Positive deltaY moves the reader toward the top; that is where secondary tools live.
+                    userScroll(deltaY)
+                }
                 if (source == NestedScrollSource.UserInput && deltaY > 0f && window().requested) {
                     requestedAtItemCount = -1
                     retreat()

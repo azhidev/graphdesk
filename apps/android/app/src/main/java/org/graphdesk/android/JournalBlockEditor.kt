@@ -38,6 +38,8 @@ internal interface JournalEditRepository {
         session: SessionId, date: String, id: String, expected: String?, status: String?,
     ): GraphResult<JournalStructureResult>
     suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?): GraphResult<JournalStructureResult>
+    suspend fun undoJournalChange(session: SessionId, date: String): GraphResult<JournalStructureResult>
+    suspend fun redoJournalChange(session: SessionId, date: String): GraphResult<JournalStructureResult>
     suspend fun listJournalEdits(session: SessionId): GraphResult<List<StoredJournalEdit>>
     suspend fun captureJournalEdit(session: SessionId, page: String, base: BlockSnapshot, content: String): GraphResult<StoredJournalEdit>
     suspend fun saveJournalEdit(session: SessionId, date: String, base: BlockSnapshot, content: String): GraphResult<BlockSnapshot>
@@ -74,14 +76,42 @@ internal data class JournalBlockEditState(
     val ready: Boolean = false,
     val revision: Long = 0,
     val structureTarget: String? = null,
+    val removingId: String? = null,
     val structureProblem: Pair<String, GraphProblem>? = null,
     val line: JournalLineRequest? = null,
     val structureResult: JournalStructureResult? = null,
+    val historyDate: String? = null,
+    val history: Map<String, JournalHistoryFlags> = emptyMap(),
 ) {
+    fun locksInput(id: String) = removingId == id || structureTarget == HISTORY_TARGET
+
+    fun historyControls(): JournalHistoryState {
+        val date = historyDate
+        val flags = date?.let(history::get)
+        val local = edits.values.filter { it.date == date }
+        val pending = local.any { it.dirty || it.pending != null }
+        val blocked = !ready || loading || recoveryProblem != null || structureTarget != null ||
+            recovered.any { it.date == date || it.date == null } || local.any {
+                it.value.composition != null || it.discarding || it.saveProblem != null || it.recoveryProblem != null
+            }
+        return JournalHistoryState(date, pending || flags?.canUndo == true, !pending && flags?.canRedo == true, blocked,
+            structureProblem?.takeIf { it.first == HISTORY_TARGET }?.second)
+    }
+
     val blocksGraphChange get() = structureTarget != null || working.isNotEmpty() || edits.values.any { edit ->
         edit.needsCapture || (edit.dirty || edit.pending != null) && edit.saveProblem == null
     }
 }
+
+internal data class JournalHistoryFlags(val canUndo: Boolean, val canRedo: Boolean)
+
+internal data class JournalHistoryState(
+    val date: String?,
+    val canUndo: Boolean,
+    val canRedo: Boolean,
+    val busy: Boolean,
+    val problem: GraphProblem?,
+)
 
 internal data class JournalTaskChange(
     val session: SessionId, val date: String, val id: String,
@@ -121,6 +151,7 @@ internal class JournalBlockEditor(
             JournalRowState(
                 focused = it.focus == id, edit = it.edits[id],
                 structuring = it.structureTarget == id,
+                inputLocked = it.locksInput(id) && it.focus == id,
                 problem = it.structureProblem?.takeIf { (target, _) -> target == id }?.second,
                 hasErrorWork = id in it.working && it.edits[id]?.let { edit ->
                     edit.saveProblem != null || edit.recoveryProblem != null
@@ -168,7 +199,7 @@ internal class JournalBlockEditor(
     }
 
     fun changeStructure(session: SessionId, id: String, action: JournalBlockAction, date: String) {
-        runStructure(session, listOf(id), date, followFocus = true) {
+        runStructure(session, listOf(id), date, followFocus = true, removing = action == JournalBlockAction.REMOVE_EMPTY) {
             repository.changeJournalStructure(session, date, id, action)
         }
     }
@@ -207,6 +238,9 @@ internal class JournalBlockEditor(
 
     fun toggleTodo(session: SessionId, date: String, block: WorkspaceBlock) =
         changeTaskStatus(session, date, block, "todo".takeUnless { it == block.taskStatus })
+
+    fun swipeTask(session: SessionId, date: String, block: WorkspaceBlock, target: JournalTaskState) =
+        changeTaskStatus(session, date, block, target.swipedStatus(block.taskStatus))
 
     private fun changeTaskStatus(session: SessionId, date: String, block: WorkspaceBlock, status: String?) {
         if (block.taskStatus == status) return
@@ -253,8 +287,77 @@ internal class JournalBlockEditor(
     fun structureBusy(session: SessionId) = state.map { it?.session == session && it.structureTarget != null }
         .distinctUntilChanged()
 
+    fun historyState(session: SessionId) = state.map { current ->
+        current?.takeIf { it.session == session }?.historyControls()
+    }.distinctUntilChanged()
+
+    fun setActiveHistoryDate(session: SessionId, date: String) {
+        val current = current(session) ?: return
+        if (current.historyDate != date) mutableState.value = current.copy(historyDate = date)
+    }
+
+    fun clearActiveHistory(session: SessionId) {
+        val current = current(session) ?: return
+        if (current.historyDate == null) return
+        mutableState.value = current.copy(historyDate = null, structureProblem = current.structureProblem?.takeUnless { it.first == HISTORY_TARGET })
+    }
+
+    fun observeHistory(session: SessionId, date: String, canUndo: Boolean, canRedo: Boolean) {
+        val current = current(session) ?: return
+        val flags = JournalHistoryFlags(canUndo, canRedo)
+        if (current.history[date] == flags) return
+        mutableState.value = current.copy(history = current.history + (date to flags))
+    }
+
+    fun undo(session: SessionId) = runHistory(session, redo = false)
+
+    fun redo(session: SessionId) = runHistory(session, redo = true)
+
+    private fun runHistory(session: SessionId, redo: Boolean) {
+        val current = current(session)?.takeIf { it.ready && it.structureTarget == null } ?: return
+        val date = current.historyDate ?: return
+        val controls = current.historyControls()
+        if (controls.busy || (redo && !controls.canRedo) || (!redo && !controls.canUndo)) return
+        val ids = current.edits.filterValues { it.date == date }.keys
+        mutableState.value = current.copy(structureTarget = HISTORY_TARGET, structureProblem = null)
+        ids.forEach { finishInput(session, it) }
+        scope.launch {
+            val afterSave = state.first { it?.session != session || it.working.none(ids::contains) }
+            if (afterSave?.session != session) return@launch
+            if (afterSave.historyDate != date) {
+                mutableState.value = afterSave.copy(structureTarget = null)
+                return@launch
+            }
+            val failed = afterSave.edits.values.firstOrNull {
+                it.date == date && (!it.settled || it.discarding || it.value.composition != null)
+            }
+            if (failed != null) {
+                mutableState.value = afterSave.copy(
+                    structureTarget = null,
+                    structureProblem = HISTORY_TARGET to (failed.saveProblem ?: failed.recoveryProblem ?: GraphProblem.Internal),
+                )
+                return@launch
+            }
+            val result = if (redo) repository.redoJournalChange(session, date)
+                else repository.undoJournalChange(session, date)
+            val latest = current(session) ?: return@launch
+            when (result) {
+                is GraphResult.Ok -> {
+                    if (mutableTaskChange.value?.date == date) mutableTaskChange.value = null
+                    val follow = latest.focus?.let { latest.edits[it]?.date == date } == true &&
+                        result.value.focusId.isNotBlank()
+                    applyStructure(latest, result.value, date, follow)
+                }
+                is GraphResult.Failed -> mutableState.value = latest.copy(
+                    structureTarget = null, structureProblem = HISTORY_TARGET to result.problem,
+                )
+            }
+        }
+    }
+
     private fun runStructure(
         session: SessionId, ids: List<String>, date: String, followFocus: Boolean,
+        removing: Boolean = false,
         onFinished: (Boolean) -> Unit = {},
         change: suspend () -> GraphResult<JournalStructureResult>,
     ) {
@@ -273,7 +376,11 @@ internal class JournalBlockEditor(
             onFinished(false)
             return
         }
-        mutableState.value = current.copy(structureTarget = target, structureProblem = null)
+        if (removing && current.edits[target]?.value?.let { it.text.isNotEmpty() || it.composition != null } == true) {
+            onFinished(false)
+            return
+        }
+        mutableState.value = current.copy(structureTarget = target, removingId = target.takeIf { removing }, structureProblem = null)
         ids.filter { it in current.edits }.forEach { finishInput(session, it) }
         scope.launch {
             val afterSave = state.first { it?.session != session || it.working.none(affected::contains) }
@@ -286,7 +393,7 @@ internal class JournalBlockEditor(
             }
             if (failed != null) {
                 mutableState.value = afterSave.copy(
-                    structureTarget = null,
+                    structureTarget = null, removingId = null,
                     structureProblem = target to (failed.saveProblem ?: failed.recoveryProblem ?: GraphProblem.Internal),
                 )
                 onFinished(false)
@@ -301,7 +408,7 @@ internal class JournalBlockEditor(
             when (result) {
                 is GraphResult.Ok -> applyStructure(latest, result.value, date, followFocus && latest.focus == target)
                 is GraphResult.Failed -> mutableState.value = latest.copy(
-                    structureTarget = null, structureProblem = target to result.problem,
+                    structureTarget = null, removingId = null, structureProblem = target to result.problem,
                 )
             }
             onFinished(result is GraphResult.Ok)
@@ -309,19 +416,58 @@ internal class JournalBlockEditor(
     }
 
     private fun applyStructure(latest: JournalBlockEditState, changed: JournalStructureResult, date: String, follow: Boolean) {
-        val focused = changed.outline.blocks.firstOrNull { it.id == changed.focusId }.takeIf { follow }
-        val previous = latest.focus
-        val edits = if (focused == null || focused.id == previous) latest.edits else latest.edits + (
-            focused.id to JournalBlockEdit(
-                changed.outline.page.id, date, BlockSnapshot(focused.id, focused.content, focused.revision),
-                textField(focused.content),
+        val blocks = changed.outline.blocks
+        val byId = blocks.associateBy { it.id }
+        val targetId = changed.focusId.takeIf { it.isNotBlank() }?.takeIf(byId::containsKey)
+        // An outline is authoritative only for its page, never the entire session.
+        val page = changed.outline.page.id
+        val removed = latest.edits.filter { (id, edit) ->
+            edit.page == page && id !in byId && edit.settled && id !in latest.working
+        }.keys
+        val previous = latest.focus?.takeUnless { it in removed }
+        val nextFocus = if (follow) targetId else previous
+        removed.forEach { timers.remove(it)?.cancel() }
+        val replay = latest.structureTarget == HISTORY_TARGET
+        val edits = (latest.edits - removed).toMutableMap()
+        if (replay) {
+            // History can rewrite text and advance its CAS revision even when the ID survives.
+            for ((id, edit) in latest.edits) {
+                if (edit.page != page || !edit.settled) continue
+                val block = byId[id] ?: continue
+                edits[id] = edit.copy(
+                    base = BlockSnapshot(id, block.content, block.revision),
+                    value = if (edit.value.text == block.content) edit.value else textField(block.content),
+                    awaitingOutline = true, saveRequested = false,
+                )
+            }
+        }
+        var recovered = latest.recovered
+        if (follow && nextFocus != null && nextFocus != latest.focus && nextFocus !in edits) {
+            val block = byId.getValue(nextFocus)
+            val recoveredFocus = recovered.firstOrNull {
+                it.pageId == page && it.date == date && it.base.id.value == nextFocus && !it.conflict
+            }
+            if (recoveredFocus != null) recovered = recovered - recoveredFocus
+            edits[nextFocus] = recoveredFocus?.toEdit() ?: JournalBlockEdit(
+                changed.outline.page.id, date, BlockSnapshot(block.id, block.content, block.revision),
+                textField(block.content),
             )
-        )
+        }
+        val flags = JournalHistoryFlags(changed.outline.canUndo, changed.outline.canRedo)
         mutableState.value = latest.copy(
-            focus = focused?.id ?: previous,
-            edits = edits, structureTarget = null, structureResult = changed, revision = latest.revision + 1,
+            focus = nextFocus,
+            edits = edits,
+            recovered = recovered,
+            structureTarget = null,
+            removingId = null,
+            structureResult = changed,
+            revision = latest.revision + 1,
+            history = latest.history + (date to flags),
+            historyDate = if (follow || (!replay && nextFocus == null && latest.historyDate != null)) date else latest.historyDate,
         )
-        if (focused != null && previous != null && previous != focused.id) finishInput(latest.session, previous)
+        if (follow && nextFocus != null && previous != null && previous != nextFocus) {
+            finishInput(latest.session, previous)
+        }
     }
 
     fun enter(session: SessionId) {
@@ -374,7 +520,8 @@ internal class JournalBlockEditor(
             page, date, BlockSnapshot(id, block.content, block.revision), textField(block.content),
         )
         mutableState.value = current.copy(
-            focus = id, edits = current.edits + (id to edit), structureProblem = null,
+            focus = id, historyDate = date,
+            edits = current.edits + (id to edit), structureProblem = null,
             recovered = if (stored == null) current.recovered else current.recovered.filterNot { it.id == stored.id },
         )
         if (previous != null) finishInput(session, previous)
@@ -383,10 +530,11 @@ internal class JournalBlockEditor(
     fun resume(session: SessionId, record: StoredJournalEdit) {
         val current = current(session) ?: return
         val id = record.base.id.value
-        if (record.conflict || record.date == null || id in current.edits || record !in current.recovered) return
+        if (current.structureTarget != null || record.conflict || record.date == null || id in current.edits || record !in current.recovered) return
         val previous = current.focus
         mutableState.value = current.copy(
-            focus = id, edits = current.edits + (id to record.toEdit()),
+            focus = id, historyDate = record.date,
+            edits = current.edits + (id to record.toEdit()),
             recovered = current.recovered.filterNot { it.id == record.id },
         )
         if (previous != null) finishInput(session, previous)
@@ -395,7 +543,7 @@ internal class JournalBlockEditor(
     fun change(session: SessionId, id: String, value: TextFieldValue) {
         val current = current(session)?.takeIf { it.focus == id } ?: return
         val edit = current.edits[id] ?: return
-        if (edit.value == value || edit.conflict || edit.discarding) return
+        if (current.locksInput(id) || edit.value == value || edit.conflict || edit.discarding) return
         val changed = edit.value.text != value.text || edit.value.composition != value.composition
         update(session, id) { it.copy(
             value = value, saveRequested = if (changed) false else it.saveRequested,
@@ -544,6 +692,7 @@ internal class JournalBlockEditor(
                         saveRequested = currentEdit.saveRequested ||
                             (edit.pending != null || latest.focus != id) && currentEdit.value.text != result.value.content,
                     )),
+                    history = latest.history + (edit.date to JournalHistoryFlags(canUndo = true, canRedo = false)),
                     revision = latest.revision + 1,
                 )
             }
@@ -571,12 +720,15 @@ internal data class JournalRowState(
     val focused: Boolean,
     val edit: JournalBlockEdit?,
     val structuring: Boolean,
+    val inputLocked: Boolean,
     val problem: GraphProblem?,
     val hasErrorWork: Boolean,
 )
 
 private val JournalBlockEdit.settled get() =
     !dirty && pending == null && captured == null && saveProblem == null && recoveryProblem == null
+
+private const val HISTORY_TARGET = "journal-history"
 
 private fun StoredJournalEdit.toEdit() = JournalBlockEdit(pageId, checkNotNull(date), base.snapshotForEdit(), textField(content), captured = this)
 private fun org.graphdesk.ffi.BlockSnapshot.snapshotForEdit() = BlockSnapshot(id.value, content, revision)

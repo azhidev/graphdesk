@@ -659,15 +659,20 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
         }
         EditAction::RemoveEmpty { .. } => {
             let record = &records[&id];
-            if original.parent_id.is_some() || !original.content.is_empty() || original.task_status.is_some()
+            if !original.content.is_empty() || original.task_status.is_some()
                 || !record.properties.is_empty() || !record.references.is_empty()
+                || !record.inline.is_empty()
                 || records.values().any(|r| r.block.parent_id == Some(id)) || records.len() <= 1
             {
-                return Err(Error::Invalid("only an empty, metadata-free root leaf other than the last block can be removed".into()));
+                return Err(Error::Invalid("only an empty, metadata-free leaf other than the last block can be removed".into()));
             }
-            let roots = siblings(conn, page, None)?;
-            let index = roots.iter().position(|s| s == &id.to_string()).expect("root sibling");
-            focus = parse_id(&roots[if index > 0 { index - 1 } else { 1 }])?;
+            let parent = original.parent_id;
+            let peers = siblings(conn, page, parent)?;
+            let index = peers.iter().position(|s| s == &id.to_string()).expect("original sibling");
+            focus = peers.get(index.wrapping_sub(1)).or_else(|| peers.get(index + 1))
+                .map(|s| parse_id(s)).transpose()?
+                .or(parent)
+                .ok_or(Error::Invalid("cannot focus a removed only block".into()))?;
             conn.execute("DELETE FROM blocks WHERE id=?1", [id.to_string()])?;
             // Keep existing positions (harmless gaps); undo restores the exact position.
         }

@@ -542,7 +542,11 @@ fn journal_workspace_keeps_legacy_note_and_resolves_links_across_reopen() {
     let lib = library(&dir);
     let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
     assert_eq!(a.note.block, legacy);
-    assert_eq!(lib.workspace_journal(a.session_id, date.into()).unwrap(), Some(outline));
+    // In-memory history does not survive reopening; content and links do.
+    let mut reopened = outline.clone();
+    reopened.can_undo = false;
+    reopened.can_redo = false;
+    assert_eq!(lib.workspace_journal(a.session_id, date.into()).unwrap(), Some(reopened));
 }
 
 #[test]
@@ -652,6 +656,38 @@ fn journal_edit_preserves_links_and_recovers_exact_retries_without_overwriting_n
 }
 
 #[test]
+fn active_journal_history_keeps_other_drafts_and_uses_the_replayed_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "History".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let create = |date: &str| {
+        let id = Uuid::new_v4().to_string();
+        lib.append_journal_block(session.clone(), date.into(), id.clone(), "before".into()).unwrap();
+        let day = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+        (day.page.id, BlockSnapshot { id: crate::BlockId { value: id }, content: "before".into(), revision: day.blocks[0].revision })
+    };
+    let date = "2026-12-17";
+    let (_, base) = create(date);
+    let (other_page, other) = create("2026-12-18");
+    let draft = lib.capture_journal_edit(session.clone(), other_page, other, "ذخیره نشده".into()).unwrap();
+    let saved = lib.save_journal_edit(session.clone(), date.into(), base.clone(), MIXED.into()).unwrap();
+    let undo = lib.undo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(undo.outline.blocks[0].content, base.content);
+    assert!(undo.outline.can_redo);
+    let redo = lib.redo_journal_change(session.clone(), date.into()).unwrap();
+    let row = &redo.outline.blocks[0];
+    assert_eq!(row.content, saved.content);
+    assert!(row.revision > saved.revision);
+    let current = BlockSnapshot { revision: row.revision, ..saved };
+    lib.save_journal_edit(session.clone(), date.into(), current, "continued".into()).unwrap();
+    // Listing resolves the owning journal date; capture only knows the page ID.
+    assert!(lib.list_journal_edits(session.clone()).unwrap() == [StoredJournalEdit {
+        date: Some("2026-12-18".into()), ..draft
+    }]);
+}
+
+#[test]
 fn journal_outline_actions_move_subtrees_and_insert_an_editable_sibling() {
     use crate::JournalBlockAction::*;
     let dir = tempfile::tempdir().unwrap();
@@ -738,6 +774,46 @@ fn mobile_habit_outcomes_replay_persist_and_stay_in_their_graph() {
     let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
     assert_eq!(lib.mobile_habit_reports(a.session_id.clone(), positive, None).unwrap().len(), 1);
     assert!(lib.mobile_habit_reports(a.session_id, negative, None).unwrap().iter().any(|e| e.voided));
+}
+
+#[test]
+fn journal_empty_leaf_removal_undo_redo_and_related_pages_are_grouped() {
+    use crate::JournalBlockAction::*;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Related".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let date = "2026-12-12";
+    assert!(matches!(lib.create_workspace_page(session.clone(), "  ".into()), Err(GraphError::Invalid)));
+    let target = lib.create_workspace_page(session.clone(), "Related Target".into()).unwrap();
+    assert_eq!(target.title, "Related Target");
+    assert_eq!(target.journal_date, None);
+    let source = "[[related target]] and [[Related Target]]";
+    lib.append_journal_block(session.clone(), date.into(), Uuid::new_v4().to_string(), source.into()).unwrap();
+    let related = lib.workspace_related_pages(session.clone(), target.id.clone()).unwrap();
+    assert_eq!(related.len(), 1);
+    assert_eq!(related[0].page.journal_date.as_deref(), Some(date));
+    assert_eq!(related[0].blocks.len(), 1);
+    assert_eq!(related[0].blocks[0].content, source);
+    assert!(lib.workspace_related_pages(session.clone(), target.id.clone()).unwrap()[0]
+        .page.id.ne(&target.id));
+    assert!(lib.workspace_related_pages(session.clone(), "bad".into()).is_err());
+
+    let first = Uuid::new_v4().to_string();
+    let second = Uuid::new_v4().to_string();
+    lib.start_journal_line(session.clone(), date.into(), first.clone()).unwrap();
+    lib.start_journal_line(session.clone(), date.into(), second.clone()).unwrap();
+    let removed = lib.change_journal_structure(session.clone(), date.into(), second.clone(), RemoveEmpty).unwrap();
+    assert_eq!(removed.focus_id, first);
+    assert_eq!(removed.outline.blocks.len(), 2); // source + first empty
+    assert!(removed.outline.can_undo);
+    let undone = lib.undo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(undone.outline.blocks.len(), 3);
+    assert!(undone.outline.can_redo);
+    let redone = lib.redo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(redone.outline.blocks.len(), 2);
+    assert!(!redone.outline.can_redo);
+    assert_eq!(lib.set_journal_todo(session.clone(), date.into(), first, true).unwrap().outline.blocks.last().unwrap().task_status.as_deref(), Some("todo"));
 }
 
 #[test]

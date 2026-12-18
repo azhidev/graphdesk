@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JournalHistoryTest {
-    private fun outline(date: String) = WorkspaceOutline(WorkspacePage(date, date, date), emptyList())
+    private fun outline(date: String) = WorkspaceOutline(WorkspacePage(date, date, date), emptyList(), false, false)
 
     @Test
     fun shortDayConsumesRemainingViewportAndLongDayHasNoExtraPage() {

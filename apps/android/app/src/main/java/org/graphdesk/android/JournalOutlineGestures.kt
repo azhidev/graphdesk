@@ -39,9 +39,12 @@ internal fun journalIndentSelection(blocks: List<WorkspaceBlock>, selected: Set<
 internal enum class JournalSwipeStage { Reveal, Indent, TaskPreview, TaskArmed }
 
 internal data class JournalSwipe(val right: Boolean, val stage: JournalSwipeStage) {
-    fun taskState(rtl: Boolean): JournalTaskState? =
+    // Task commands follow the finger; nesting follows the reading direction.
+    fun increasesIndent(rtl: Boolean) = right != rtl
+
+    fun taskState(): JournalTaskState? =
         if (stage == JournalSwipeStage.TaskPreview || stage == JournalSwipeStage.TaskArmed) {
-            if (right != rtl) JournalTaskState.TODO else JournalTaskState.DONE
+            if (right) JournalTaskState.TODO else JournalTaskState.DONE
         } else null
 }
 

@@ -102,6 +102,19 @@ class MainActivity : ComponentActivity() {
             }
             val direction = if (localConfiguration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL)
                 LayoutDirection.Rtl else LayoutDirection.Ltr
+            val persianUi = localConfiguration.locales[0].language == "fa"
+            val appContext = context.applicationContext
+            val compactPreferences = remember(appContext) { JournalCompactPreferences(appContext) }
+            val activeGraphId = (state as? NoteScreenState.Available)?.editor?.note?.graphId
+            var journalCompact by remember(activeGraphId) {
+                mutableStateOf(activeGraphId?.let(compactPreferences::read) ?: false)
+            }
+            val onCompactChange: ((Boolean) -> Unit)? = activeGraphId?.let { id ->
+                { value: Boolean ->
+                    journalCompact = value
+                    compactPreferences.save(id, value)
+                }
+            }
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
@@ -114,8 +127,9 @@ class MainActivity : ComponentActivity() {
                 LocalLayoutDirection provides direction,
                 LocalWorkspaceCalendar provides workspaceCalendar(appearance.calendar, localConfiguration.locales[0]),
                 LocalJournalColors provides journalColors(dark),
+                LocalPersianUi provides persianUi,
             ) {
-                MaterialTheme(colorScheme = workspaceColors(dark), typography = workspaceTypography) {
+                MaterialTheme(colorScheme = workspaceColors(dark), typography = workspaceTypographyFor(persianUi)) {
                     val journalPalette = journalColors(dark)
                     val available = state as? NoteScreenState.Available
                     val editor = available?.editor
@@ -131,14 +145,22 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     } else key(editor.key.sessionId.value) {
-                        GraphWorkspace(available, editor, tracking, model) {
-                            showAppearance = true
-                        }
+                        GraphWorkspace(
+                            available, editor, tracking, model,
+                            compact = journalCompact,
+                            onAppearance = { showAppearance = true },
+                        )
                     }
-                    if (showAppearance) WorkspaceAppearanceDialog(appearance, onChange = {
-                        appearance = it
-                        preferences.save(it)
-                    }, onDismiss = { showAppearance = false })
+                    if (showAppearance) WorkspaceAppearanceDialog(
+                        appearance,
+                        onChange = {
+                            appearance = it
+                            preferences.save(it)
+                        },
+                        onDismiss = { showAppearance = false },
+                        compact = journalCompact,
+                        onCompactChange = onCompactChange,
+                    )
                 }
             }
         }
@@ -158,6 +180,7 @@ private fun GraphWorkspace(
     editor: NoteEditor,
     tracking: TimeTrackingState?,
     model: NoteViewModel,
+    compact: Boolean,
     onAppearance: () -> Unit,
 ) {
     val session = editor.key.sessionId
@@ -196,7 +219,7 @@ private fun GraphWorkspace(
     var headerHeight by remember { mutableStateOf(0.dp) }
     var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }
     var pageStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var journalCompact by rememberSaveable { mutableStateOf(false) }
+    var pendingBlock by remember { mutableStateOf<String?>(null) }
     val currentPage = pageStack.lastOrNull()
     val destination = when {
         route != null -> WorkspaceDestination.Time
@@ -210,22 +233,34 @@ private fun GraphWorkspace(
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     val writing = route == null && !editingLegacyNote && (home == WorkspaceDestination.Journal || currentPage != null)
     val openPage: (String) -> Unit = { id ->
+        pendingBlock = null
         if (id != currentPage) {
             exitEdit()
             pageStack = ArrayList(pageStack + id)
         }
     }
+    val openBlock: (String, String) -> Unit = { pageId, blockId ->
+        pendingBlock = blockId
+        if (pageId != currentPage) {
+            exitEdit()
+            pageStack = ArrayList(pageStack + pageId)
+        }
+    }
     val closePage: () -> Unit = {
         if (canLeavePage) {
             exitEdit()
+            pendingBlock = null
             pageStack = ArrayList(pageStack.dropLast(1))
         }
     }
     BackHandler(enabled = route == null && currentPage != null, onBack = closePage)
-    val metrics = journalMetrics(configuration.screenWidthDp, journalCompact)
+    val metrics = journalMetrics(configuration.screenWidthDp, compact)
+    val journalHistory by remember(model, session) {
+        model.journalEdits.historyState(session)
+    }.collectAsStateWithLifecycle(null)
 
     CompositionLocalProvider(
-        LocalJournalCompact provides (journalCompact && destination == WorkspaceDestination.Journal),
+        LocalJournalCompact provides (compact && destination == WorkspaceDestination.Journal),
     ) {
         Surface(Modifier.fillMaxSize(), color = palette.pageBackground, contentColor = palette.bodyText) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -258,10 +293,31 @@ private fun GraphWorkspace(
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (destination == WorkspaceDestination.Journal) {
-                                    JournalModeTray(
-                                        compact = journalCompact,
-                                        onChange = { journalCompact = it },
+                                if (route == null && !editingLegacyNote &&
+                                    (destination == WorkspaceDestination.Journal || currentPage != null)
+                                ) {
+                                    // Permanent history controls live outside the customizable toolbar.
+                                    JournalToolButton(
+                                        onClick = { model.journalEdits.undo(session) },
+                                        icon = R.drawable.journal_undo,
+                                        contentDescription = stringResource(R.string.journal_undo),
+                                        enabled = journalHistory?.let { it.canUndo && !it.busy } == true,
+                                        height = 40.dp,
+                                        minWidth = 40.dp,
+                                        horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                        iconSize = 21.dp,
+                                        color = palette.bodyText,
+                                    )
+                                    JournalToolButton(
+                                        onClick = { model.journalEdits.redo(session) },
+                                        icon = R.drawable.journal_redo,
+                                        contentDescription = stringResource(R.string.journal_redo),
+                                        enabled = journalHistory?.let { it.canRedo && !it.busy } == true,
+                                        height = 40.dp,
+                                        minWidth = 40.dp,
+                                        horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                        iconSize = 21.dp,
+                                        color = palette.bodyText,
                                     )
                                 }
                                 JournalToolButton(
@@ -277,6 +333,9 @@ private fun GraphWorkspace(
                             }
                             Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
                         }
+                    }
+                    journalHistory?.problem?.let { problem ->
+                        Status(stringResource(problem.messageResource()), error = true)
                     }
                     if (state.changingGraph || state.graphProblem != null || state.needsGraphRefresh) {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -298,11 +357,16 @@ private fun GraphWorkspace(
                                 Notes(state, model)
                             }
                             currentPage != null -> key(currentPage) {
-                                WorkspacePageScreen(editor.key.sessionId, currentPage, model, openPage, closePage)
+                                WorkspacePageScreen(
+                                    editor.key.sessionId, currentPage, model, openPage, closePage,
+                                    onOpenBlock = openBlock,
+                                    pendingBlock = pendingBlock,
+                                    onBlockConsumed = { if (pendingBlock != null) pendingBlock = null },
+                                )
                             }
                             home == WorkspaceDestination.Habits -> key(editor.key.sessionId) { HabitsScreen(editor.key.sessionId, model.habits) }
                             home == WorkspaceDestination.Pages -> WorkspacePagesScreen(editor.key.sessionId, model, openPage)
-                            else -> JournalScreen(editor, model, openPage)
+                            else -> JournalScreen(editor, model, openPage, openBlock)
                         }
                     }
                     if (!writing || !keyboardOpen) {
@@ -315,6 +379,7 @@ private fun GraphWorkspace(
                                 if (route == null) model.openTimeTracking(editor.key)
                             } else {
                                 if (route != null) model.closeTimeTracking(route.key, null)
+                                pendingBlock = null
                                 pageStack = arrayListOf()
                                 home = item
                             }

@@ -26,6 +26,7 @@ import org.graphdesk.ffi.StoredDraft
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.TimeActivityReport
 import org.graphdesk.ffi.TimeTrackingSnapshot
+import org.graphdesk.ffi.WorkspaceRelatedPage
 import java.nio.charset.CharacterCodingException
 
 internal enum class GraphProblem {
@@ -107,6 +108,14 @@ internal class AndroidGraph(
         workspacePage(session.native(), id)
     }
 
+    suspend fun workspaceRelatedPages(session: SessionId, id: String): GraphResult<List<WorkspaceRelatedPage>> = withLibrary {
+        workspaceRelatedPages(session.native(), id)
+    }
+
+    suspend fun createWorkspacePage(session: SessionId, title: String) = withLibrary {
+        createWorkspacePage(session.native(), title)
+    }
+
     override suspend fun appendJournalBlock(session: SessionId, date: String, id: String, text: String) = withLibrary {
         appendJournalBlock(session.native(), date, id, text)
     }
@@ -147,6 +156,14 @@ internal class AndroidGraph(
 
     override suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?) =
         withLibrary { setJournalTaskPriority(session.native(), date, id, priority) }
+
+    override suspend fun undoJournalChange(session: SessionId, date: String) = withLibrary {
+        undoJournalChange(session.native(), date)
+    }
+
+    override suspend fun redoJournalChange(session: SessionId, date: String) = withLibrary {
+        redoJournalChange(session.native(), date)
+    }
 
     override suspend fun listJournalEdits(session: SessionId) = withLibrary {
         listJournalEdits(session.native())

@@ -17,12 +17,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import org.graphdesk.ffi.JournalHistoryBatch
 import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -63,6 +65,29 @@ class JournalHistoryScrollTest {
         }
     }
 
+    @Test
+    fun userScrollReportsDirectionForHeaderToolsReveal() {
+        val deltas = mutableListOf<Float>()
+        compose.setContent {
+            MaterialTheme {
+                val list = rememberLazyListState()
+                LazyColumn(
+                    Modifier.height(200.dp).testTag("journal").journalHistoryScroll(
+                        list, { JournalHistory("2026-12-10") }, {}, {}, onUserScroll = { deltas += it },
+                    ),
+                    state = list,
+                ) {
+                    items((0..12).toList()) { index -> Text("Row $index", Modifier.height(60.dp)) }
+                }
+            }
+        }
+        compose.onNodeWithTag("journal").performTouchInput { swipeUp(durationMillis = 130) }
+        compose.runOnIdle { assertTrue(deltas.any { it < 0f }) }
+        deltas.clear()
+        compose.onNodeWithTag("journal").performTouchInput { swipeDown(durationMillis = 130) }
+        compose.runOnIdle { assertTrue(deltas.any { it > 0f }) }
+    }
+
     private fun swipe() {
         compose.onNodeWithTag("journal").performTouchInput { swipeUp(durationMillis = 130) }
     }
@@ -88,7 +113,7 @@ class JournalHistoryScrollTest {
     }
 
     private fun batch(vararg dates: String) = JournalHistoryBatch(
-        dates.map { WorkspaceOutline(WorkspacePage(it, it, it), emptyList()) }, true,
+        dates.map { WorkspaceOutline(WorkspacePage(it, it, it), emptyList(), false, false) }, true,
     )
 
     private class Feed {

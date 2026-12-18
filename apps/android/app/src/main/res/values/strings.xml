@@ -202,6 +202,17 @@
     <string name="journal_link_page">Page</string>
     <string name="journal_day_link_failed">Could not link to that journal day.</string>
     <string name="journal_link_retry">The link could not be inserted. Place the cursor and try again.</string>
+    <string name="journal_undo">Undo</string>
+    <string name="journal_redo">Redo</string>
+    <string name="journal_page_search">Search pages</string>
+    <string name="journal_page_create">Create “%1$s”</string>
+    <string name="journal_page_create_failed">Could not create the page.</string>
+    <string name="journal_toolbar_scroll_back">Scroll toolbar back</string>
+    <string name="journal_toolbar_scroll_forward">Scroll toolbar forward</string>
+    <string name="workspace_related_pages">Related pages</string>
+    <string name="workspace_no_related_pages">No related pages yet.</string>
+    <string name="workspace_open_related_block">Open related block</string>
+    <string name="workspace_journal_layout">Journal layout</string>
     <string name="workspace_calendar_language">Follow language</string>
     <string name="journal_choose_day">Choose journal day</string>
     <string name="journal_yesterday">Yesterday</string>
@@ -239,6 +250,7 @@
     <string name="journal_task_marked_done">Marked done</string>
     <string name="journal_task_marked_todo">Marked to-do</string>
     <string name="journal_task_clear_todo">Clear to-do status</string>
+    <string name="journal_task_clear_task">Clear task status</string>
     <string name="journal_task_cleared">Task status cleared</string>
     <string name="journal_task_undo">Undo</string>
     <string name="journal_task_undo_failed">Couldn’t undo the task status change</string>

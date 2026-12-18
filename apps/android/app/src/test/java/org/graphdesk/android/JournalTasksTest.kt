@@ -29,13 +29,17 @@ class JournalTasksTest {
     }
 
     @Test
-    fun taskDirectionsMirrorBetweenRtlAndLtr() {
-        val right = swipe().update(150f)!!
-        val left = swipe().update(-150f)!!
-        assertEquals(JournalTaskState.TODO, right.taskState(rtl = false))
-        assertEquals(JournalTaskState.DONE, left.taskState(rtl = false))
-        assertEquals(JournalTaskState.DONE, right.taskState(rtl = true))
-        assertEquals(JournalTaskState.TODO, left.taskState(rtl = true))
+    fun physicalTaskDirectionsStayFixedWhileNestingMirrors() {
+        for ((delta, task) in listOf(150f to JournalTaskState.TODO, -150f to JournalTaskState.DONE)) {
+            val tracker = swipe()
+            val armed = tracker.update(delta)
+            assertEquals(task, tracker.release(delta, armed)?.taskState())
+            assertEquals(task, tracker.update(delta / 2)?.taskState())
+            val indent = swipe().update(delta * 0.3f)!!
+            assertNull(indent.taskState())
+            assertEquals(delta > 0, indent.increasesIndent(rtl = false))
+            assertEquals(delta < 0, indent.increasesIndent(rtl = true))
+        }
     }
 
     @Test
@@ -47,5 +51,15 @@ class JournalTasksTest {
         assertEquals(listOf("parent", "path", "active", "note"), journalWithoutCompleted(all).map { it.id })
         assertEquals(listOf("parent", "path", "active", "other", "note"), journalWithoutCompleted(all, focused = "other").map { it.id })
         assertEquals(listOf("parent", "path", "active", "finished", "other", "note"), all.map { it.id })
+    }
+
+    @Test
+    fun todoSwipeTogglesMembershipWhileDoneSwipeStillMarksDone() {
+        assertEquals("todo", JournalTaskState.TODO.swipedStatus(null))
+        assertNull(JournalTaskState.TODO.swipedStatus("todo"))
+        assertNull(JournalTaskState.TODO.swipedStatus("done"))
+        assertEquals("done", JournalTaskState.DONE.swipedStatus(null))
+        assertEquals("done", JournalTaskState.DONE.swipedStatus("todo"))
+        assertEquals("done", JournalTaskState.DONE.swipedStatus("done"))
     }
 }

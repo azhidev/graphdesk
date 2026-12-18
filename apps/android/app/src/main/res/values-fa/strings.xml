@@ -202,6 +202,17 @@
     <string name="journal_link_page">صفحه</string>
     <string name="journal_day_link_failed">لینک این روز ژورنال درج نشد.</string>
     <string name="journal_link_retry">لینک درج نشد. نشانگر را در جای دلخواه بگذارید و دوباره تلاش کنید.</string>
+    <string name="journal_undo">واگرد</string>
+    <string name="journal_redo">ازنو</string>
+    <string name="journal_page_search">جستجوی صفحه‌ها</string>
+    <string name="journal_page_create">ایجاد «%1$s»</string>
+    <string name="journal_page_create_failed">صفحه ساخته نشد.</string>
+    <string name="journal_toolbar_scroll_back">پیمایش نوار ابزار به عقب</string>
+    <string name="journal_toolbar_scroll_forward">پیمایش نوار ابزار به جلو</string>
+    <string name="workspace_related_pages">صفحه‌های مرتبط</string>
+    <string name="workspace_no_related_pages">هنوز صفحهٔ مرتبطی نیست.</string>
+    <string name="workspace_open_related_block">بازکردن بلوک مرتبط</string>
+    <string name="workspace_journal_layout">چیدمان ژورنال</string>
     <string name="workspace_calendar_language">بر اساس زبان</string>
     <string name="journal_choose_day">انتخاب روز ژورنال</string>
     <string name="journal_yesterday">دیروز</string>
@@ -239,6 +250,7 @@
     <string name="journal_task_marked_done">به‌عنوان انجام‌شده ثبت شد</string>
     <string name="journal_task_marked_todo">به‌عنوان انجام‌دادنی ثبت شد</string>
     <string name="journal_task_clear_todo">پاک‌کردن وضعیت انجام‌دادنی</string>
+    <string name="journal_task_clear_task">پاک‌کردن وضعیت کار</string>
     <string name="journal_task_cleared">وضعیت کار پاک شد</string>
     <string name="journal_task_undo">واگرد</string>
     <string name="journal_task_undo_failed">تغییر وضعیت کار واگرد نشد</string>

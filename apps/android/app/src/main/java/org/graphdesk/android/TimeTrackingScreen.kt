@@ -485,7 +485,8 @@ private fun TimeTrackingForm(state: TimeTrackingState, draft: TimeTrackingDraft,
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.time_activity_name)) },
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+                    .forUserContent(draft.name),
             )
             if (blank) Status(stringResource(R.string.time_enter_name), error = true)
         }
@@ -542,5 +543,6 @@ internal fun TimeHeading(text: String, large: Boolean = false) {
 
 @Composable
 internal fun TimeName(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content))
+    Text(text, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content)
+        .forUserContent(text))
 }

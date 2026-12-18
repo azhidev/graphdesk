@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,7 +61,54 @@ internal class WorkspaceAppearancePreferences(context: Context) {
     }
 }
 
-internal val workspaceTypography = Typography().let { baseType ->
+/** Graph-scoped compact preference is restored synchronously on start and graph switches. */
+internal class JournalCompactPreferences(context: Context) {
+    private val store = context.getSharedPreferences("journal_compact", Context.MODE_PRIVATE)
+
+    fun read(graphId: String): Boolean = store.getBoolean(graphId, false)
+
+    fun save(graphId: String, compact: Boolean) {
+        store.edit().putBoolean(graphId, compact).apply()
+    }
+}
+
+internal val VazirmatnFontFamily = FontFamily(
+    Font(R.font.vazirmatn_regular, FontWeight.Normal),
+    Font(R.font.vazirmatn_medium, FontWeight.Medium),
+    Font(R.font.vazirmatn_semibold, FontWeight.SemiBold),
+    Font(R.font.vazirmatn_bold, FontWeight.Bold),
+)
+
+internal val LocalPersianUi = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+private fun String.containsPersianScript(): Boolean = any { char ->
+    val code = char.code
+    code in 0x0600..0x06FF || code in 0x0750..0x077F || code in 0x08A0..0x08FF ||
+        code in 0xFB50..0xFDFF || code in 0xFE70..0xFEFF
+}
+
+internal fun TextStyle.forUserContent(content: String): TextStyle =
+    if (content.containsPersianScript()) copy(fontFamily = VazirmatnFontFamily) else this
+
+private fun Typography.withFamily(family: FontFamily?): Typography = if (family == null) this else copy(
+    displayLarge = displayLarge.copy(fontFamily = family),
+    displayMedium = displayMedium.copy(fontFamily = family),
+    displaySmall = displaySmall.copy(fontFamily = family),
+    headlineLarge = headlineLarge.copy(fontFamily = family),
+    headlineMedium = headlineMedium.copy(fontFamily = family),
+    headlineSmall = headlineSmall.copy(fontFamily = family),
+    titleLarge = titleLarge.copy(fontFamily = family),
+    titleMedium = titleMedium.copy(fontFamily = family),
+    titleSmall = titleSmall.copy(fontFamily = family),
+    bodyLarge = bodyLarge.copy(fontFamily = family),
+    bodyMedium = bodyMedium.copy(fontFamily = family),
+    bodySmall = bodySmall.copy(fontFamily = family),
+    labelLarge = labelLarge.copy(fontFamily = family),
+    labelMedium = labelMedium.copy(fontFamily = family),
+    labelSmall = labelSmall.copy(fontFamily = family),
+)
+
+private fun workspaceTypographyWith(family: FontFamily?): Typography = Typography().let { baseType ->
     baseType.copy(
         headlineMedium = baseType.headlineMedium.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold),
         headlineSmall = baseType.headlineSmall.copy(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold),
@@ -67,8 +117,13 @@ internal val workspaceTypography = Typography().let { baseType ->
         bodyLarge = baseType.bodyLarge.copy(fontSize = 17.sp, lineHeight = 26.sp, letterSpacing = 0.sp),
         bodyMedium = baseType.bodyMedium.copy(lineHeight = 21.sp, letterSpacing = 0.sp),
         labelLarge = baseType.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-    )
+    ).withFamily(family)
 }
+
+internal val workspaceTypography = workspaceTypographyWith(null)
+
+internal fun workspaceTypographyFor(persianUi: Boolean) =
+    if (persianUi) workspaceTypographyWith(VazirmatnFontFamily) else workspaceTypography
 
 internal fun workspaceColors(dark: Boolean) = if (dark) darkColorScheme(
     primary = Color(0xffa8d7b8), onPrimary = Color(0xff12291c),
@@ -101,6 +156,8 @@ internal fun WorkspaceAppearanceDialog(
     appearance: WorkspaceAppearance,
     onChange: (WorkspaceAppearance) -> Unit,
     onDismiss: () -> Unit,
+    compact: Boolean = false,
+    onCompactChange: ((Boolean) -> Unit)? = null,
 ) {
     AlertDialog(
         icon = { Icon(painterResource(R.drawable.workspace_settings), null, Modifier.size(24.dp)) },
@@ -138,6 +195,22 @@ internal fun WorkspaceAppearanceDialog(
                         onClick = { onChange(appearance.copy(theme = theme)) },
                         label = { Text(stringResource(theme.label)) },
                     )
+                }
+                if (onCompactChange != null) {
+                    HorizontalDivider()
+                    Text(stringResource(R.string.workspace_journal_layout), style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !compact,
+                            onClick = { onCompactChange(false) },
+                            label = { Text(stringResource(R.string.journal_outline)) },
+                        )
+                        FilterChip(
+                            selected = compact,
+                            onClick = { onCompactChange(true) },
+                            label = { Text(stringResource(R.string.journal_compact)) },
+                        )
+                    }
                 }
             }
         },

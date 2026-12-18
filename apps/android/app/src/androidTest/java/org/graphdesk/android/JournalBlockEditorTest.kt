@@ -110,7 +110,7 @@ class JournalBlockEditorTest {
             val repository = FakeRepository()
             val next = WorkspaceBlock("new", null, "", 0, emptyList(), null, null)
             repository.structureResponse = JournalStructureResult(
-                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block.copy(content = "new text", revision = 1), next)),
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block.copy(content = "new text", revision = 1), next), false, false),
                 next.id,
             )
             val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
@@ -164,7 +164,7 @@ class JournalBlockEditorTest {
         withTimeout(5_000) {
             val repository = FakeRepository()
             repository.structureResponse = JournalStructureResult(
-                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block)), block.id,
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block), false, false), block.id,
             )
             val editor = JournalBlockEditor(repository, this)
             val states = editor.state.filterNotNull()
@@ -200,7 +200,7 @@ class JournalBlockEditorTest {
                 Triple(JournalMove.First, listOf(saved, a, b, c), a.id),
             )) {
                 val move = checkNotNull(JournalSiblingOrder(before, setOf(block.id)).move(direction))
-                val result = JournalStructureResult(WorkspaceOutline(WorkspacePage(page, date, date), after), block.id)
+                val result = JournalStructureResult(WorkspaceOutline(WorkspacePage(page, date, date), after, false, false), block.id)
                 repository.structureResponse = result
                 editor.reorderSiblings(session, date, move.ids, move.before)
                 val moved = states.first { it.structureTarget == null && it.structureResult === result }
@@ -223,7 +223,7 @@ class JournalBlockEditorTest {
             val source = block.copy(taskStatus = "doing")
             editor.begin(session, page, date, source)
             fun receipt(row: WorkspaceBlock) = JournalStructureResult(
-                WorkspaceOutline(WorkspacePage(page, date, date), listOf(row)), row.id,
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(row), false, false), row.id,
             )
             repository.structureResponse = receipt(source.copy(taskStatus = "done"))
             editor.setTaskState(session, date, source, JournalTaskState.DONE)
@@ -238,6 +238,179 @@ class JournalBlockEditorTest {
             assertEquals(listOf("doing" to "done", "done" to "doing"), repository.taskChanges)
             assertEquals(null, editor.taskChange.value)
             assertEquals(source.id, editor.state.value?.focus)
+        }
+    }
+
+    @Test
+    fun swipeTaskTogglesMembershipAndClearsDoneTasks() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            val todo = block.copy(taskStatus = "todo")
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(todo), true, false),
+                block.id,
+            )
+            editor.swipeTask(session, date, block, JournalTaskState.TODO)
+            states.first { it.revision == 1L && it.structureTarget == null }
+            val done = block.copy(taskStatus = "done")
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block), true, true),
+                block.id,
+            )
+            editor.swipeTask(session, date, done, JournalTaskState.TODO)
+            states.first { it.revision == 2L && it.structureTarget == null }
+            assertEquals(listOf<Pair<String?, String?>>(null to "todo", "done" to null), repository.taskChanges)
+        }
+    }
+
+    @Test
+    fun removingOnlyChildFocusesParentAndUndoRestoresTheChild() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            val child = block.copy(id = "child", parentId = block.id, content = "")
+            val day = WorkspacePage(page, date, date)
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, child)
+            repository.structureResponse = JournalStructureResult(WorkspaceOutline(day, listOf(block), true, false), block.id)
+            editor.changeStructure(session, child.id, JournalBlockAction.REMOVE_EMPTY)
+            val removed = states.first { it.revision == 1L }
+            assertEquals(block.id, removed.focus)
+            assertFalse(child.id in removed.edits)
+            repository.structureResponse = JournalStructureResult(WorkspaceOutline(day, listOf(block, child), false, true), child.id)
+            editor.undo(session)
+            val restored = states.first { it.revision == 2L }
+            assertEquals(child.id, restored.focus)
+            assertEquals("", restored.edits[child.id]?.value?.text)
+        }
+    }
+
+    @Test
+    fun anotherDayCannotDropAnInFlightSaveOrItsRecoveryOnFailure() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val save = CompletableDeferred<GraphResult<BlockSnapshot>>()
+            repository.pendingSave = save
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("keep me"))
+            editor.exit(session)
+            repository.started.await()
+            val yesterday = "2026-12-03"
+            val sibling = block.copy(id = "other")
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage("previous", yesterday, yesterday), listOf(sibling), true, false), sibling.id,
+            )
+            editor.changeStructure(session, sibling.id, JournalBlockAction.MOVE_UP, yesterday)
+            val moved = states.first { it.revision == 1L && it.structureTarget == null }
+            assertTrue(block.id in moved.working)
+            assertTrue(moved.blocksGraphChange)
+            assertEquals("keep me", moved.edits[block.id]?.captured?.content)
+            save.complete(GraphResult.Failed(GraphProblem.Storage))
+            val failed = states.first { it.working.isEmpty() }
+            assertEquals(GraphProblem.Storage, failed.edits[block.id]?.saveProblem)
+            assertEquals("keep me", failed.edits[block.id]?.value?.text)
+            repository.pendingSave = null
+            editor.retry(session, block.id)
+            states.first { it.revision == 2L && it.working.isEmpty() }
+            assertEquals(repository.saves.first(), repository.saves.last())
+        }
+    }
+
+    @Test
+    fun undoBeforeAutosaveRebasesFocusedTextAndANewEditInvalidatesRedo() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 10_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("after"))
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block.copy(revision = 2)), true, true), block.id,
+            )
+            editor.undo(session)
+            val undone = states.first { it.revision == 2L && it.structureTarget == null }
+            assertEquals("after", repository.saves.single().content)
+            assertEquals(block.id, undone.focus)
+            assertEquals("before", undone.edits[block.id]?.value?.text)
+            assertTrue(undone.historyControls().canRedo)
+            editor.change(session, block.id, TextFieldValue("continued"))
+            editor.redo(session)
+            assertFalse(checkNotNull(editor.state.value).historyControls().canRedo)
+            editor.exit(session)
+            states.first { it.revision == 3L && it.working.isEmpty() }
+            assertEquals(listOf("undo"), repository.historyCalls)
+            assertEquals(SaveIntent(BlockSnapshot(block.id, "before", 2), "continued"), repository.saves.last())
+        }
+    }
+
+    @Test
+    fun historyAndRemovalDoNotSubmitCompositionOrReplayOverFailedSaves() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.observeHistory(session, date, true, true)
+            editor.change(session, block.id, TextFieldValue("سلام", composition = TextRange(0, 4)))
+            editor.undo(session)
+            editor.changeStructure(session, block.id, JournalBlockAction.REMOVE_EMPTY)
+            assertTrue(repository.events.isEmpty())
+            assertEquals(TextRange(0, 4), editor.state.value?.edits?.get(block.id)?.value?.composition)
+            repository.pendingSave = CompletableDeferred(GraphResult.Failed(GraphProblem.Storage))
+            editor.change(session, block.id, TextFieldValue("سلام"))
+            editor.undo(session)
+            val failed = states.first { it.structureProblem != null && it.structureTarget == null }
+            assertEquals("سلام", failed.edits[block.id]?.captured?.content)
+            assertTrue(repository.historyCalls.isEmpty())
+        }
+    }
+
+    @Test
+    fun historyUndoAndRedoApplyOutlineAndDropRemovedFocus() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.observeHistory(session, date, canUndo = true, canRedo = false)
+            val other = block.copy(id = "other")
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(other), false, true),
+                "",
+            )
+            editor.undo(session)
+            val undone = states.first { it.revision == 1L && it.structureTarget == null }
+            assertEquals(null, undone.focus)
+            assertTrue(undone.edits.isEmpty())
+            assertTrue(undone.history[date]?.canRedo == true)
+            assertFalse(undone.history[date]?.canUndo ?: true)
+
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block, other), true, false),
+                block.id,
+            )
+            editor.redo(session)
+            val redone = states.first { it.revision == 2L && it.structureTarget == null }
+            assertEquals(null, redone.focus)
+            assertTrue(redone.edits.isEmpty())
+            assertTrue(redone.history[date]?.canUndo == true)
+            assertEquals(listOf("undo", "redo"), repository.historyCalls)
         }
     }
 
@@ -295,6 +468,7 @@ class JournalBlockEditorTest {
         var structureResponse: JournalStructureResult? = null
         var lastMove: JournalSiblingMove? = null
         val taskChanges = mutableListOf<Pair<String?, String?>>()
+        val historyCalls = mutableListOf<String>()
         var openLine = false
         val lineRequests = mutableListOf<String>()
 
@@ -302,7 +476,7 @@ class JournalBlockEditorTest {
             lineRequests += id
             if (!openLine) return GraphResult.Failed(GraphProblem.Storage)
             val newLine = WorkspaceBlock(id, null, "", 0, emptyList(), null, null)
-            return GraphResult.Ok(JournalStructureResult(WorkspaceOutline(WorkspacePage("journal", date, date), listOf(newLine)), id))
+            return GraphResult.Ok(JournalStructureResult(WorkspaceOutline(WorkspacePage("journal", date, date), listOf(newLine), false, false), id))
         }
 
         override suspend fun changeJournalStructure(
@@ -334,6 +508,16 @@ class JournalBlockEditorTest {
 
         override suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?) =
             GraphResult.Failed(GraphProblem.Internal)
+
+        override suspend fun undoJournalChange(session: SessionId, date: String): GraphResult<JournalStructureResult> {
+            historyCalls += "undo"
+            return structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
+        }
+
+        override suspend fun redoJournalChange(session: SessionId, date: String): GraphResult<JournalStructureResult> {
+            historyCalls += "redo"
+            return structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
+        }
 
         override suspend fun listJournalEdits(session: SessionId) = GraphResult.Ok(emptyList<StoredJournalEdit>())
 
