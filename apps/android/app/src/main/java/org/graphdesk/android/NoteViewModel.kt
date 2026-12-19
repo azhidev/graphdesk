@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.graphdesk.ffi.StoredDraft
+import org.graphdesk.ffi.WorkspacePage
 
 private const val DRAFT_CAPTURE_DELAY_MS = 700L
 
@@ -83,25 +84,62 @@ internal data class DraftRecovery(
     )
 }
 
+internal class WorkspacePagesCache {
+    private val values = mutableMapOf<SessionId, List<WorkspacePage>>()
+
+    @Synchronized fun get(session: SessionId): List<WorkspacePage>? = values[session]
+    @Synchronized fun put(session: SessionId, pages: List<WorkspacePage>) { values[session] = pages }
+    @Synchronized fun invalidate(session: SessionId) { values.remove(session) }
+    @Synchronized fun clear() = values.clear()
+}
+
 internal class NoteViewModel(application: Application) : AndroidViewModel(application) {
     private val graph = AndroidGraph(application)
     val habits = MobileHabits(graph, viewModelScope)
     val timeTracking = TimeTrackingController(graph, viewModelScope)
     val journal = JournalController(graph, viewModelScope)
     val journalEdits = JournalBlockEditor(graph, viewModelScope)
+    private val pagesCache = WorkspacePagesCache()
 
-    suspend fun workspacePages(session: SessionId) = graph.workspacePages(session)
+    fun cachedWorkspacePages(session: SessionId): List<WorkspacePage>? = pagesCache.get(session)
+
+    /** Prime the Pages destination without delaying the menu or first frame. */
+    fun prefetchWorkspacePages(session: SessionId) {
+        if (activePageSession() != session || pagesCache.get(session) != null) return
+        viewModelScope.launch {
+            if (activePageSession() == session) workspacePages(session)
+        }
+    }
+
+    suspend fun workspacePages(session: SessionId): GraphResult<List<WorkspacePage>> {
+        val result = graph.workspacePages(session)
+        // Never write a late result into a session that is no longer active.
+        if (result is GraphResult.Ok && activePageSession() == session) pagesCache.put(session, result.value)
+        return result
+    }
+
     suspend fun workspaceBlockSearch(session: SessionId, phrase: String) = graph.workspaceBlockSearch(session, phrase)
     suspend fun workspaceHasRelatedPages(session: SessionId, id: String) = graph.workspaceHasRelatedPages(session, id)
     suspend fun workspacePage(session: SessionId, id: String) = graph.workspacePage(session, id)
     suspend fun workspaceRelatedPages(session: SessionId, id: String) = graph.workspaceRelatedPages(session, id)
-    suspend fun createWorkspacePage(session: SessionId, title: String) = graph.createWorkspacePage(session, title)
+    suspend fun createWorkspacePage(session: SessionId, title: String) =
+        graph.createWorkspacePage(session, title).also {
+            if (it is GraphResult.Ok) pagesCache.invalidate(session)
+        }
     suspend fun workspaceJournal(session: SessionId, date: String) = graph.workspaceJournal(session, date)
     suspend fun readTrackedDay(session: SessionId, start: Long, end: Long, details: Boolean) =
         graph.readTrackedDay(session, start, end, details)
 
     suspend fun workspaceJournalHistory(session: SessionId, before: String) = graph.workspaceJournalHistory(session, before)
-    suspend fun ensureWorkspaceJournal(session: SessionId, date: String) = graph.ensureWorkspaceJournal(session, date)
+    suspend fun ensureWorkspaceJournal(session: SessionId, date: String) =
+        graph.ensureWorkspaceJournal(session, date).also {
+            if (it is GraphResult.Ok) pagesCache.invalidate(session)
+        }
+
+    private fun activePageSession(): SessionId? =
+        (mutableState.value as? NoteScreenState.Available)
+            ?.takeIf { !it.changingGraph }?.editor?.key?.sessionId
+
     // Drafts survive configuration changes but are never put into saved instance state.
     private val mutableState = MutableStateFlow<NoteScreenState>(NoteScreenState.Loading)
     val state = mutableState.asStateFlow()
@@ -243,6 +281,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     private suspend fun screenWithDrafts(snapshot: LibrarySnapshot, previous: NoteEditor? = null): NoteScreenState.Available {
         val screen = snapshot.toScreen(previous)
         val editor = screen.editor
+        if (previous?.key?.sessionId != editor?.key?.sessionId) pagesCache.clear()
         return if (editor == null || editor === previous) screen
         else screen.copy(editor = editor.copy(recovery = loadDrafts(editor)))
     }

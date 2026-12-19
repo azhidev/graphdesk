@@ -235,7 +235,8 @@ private fun TimeTrackingList(
                 }
             }
         }
-        if (state.work == TimeTrackingState.Work.Writing || state.work == TimeTrackingState.Work.Reading ||
+        if (state.work == TimeTrackingState.Work.Writing ||
+            (state.work == TimeTrackingState.Work.Reading && snapshot != null) ||
             state.readProblem != null || state.writeProblem != null || state.canAbandonWrite
         ) {
             item("feedback") { TimeTrackingFeedback(state, controller, onAbandon) }
@@ -245,7 +246,12 @@ private fun TimeTrackingList(
                 TextButton(onClick = { controller.reload(route) }) { Text(stringResource(R.string.time_refresh)) }
             }
         }
-        if (snapshot == null) return@LazyColumn
+        if (snapshot == null) {
+            if (state.readProblem == null && state.sessionProblem == null) item("skeleton") {
+                WorkspaceSkeleton(rows = 5, rowHeight = 72.dp, spacing = 10.dp)
+            }
+            return@LazyColumn
+        }
 
         if (showHistory) {
             item("history") {
@@ -479,7 +485,7 @@ private fun IntervalTimestamp(label: Int, ms: Long, formatter: DateFormat, zone:
 internal fun TimeTrackingFeedback(state: TimeTrackingState, controller: TimeTrackingController, onAbandon: () -> Unit) {
     when (state.work) {
         TimeTrackingState.Work.Writing -> Status(stringResource(R.string.saving))
-        TimeTrackingState.Work.Reading -> Status(stringResource(R.string.time_loading))
+        TimeTrackingState.Work.Reading -> if (state.snapshot != null) Status(stringResource(R.string.time_loading))
         TimeTrackingState.Work.LoadingMore, null -> Unit
     }
     if (state.canAbandonWrite) {

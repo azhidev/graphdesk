@@ -5,6 +5,8 @@
     <string name="open_failed">گراف‌های محلی باز نشدند.</string>
     <string name="retry_open">تلاش دوباره</string>
     <string name="local_graphs">گراف‌های محلی</string>
+    <string name="workspace_graphs">گراف‌ها</string>
+    <string name="workspace_manage_graphs">مدیریت گراف‌ها</string>
     <string name="switch_graph">تعویض گراف</string>
     <string name="graph_details">جزئیات گراف</string>
     <string name="close_dialog">بستن</string>

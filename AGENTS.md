@@ -3,6 +3,18 @@
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for project conventions and
 [docs/testing.md](docs/testing.md) for verification boundaries.
 
+## Task completion and documentation synchronization
+
+After **every task**, reconcile the relevant roadmap, existing TODO lists,
+task registries, milestone status, dependencies and acceptance criteria with
+the implementation. Record actual validation scope/results and outstanding
+limitations, preserving history. Distinguish planned, in progress, implemented,
+automatically verified, manually verified and completed; never close a task
+with required checks outstanding. Update affected user and architecture docs.
+Keep [the Android roadmap](docs/android/roadmap.md) authoritative for Android;
+link rather than duplicate trackers. Include these updates with implementation
+in the same commit when practical and authorized. This grants no Git approval.
+
 ## Human/manual acceptance workflow
 
 - Consult [the canonical registry](docs/manual-acceptance.md) before requesting

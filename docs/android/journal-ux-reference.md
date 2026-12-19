@@ -132,7 +132,8 @@ prototype states above, and capture a `perfetto`/Macrobenchmark frame trace
 while flinging through revealed history. Do not treat automated or static
 checks as native visual, input, or performance acceptance.
 
-Verify physical task swipes vs mirrored nesting in both layouts on device.
+The v15 physical task directions above are historical. For v17 verify mirrored
+task swipes and nesting per the [current controls](README.md) in both layouts.
 The post-v15 working tree extends replay to ordinary pages by canonical ID;
 the foundation editor is excluded. Confirm that undo on a linked page leaves
 the originating journal unchanged. Cold-start vs warmed scroll frame timing

@@ -12,8 +12,8 @@ Windows and macOS still need native validation. No installers or signed releases
 are published. Use disposable graphs or backed-up copies for evaluation.
 
 The separate [native Android foundation](docs/android/README.md) is a disposable
-Kotlin/Compose app using the same Rust core. Android build and device acceptance
-are pending; the desktop build does not require Android tools.
+Kotlin/Compose app using the same Rust core. See [Android build and device
+validation](docs/android/roadmap.md); the desktop build does not require Android tools.
 
 ## Features
 

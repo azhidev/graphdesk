@@ -1,5 +1,9 @@
 # GraphDesk Journal prototype — implementation plan
 
+Android scope here is a historical design baseline, not a second task list.
+See the [Android roadmap](../../docs/android/roadmap.md) for implemented feed,
+editing, navigation and preference behavior and remaining validation gates.
+
 Status: implementation plan for integrating the extracted Journal prototype into
 the production Web and Android clients. This is the planning deliverable of
 Task 01; **no production code is changed by this foundation task**. The design

@@ -5,6 +5,8 @@
     <string name="open_failed">Could not open the local graph library.</string>
     <string name="retry_open">Retry</string>
     <string name="local_graphs">Local graphs</string>
+    <string name="workspace_graphs">Graphs</string>
+    <string name="workspace_manage_graphs">Manage graphs</string>
     <string name="switch_graph">Switch graph</string>
     <string name="graph_details">Graph details</string>
     <string name="close_dialog">Close</string>
@@ -205,7 +207,7 @@
     <string name="journal_outdent">Decrease indent</string>
     <string name="journal_indent">Increase indent</string>
     <string name="journal_move_first">Move First</string>
-    <string name="journal_move_bottom">Move to Bottom</string>
+    <string name="journal_move_bottom">Move Last</string>
     <string name="journal_move_up">Move block up</string>
     <string name="journal_move_down">Move block down</string>
     <string name="journal_insert_after">Add block below</string>

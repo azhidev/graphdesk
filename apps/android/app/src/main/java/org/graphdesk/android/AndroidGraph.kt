@@ -69,10 +69,13 @@ internal class AndroidGraph(
     @Volatile private var library: GraphLibrary? = null
     private var closed = false
 
-    suspend fun state(): GraphResult<LibrarySnapshot> = withLibrary { state().snapshot() }
+    suspend fun state(): GraphResult<LibrarySnapshot> =
+        withLibrary { journalRead("Journal.state") { state().snapshot() } }
 
     suspend fun openGraph(source: SessionId?, id: GraphId): GraphResult<LibrarySnapshot> =
-        withLibrary { openGraph(source?.native(), NativeGraphId(id.value)).snapshot() }
+        withLibrary {
+            journalRead("Journal.openGraph") { openGraph(source?.native(), NativeGraphId(id.value)).snapshot() }
+        }
 
     suspend fun createGraph(source: SessionId?, displayName: String): GraphResult<LibrarySnapshot> =
         withLibrary { createGraph(source?.native(), displayName).snapshot() }
@@ -178,7 +181,7 @@ internal class AndroidGraph(
     }
 
     override suspend fun listJournalEdits(session: SessionId) = withLibrary {
-        listJournalEdits(session.native())
+        journalRead("Journal.recoveryEdits") { listJournalEdits(session.native()) }
     }
 
     override suspend fun captureJournalEdit(session: SessionId, page: String, base: BlockSnapshot, content: String) = withRecovery {
@@ -194,7 +197,7 @@ internal class AndroidGraph(
     }
 
     override suspend fun listJournalDrafts(session: SessionId) = withLibrary {
-        listJournalDrafts(session.native())
+        journalRead("Journal.blockDrafts") { listJournalDrafts(session.native()) }
     }
 
     override suspend fun captureJournalDraft(session: SessionId, id: String, date: String, text: String) = withRecovery {
@@ -206,7 +209,7 @@ internal class AndroidGraph(
     }
 
     suspend fun listDrafts(session: SessionId): GraphResult<List<StoredDraft>> =
-        withRecovery { listDrafts(session.native()) }
+        withRecovery { journalRead("Journal.drafts") { listDrafts(session.native()) } }
 
     suspend fun captureDraft(session: SessionId, base: BlockSnapshot, text: String): GraphResult<StoredDraft> =
         withRecovery { captureDraft(session.native(), base.native(), text) }
@@ -244,7 +247,8 @@ internal class AndroidGraph(
                             ?: return@withLock GraphResult.Failed(GraphProblem.Storage)
                         // Store the handle before returning to the caller's dispatcher, where
                         // cancellation may drop an otherwise successful native result.
-                        GraphLibrary.open(directory.absolutePath).also { library = it }
+                        journalRead("Journal.libraryOpen") { GraphLibrary.open(directory.absolutePath) }
+                            .also { library = it }
                     }
                     handle.action()
                 }

@@ -16,6 +16,13 @@ Desktop modular monolith: Svelte → typed IPC wrappers → Tauri commands → `
 The separate [native Android build](android/README.md) uses Compose → ViewModel →
 generated UniFFI bindings → `graph-ffi` → the same `graph-core`. Neither app
 depends on the other's platform runtime or build tools.
+Android's `AndroidGraph` serializes native operations. The initial history batch
+and visible-day time summaries wait for idle layout and a frame callback, not a
+separate worker or database. [Trace slices](android/performance.md) exclude
+queue wait. Pages may be primed on drawer open and refreshed on entry; successful
+lists are session-scoped, invalidated on explicit creation and cleared across
+sessions. Language/theme use graph-ID preference keys with global fallback;
+calendar remains shared. No graph schema change is involved.
 The core has no Tauri dependency. `model.rs` contains public DTOs, `lib.rs` owns
 transactional graph operations, `editor.rs` owns atomic editor actions and scoped
 session history, `migrations.rs` owns schema history, and SQL files

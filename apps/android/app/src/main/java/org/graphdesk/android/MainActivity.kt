@@ -6,6 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -43,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -84,7 +93,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             val tracking by model.timeTracking.state.collectAsStateWithLifecycle()
-            var appearance by remember { mutableStateOf(preferences.read()) }
+            val activeGraphId = (state as? NoteScreenState.Available)?.editor?.note?.graphId?.value
+            var appearance by remember(activeGraphId) { mutableStateOf(preferences.read(activeGraphId)) }
             var showAppearance by rememberSaveable { mutableStateOf(false) }
             val systemDark = isSystemInDarkTheme()
             val dark = when (appearance.theme) {
@@ -106,7 +116,6 @@ class MainActivity : ComponentActivity() {
             val persianUi = localConfiguration.locales[0].language == "fa"
             val appContext = context.applicationContext
             val compactPreferences = remember(appContext) { JournalCompactPreferences(appContext) }
-            val activeGraphId = (state as? NoteScreenState.Available)?.editor?.note?.graphId?.value
             var journalCompact by remember(activeGraphId) {
                 mutableStateOf(activeGraphId?.let(compactPreferences::read) ?: false)
             }
@@ -156,7 +165,7 @@ class MainActivity : ComponentActivity() {
                         appearance,
                         onChange = {
                             appearance = it
-                            preferences.save(it)
+                            preferences.save(activeGraphId, it)
                         },
                         onDismiss = { showAppearance = false },
                         compact = journalCompact,
@@ -173,6 +182,51 @@ internal enum class WorkspaceDestination(val label: Int, val icon: Int) {
     Pages(R.string.workspace_pages, R.drawable.workspace_pages),
     Habits(R.string.habits_title, R.drawable.workspace_habits),
     Time(R.string.nav_time, R.drawable.workspace_time),
+}
+
+internal sealed interface WorkspaceScreen {
+    val order: Int
+    val animates: Boolean get() = false
+
+    data object Journal : WorkspaceScreen {
+        override val order: Int get() = 0
+        override val animates: Boolean get() = true
+    }
+
+    data object Pages : WorkspaceScreen {
+        override val order: Int get() = 1
+        override val animates: Boolean get() = true
+    }
+
+    data object Habits : WorkspaceScreen {
+        override val order: Int get() = 2
+        override val animates: Boolean get() = true
+    }
+
+    data object Time : WorkspaceScreen {
+        override val order: Int get() = 3
+        override val animates: Boolean get() = true
+    }
+
+    /** A pushed ordinary page; opening/closing keeps the existing instant swap. */
+    data class Page(val depth: Int, val id: String) : WorkspaceScreen {
+        override val order: Int get() = 0
+    }
+
+    /** The foundation note shown inside the Pages destination. */
+    data class LegacyNote(val page: String) : WorkspaceScreen {
+        override val order: Int get() = 0
+    }
+}
+
+/**
+ * Physical horizontal direction for a main-destination slide: +1 enters from
+ * the right, -1 from the left. Page and legacy screens never slide.
+ */
+internal fun workspaceSlideDirection(from: WorkspaceScreen, to: WorkspaceScreen, rtl: Boolean): Int? {
+    if (!from.animates || !to.animates || from.order == to.order) return null
+    val logical = if (to.order > from.order) 1 else -1
+    return if (rtl) -logical else logical
 }
 
 @Composable
@@ -202,9 +256,10 @@ private fun GraphWorkspace(
     val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
     val canBrowseGraphs = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null
     var showGraphs by rememberSaveable { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     val selection = remember(session) { QuickGraphSelection() }
     val quickOpen by remember(selection) { derivedStateOf { selection.pointer != null } }
-    val canSwitch = if (canBrowseGraphs && (showGraphs || quickOpen)) {
+    val canSwitch = if (canBrowseGraphs && (showGraphs || quickOpen || menuOpen)) {
         val blocksBusy by remember(model, session) {
             model.journalEdits.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
         }.collectAsStateWithLifecycle(
@@ -231,6 +286,17 @@ private fun GraphWorkspace(
     }
     val editingLegacyNote = route == null && currentPage == editor.note.pageId
     val canLeavePage = !editingLegacyNote || state.canChangeGraph
+    val screen: WorkspaceScreen = when {
+        route != null -> WorkspaceScreen.Time
+        editingLegacyNote -> WorkspaceScreen.LegacyNote(editor.note.pageId)
+        currentPage != null -> WorkspaceScreen.Page(pageStack.size, currentPage)
+        home == WorkspaceDestination.Pages -> WorkspaceScreen.Pages
+        home == WorkspaceDestination.Habits -> WorkspaceScreen.Habits
+        else -> WorkspaceScreen.Journal
+    }
+    var lastTime by remember(session) { mutableStateOf<TimeTrackingState?>(null) }
+    SideEffect { if (route != null) lastTime = route }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val ime = WindowInsets.ime
     val density = LocalDensity.current
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
@@ -280,7 +346,29 @@ private fun GraphWorkspace(
             }
         }
     }
-    WorkspaceMenu(destination, enabled, select, onAppearance, graphName = graph?.displayName) { openMenu ->
+    WorkspaceMenu(
+        destination, enabled, select, onAppearance,
+        graphName = graph?.displayName,
+        graphs = state.graphs,
+        activeGraphId = editor.note.graphId,
+        canSwitchGraphs = canSwitch,
+        onSwitchGraph = { target ->
+            if (canSwitch && target != editor.note.graphId && state.graphs.any { it.id == target }) {
+                menuOpen = false
+                exitEdit()
+                model.openGraph(target)
+            }
+        },
+        onManageGraphs = if (canBrowseGraphs) ({
+            menuOpen = false
+            showGraphs = true
+        }) else null,
+        onMenuOpened = {
+            menuOpen = true
+            if (!state.changingGraph && !state.editorFrozen) model.prefetchWorkspacePages(session)
+        },
+        onMenuClosed = { menuOpen = false },
+    ) { openMenu ->
     CompositionLocalProvider(
         LocalJournalCompact provides (compact && writing),
     ) {
@@ -359,37 +447,68 @@ private fun GraphWorkspace(
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         if (state.changingGraph) return@Box
+                        val page = screen as? WorkspaceScreen.Page
+                        val legacy = screen as? WorkspaceScreen.LegacyNote
                         when {
-                            route != null -> key(route.key) {
-                                TimeTrackingScreen(route, model.timeTracking) { requestId ->
-                                    model.closeTimeTracking(route.key, requestId)
-                                }
-                            }
-                            editingLegacyNote -> Column {
-                                TextButton(onClick = closePage, enabled = canLeavePage) {
-                                    Text(stringResource(R.string.workspace_back))
-                                }
-                                Notes(state, model)
-                            }
-                            currentPage != null -> screens.SaveableStateProvider(pageKey(pageStack.size)) {
+                            page != null -> screens.SaveableStateProvider("outline:${page.depth}:${page.id}") {
                                 WorkspacePageScreen(
-                                    editor.key.sessionId, currentPage, model, openPage, closePage,
+                                    editor.key.sessionId, page.id, model, openPage, closePage,
                                     onOpenBlock = openBlock,
                                     pendingBlock = pendingBlock,
                                     onBlockConsumed = { if (pendingBlock != null) pendingBlock = null },
                                 )
                             }
-                            home == WorkspaceDestination.Habits -> key(editor.key.sessionId) { HabitsScreen(editor.key.sessionId, model.habits) }
-                            home == WorkspaceDestination.Pages -> screens.SaveableStateProvider("pages") {
-                                WorkspacePagesScreen(session, model, openPage, openBlock)
+                            legacy != null -> Column {
+                                TextButton(onClick = closePage, enabled = canLeavePage) {
+                                    Text(stringResource(R.string.workspace_back))
+                                }
+                                Notes(state, model)
                             }
-                            else -> screens.SaveableStateProvider("journal") {
-                                JournalScreen(editor, model, openPage, openBlock, onMenuSwipe = {
-                                    val edits = model.journalEdits.state.value
-                                    if (!keyboardOpen && !state.editorFrozen && edits?.session == session &&
-                                        edits.focus == null && !edits.blocksGraphChange &&
-                                        model.journal.state.value?.blocksGraphChange != true) openMenu()
-                                })
+                            else -> AnimatedContent(
+                                targetState = screen,
+                                transitionSpec = {
+                                    val direction = workspaceSlideDirection(initialState, targetState, rtl)
+                                    if (direction == null) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        slideInHorizontally(tween(210)) { width -> direction * width } togetherWith
+                                            slideOutHorizontally(tween(210)) { width -> -direction * width }
+                                    }
+                                },
+                                label = "workspace-destination",
+                                contentAlignment = Alignment.TopCenter,
+                            ) { target ->
+                                when (target) {
+                                    WorkspaceScreen.Time -> {
+                                        val time = route ?: lastTime
+                                        if (time != null) {
+                                            val currentRoute by rememberUpdatedState(route)
+                                            key(time.key) {
+                                                TimeTrackingScreen(time, model.timeTracking) { requestId ->
+                                                    model.closeTimeTracking(time.key, requestId)
+                                                }
+                                            }
+                                            DisposableEffect(time.key) {
+                                                onDispose { if (currentRoute == null) lastTime = null }
+                                            }
+                                        }
+                                    }
+                                    WorkspaceScreen.Journal -> screens.SaveableStateProvider("journal") {
+                                        JournalScreen(editor, model, openPage, openBlock, onMenuSwipe = {
+                                            val edits = model.journalEdits.state.value
+                                            if (!keyboardOpen && !state.editorFrozen && edits?.session == session &&
+                                                edits.focus == null && !edits.blocksGraphChange &&
+                                                model.journal.state.value?.blocksGraphChange != true) openMenu()
+                                        })
+                                    }
+                                    WorkspaceScreen.Pages -> screens.SaveableStateProvider("pages") {
+                                        WorkspacePagesScreen(session, model, openPage, openBlock)
+                                    }
+                                    WorkspaceScreen.Habits -> key(editor.key.sessionId) {
+                                        HabitsScreen(editor.key.sessionId, model.habits)
+                                    }
+                                    else -> Unit
+                                }
                             }
                         }
                     }

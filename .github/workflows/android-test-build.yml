@@ -114,6 +114,8 @@ jobs:
             printf -- '- APK SHA-256: `%s`\n' "$CHECKSUM"
             printf -- '- Artifact: `android-test-apk` (retained 7 days)\n'
           } >> "$GITHUB_STEP_SUMMARY"
+          # Expose the APK digest in Checks too; the artifact API hashes the ZIP.
+          printf '::notice title=Signed APK::%s versionCode=%s SHA-256=%s\n' "$APK_FILE" "$VERSION_CODE" "$CHECKSUM"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-test-apk

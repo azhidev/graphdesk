@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -114,8 +115,6 @@ internal fun JournalTools(
     val filterAction = stringResource(
         if (hidden) R.string.journal_show_completed else R.string.journal_task_filter_hide_completed,
     )
-    val buttonPadding = 6.dp
-    val icons = LocalConfiguration.current.run { screenWidthDp / fontScale >= 410 }
     Row(
         modifier.fillMaxWidth().padding(
             start = metrics.rowShift,
@@ -128,35 +127,30 @@ internal fun JournalTools(
     ) {
         JournalToolButton(
             onClick = onCalendar,
-            modifier = Modifier.weight(1f), solid = true,
-            icon = R.drawable.journal_calendar.takeIf { icons },
-            label = stringResource(R.string.journal_calendar),
+            icon = R.drawable.journal_calendar,
             contentDescription = stringResource(R.string.journal_calendar),
-            height = 48.dp,
-            minWidth = 48.dp,
-            horizontalPadding = buttonPadding,
+            height = WorkspaceDesign.touch,
+            minWidth = WorkspaceDesign.touch,
             color = palette.toolsText,
         )
         JournalToolButton(
             onClick = onToggleCompleted,
-            modifier = Modifier.weight(1f), solid = true,
-            icon = R.drawable.journal_filter.takeIf { icons },
-            label = stringResource(if (hidden) R.string.journal_filter_open else R.string.journal_filters),
+            icon = R.drawable.journal_filter,
             contentDescription = filterAction,
             active = hidden,
-            activeFill = palette.primaryButton, activeColor = palette.onPrimaryButton,
-            height = 48.dp,
-            minWidth = 48.dp,
-            horizontalPadding = buttonPadding,
+            activeFill = Color.Transparent,
+            activeColor = palette.accent,
+            height = WorkspaceDesign.touch,
+            minWidth = WorkspaceDesign.touch,
             color = palette.toolsText,
         )
         JournalToolButton(
-            onClick = onToday, modifier = Modifier.weight(1f), solid = true,
-            label = stringResource(R.string.journal_today),
+            onClick = onToday,
+            icon = R.drawable.journal_today,
             contentDescription = stringResource(R.string.journal_today),
-            height = WorkspaceDesign.touch, minWidth = WorkspaceDesign.touch,
-            horizontalPadding = buttonPadding, active = true,
-            activeFill = palette.primaryButton, activeColor = palette.onPrimaryButton,
+            height = WorkspaceDesign.touch,
+            minWidth = WorkspaceDesign.touch,
+            color = palette.toolsText,
         )
     }
 }

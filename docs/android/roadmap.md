@@ -13,32 +13,37 @@ impact-based selection recorded in that registry.
 
 ## Reading the roadmap
 
-- **Status:** `Implemented` means source exists, not that it is natively
-  accepted. `Partially implemented` has known remaining work or validation.
-  `Planned` is not started. `Blocked` depends on a provisioned Android host
-  and device. `Validation pending` is implemented work whose device checks have
-  not run.
+- **Delivery:** `Planned` = not started; `In progress` = partial work or
+  investigation; `Implemented` = present in source. `Automatically verified`
+  applies only to named passing checks, `Manually verified` only to recorded
+  device outcomes. `Completed` requires all applicable acceptance gates.
+  Blocked/pending checks are open, not implicit passes.
 - **Order:** correctness and data safety first, then graph/session and shared
   architecture dependencies, then UX changes. Validation prerequisites are
   listed with each item rather than silently counted as complete.
 - **Evidence boundary:** current guest tooling lacks Java/JDK 17, Android
-  SDK/NDK, Gradle execution, Rust/Cargo and a device/emulator. Static review and
+  SDK/NDK, Gradle execution and a device/emulator. Static review and
   source/resource cross-checks are not compilation, instrumentation, native
   input or visual acceptance. Existing v15 host checks covered Rust/FFI and host
   Kotlin binding generation, not Android.
 - **Compatibility constraints:** preserve application ID
   `org.graphdesk.android`, existing test signing/upgrade compatibility and an
-  increasing `versionCode` (currently 16). Do not create a separate app, change
+  increasing `versionCode` (currently 17). Do not create a separate app, change
   unrelated desktop behavior, or push/publish without explicit approval. Keep
   graph data local and isolated, preserve canonical IDs and schema migrations,
   and do not substitute client shadow state for core operations.
 
 ## Implemented baseline carried into this roadmap
 
-**Last verified build:** successful v15 CI run `50314728849` at `99779c4`
-(owner-provided). This does not verify HEAD or any subsequent local edits.
-Consolidated builds, test execution, device acceptance and distribution are
-deferred. Preserve v15 for the pre-change visual audit.
+**v17 acceptance gate (2026-12-19):** M11 in progress. Preserve v15 CI
+`50314728849` (`99779c4`, historical visual baseline) and use successful
+[v16 CI](https://github.com/azhidev/graphdesk/actions/runs/50367872598)
+(`5290531`) for upgrade and performance comparisons. For v17 see
+[automated evidence](../testing.md#android-v17) and the
+[device batch](../manual-acceptance.md#android-v17). No device sign-off.
+Table numbers are stable references, not execution priority: after build and
+data safety, measure AND-PERF-02 and AND-JOURNAL-02 first, sharing the warm
+baseline with AND-PERF-01. Pause further development for owner evidence.
 
 ### Working-tree architecture decisions
 
@@ -68,7 +73,8 @@ deferred. Preserve v15 for the pre-change visual audit.
   history; see [Time Tracking](time-tracking.md). Existing partial owner
   feedback is preserved in the [registry](../manual-acceptance.md).
 - **Journal v15 interaction pass:** empty-block removal and focus fallback,
-  physical-direction task swipe, expandable Related Pages, Page shortcut and
+  physical-direction task swipe (superseded by `AND-GESTURE-01` in v17),
+  expandable Related Pages, Page shortcut and
   toolbar overflow, permanent header Undo/Redo for journals, compact setting in
   appearance settings, Today header reveal, pointer-anchored drag preview, and
   bundled Vazirmatn typography. Static review and host checks are recorded in
@@ -80,6 +86,19 @@ deferred. Preserve v15 for the pre-change visual audit.
   revision checks; host bindgen generated Kotlin from the Linux library. That
   evidence did not compile Kotlin or validate Android ABI, UI, upgrade
   persistence or speed.
+- **v16 manual feedback (2026-12-18, based on owner use of commit `5290531`):**
+  cold-start and early-session responsiveness is the top priority, followed by
+  controlled Journal scrolling. The v17 response also supersedes the v15 fixed
+  physical-direction task swipe (`AND-GESTURE-01`), revises the three-button
+  header into a compact icon control area (`AND-JOURNAL-01`), extends block
+  indentation stability (`AND-EDIT-01`), and adds selection move actions,
+  graph-scoped appearance, stable skeleton loading, directional destination
+  transitions, graphs in the navigation menu and secondary-section alignment.
+  These requirements were consolidated into existing task IDs where the
+  requirement extends existing scope rather than duplicating it. No v16 build,
+  test execution, trace or device validation has run in the current guest; each
+  new/revised task below records its own validation status separately from the
+  historical v15 evidence.
 
 ## Ordered tasks
 
@@ -88,19 +107,28 @@ deferred. Preserve v15 for the pre-change visual audit.
 | 1 | AND-EDIT-01 | P1 | Block editor text-frame layout stability | Implemented; Android verification pending |
 | 2 | AND-EDIT-02 | P1 | Editor interaction reliability and v15 hardening | Implemented in source; validation pending |
 | 3 | AND-HIST-01 | P1 | Graph-specific independent undo/redo | Implemented in source; validation pending |
-| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | Blocked |
+| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; upgrade and device checks open |
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
 | 6 | AND-TIME-01 | P1 | Time Tracking v1 remaining upgrade/device validation | Implemented; validation pending |
 | 7 | AND-PERF-01 | P1 | Journal interaction performance baseline and optimization | Measurement blocked |
 | 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; blocked by build |
 | 9 | AND-DESIGN-01 | P2 | Shared semantic design system | Shared theme in source; audit pending |
-| 10 | AND-JOURNAL-01 | P2 | Journal spacing, empty Related Pages and three-button header | Implemented in source; validation pending |
+| 10 | AND-JOURNAL-01 | P2 | Journal spacing, empty Related Pages and compact header (v16 feedback) | Implemented; validation pending |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
 | 12 | AND-PAGES-01 | P2 | Pages visual and navigation redesign | Implemented in source; validation pending |
 | 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved and implemented in source; validation pending |
 | 14 | AND-PAGES-02 | P2 | Capture-to-retrieval and ordinary-page editing | Implemented in source; validation pending |
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
+| 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | In progress; tracing and deferred reads implemented, device measurements pending |
+| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Implemented in source; measurement pending |
+| 19 | AND-EDIT-03 | P1 | Selection toolbar direct block movement actions | Implemented in source; validation pending |
+| 20 | AND-APPEAR-01 | P1 | Graph-scoped language and theme preferences | Implemented in source; validation pending |
+| 21 | AND-GESTURE-01 | P1 | Direction-aware task swipe convention (v17) | Implemented in source; validation pending |
+| 22 | AND-NAV-02 | P1 | Stable skeleton loading for navigation destinations | Implemented in source; validation pending |
+| 23 | AND-NAV-03 | P2 | Restrained directional destination transitions | Implemented in source; validation pending |
+| 24 | AND-NAV-04 | P2 | Graphs inside the navigation menu | Implemented in source; validation pending |
+| 25 | AND-JOURNAL-03 | P2 | Tracked Time and Related Pages visual alignment | Implemented in source; validation pending |
 
 ### AND-EDIT-01 — Block editor text-frame layout stability (P1)
 
@@ -126,6 +154,31 @@ performed.
 
 **Dependencies:** Existing Journal metrics, outline rows and editor state
 machine. No blocking source dependency.
+
+**v16 revision problem (2026-12-18):** changing a block's indentation or
+outdentation still causes unwanted layout movement: horizontal padding snapped
+on commit instead of following the depth change, and outdent/re-parent moves
+could shift the edited block vertically in the viewport and disturb surrounding
+rows, editing baselines and controls.
+
+**v16 revision expected behavior:** changing indentation/depth keeps the edited
+or selected block's vertical viewport position stable; only the necessary
+horizontal indentation and structural order changes occur, smoothly and without
+unnecessary vertical shifts, scroll jumps or layout recalculation. Resting
+text, editing baselines, disclosure/check controls, Journal headers/date
+positions and surrounding rows retain stable positions and dimensions. Nested
+hierarchies, selection, drag-and-drop, undo and RTL are preserved.
+
+**v16 revision proposed solution:** animate every row's indentation from its
+committed depth (not only during the swipe preview) with the existing short
+tween, and anchor the first changed root's viewport Y across indent/outdent
+completion using the lazy list's item position so a re-parented block does not
+jump. No new structure API or schema.
+
+**v16 revision validation status:** Implemented in source; no Android
+compilation or device verification in the current guest. `AND-GESTURE-01` and
+`AND-EDIT-03` share the outline selection/animation surface; verify together on
+a provisioned device rather than adding an unrelated manual batch.
 
 **Files/components:** `JournalDesign.kt`, `WorkspaceContent.kt`,
 `JournalEditControls.kt`, `androidTest/.../JournalBlockLayoutTest.kt`; related
@@ -267,16 +320,12 @@ test release preserving exact graph/page/block IDs and content. Keep the existin
 app identity/signing path and do not publish or release without explicit
 approval.
 
-**Status / implementation:** Blocked in the current guest: no JDK 17, Android
-SDK/NDK, Gradle, Rust/Cargo, adb or device/emulator is available. Internal
+**Status / implementation:** Host Rust available; Android validation uses the internal
 workflow [`.github/workflows/android-test-build.yml`](../../.github/workflows/android-test-build.yml)
 provisions JDK 17, Android platform/build-tools/NDK and `cargo-ndk`; its
 `workflow_dispatch` (or a push to `feature/android-native`) is the shortest
-existing build/test validation route without installing a full local toolchain,
-subject to explicit owner approval to trigger or push. No dispatch, push or
-Android build has been performed for the current tree. Local Gradle build
-instructions and earlier scoped results remain historical, not validation of the
-current tree.
+existing build/test validation route. The workflow checks signing and packaging,
+not an actual installation, instrumentation run or preservation of graph data.
 
 **Dependencies:** None in source; requires approved toolchain/device
 environment. Required by all device-validation tasks and visual/performance
@@ -357,7 +406,7 @@ of inferring performance from static review.
 
 **Status / implementation:** Today-first prefetch, lazy rows, sticky dates and
 tool reveal are implemented; measurement pending and blocked by toolchain/device
-(`AND-013`). Optimize only evidenced hotspots.
+(`AND-013` historical, shared v17 measurements under `AND-018`). Optimize only evidenced hotspots.
 
 **Source investigation:** A day reveal adds complete sections; short days measure
 their heading, details, rows and footer, while a visible range transition can
@@ -465,22 +514,45 @@ acceptance remains pending until device feedback is recorded.
 section completely when there are no related pages, including its container,
 heading and spacing; add top spacing between the Journal header and each day
 title; correct spacing with sticky date headings; redesign the Journal header
-controls with three simple modern solid buttons — Calendar, Filters, Today —
+controls with three compact icons — Calendar, Filter, Today —
 preserving the approved design language, Jalali/Gregorian calendar selection,
 RTL, scroll performance and existing filter behavior. Preserve the existing
 expandable Related Pages backlink behavior when non-empty (lazy loading,
 grouping/deduplication, page/block opening), existing Today/Calendar/Filter
-actions and header controls until `AND-NAV-01` moves Settings.
+actions and header controls; Settings is now in the drawer (`AND-NAV-01`).
 
 **Status / implementation:** A session-checked SQL EXISTS probe excludes
 self-links; full grouped data still loads on expansion. Empty sections emit
-no container; errors expose retry. Sticky headings own the inset. Solid
-Calendar, Filters and Today actions preserve the existing callbacks.
+no container; errors expose retry. Sticky headings own the inset. Icon-only
+Calendar, Filter and Today actions replace the previous solid buttons.
 
 **Dependencies:** `AND-DESIGN-01`; Related Pages data/API in
 `WorkspaceRelatedPages.kt`/FFI (add a bounded read only if needed, with tests);
 `AND-AUDIT-01` baseline for visual acceptance. Coordinate header ownership with
 `AND-NAV-01` (Settings relocation belongs there).
+
+**v16 revision problem (2026-12-18):** the Today/Journal header exposes little
+practical value while its large filled Calendar/Filters/Today buttons (and
+oversized header controls) consume writing space and look heavier than the
+approved visual identity.
+
+**v16 revision expected behavior:** a compact, unobtrusive header/control area
+retains Calendar, Filter, Today navigation and Undo/Redo, removes redundant
+visible labels, keeps full touch targets without oversized filled controls,
+maximizes writing space, and preserves Jalali/Gregorian selection, completed
+filter state, the reveal behavior, RTL, accessibility labels, scrolling and
+existing callbacks.
+
+**v16 revision proposed solution:** keep the existing permanent header with
+compact Undo/Redo; render the revealed Journal tools as icon-only controls with
+content descriptions (Calendar, Filter, Today) using a new Today vector and the
+existing touch/tint tokens at 48 dp touch height; remove the solid filled
+button treatment and shrink vertical margins; remove visible text labels while
+keeping accessible names. No new persistence preference.
+
+**v16 revision validation status:** Implemented in source; Android
+compilation/device validation pending. The empty Related Pages and spacing parts
+remain as previously recorded.
 
 **Files/components:** `WorkspaceContent.kt`, `WorkspaceRelatedPages.kt`,
 `JournalDesign.kt`, `MainActivity.kt`, `WorkspaceCalendar.kt`,
@@ -497,8 +569,8 @@ data.
 - Each day title has the specified top spacing below the Journal header and
   sticky date headings maintain correct spacing/overlap behavior while
   scrolling; no extra gap when sticky.
-- Header shows three modern solid Calendar, Filters and Today buttons with
-  localized labels/icons, 48 dp touch targets, clear active/filter state,
+- Revealed header shows Calendar, Filter and Today icons with localized
+  accessibility names, 48 dp touch targets, clear active/filter state,
   correct RTL mirroring and no scroll jank.
 - Jalali/Gregorian selection, date identity, completed-filter state, compact/
   outline density, keyboard/IME and existing back/refresh behavior are
@@ -702,6 +774,396 @@ and `TimeReportFilterTest`. No results have been collected for this pass.
 Check first-run, empty and offline recovery states, accidental touches, font
 scaling, one-handed reach, contrast and focus return during deferred native
 acceptance. Keep the v15 baseline distinct from the current source.
+
+### AND-PERF-02 — Cold-start and early-session responsiveness (P0)
+
+**Problem:** based on owner use of commit `5290531` on a physical Android
+device, the app is noticeably laggy during the initial period of use and becomes
+significantly smoother after several minutes. The cause is not confirmed in
+this guest; candidates include debug-build/JIT/runtime compilation overhead,
+first-use font/vector/painter initialization, serialized first native library
+open and startup reads, Compose recomposition during the first menu/journal
+loads, memory allocation and GC. `AND-PERF-01` covers steady-state Journal
+fling traces, not this cold-start window.
+
+**Expected behavior:** first launch, opening the initial graph, first Journal
+paint and the first interaction after launch are responsive; optional reads do
+not compete with the first visible frame and first gesture; steady-state
+behavior is unchanged. The performance issue is not claimed resolved without
+measurement or device validation, and work is not hidden by delayed rendering
+or animation.
+
+**Priority:** P0 (highest).
+
+**Dependencies:** `AND-BUILD-01` for a provisioned build and device/trace run;
+`AND-PERF-01` diagnostic markers and trace workflow (shared trace labels).
+
+**Proposed solution (implemented now, measurement pending):**
+
+- Add distinct `Trace` sections for startup phases in `AndroidGraph`/`NoteViewModel`
+  (`Journal.libraryOpen`, `Journal.state`, `Journal.openGraph`, `Journal.drafts`,
+  `Journal.recoveryEdits`, `Journal.blockDrafts`) alongside the existing
+  `Journal.prefetch`, `Journal.outline`, `Journal.linkHint`, `Journal.backlinks`,
+  `Journal.timeSummary`, `Journal.timeDetails`, so a Perfetto trace separates
+  library open, graph activation, startup draft reads, first frame and first
+  gesture. Labels never include dates, titles or content.
+- Initial four-day history prefetch waits for a ready anchor and idle list with
+  laid-out items, then a frame callback. Each visible day's tracked-time summary
+  waits for idle and a frame callback. This is not a first-paint or first-gesture
+  guarantee: both can queue on the same gate, and subsequent batches do not
+  repeat the initial wait. Check immediate reveal, retreat and batch boundaries.
+- Keep cold/warm measurement instructions and diagnostic commands (Perfetto
+  trace, `FrameTimeline`, debug vs release/profile build comparison and the
+  `cmd package compile` JIT/runtime-compilation check) in a new
+  [Android performance evidence guide](performance.md). The guide is a
+  measurement procedure only, not a manual acceptance request.
+- Do not add caching/workers/dependencies speculatively; optimize further only
+  from measured traces.
+
+**Acceptance criteria:**
+
+- A recorded cold (first launch after force-stop) and warm trace on the same
+  seeded graph/device separates debug overhead from architectural costs and
+  shows measured frame timing for first frame, first Journal reveal and first
+  scroll; results are compared before/after any optimization.
+- Startup trace markers are present without changing data, threading or
+  persistence semantics; existing native tests and instrumentation remain valid.
+- No regression in graph guards, draft recovery, prefetch/reveal, scroll
+  anchors or memory bounds.
+- The report states which build variant, device, Android version and source SHA
+  produced the evidence; unresolved costs are recorded rather than declared
+  fixed.
+
+**Validation status:** Source instrumentation and first-frame prioritization
+implemented; **measurement/device validation pending** on a provisioned host and
+the owner's phone. No performance result is claimed.
+
+### AND-JOURNAL-02 — Controlled, slower natural Journal scrolling (P0)
+
+**Problem:** Journal flings through history move too aggressively for readable,
+predictable browsing; the reader loses context when a single fling skips
+several blocks or days.
+
+**Expected behavior:** Journal vertical flings decelerate to a slightly slower,
+more controlled stop chosen for readable history browsing, while direct finger
+tracking, overscroll/reveal thresholds, sticky date headings, history
+prefetch/reveal, block editing, drag-and-drop, normal responsiveness and
+accessibility remain unchanged. The damping must not hide rendering or layout
+jank (tracked separately in `AND-PERF-01`/`AND-PERF-02`).
+
+**Priority:** P0 (after cold-start performance; both are top priority).
+
+**Dependencies:** `AND-EDIT-01`/`AND-EDIT-02` gesture and scroll stability,
+`AND-PERF-01` measurement workflow; no API/schema change.
+
+**Proposed solution:** damp only Journal fling velocity in the existing
+`journalHistoryScroll` nested-scroll connection's `onPreFling` (retain a fixed
+fraction of the release velocity, currently 0.62); direct drag deltas, the
+history prefetch/retreat thresholds and `onPostScroll` behavior are untouched.
+Ordinary-page outline lists do not use this connection and keep default fling.
+Add a pure helper/constant test so the retained fraction is explicit.
+
+**Acceptance criteria:**
+
+- Same-direction flings in Journal travel a shorter, predictable distance with
+  a natural deceleration, verified against default behavior in a recorded
+  before/after measurement; no snap-back or dead-stop feel.
+- Direct finger tracking, short swipes, history reveal prefetch, sticky
+  headings, editing, swipe gestures, drag-and-drop, selection, RTL and
+  accessibility are unchanged.
+- Damping is applied last (fling only) and does not delay composition or hide
+  dropped frames.
+
+**Validation status:** Implemented in source; **device feel and before/after
+measurement pending**. No claim that scrolling is validated natively.
+
+### AND-EDIT-03 — Selection toolbar direct block movement actions (P1)
+
+**Problem:** when one or more blocks are selected, moving them up, down, first
+or last requires opening a dropdown in the bottom selection toolbar, adding
+steps to a frequent structural action.
+
+**Expected behavior:** with a non-empty selection, the bottom selection toolbar
+offers direct Move up, Move down, Move first and Move last actions alongside the
+existing indent/outdent/clear actions; invalid directions are disabled in the
+current selection context. Nested hierarchies, relative group order, selection
+state, undo support and RTL behavior are preserved.
+
+**Priority:** P1.
+
+**Dependencies:** Existing `JournalSiblingOrder`/`JournalSiblingMove`
+functionality, `AND-EDIT-01` stable indentation layout; `AND-EDIT-02` drag
+preview/selection behavior.
+
+**Proposed solution:** extend `JournalSelectionBar` with four icon buttons
+(`journal_up`, `journal_down`, `journal_first`, `journal_last`) driven by the
+existing `moves` map from `JournalSiblingOrder`; each click calls the existing
+`applyReorder` path, which reuses sibling reordering, save guards, history and
+failure handling. Keep the compact Move overflow for layouts/styles without
+room for the direct row, keep indent/outdent in that overflow, and wrap with
+`FlowRow` so large text never clips. Buttons are at least 44–48 dp touch
+height, have localized content descriptions and mirror through the existing
+layout direction.
+
+**Acceptance criteria:**
+
+- Single and multi-block selections expose direct up/down/first/last actions;
+  each action is enabled only when the existing sibling-order logic permits it
+  and disabled when invalid (including non-consecutive/mixed groups).
+- Reordering uses the existing controller path: nested hierarchies and relative
+  group order, selection state, focus, drag state, undo/redo and RTL mirroring
+  remain correct.
+- Compact/narrow and large-text layouts keep all actions reachable without
+  clipping and without losing indent/outdent.
+
+**Validation status:** Implemented in source; Android compilation/instrumentation
+and device validation pending.
+
+### AND-APPEAR-01 — Graph-scoped language and theme preferences (P1)
+
+**Problem:** language and theme are stored globally in
+`WorkspaceAppearancePreferences`, so every graph shares one appearance and a
+change in one graph carries over to others; graph switching cannot restore a
+destination graph's own language/theme.
+
+**Expected behavior:** each graph persists its own language (System/English/
+Persian) and theme (System/Light/Dark) settings. Switching to another graph
+restores that graph's preferences without modifying or carrying over the source
+graph's settings; Persian/English UI and RTL/LTR layout direction follow the
+active graph; settings survive app restart and rapid graph switching. Existing
+installations migrate from the previous global values without losing them, and
+both graphs remain isolated under the same safe graph switching guards.
+
+**Priority:** P1.
+
+**Dependencies:** `AND-NAV-01`/`AND-NAV-04` graph switch routing, existing
+`WorkspaceAppearancePreferences` and `JournalCompactPreferences` patterns,
+M11-N2.1 graph lifecycle; no schema change.
+
+**Proposed solution:** namespace language/theme preference keys by canonical
+graph ID (`language:<graphId>`, `theme:<graphId>`) inside the existing private
+`workspace_appearance` store, keeping legacy global `language`/`theme` keys as
+migration defaults for graphs without an override and for pre-graph UI. Add a
+small testable key-value abstraction; `read(graphId)` resolves per-graph value
+with legacy fallback, `save(graphId, appearance)` writes only that graph's
+keys (and writes the shared calendar as today unless separately decided). The
+activity re-reads preferences synchronously whenever the active graph ID
+changes, so rapid switching never shows or saves the previous graph's values.
+The appearance dialog's existing per-graph hint covers language/theme.
+
+**Acceptance criteria:**
+
+- A/B/A switching restores each graph's language and theme and RTL direction;
+  changing B never mutates A's stored values.
+- Persian and English, Light/Dark/System, restart persistence, rapid switching,
+  drafts/guards and calendar behavior remain correct; migration from legacy
+  global values yields predictable defaults and does not overwrite existing
+  per-graph keys.
+- Unit tests cover per-graph isolation, fallback/migration and null-graph
+  behavior; no graph content/ID is logged or exposed in traces.
+
+**Validation status:** Implemented in source; JVM unit tests added but not
+executed (no JDK in guest); device validation pending.
+
+### AND-GESTURE-01 — Direction-aware task swipe convention (P1)
+
+**Problem:** the v15 task swipe uses a fixed physical direction (right = To-do,
+left = Done). In Persian/RTL the reading-direction convention should mirror, so
+physical right in RTL marks Done and left toggles To-do membership; the current
+behavior contradicts the expected RTL experience and the approved revision.
+
+**Expected behavior:**
+
+- English/LTR: long swipe right toggles Todo membership; long swipe left marks
+  Done.
+- Persian/RTL: long swipe left toggles Todo membership; long swipe right marks
+  Done.
+- Short swipe indentation/outdentation remains layout-direction aware; swipe
+  previews, badges, labels, icons and committed actions all follow the same
+  direction convention; empty blocks can still be converted into tasks.
+
+**Priority:** P1.
+
+**Dependencies:** `AND-EDIT-02` swipe routing/cancellation; existing
+`JournalSwipeTracker` and `JournalTasks` mapping; `AND-JOURNAL-03` gesture docs.
+
+**Proposed solution:** make `JournalSwipe.taskState(rtl)` direction-aware
+(`right != rtl` means To-do, else Done, matching `increasesIndent(rtl)`),
+update both swipe-preview and commit call sites to pass the current layout
+direction, and keep `swipedStatus` toggle/clear semantics unchanged. Update the
+existing unit test to cover both LTR and RTL physical directions.
+
+**Acceptance criteria:**
+
+- Both directions and both layout directions produce the documented preview
+  and committed task state; To-do swipe toggles membership on open/completed
+  tasks as before; Done swipe still marks Done.
+- Indicator icon/side, badge text, armed/preview stage and empty-block
+  conversion remain consistent and accessible in both directions.
+- Indentation/outdent short swipes remain unchanged and direction-aware.
+
+**Validation status:** Implemented in source; unit tests updated but not
+executed; device validation pending. Supersedes the v15 fixed physical
+direction recorded in the baseline.
+
+### AND-NAV-02 — Stable skeleton loading for navigation destinations (P1)
+
+**Problem:** the first time a destination is opened from the navigation menu
+(Pages, Habits, Time Tracking), loading text or a spinner is replaced by
+content of a different height, causing visible layout instability; subsequent
+visits may re-show loading although content was already loaded.
+
+**Expected behavior:** while a destination's first load is pending, reserve
+realistic space with lightweight static skeleton placeholders (no shimmer or
+animation) whose dimensions match the eventual content so the transition does
+not change heights unexpectedly. When content is already cached/retained, show
+it without an unnecessary skeleton. Preloading may happen when the menu opens
+(or other non-startup moments) only if it does not harm cold-start performance;
+no artificial loading delays. Empty, error and retry states remain explicit and
+screen-reader accessible.
+
+**Priority:** P1.
+
+**Dependencies:** `AND-PERF-02` (do not add startup work), `AND-NAV-01`
+(destination routing/menu), existing controller caching for Habits/Time.
+
+**Proposed solution:** add a shared lightweight `WorkspaceSkeleton` row group
+(static rounded shapes using existing palette tokens, hidden from merging
+semantics while the container announces loading) and use it for Pages
+(heading/search present; rows at the same 56 dp row height), Habits (rows
+inside the list while the first page is null) and Time Tracking (activity rows
+while snapshot is null). Cache successfully loaded Pages lists per session in
+`NoteViewModel`, primed from the menu-open callback before navigation and
+reused on subsequent visits while still refreshing; invalidate on page creation
+or session/graph change. Failure still surfaces the existing error/retry UI.
+
+**Acceptance criteria:**
+
+- First open of each destination shows space-reserving placeholders with the
+  same list row dimensions; arrival of data does not jump heading/footer/rows.
+- Subsequent visits with cached/retained content do not show a skeleton; menu
+  prefetch does not delay the menu or first frame.
+- No shimmer/looping animation; loading state is announced accessibly; error,
+  empty and retry flows and graph/session isolation are preserved.
+
+**Validation status:** Implemented in source; Android compilation/device
+validation pending.
+
+### AND-NAV-03 — Restrained directional destination transitions (P2)
+
+**Problem:** moving between main navigation destinations switches abruptly
+without a spatial relationship to navigation order or layout direction.
+
+**Expected behavior:** main destinations (Journal, Pages, Habits, Time) move
+with a restrained, modern horizontal slide that follows navigation order and
+mirrors in RTL. Navigating directly between non-adjacent destinations (for
+example Journal → Time Tracking) animates only the current and target screens
+and never renders intermediate destinations. Screen state, scroll position,
+editing drafts, navigation gestures and accessibility are preserved; the
+transition adds no unrelated composition or jank.
+
+**Priority:** P2.
+
+**Dependencies:** `AND-NAV-01` destination ownership/state providers,
+`AND-NAV-02` stable loading, `AND-PERF-02` for verification that transitions
+do not regress first-frame behavior.
+
+**Proposed solution:** represent the active workspace screen as a small sealed
+key (`Journal`, `Pages`, `Habits`, `Time`, `Page`, `LegacyNote`) with an
+ordinal order and feed it to `AnimatedContent` with a short horizontal
+slide-in/slide-out `tween`; direction is forward when the target order is
+greater, mirrored for RTL. The animation composes only outgoing and incoming
+screens, preserving existing `SaveableStateProvider`s/controllers and page
+stack behavior; page opening/closing and graph switches keep their current
+non-transition behavior. Keep duration modest (~200–220 ms).
+
+**Acceptance criteria:**
+
+- Forward/backward transitions between adjacent and non-adjacent destinations
+  slide in the correct direction and mirror in RTL; only current and target
+  destinations compose.
+- Journal scroll position/draft/edit state, Pages search/stack, Time route,
+  Habits state, navigation gestures and accessibility survive transitions.
+- No extra composition for unrelated state changes (typing, timers, refresh),
+  and no new dependency.
+
+**Validation status:** Implemented in source; Android compilation/device
+validation pending.
+
+### AND-NAV-04 — Graphs inside the navigation menu (P2)
+
+**Problem:** switching graphs from the menu requires leaving the menu and
+managing graphs elsewhere; available graphs and the active graph are not
+visible directly in the navigation drawer.
+
+**Expected behavior:** the navigation drawer lists available graphs with a
+clear active-graph indicator and quick switching, consistent visual hierarchy,
+support for long graph lists (scrolling), and no duplicated graph-management
+controls. Existing graph switching, busy/draft/session safety guards, graph
+creation/close and the graph switcher/dialog remain intact.
+
+**Priority:** P2.
+
+**Dependencies:** `AND-NAV-01` drawer, M11-N2.1 graph guards,
+`AND-APPEAR-01` (target graph preferences apply on switch), existing
+`GraphSwitcher`/`GraphControls`.
+
+**Proposed solution:** add a graphs section to `ModalDrawerSheet`: heading,
+`NavigationDrawerItem`/compact rows for each graph (check/graph icon, name,
+selected state and localized active label for the current graph), plus one
+entry to open the existing graph management dialog instead of duplicating
+create/close controls. Switching uses the same eligibility check and
+`model.openGraph` path as the header selector, including graph-busy guards and
+exiting edit before switching. The drawer column scrolls so long lists remain
+reachable; graph names use existing localized content direction.
+
+**Acceptance criteria:**
+
+- The menu shows all graphs, clearly marks the active graph, and switching
+  restores that graph's session/appearance/state; disabled/busy guards block
+  unsafe switches.
+- Long graph lists scroll; existing graph dialog/create/close and header
+  quick-switch remain reachable without duplicate controls.
+- RTL, large text, 48 dp targets, accessibility selected/description semantics
+  and draft/session safety are preserved.
+
+**Validation status:** Implemented in source; Android compilation/device
+validation pending.
+
+### AND-JOURNAL-03 — Tracked Time and Related Pages visual alignment (P2)
+
+**Problem:** within a Journal day, Tracked Time and Related Pages use
+different horizontal margins, heading styles, icon sizes, spacing and
+separators, making the secondary sections visually inconsistent.
+
+**Expected behavior:** both secondary sections share aligned horizontal
+margins, heading typography/icons, spacing and content hierarchy (using the
+existing Related Pages presentation as reference), remain visually secondary to
+the main Journal content, hide when empty, and preserve all existing expand,
+open-page/block, error/retry and lazy-loading behavior.
+
+**Priority:** P2.
+
+**Dependencies:** `AND-JOURNAL-01` (Related Pages emptiness/expansion),
+`AND-DESIGN-01` semantic tokens.
+
+**Proposed solution:** give both sections the same horizontal inset and
+vertical padding, 48 dp header touch row with 16 dp icon and `labelMedium`
+heading style, matching header/content spacing and icon/text colors, remove
+the mismatched trailing divider from Tracked Time, and align expanded detail
+content margins and typography with Related Pages rows. Keep empty-section
+omission and existing interactions unchanged.
+
+**Acceptance criteria:**
+
+- Non-empty Tracked Time and Related Pages align in left/right margins, heading
+  size/weight/color, icon size and row spacing in LTR/RTL and both densities;
+  expanded details align with Related Pages content.
+- Empty sections render nothing; error/retry, open page/block and tracked
+  detail behavior are unchanged; large text and 48 dp targets remain valid.
+
+**Validation status:** Implemented in source; Android compilation/device
+validation pending.
 
 ## Deferred and out of scope
 

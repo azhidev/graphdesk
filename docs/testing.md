@@ -10,6 +10,18 @@ The [M11-N1 Android evidence and build procedure](android/README.md#verification
 distinguishes shared Rust/SQLite, host binding generation, APK checks, and physical
 Android device validation.
 
+### Android v17
+
+2026-12-19, Ubuntu 24.04 x86-64, Rust 1.99.1, v17 tree based on `5290531`:
+`cargo test --locked --offline -p graph-core -p graph-ffi` passed 137 Core
+and 40 FFI tests (none ignored). No local JDK, Android SDK, adb or device.
+
+The v16 [internal build](https://github.com/azhidev/graphdesk/actions/runs/50367872598)
+passed at `5290531`. For v17 the internal workflow runs `testDebugUnitTest`,
+`assembleDebug` and `assembleDebugAndroidTest`, then verifies the test signer,
+package and alignment. Use the run for the exact commit, not a previous green
+build. Instrumentation is compiled, not executed. See the [device batch](manual-acceptance.md#android-v17).
+
 ### Android Time Tracking v1
 
 On 2026-12-01, on Ubuntu 24.04 x86-64 with pinned Rust 1.99.1, the

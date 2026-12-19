@@ -1,5 +1,6 @@
 package org.graphdesk.android
 
+import androidx.compose.ui.unit.Velocity
 import org.graphdesk.ffi.JournalHistoryBatch
 import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
@@ -10,6 +11,20 @@ import org.junit.Test
 
 class JournalHistoryTest {
     private fun outline(date: String) = WorkspaceOutline(WorkspacePage(date, date, date), emptyList(), false, false)
+
+    @Test
+    fun journalFlingRetainsControlledFractionAndConsumesTheRest() {
+        val available = Velocity(1000f, -600f)
+        val retained = journalFlingVelocity(available)
+        val consumed = journalFlingConsumed(available)
+        assertEquals(620f, retained.x, 0.001f)
+        assertEquals(-372f, retained.y, 0.001f)
+        assertEquals(380f, consumed.x, 0.001f)
+        assertEquals(-228f, consumed.y, 0.001f)
+        assertEquals(available.x, retained.x + consumed.x, 0.001f)
+        assertEquals(available.y, retained.y + consumed.y, 0.001f)
+        assertEquals(Velocity.Zero, journalFlingConsumed(Velocity.Zero))
+    }
 
     @Test
     fun shortDayConsumesRemainingViewportAndLongDayHasNoExtraPage() {

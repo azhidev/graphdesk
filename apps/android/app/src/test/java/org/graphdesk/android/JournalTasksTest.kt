@@ -29,14 +29,19 @@ class JournalTasksTest {
     }
 
     @Test
-    fun physicalTaskDirectionsStayFixedWhileNestingMirrors() {
-        for ((delta, task) in listOf(150f to JournalTaskState.TODO, -150f to JournalTaskState.DONE)) {
+    fun taskSwipeFollowsPhysicalReadingDirectionWhileNestingMirrors() {
+        for ((rtl, delta, task) in listOf(
+            Triple(false, 150f, JournalTaskState.TODO),
+            Triple(false, -150f, JournalTaskState.DONE),
+            Triple(true, 150f, JournalTaskState.DONE),
+            Triple(true, -150f, JournalTaskState.TODO),
+        )) {
             val tracker = swipe()
             val armed = tracker.update(delta)
-            assertEquals(task, tracker.release(delta, armed)?.taskState())
-            assertEquals(task, tracker.update(delta / 2)?.taskState())
+            assertEquals(task, tracker.release(delta, armed)?.taskState(rtl))
+            assertEquals(task, tracker.update(delta / 2)?.taskState(rtl))
             val indent = swipe().update(delta * 0.3f)!!
-            assertNull(indent.taskState())
+            assertNull(indent.taskState(rtl))
             assertEquals(delta > 0, indent.increasesIndent(rtl = false))
             assertEquals(delta < 0, indent.increasesIndent(rtl = true))
         }

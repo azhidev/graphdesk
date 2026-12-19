@@ -51,22 +51,78 @@ internal data class WorkspaceAppearance(
     val calendar: WorkspaceCalendar? = null,
 )
 
-internal class WorkspaceAppearancePreferences(context: Context) {
-    private val store = context.getSharedPreferences("workspace_appearance", Context.MODE_PRIVATE)
-    private val legacyReport = context.getSharedPreferences("time_report", Context.MODE_PRIVATE)
+internal interface AppearanceKeyValueStore {
+    fun getString(key: String): String?
+    fun putStrings(values: Map<String, String>)
+}
 
-    fun read() = WorkspaceAppearance(
-        WorkspaceLanguage.entries.firstOrNull { it.name == store.getString("language", null) } ?: WorkspaceLanguage.System,
-        WorkspaceTheme.entries.firstOrNull { it.name == store.getString("theme", null) } ?: WorkspaceTheme.System,
-        WorkspaceCalendar.entries.firstOrNull {
-            it.name == (store.getString("calendar", null) ?: legacyReport.getString("calendar", null))
-        },
+internal class MapAppearanceKeyValueStore(initial: Map<String, String> = emptyMap()) : AppearanceKeyValueStore {
+    private val values = initial.toMutableMap()
+
+    override fun getString(key: String): String? = values[key]
+
+    override fun putStrings(values: Map<String, String>) {
+        this.values.putAll(values)
+    }
+
+    fun snapshot(): Map<String, String> = values.toMap()
+}
+
+private class SharedPreferencesAppearanceStore(
+    private val preferences: android.content.SharedPreferences,
+) : AppearanceKeyValueStore {
+    override fun getString(key: String): String? = preferences.getString(key, null)
+
+    override fun putStrings(values: Map<String, String>) {
+        val editor = preferences.edit()
+        for ((key, value) in values) editor.putString(key, value)
+        editor.apply()
+    }
+}
+
+internal class WorkspaceAppearancePreferences(
+    private val store: AppearanceKeyValueStore,
+    private val legacyReport: AppearanceKeyValueStore,
+) {
+    constructor(context: Context) : this(
+        SharedPreferencesAppearanceStore(context.getSharedPreferences("workspace_appearance", Context.MODE_PRIVATE)),
+        SharedPreferencesAppearanceStore(context.getSharedPreferences("time_report", Context.MODE_PRIVATE)),
     )
 
-    fun save(value: WorkspaceAppearance) {
-        store.edit().putString("language", value.language.name).putString("theme", value.theme.name)
-            .putString("calendar", value.calendar?.name ?: "Language").apply()
+    fun read(graphId: String? = null): WorkspaceAppearance {
+        fun <T> resolve(key: String, entries: List<T>, name: (T) -> String, default: T): T {
+            val scoped = graphId?.let { store.getString("$key:$it") }
+            return entries.firstOrNull { name(it) == scoped }
+                ?: entries.firstOrNull { name(it) == store.getString(key) }
+                ?: default
+        }
+        val calendarName = store.getString("calendar") ?: legacyReport.getString("calendar")
+        return WorkspaceAppearance(
+            resolve("language", WorkspaceLanguage.entries, { it.name }, WorkspaceLanguage.System),
+            resolve("theme", WorkspaceTheme.entries, { it.name }, WorkspaceTheme.System),
+            WorkspaceCalendar.entries.firstOrNull { it.name == calendarName },
+        )
     }
+
+    fun save(graphId: String?, value: WorkspaceAppearance) {
+        val calendar = value.calendar?.name ?: "Language"
+        val values = if (graphId == null) {
+            mapOf(
+                "language" to value.language.name,
+                "theme" to value.theme.name,
+                "calendar" to calendar,
+            )
+        } else {
+            mapOf(
+                "language:$graphId" to value.language.name,
+                "theme:$graphId" to value.theme.name,
+                "calendar" to calendar,
+            )
+        }
+        store.putStrings(values)
+    }
+
+    fun save(value: WorkspaceAppearance) = save(null, value)
 }
 
 /** Graph-scoped compact preference is restored synchronously on start and graph switches. */

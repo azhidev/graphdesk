@@ -42,9 +42,9 @@ internal data class JournalSwipe(val right: Boolean, val stage: JournalSwipeStag
     // Task commands follow the finger; nesting follows the reading direction.
     fun increasesIndent(rtl: Boolean) = right != rtl
 
-    fun taskState(): JournalTaskState? =
+    fun taskState(rtl: Boolean): JournalTaskState? =
         if (stage == JournalSwipeStage.TaskPreview || stage == JournalSwipeStage.TaskArmed) {
-            if (right) JournalTaskState.TODO else JournalTaskState.DONE
+            if (right != rtl) JournalTaskState.TODO else JournalTaskState.DONE
         } else null
 }
 

@@ -12,6 +12,16 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 
+internal const val JOURNAL_FLING_VELOCITY_FRACTION = 0.62f
+
+internal fun journalFlingVelocity(available: Velocity): Velocity =
+    Velocity(available.x * JOURNAL_FLING_VELOCITY_FRACTION, available.y * JOURNAL_FLING_VELOCITY_FRACTION)
+
+internal fun journalFlingConsumed(available: Velocity): Velocity {
+    val retained = journalFlingVelocity(available)
+    return Velocity(available.x - retained.x, available.y - retained.y)
+}
+
 @Composable
 internal fun Modifier.journalHistoryScroll(
     list: LazyListState,
@@ -54,6 +64,8 @@ internal fun Modifier.journalHistoryScroll(
                 }
                 return Offset.Zero
             }
+
+            override suspend fun onPreFling(available: Velocity): Velocity = journalFlingConsumed(available)
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 towardHistory = false

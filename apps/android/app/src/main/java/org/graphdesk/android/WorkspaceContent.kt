@@ -201,34 +201,6 @@ internal fun JournalScreen(
             }
             revealedCount = outlineDays.size
         }
-        LaunchedEffect(anchorReady, anchor, session, historyRetry) {
-            if (!anchorReady) return@LaunchedEffect
-            var lastCursor: String? = null
-            while (true) {
-                val current = historyState.value
-                if (!current.needsPrefetch) {
-                    snapshotFlow { historyState.value.needsPrefetch }.first { it }
-                    continue
-                }
-                val cursor = current.before
-                if (cursor == lastCursor) break
-                lastCursor = cursor
-                // Returning from the calendar can overlap the autosave of an earlier note.
-                if (cursor == anchor) model.journalEdits.state.first { state ->
-                    state?.session != session || state.working.none { id ->
-                        state.edits[id]?.date?.let { it < anchor } == true
-                    }
-                }
-                when (val loaded = model.workspaceJournalHistory(session, cursor)) {
-                    is GraphResult.Ok -> historyState.value = historyState.value.receive(cursor, loaded.value)
-                    is GraphResult.Failed -> {
-                        historyProblem = loaded.problem
-                        break
-                    }
-                }
-            }
-        }
-
         fun revealHistory(jump: Boolean) {
             if (jump) {
                 jumpToHistory = true
@@ -369,9 +341,10 @@ internal fun JournalScreen(
                 }
                 val dayItems by rememberUpdatedState(offset until offset + section.size)
                 LaunchedEffect(tracked, tracked.summaryAttempt, anchorReady) {
-                    // Let the Journal open first, then read each day once on first visibility.
+                    // Let the Journal open first, then read each day once when visible and idle.
                     if (!anchorReady || tracked.summary != null) return@LaunchedEffect
-                    snapshotFlow { visibleRange.any { it in dayItems } }.first { it }
+                    snapshotFlow { !list.isScrollInProgress && visibleRange.any { it in dayItems } }.first { it }
+                    withFrameNanos { }
                     tracked.summary = model.readTrackedDay(
                         session, localDate.timeReportBoundary(timeZone),
                         localDate.plusDays(1).timeReportBoundary(timeZone), details = false,
@@ -406,6 +379,36 @@ internal fun JournalScreen(
             }
             sections.add(section)
             start += section.size
+        }
+        // Optional history stays behind first paint and the first laid-out frame.
+        LaunchedEffect(anchorReady, anchor, session, historyRetry) {
+            if (!anchorReady) return@LaunchedEffect
+            snapshotFlow { list.layoutInfo.visibleItemsInfo.isNotEmpty() && !list.isScrollInProgress }.first { it }
+            withFrameNanos { }
+            var lastCursor: String? = null
+            while (true) {
+                val current = historyState.value
+                if (!current.needsPrefetch) {
+                    snapshotFlow { historyState.value.needsPrefetch }.first { it }
+                    continue
+                }
+                val cursor = current.before
+                if (cursor == lastCursor) break
+                lastCursor = cursor
+                // Returning from the calendar can overlap the autosave of an earlier note.
+                if (cursor == anchor) model.journalEdits.state.first { state ->
+                    state?.session != session || state.working.none { id ->
+                        state.edits[id]?.date?.let { it < anchor } == true
+                    }
+                }
+                when (val loaded = model.workspaceJournalHistory(session, cursor)) {
+                    is GraphResult.Ok -> historyState.value = historyState.value.receive(cursor, loaded.value)
+                    is GraphResult.Failed -> {
+                        historyProblem = loaded.problem
+                        break
+                    }
+                }
+            }
         }
         val hasOlderDays = outlineDays.isNotEmpty()
         LaunchedEffect(jumpToHistory, hasOlderDays, canRevealHistory) {
@@ -591,7 +594,11 @@ internal fun WorkspacePagesScreen(
 ) {
     var query by rememberSaveable(session.value) { mutableStateOf("") }
     var retry by remember { mutableLongStateOf(0L) }
-    var result by remember(session) { mutableStateOf<GraphResult<List<WorkspacePage>>?>(null) }
+    var result by remember(session) {
+        mutableStateOf<GraphResult<List<WorkspacePage>>?>(
+            model.cachedWorkspacePages(session)?.let { GraphResult.Ok(it) },
+        )
+    }
     LaunchedEffect(session, retry) { result = model.workspacePages(session) }
     val phrase = query.trim()
     val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
@@ -643,7 +650,14 @@ internal fun WorkspacePagesScreen(
             )
         }
         if (result !is GraphResult.Ok) {
-            WorkspaceLoadStatus(result, onRetry = { retry++ })
+            if (result == null) {
+                WorkspaceSkeleton(
+                    Modifier.weight(1f).padding(top = 12.dp),
+                    rows = 4, rowHeight = 56.dp, spacing = 6.dp,
+                )
+            } else {
+                WorkspaceLoadStatus(result, onRetry = { retry++ })
+            }
             return@Column
         }
         // Do not clamp a restored lazy position against a temporary one-row list.
@@ -811,6 +825,13 @@ private data class JournalIndentPreview(
     val committing: Boolean = false,
 )
 
+private data class PendingIndentAnchor(
+    val rootId: String,
+    val viewportY: Int,
+    val previousParent: String?,
+    val sourceBlocks: List<WorkspaceBlock>,
+)
+
 @Composable
 private fun OutlineView(
     blocks: List<WorkspaceBlock>,
@@ -961,6 +982,7 @@ private fun outlineSection(
     DisposableEffect(reorder) { onDispose { reorder.releaseFocusPin() } }
     var heldId by remember(editor?.session, editor?.date) { mutableStateOf<String?>(null) }
     var indentPreview by remember(editor?.session, editor?.date) { mutableStateOf<JournalIndentPreview?>(null) }
+    var pendingIndentAnchor by remember(editor?.session, editor?.date) { mutableStateOf<PendingIndentAnchor?>(null) }
     var swipeHint by remember(editor?.session, editor?.date) { mutableStateOf<Pair<String, JournalSwipe>?>(null) }
     var pagePanelFor by remember(editor?.session, editor?.date) { mutableStateOf<String?>(null) }
     var suppressFocusExit by remember(editor?.session, editor?.date) { mutableStateOf(false) }
@@ -1083,10 +1105,43 @@ private fun outlineSection(
         return move.takeIf { if (increase) it.canIndent else it.canOutdent }
     }
 
+    fun changeIndentWithAnchor(roots: List<String>, increase: Boolean, onFinished: (Boolean) -> Unit = {}) {
+        val active = editor ?: return
+        val root = roots.firstOrNull()
+        val layout = list.layoutInfo
+        val visible = root?.let { id -> layout.visibleItemsInfo.firstOrNull { it.key == id } }
+        val anchor = if (root != null && visible != null) {
+            PendingIndentAnchor(root, visible.offset - layout.viewportStartOffset, byId[root]?.parentId, blocks)
+        } else null
+        pendingIndentAnchor = anchor
+        active.controller.changeIndent(active.session, active.date, roots, increase) { saved ->
+            if (!saved && pendingIndentAnchor == anchor) pendingIndentAnchor = null
+            onFinished(saved)
+        }
+    }
+
     fun applyIndent(ids: Set<String>, increase: Boolean) {
         if (editor == null) return
         val move = validIndent(ids, increase) ?: return
-        editor.controller.changeIndent(editor.session, editor.date, move.roots, increase)
+        changeIndentWithAnchor(move.roots, increase)
+    }
+
+    LaunchedEffect(pendingIndentAnchor, blocks) {
+        val anchor = pendingIndentAnchor ?: return@LaunchedEffect
+        val changed = byId[anchor.rootId]
+        if (changed == null || changed.parentId == anchor.previousParent) {
+            // A failed save clears the anchor in its callback. A successful result that
+            // did not reparent the root must not stay armed and capture a later edit.
+            if (blocks !== anchor.sourceBlocks) pendingIndentAnchor = null
+            return@LaunchedEffect
+        }
+        withFrameNanos { }
+        val index = rowIndex[anchor.rootId] ?: run {
+            pendingIndentAnchor = null
+            return@LaunchedEffect
+        }
+        list.scrollToItem(offset + index + prefixSize, -anchor.viewportY)
+        pendingIndentAnchor = null
     }
 
     fun holdBody(id: String) {
@@ -1192,7 +1247,7 @@ private fun outlineSection(
         },
         onHorizontalEnd = taskRelease@{ id, swipe ->
             swipeHint = null
-            val task = swipe?.taskState()
+            val task = swipe?.taskState(rtl)
             if (task != null) {
                 if (indentPreview?.committing != true) indentPreview = null
                 if (swipe?.stage == JournalSwipeStage.TaskArmed && canAssignTask(id)) {
@@ -1203,7 +1258,7 @@ private fun outlineSection(
             val pending = indentPreview?.takeUnless { it.committing }
             if (pending != null && swipe?.stage == JournalSwipeStage.Indent) {
                 indentPreview = pending.copy(committing = true)
-                editor.controller.changeIndent(editor.session, editor.date, pending.roots.toList(), pending.increase) { saved ->
+                changeIndentWithAnchor(pending.roots.toList(), pending.increase) { saved ->
                     if (!saved) indentPreview = null
                 }
             } else if (indentPreview?.committing != true) {
@@ -1306,14 +1361,11 @@ private fun outlineSection(
                 val visualDepth = if (block.id in movingPreviewIds && preview != null) {
                     (row.depth + if (preview.increase) 1 else -1).coerceIn(0, maxIndent)
                 } else row.depth.coerceAtMost(maxIndent)
-                val animatedIndent = if (block.id in movingPreviewIds && preview != null) {
-                    val value by animateDpAsState(
-                        outlineIndent(visualDepth),
-                        animationSpec = tween(135),
-                        label = "Journal block indentation",
-                    )
-                    value
-                } else outlineIndent(row.depth)
+                val animatedIndent by animateDpAsState(
+                    outlineIndent(visualDepth),
+                    animationSpec = tween(135),
+                    label = "Journal block indentation",
+                )
                 val firstPrompt = editor != null && readyBlock?.id == block.id &&
                     readyLabel == R.string.journal_first_note && block.id != focused
                 val lifting = reorder.dragging && isSelected
@@ -1541,7 +1593,7 @@ private fun outlineSection(
                             }
                         }
                         val hint = swipeHint?.takeIf { it.first == block.id }?.second
-                        val task = hint?.taskState()
+                        val task = hint?.taskState(rtl)
                         if (hint != null && task == null) {
                             val increase = hint.increasesIndent(rtl)
                             val ids = if (isSelected) selectedIds else setOf(block.id)
@@ -1726,13 +1778,15 @@ private fun JournalSelectionBar(
                 style = journalButtonTextStyle(palette.bodyText),
                 color = palette.bodyText,
             )
-            if (count > 1 && moves.values.none { it != null } && !canIndent && !canOutdent) {
+            val direct = LocalConfiguration.current.screenWidthDp >= 360 &&
+                LocalDensity.current.fontScale <= 1.15f
+            val dragHint = count > 1 && moves.values.none { it != null } && !canIndent && !canOutdent
+            if (dragHint) {
                 Text(stringResource(R.string.journal_drag_hint), Modifier.weight(1f).padding(horizontal = 8.dp),
                     style = MaterialTheme.typography.bodySmall, color = palette.navIdleText)
-            } else {
-                // Compact layouts keep both indent commands in Move.
-                if ((canOutdent || canIndent) && LocalConfiguration.current.screenWidthDp >= 360 &&
-                    LocalDensity.current.fontScale <= 1.15f) {
+            }
+            if (direct) {
+                if (canOutdent || canIndent) {
                     JournalToolButton(
                         onClick = { onIndent(false) },
                         icon = R.drawable.journal_outdent,
@@ -1754,29 +1808,41 @@ private fun JournalSelectionBar(
                         color = palette.actionBarText,
                     )
                 }
-                Box {
+                for (direction in JournalMove.entries) {
+                    val move = moves[direction]
                     JournalToolButton(
-                        onClick = { choosingMove = true },
-                        label = stringResource(R.string.journal_move),
-                        enabled = moves.values.any { it != null } || canIndent || canOutdent,
+                        onClick = { if (move != null) onMove(move) },
+                        icon = direction.icon,
+                        contentDescription = stringResource(direction.label),
+                        enabled = move != null,
                         height = 44.dp,
                         minWidth = metrics.actionButtonMinWidth,
                         horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                         color = palette.actionBarText,
                     )
-                    DropdownMenu(expanded = choosingMove, onDismissRequest = { choosingMove = false }) {
-                        JournalMoveMenuItems(moves) {
-                            choosingMove = false
-                            onMove(it)
-                        }
-                        JournalBlockMenuItem(stringResource(R.string.journal_indent), canIndent) {
-                            choosingMove = false
-                            onIndent(true)
-                        }
-                        JournalBlockMenuItem(stringResource(R.string.journal_outdent), canOutdent) {
-                            choosingMove = false
-                            onIndent(false)
-                        }
+                }
+            } else Box {
+                JournalToolButton(
+                    onClick = { choosingMove = true },
+                    label = stringResource(R.string.journal_move),
+                    enabled = moves.values.any { it != null } || canIndent || canOutdent,
+                    height = 44.dp,
+                    minWidth = metrics.actionButtonMinWidth,
+                    horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                    color = palette.actionBarText,
+                )
+                DropdownMenu(expanded = choosingMove, onDismissRequest = { choosingMove = false }) {
+                    JournalMoveMenuItems(moves) {
+                        choosingMove = false
+                        onMove(it)
+                    }
+                    JournalBlockMenuItem(stringResource(R.string.journal_indent), canIndent) {
+                        choosingMove = false
+                        onIndent(true)
+                    }
+                    JournalBlockMenuItem(stringResource(R.string.journal_outdent), canOutdent) {
+                        choosingMove = false
+                        onIndent(false)
                     }
                 }
             }

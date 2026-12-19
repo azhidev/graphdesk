@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,9 +21,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.graphdesk.ffi.TrackedDay
 import java.time.Duration
@@ -62,23 +64,30 @@ internal fun JournalTrackedTime(state: JournalTrackedTimeState, zone: ZoneId, lo
     val duration = remember(total, locale) { formatElapsed(Duration.ofMillis(total), locale, keepHours = true) }
     val calendar = LocalWorkspaceCalendar.current
     val palette = LocalJournalColors.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val expandLabel = stringResource(if (state.expanded) R.string.journal_tracked_time_collapse else R.string.journal_tracked_time_expand)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+    // Mirrors the Related Pages section: same inset, 48 dp header row, 16 dp
+    // chevron and labelMedium heading, so both secondary sections align.
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = expandLabel) {
                 state.expanded = !state.expanded
                 if (state.expanded && state.detailsAttempt == 0) state.detailsAttempt++
-            }.padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            }.heightIn(min = WorkspaceDesign.touch).padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painterResource(R.drawable.journal_down), null,
-                Modifier.size(18.dp).rotate(if (state.expanded) 180f else 0f),
-                tint = palette.recordClock,
+                Modifier.size(16.dp).rotate(if (state.expanded) 0f else if (rtl) 90f else -90f),
+                tint = palette.navIdleText,
             )
-            Text(stringResource(R.string.journal_tracked_time), Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall, color = palette.recordText)
+            Text(
+                stringResource(R.string.journal_tracked_time),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.navIdleText,
+            )
             Text(duration, style = MaterialTheme.typography.labelLarge, color = palette.durationText)
         }
         if (state.expanded) {
@@ -96,8 +105,16 @@ internal fun JournalTrackedTime(state: JournalTrackedTimeState, zone: ZoneId, lo
                         val endText = endFormatter.format(Date.from(end))
                         val sameOffset = localStart.offset == localEnd.offset
                         val elapsed = remember(interval, locale) { formatElapsed(Duration.between(start, end), locale, keepHours = true) }
-                        Column(Modifier.padding(start = 4.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TimeName(interval.name)
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch)
+                                .padding(start = 20.dp, top = 4.dp, bottom = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                interval.name,
+                                style = journalBlockTextStyle().forUserContent(interval.name),
+                                color = palette.bodyText,
+                            )
                             Text(stringResource(R.string.time_history_range,
                                 if (sameOffset) startText else "$startText (${utcOffset(localStart.offset)})",
                                 if (sameOffset) endText else "$endText (${utcOffset(localEnd.offset)})"),
@@ -113,7 +130,6 @@ internal fun JournalTrackedTime(state: JournalTrackedTimeState, zone: ZoneId, lo
                 null -> Unit
             }
         }
-        HorizontalDivider(color = palette.divider)
     }
 }
 

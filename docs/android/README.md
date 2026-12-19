@@ -36,12 +36,13 @@ previous sibling, next sibling, or parent; the last remaining block and blocks
 with children, task status, priority, links, or inline metadata are kept, and
 the removal is undoable. Swipe horizontally on a resting block or its bullet to
 reveal the indent action. Swipe farther until the icon is highlighted to apply
-one level on release. In both LTR and RTL a long physical right swipe toggles
-Todo membership (clearing existing tasks, including Done); a long physical left
+one level on release. A long right swipe in LTR (left in RTL) toggles
+Todo membership (clearing existing tasks, including Done); the opposite long
 swipe marks Done. Drag toward the text to indent and toward the margin to outdent; the
 directions follow the interface language.
 Hold and drag vertically to select a range, with scrolling at the screen
 edges. Use the selection bar or swipe a selected block to move the group.
+Up, Down, First and Last are in **Move** on narrow or large-text layouts.
 Consecutive siblings move together with their order and subtrees. Only explicitly
 selected blocks use the selection highlight. The drag preview keeps the initial
 pointer-to-block grab offset and pointer coordinates, including during edge
@@ -76,7 +77,8 @@ layout is configured from the appearance settings dialog rather than the
 journal screen, is saved per graph, and is restored on startup and graph switch.
 Today's secondary journal header tools are hidden by default, reveal smoothly
 when scrolling upward toward Today, and remain visible for past-date anchors;
-Today-first history prefetching remains silent.
+Calendar, Filter and Today are icons. History prepares silently after layout;
+see the [phone comparison procedure](performance.md) before upgrading v16.
 
 **Quick Capture:** write directly in Today as usual. While reading an earlier
 day, use **＋ Today** to write without leaving that day. Check the date above
@@ -101,10 +103,12 @@ in the active graph. Choose a preview to open the corresponding block. Ordinary
 pages use the same outline, tasks, links and recovery as journal blocks. The
 Android Foundation page retains its single-note editor and explicit Save.
 Use Menu in the header or swipe a day heading toward the reading direction
-to open the drawer. Block swipes remain editing actions. Menu → Appearance
+to open the drawer. Choose a graph there or use **Manage graphs**. Block
+swipes remain editing actions. Menu → Appearance
 offers English or Persian, a system, light, or dark
 theme, and the journal Outline/Compact layout. The workspace follows the
-selected language direction. Calendar choice is independent. **Follow language**
+selected language direction. Language and theme are saved per graph, initially
+using the previous global choices. Calendar choice is shared. **Follow language**
 uses Solar Hijri with Persian and Gregorian otherwise. An explicit calendar
 stays selected when the language changes. A previously saved report calendar
 is carried forward as an explicit selection.

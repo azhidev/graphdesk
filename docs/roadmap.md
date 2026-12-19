@@ -62,8 +62,7 @@ feature still has to satisfy its own data-safety prerequisites.
 | --- | --- | --- | --- |
 | **M10.3 — Habits Reminders** | In-app reminders, persistent Snooze, and opt-in native delivery (M10.3.4) implemented; Fedora/Wayland acceptance pending. | [In-app behavior](habits-ui.md#in-app-due-reminders--m103), [optional desktop notifications](habits-ui.md#optional-desktop-notifications), [Snooze evidence](testing.md#m1033--persistent-habit-snooze). | One scheduler, active graph only, positive habits only, no daemon or delayed OS scheduling. |
 | **M10.4 — Habits Analytics** | M10.4.1 core and M10.4.2 Habits Insights implemented; M10.4.3 individual views and native acceptance pending. | [Graph-local analytics](habits-analytics.md) and [Insights overview](habits-ui.md#insights--m1042): Fixed consistency, After Completion cycles and explicit timeliness, elapsed time since a recorded lapse. | Authoritative definition revisions and event history, never notification history. No separate dashboard; individual views and visible timeliness controls are deferred. |
-
-| **M11 — Native Android client** | Android-first Kotlin/Compose client on shared Rust/SQLite via UniFFI. Foundation, graph lifecycle, single-note draft recovery, Time Tracking v1 and v15 journal interactions are implemented to varying evidence scopes; Android build and physical-device acceptance remain blocked in the current guest. | Consolidated [Android roadmap](android/roadmap.md) covers M11-N1/N2.1, [build and evidence](android/README.md), [graph lifecycle](android/graph-lifecycle.md), [Time Tracking](android/time-tracking.md), [journal UX reference](android/journal-ux-reference.md), and [native acceptance gates](manual-acceptance.md#m11-n1--native-android-foundation). | Desktop stays Tauri; the Tauri Mobile experiment is paused and left intact. Android item-level scope, IDs, dependencies, implementation status and validation are authoritative in the [Android roadmap](android/roadmap.md). |
+| **M11 — Native Android client** | In progress. v16 capture, editor and retrieval baseline; v17 Journal, appearance and navigation revisions implemented. Cold-start lag remains P0. | [Build checks](testing.md#android-v17), [upgrade and device batch](manual-acceptance.md#android-v17) and [matched performance traces](android/performance.md) required before acceptance. | Desktop stays Tauri; the Tauri Mobile experiment is paused and left intact. Android scope, IDs, dependencies and verification are authoritative in the [Android roadmap](android/roadmap.md). |
 
 Native Android is intended to grow into a full client, not a companion-only app.
 Keep platform builds and releases independent in this monorepo. The Swift-compatible
@@ -76,13 +75,13 @@ third-party plugin execution and distribution; true Jalali recurrence.
 
 ## Android journal UX priorities
 
-**Authoritative Android roadmap (2026-12-18):** see the consolidated
+**Authoritative Android roadmap (v17):** see the consolidated
 [Android roadmap](android/roadmap.md) for item-level IDs, priorities,
 dependencies, implementation status, acceptance criteria and required
 validation. It supersedes the historical Android slice descriptions and the
 previous Android UX milestone list while preserving their scope and evidence
 references. Keep manual outcomes only in the
-[acceptance registry](manual-acceptance.md#android-journal-interaction-and-typography-v15).
+[acceptance registry](manual-acceptance.md#android-v17).
 
 The approved visual direction remains the [Journal prototype](../design/journal-prototype/DESIGN_SPEC.md)
 and [Compose implementation reference](android/journal-ux-reference.md), not

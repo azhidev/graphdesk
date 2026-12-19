@@ -104,7 +104,9 @@ internal fun HabitsScreen(session: SessionId, model: MobileHabits) {
             item {
                 WorkspaceHeading(stringResource(if (archived) R.string.habits_archived else R.string.habits_title))
                 if (result is GraphResult.Failed) TextButton({ retry++ }) { Text(stringResource(R.string.habits_read_error)) }
-                if (result == null) LinearProgressIndicator()
+            }
+            if (result == null) item("skeleton") {
+                WorkspaceSkeleton(rows = 4, rowHeight = 104.dp, spacing = 12.dp)
             }
             if (page != null) {
                 item {

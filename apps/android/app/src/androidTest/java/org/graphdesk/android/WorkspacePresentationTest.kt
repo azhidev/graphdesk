@@ -100,6 +100,85 @@ class WorkspacePresentationTest {
         tab(WorkspaceDestination.Journal).assertIsNotSelected()
     }
 
+    @Test
+    fun drawerListsGraphsAndAppliesSwitchGuardsAndManageAction() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val first = LocalGraph(GraphId("a"), "Alpha")
+        val second = LocalGraph(GraphId("b"), "Beta")
+        val canSwitch = mutableStateOf(false)
+        var switched: GraphId? = null
+        var managed = 0
+        var opened = 0
+        compose.setContent {
+            MaterialTheme {
+                WorkspaceMenu(
+                    current = WorkspaceDestination.Journal,
+                    enabled = { true },
+                    onSelect = {},
+                    onAppearance = {},
+                    graphName = first.displayName,
+                    graphs = listOf(first, second),
+                    activeGraphId = first.id,
+                    canSwitchGraphs = canSwitch.value,
+                    onSwitchGraph = { switched = it },
+                    onManageGraphs = { managed++ },
+                    onMenuOpened = { opened++ },
+                ) { open ->
+                    androidx.compose.material3.TextButton(onClick = open) {
+                        androidx.compose.material3.Text("Open drawer")
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Open drawer").performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+        compose.onNodeWithContentDescription(context.getString(R.string.current_graph, first.displayName))
+            .assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithContentDescription(context.getString(R.string.open_named_graph, second.displayName))
+            .assertIsNotEnabled()
+        compose.runOnIdle { canSwitch.value = true }
+        compose.onNodeWithContentDescription(context.getString(R.string.open_named_graph, second.displayName))
+            .assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(second.id, switched) }
+        compose.onNodeWithText("Open drawer").performClick()
+        compose.onNodeWithText(context.getString(R.string.workspace_manage_graphs)).performClick()
+        compose.runOnIdle { assertEquals(1, managed) }
+    }
+
+    @Test
+    fun workspaceSkeletonAnnouncesLoadingAndReservesItsRowSpace() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.setContent {
+            MaterialTheme {
+                WorkspaceSkeleton(rows = 4, rowHeight = 56.dp, spacing = 6.dp)
+            }
+        }
+        compose.onNodeWithContentDescription(context.getString(R.string.workspace_loading))
+            .assertExists()
+            .assertHeightIsAtLeast((56 * 4 + 6 * 3).dp)
+    }
+
+    @Test
+    fun journalToolsAreIconOnlyWithAccessibleNamesAndTouchTargets() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.setContent {
+            MaterialTheme {
+                JournalTools(hidden = false, onToday = {}, onCalendar = {}, onToggleCompleted = {})
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.journal_calendar)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.journal_today)).assertDoesNotExist()
+        for (label in listOf(
+            R.string.journal_calendar,
+            R.string.journal_task_filter_hide_completed,
+            R.string.journal_today,
+        )) {
+            compose.onNodeWithContentDescription(context.getString(label))
+                .assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp)
+        }
+    }
+
     @Test fun englishLight() = verify(Locale.US, WorkspaceCalendar.Gregorian, false, 1f)
     @Test fun persianDarkLargeText() = verify(Locale.forLanguageTag("fa-IR"), WorkspaceCalendar.Persian, true, 1.6f)
 

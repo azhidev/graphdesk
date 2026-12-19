@@ -631,6 +631,28 @@ and non-empty state opens/highlights correctly; text, controls and gestures
 remain usable in RTL/compact/dark. *Safety:* disposable graph only; do not
 change device settings; stop on data loss or accidental save.
 
+### Android v17
+
+**2026-12-19 — v16 feedback and retest scope.** Owner use of `5290531`
+identified early Journal lag, hard-to-control flings and the interaction and
+presentation issues mapped in the [roadmap](android/roadmap.md). This is not
+a blanket result for AND-014–016. Preserve those procedures as v16 history;
+retest affected paths below, replacing the fixed RTL swipe expectation. No
+change to earlier partial durability results or outstanding instrumentation.
+
+**Requested batch:** only AND-017–019, signed internal `feature/android-native`
+debug APK (code 17; use the SHA and APK hash from its workflow summary), same
+authorized ARM64 phone and synthetic graphs as v16. Record model, Android/API,
+keyboard, locale and per-ID results. Measure **v16 first** before updating.
+Never uninstall, clear storage or downgrade. Stop on update rejection, lost
+acknowledged content, cross-graph leakage or uncertain saves.
+
+| ID / priority | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-017 / P1 upgrade and data | Record v16 graphs, known blocks/IDs where exposed, draft, activity and habit. Update in place; verify after relaunch. Switch A/B/A from drawer, keep different languages/themes, shared calendar, guard unsaved work. From history capture to Today once, edit mixed-script text, save, undo/redo, search Pages, open/edit result, Back restores query; restart and verify persistence and isolation. | Awaiting feedback |
+| AND-018 / P0 Journal | Follow [matched runs](android/performance.md). Compare first paint, immediate drag/fling and warmed use; also request Previous days immediately, reverse, then reveal >4 populated days. Expect one day per reveal, no lost request, skips, duplicate days, jumps or new stalls; verify sticky dates, summary/details and return to Today. | Awaiting feedback |
+| AND-019 / P2 presentation and interaction | English and Persian: check Calendar/Filter/Today icons, compact mode, keyboard, stable indent/outdent on wrapped nested rows, Up/Down/First/Last with groups, invalid moves, overflow at large font and undo. Long right toggles Todo in LTR and marks Done in RTL; left reverses. Check aligned Tracked Time/Related Pages, empty hiding and link target. Jump Journal ↔ Time, Pages ↔ Habits and Back: direct mirrored slides, stable first-load placeholders, retry and no stale graph. | Awaiting feedback |
+
 ## M10.4 — Habits analytics
 
 | ID / priority | Scenario | Expected result | Status |

@@ -273,8 +273,8 @@ internal fun journalMetrics(widthDp: Int, compact: Boolean): JournalMetrics {
         rootPadTop = if (compact) 3.dp else if (mobile) 8.dp else 12.dp,
         listTopPadding = if (mobile) 10.dp else 14.dp,
         listBottomPadding = 18.dp,
-        toolsMarginTop = if (mobile) 18.dp else 34.dp,
-        toolsMarginBottom = if (mobile) 14.dp else 20.dp,
+        toolsMarginTop = if (mobile) 6.dp else 12.dp,
+        toolsMarginBottom = if (mobile) 6.dp else 8.dp,
         dateHeight = when {
             compact -> 65.dp
             mobile -> 82.dp

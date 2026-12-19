@@ -3,11 +3,11 @@ package org.graphdesk.android
 import org.graphdesk.ffi.JournalDropPlacement
 import org.graphdesk.ffi.WorkspaceBlock
 
-internal enum class JournalMove(val label: Int) {
-    Up(R.string.journal_move_up),
-    Down(R.string.journal_move_down),
-    First(R.string.journal_move_first),
-    Bottom(R.string.journal_move_bottom),
+internal enum class JournalMove(val label: Int, val icon: Int) {
+    Up(R.string.journal_move_up, R.drawable.journal_up),
+    Down(R.string.journal_move_down, R.drawable.journal_down),
+    First(R.string.journal_move_first, R.drawable.journal_first),
+    Bottom(R.string.journal_move_bottom, R.drawable.journal_last),
 }
 
 internal data class JournalSiblingMove(val ids: List<String>, val before: String?)

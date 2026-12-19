@@ -232,8 +232,13 @@ class JournalDayBoundaryTest {
             compose.waitUntil(10_000) { top("E") < top("B") && top("B") < top("D") }
             compose.onAllNodes(isSelected()).assertCountEquals(2)
 
-            compose.onNodeWithText(label(R.string.journal_move)).performClick()
-            compose.onNodeWithText(label(R.string.journal_move_first)).performClick()
+            val moveFirst = compose.onAllNodesWithContentDescription(label(R.string.journal_move_first))
+            if (moveFirst.fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithContentDescription(label(R.string.journal_move_first)).performClick()
+            } else {
+                compose.onNodeWithText(label(R.string.journal_move)).performClick()
+                compose.onNodeWithText(label(R.string.journal_move_first)).performClick()
+            }
             compose.waitUntil(10_000) { top("B") < top("D") && top("D") < top("A") }
             compose.onNodeWithText(label(R.string.journal_selection_clear)).performClick()
             compose.onAllNodesWithContentDescription(label(R.string.journal_block_actions)).onFirst()
