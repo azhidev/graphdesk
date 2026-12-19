@@ -87,15 +87,28 @@ from today's preferences. Test simultaneous first writes, same-ID retry,
 failure between child inserts, stale sessions, undo/redo after config change,
 cleared days, disabled mode, Jalali midnight and cross-graph isolation.
 
-**2026-12-19 source update (working tree after `1dafecb`, validation pending):**
+**2026-12-19 source update (v18 CI built; device validation pending):**
 No persistence or FFI contract changed. The shared row shell now exposes one
 block type scale for every depth, `JournalBlockGeometry` for row/gutter/frame
 dimensions, and task artwork in the fixed leading gutter so task status does
 not shift text. Editing focus transfers suppress blur exit during Enter/empty
-removal, and only an unconsumed blank-background tap exits editing. These
-address the row-level findings above; Android compilation, instrumentation,
-device input and trace evidence remain outstanding, and the alternatives table
-remains the guide for later measured work.
+removal, and an unconsumed blank-background tap exits editing. [CI run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
+`f636c0e` passed the JVM suite, compiled the instrumentation APK and signed both
+code-18 debug/profile APKs; see [v18 evidence](../testing.md#android-v18).
+The [owner's v18 feedback](manual-acceptance.md#android-v18) did not accept
+geometry or keyboard continuity. The local follow-up shares font padding,
+line-height and row measurement between read and edit and separates root
+spacing from the row anchor. The outgoing field stays composed during focus
+handoff where its row survives. The v19 controller tracks the native field
+owner separately from the logical destination. Until real blur, final IME
+updates go to the original block and are flushed through its serialized save;
+callbacks after blur or a session change are rejected. There is still a native
+input-session transition, not a persistent
+input connection. A persistent host would have to own caret/selection and
+composition routing, follow keyed lazy rows, and isolate session changes;
+its extra lifecycle and accessibility risks do not justify implementing it
+without physical IME evidence. No persistence or FFI changes were made.
 
 ## Boundaries
 

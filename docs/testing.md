@@ -10,6 +10,75 @@ The [M11-N1 Android evidence and build procedure](android/README.md#verification
 distinguishes shared Rust/SQLite, host binding generation, APK checks, and physical
 Android device validation.
 
+### Android v19
+
+The v19 candidate uses the existing internal workflow to run the full Android
+debug JVM unit suite, build Debug and Profile at one source SHA, compile the
+geometry instrumentation, and verify both signed APKs' application ID,
+versionCode, signer and alignment. The workflow does not execute instrumentation
+or exercise a physical IME. The controller regressions include an actual
+field-owner handoff with pending autosave and final Persian composition;
+obsolete callbacks must not affect the destination or reopen the old edit.
+See the [focused manual checklist](manual-acceptance.md#android-v19) for the
+remaining device gate. Build results are recorded separately from this scope.
+
+### Android v18
+
+**2026-12-19, source `f636c0e` (clean `feature/android-native`, `versionCode` 18):**
+[Android internal test build run `50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155)
+(job `155953662249`) succeeded. The workflow ran `./gradlew --no-daemon
+--console=plain :app:testDebugUnitTest :app:assembleDebug :app:assembleProfile
+:app:assembleDebugAndroidTest`; Gradle reported `BUILD SUCCESSFUL in 6m 46s`
+(123 tasks). The JVM unit suite passed, including `JournalBlockGeometryTest` and
+the pure controller `JournalBlockEditorTest` moved from `androidTest` to
+`src/test`. The Compose `JournalBlockLayoutTest` and the rest of
+`assembleDebugAndroidTest` compiled only; no instrumentation test was executed.
+
+**Failure/fix history on the same revision series:** run `50540563485` (`5c85bf6`)
+failed Kotlin compilation (`OutlineList` trailing footer argument); `d162a92`
+restored `footer` last and `8194268` passed the Journal footer explicitly as
+`footer = { ... }`. Runs `50541452672` (`d162a92`) and `50541555222` (`8194268`)
+then failed JVM
+`JournalBlockEditorTest.enteringANewSessionDuringAnInFlightSaveLeavesTheNewSessionUntouched`
+with `TimeoutCancellationException` because its 5,000 ms autosave pause equaled
+the 5,000 ms test timeout. Commit `f636c0e` changed only that test's `pauseMs`
+to 5 ms; production autosave timing, assertions, timeout and session/working-data
+guards were unchanged, and run `50542228155` passed.
+
+**Artifacts (retained 7 days after 2026-12-19):**
+
+| Variant | Artifact | Artifact ZIP | APK | APK SHA-256 |
+| --- | --- | --- | --- | --- |
+| debug, code 18 | `android-test-debug-apk`, ID `17332375543` | `15792523` bytes, SHA-256 `94826e58054a1f3cfeceecf2463d90809795eb3cc322e686ec4173c1f9b78956` | `graphdesk-f636c0e-debug.apk`, `15792355` bytes | `b7d080fd6d2fdcd52aa119c5dfde53b33747e165f342cfb594a665472f1284d1` |
+| profile, code 18 | `android-test-profile-apk`, ID `17332415454` | `12738701` bytes, SHA-256 `e64a5e57d9b319ced0da5b3175639c8c68537dbe2ce04171627e6d0a8259ee0b` | `graphdesk-f636c0e-profile.apk`, `12738529` bytes | `d2fa3a4f1ab1a4c37bed088a606e37e9742e31aa0ec8ff040f165a0a0cf7027d` |
+
+CI `apksigner` verified both APKs against the pinned existing test certificate
+SHA-256 `6174e3478da9400e453ca567fa2995a965731ac846504ae590f41083af2ea`, and
+verified package `org.graphdesk.android`, numeric equal `versionCode` `18` and
+`zipalign -c -P 16 4`. Both artifacts were downloaded with authenticated API
+access; local `sha256sum` matched the APK checksums in the CI notices. This guest
+has no local `apksigner`/`aapt2`/`zipalign`, so those tool outputs are CI
+evidence, not independent local inspection.
+
+**CI scope:** no device installation, instrumentation execution, in-place
+upgrade, variant replacement or cold/warm Perfetto trace ran in CI. The owner's
+subsequent manual results and unverified cases are in the
+[manual acceptance registry](manual-acceptance.md#android-v18). CI success is
+packaging/JVM evidence only.
+
+**Local v18 P0 corrections (not in the tested APKs):**
+`JournalBlockLayoutTest` now compares actual populated field and reading-text
+bounds, paragraph dimensions and baselines in the shared row frame.
+`JournalBlockEditorTest` adds a direct switch regression for saving outgoing
+Persian composition and rejecting obsolete input and blur callbacks. Attempted
+`./gradlew --no-daemon --console=plain :app:testDebugUnitTest
+:app:compileDebugAndroidTestKotlin`; the wrapper stopped before Gradle because
+Java/JDK is unavailable. Neither new Android test compiled or executed here.
+`git diff --check` passed, local APK hashes matched the v18 records above, and
+the existing [host history probe](android/performance.md#milestone-1-host-control)
+passed (1 test); it does not measure Android launch or scroll. No device
+instrumentation or post-fix manual verification has run.
+
 ### Android v17
 
 Milestone 1 test-only follow-up on `1dafecb`: `cargo test --locked --offline
@@ -28,6 +97,9 @@ parsed as XML, `android-test-build.yml` parsed as YAML, its `run` blocks passed
 `bash -n` syntax checking, and `git diff --check` reported no whitespace errors.
 CI compilation/unit tests, profile APK signing and physical-device validation
 remain pending.
+That was the status at the static-review stage; the later
+[Android v18 CI run](#android-v18) superseded the build/test pending status,
+while device validation remains separate.
 
 2026-12-19, Ubuntu 24.04 x86-64, Rust 1.99.1, v17 tree based on `5290531`:
 `cargo test --locked --offline -p graph-core -p graph-ffi` passed 137 Core

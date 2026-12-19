@@ -3,7 +3,6 @@ package org.graphdesk.android
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -215,6 +216,7 @@ internal fun JournalScreen(
         }
 
         val selection = remember { OutlineSelection() }
+        val handoff = remember { JournalInputHandoff() }
         val activity = rememberOutlineActivity(model.journalEdits, session)
         val scope = rememberCoroutineScope()
         fun exitEditing() {
@@ -251,11 +253,14 @@ internal fun JournalScreen(
                     if (structure != null && structure !== lastStructure) result = GraphResult.Ok(structure.outline)
                     lastStructure = structure
                 }
-                val outline = (result as? GraphResult.Ok)?.value
-                val binding = if (refresh?.ready == true && result is GraphResult.Ok)
-                    JournalOutlineEditor(model.journalEdits, session, day, outline?.page?.id) else null
+                // Materialize a just-inserted target in the same composition as
+                // the refresh instead of waiting for the result-copy effect.
+                val outline = structure?.outline?.takeIf { structure !== lastStructure }
+                    ?: (result as? GraphResult.Ok)?.value
+                val binding = if (refresh?.ready == true && outline != null)
+                    JournalOutlineEditor(model.journalEdits, session, day, outline.page.id) else null
                 val blocks = outline?.blocks.orEmpty()
-                val emptyToday = day == anchor && date == today && result is GraphResult.Ok && blocks.none { it.hasJournalEntry }
+                val emptyToday = day == anchor && date == today && outline != null && blocks.none { it.hasJournalEntry }
                 // Format once per revealed day, outside lazy row composition during a fling.
                 val localDate = remember(day) { LocalDate.parse(day) }
                 val parts = remember(localDate, today, calendar, locale, todayLabel, yesterdayLabel, tomorrowLabel) {
@@ -270,7 +275,7 @@ internal fun JournalScreen(
                     if (outline == null || refresh?.ready != true) return@LaunchedEffect
                     model.journalEdits.observeHistory(session, day, outline.canUndo, outline.canRedo)
                 }
-                val section = outlineSection(blocks, onOpenPage, binding, structure, model, list, day, offset, selection, activity,
+                val section = outlineSection(blocks, onOpenPage, binding, structure, model, list, day, offset, selection, activity, handoff,
                     journalHeading = true,
                     hideCompleted = hideCompleted,
                     onOpenBlock = onOpenBlock,
@@ -736,16 +741,18 @@ internal fun WorkspacePageScreen(
     var retry by remember { mutableLongStateOf(0L) }
     var result by remember(session, page) { mutableStateOf<GraphResult<WorkspaceOutline>?>(null) }
     val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
-    LaunchedEffect(session, page, refresh?.structure) {
-        refresh?.structure?.outline?.takeIf { it.page.id == page && result is GraphResult.Ok }?.let {
-            result = GraphResult.Ok(it)
-        }
+    val structure = refresh?.structure?.takeIf { it.outline.page.id == page }
+    var lastStructure by remember(session, page) { mutableStateOf(structure) }
+    val justChanged = structure?.outline?.takeIf { structure !== lastStructure }
+    LaunchedEffect(structure) {
+        if (justChanged != null) result = GraphResult.Ok(justChanged)
+        lastStructure = structure
     }
     LaunchedEffect(session, page, refresh?.revision, retry) {
         val loaded = model.workspacePage(session, page)
         if (loaded is GraphResult.Ok || result !is GraphResult.Ok) result = loaded
     }
-    val outline = (result as? GraphResult.Ok)?.value
+    val outline = justChanged ?: (result as? GraphResult.Ok)?.value
     LaunchedEffect(outline, pendingBlock) {
         if (outline != null && pendingBlock != null && outline.blocks.none { it.id == pendingBlock }) {
             onBlockConsumed()
@@ -774,7 +781,7 @@ internal fun WorkspacePageScreen(
         }
         return
     }
-    OutlineView(outline.blocks, onOpenPage, blockEditor, refresh?.structure, model,
+    OutlineView(outline.blocks, onOpenPage, blockEditor, structure, model,
         highlightBlock = pendingBlock, onHighlightConsumed = onBlockConsumed, onOpenBlock = onOpenBlock, header = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.workspace_back)) }
@@ -836,6 +843,21 @@ private data class PendingIndentAnchor(
 )
 
 @Composable
+internal fun JournalOutlineRowFrame(
+    metrics: JournalMetrics,
+    indent: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = journalBlockGeometry(metrics).minHeight)
+            .then(modifier).padding(start = indent),
+        verticalAlignment = Alignment.Top,
+        content = content,
+    )
+}
+
+@Composable
 private fun OutlineView(
     blocks: List<WorkspaceBlock>,
     onOpenPage: (String) -> Unit,
@@ -850,7 +872,8 @@ private fun OutlineView(
     val list = rememberLazyListState()
     val section = outlineSection(blocks, onOpenPage, editor, structure, model, list, "page", 0,
         remember(editor?.session, editor?.date) { OutlineSelection() },
-        rememberOutlineActivity(model.journalEdits, editor?.session), header = header,
+        rememberOutlineActivity(model.journalEdits, editor?.session),
+        remember(editor?.session, editor?.date) { JournalInputHandoff() }, header = header,
         onOpenBlock = onOpenBlock, highlightBlock = highlightBlock, onHighlightConsumed = onHighlightConsumed)
     val focusManager = LocalFocusManager.current
     OutlineList(list, listOf(section), feedback = { if (editor != null) JournalTaskFeedback(editor.session, editor.controller) },
@@ -960,7 +983,8 @@ private data class OutlineHighlight(val id: String, val token: Long)
 private fun outlineSection(
     blocks: List<WorkspaceBlock>, onOpenPage: (String) -> Unit, editor: JournalOutlineEditor?,
     structure: JournalStructureResult?, model: NoteViewModel, list: LazyListState, sectionId: String,
-    offset: Int, selectionState: OutlineSelection, activity: OutlineActivity, journalHeading: Boolean = false,
+    offset: Int, selectionState: OutlineSelection, activity: OutlineActivity, handoff: JournalInputHandoff,
+    journalHeading: Boolean = false,
     hideCompleted: Boolean = false,
     aboveHeader: (@Composable () -> Unit)? = null,
     belowHeading: (@Composable () -> Unit)? = null,
@@ -1113,11 +1137,13 @@ private fun outlineSection(
     LaunchedEffect(preview, indentPreview?.committing) {
         if (preview == null && indentPreview?.committing == true) indentPreview = null
     }
-    val movingPreviewIds = remember(byId, preview?.roots) {
-        val roots = preview?.roots.orEmpty()
-        if (roots.isEmpty()) emptySet() else byId.keys.filterTo(mutableSetOf()) { id ->
-            generateSequence(id) { byId[it]?.parentId }.any(roots::contains)
-        }
+    // Keep inter-group spacing outside the row. The lazy-item offset includes
+    // that chrome; anchor the row itself when a root becomes a child or vice versa.
+    val listTop = metrics.listTopPadding
+    fun rowTopInset(index: Int) = with(density) {
+        (if (belowHeading == null && index == 0) listTop.roundToPx() else 0) +
+            (if (rows[index].separatedRoot) metrics.rootGap.roundToPx() +
+                DividerDefaults.Thickness.roundToPx() + metrics.rootPadTop.roundToPx() else 0)
     }
 
     fun validIndent(ids: Set<String>, increase: Boolean): JournalIndentSelection? {
@@ -1131,8 +1157,9 @@ private fun outlineSection(
         val root = roots.firstOrNull()
         val layout = list.layoutInfo
         val visible = root?.let { id -> layout.visibleItemsInfo.firstOrNull { it.key == id } }
-        val anchor = if (root != null && visible != null) {
-            PendingIndentAnchor(root, visible.offset - layout.viewportStartOffset, byId[root]?.parentId, blocks)
+        val row = root?.let(rowIndex::get)
+        val anchor = if (root != null && visible != null && row != null) {
+            PendingIndentAnchor(root, visible.offset - layout.viewportStartOffset + rowTopInset(row), byId[root]?.parentId, blocks)
         } else null
         pendingIndentAnchor = anchor
         active.controller.changeIndent(active.session, active.date, roots, increase) { saved ->
@@ -1156,12 +1183,16 @@ private fun outlineSection(
             if (blocks !== anchor.sourceBlocks) pendingIndentAnchor = null
             return@LaunchedEffect
         }
-        withFrameNanos { }
         val index = rowIndex[anchor.rootId] ?: run {
             pendingIndentAnchor = null
             return@LaunchedEffect
         }
-        list.scrollToItem(offset + index + prefixSize, -anchor.viewportY)
+        val desiredOffset = anchor.viewportY - rowTopInset(index)
+        if (!list.isScrollInProgress) {
+            // Apply during the next measure instead of drawing the committed
+            // tree first, then issuing a second programmatic scroll.
+            list.requestScrollToItem(offset + index + prefixSize, -desiredOffset)
+        }
         pendingIndentAnchor = null
     }
 
@@ -1347,7 +1378,6 @@ private fun outlineSection(
     val measuredHeights = remember(sectionId) { mutableStateMapOf<String, Int>() }
     val spacing = 0
     val minimumRow = with(density) { geometry.minHeight.roundToPx() }
-    val listTop = metrics.listTopPadding
     // A translated or enlarged action bar may wrap. Keep its last measured height
     // while the drag preview temporarily replaces it so rows don't shift mid-drop.
     var selectionHeight by remember(density) { mutableIntStateOf(with(density) { 60.dp.roundToPx() }) }
@@ -1380,14 +1410,9 @@ private fun outlineSection(
                 val block = row.block
                 val isCollapsed = block.id in collapsed
                 val isSelected = block.id in selectedIds
-                val visualDepth = if (block.id in movingPreviewIds && preview != null) {
-                    (row.depth + if (preview.increase) 1 else -1).coerceIn(0, maxIndent)
-                } else row.depth.coerceAtMost(maxIndent)
-                val animatedIndent by animateDpAsState(
-                    outlineIndent(visualDepth),
-                    animationSpec = tween(135),
-                    label = "Journal block indentation",
-                )
+                // Commit width once. Animating this padding rewrapped text on
+                // intermediate frames and put the rails ahead of the gutter.
+                val visualDepth = row.depth.coerceAtMost(maxIndent)
                 val firstPrompt = editor != null && readyBlock?.id == block.id &&
                     readyLabel == R.string.journal_first_note && block.id != focused
                 val lifting = reorder.dragging && isSelected
@@ -1412,11 +1437,12 @@ private fun outlineSection(
                     if (row.separatedRoot) {
                         Spacer(Modifier.height(metrics.rootGap))
                         HorizontalDivider(color = palette.divider)
+                        Spacer(Modifier.height(metrics.rootPadTop))
                     }
                     Box(Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = geometry.minHeight)
-                                .then(background)
+                        JournalOutlineRowFrame(
+                            metrics, outlineIndent(visualDepth),
+                            background
                                 .then(if (lifting) Modifier.alpha(0.55f) else Modifier)
                                 .drawBehind {
                                     // Read the current target in draw only, even when its last child is off screen.
@@ -1430,12 +1456,7 @@ private fun outlineSection(
                                         drawLine(guides, Offset(rail, 0f), Offset(rail, size.height), stroke)
                                     }
                                 }
-                                .padding(
-                                    start = animatedIndent,
-                                    top = if (row.separatedRoot) metrics.rootPadTop else 0.dp,
-                                )
                                 .semantics { if (isSelected) selected = true },
-                            verticalAlignment = Alignment.Top,
                         ) {
                             val state = if (editor != null && activity.observes(block.id)) {
                                 val rowFlow = remember(editor.controller, editor.session, block.id) {
@@ -1490,20 +1511,31 @@ private fun outlineSection(
                                     },
                                 )
                             }
-                            if (editor != null && state?.focused == true && edit != null) {
+                            val editing = block.id == focused && state?.focused == true && edit != null
+                            val fieldEdit = when {
+                                editing -> edit
+                                activity.focus != null && handoff.owner == block.id -> edit ?: handoff.outgoing(block.id)
+                                else -> null
+                            }
+                            if (editor != null && fieldEdit != null) {
+                                SideEffect { handoff.update(block.id, fieldEdit) }
                                 val container = LocalPinnableContainer.current
-                                DisposableEffect(reorder, container) {
-                                    reorder.focusItem = container
-                                    onDispose { if (reorder.focusItem === container) reorder.focusItem = null }
+                                if (editing) {
+                                    DisposableEffect(reorder, container) {
+                                        reorder.focusItem = container
+                                        onDispose { if (reorder.focusItem === container) reorder.focusItem = null }
+                                    }
                                 }
                                 EditingJournalBlock(
-                                    editor, block.id, edit, state,
+                                    editor, block.id, fieldEdit, state,
+                                    active = editing,
+                                    handoff = handoff,
                                     readyLine = isReadyLine,
                                     completed = block.taskStatus == "done",
                                     modifier = Modifier.weight(1f),
                                     priority = block.taskPriority,
                                     done = block.taskStatus == "done",
-                                    canRemoveEmpty = edit.value.text.isEmpty() &&
+                                    canRemoveEmpty = fieldEdit.value.text.isEmpty() &&
                                         block.taskStatus == null && block.taskPriority == null &&
                                         block.links.isEmpty() && !row.hasChildren && blocks.size > 1,
                                     suppressFocusExit = suppressFocusExit && focused == block.id,
@@ -1530,52 +1562,43 @@ private fun outlineSection(
                                             }
                                         }
                                 Column(Modifier.weight(1f).then(blockModifier), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    JournalBlockTextFrame(metrics) {
-                                        val baseStyle = journalBlockTextStyle(
-                                            done = block.taskStatus == "done",
-                                        )
-                                        val style = if (isSelected && block.taskStatus != "done") {
-                                            baseStyle.copy(color = palette.accent)
-                                        } else baseStyle
-                                        val content = edit?.value?.text ?: block.content
-                                        val contentStyle = style.forUserContent(content)
-                                        if (isReadyLine && content.isEmpty()) {
-                                            Text(stringResource(readyLabel), Modifier.fillMaxWidth(), style = contentStyle,
-                                                color = palette.bulletDot)
-                                        } else if (block.links.isEmpty() || content != block.content) Text(content, Modifier.fillMaxWidth(), style = contentStyle)
-                                        else Text(
-                                            buildAnnotatedString {
-                                                var end = 0
-                                                for (link in block.links) {
-                                                    val start = link.startUtf16.toInt()
-                                                    append(content.substring(end, start))
-                                                    end = link.endUtf16.toInt()
-                                                    val label = link.journalDate?.let {
-                                                        "[[${linkDates.value.formatCivilDay(LocalDate.parse(it))}]]"
-                                                    } ?: content.substring(start, end)
-                                                    val labelStart = length
-                                                    append(label)
-                                                    addLink(
-                                                        LinkAnnotation.Clickable(
-                                                            tag = link.pageId,
-                                                            styles = TextLinkStyles(style = SpanStyle(
-                                                                color = palette.tagBlueText,
-                                                                background = palette.tagBlueBackground,
-                                                                fontWeight = FontWeight.Medium,
-                                                                textDecoration = if (block.taskStatus == "done")
-                                                                    TextDecoration.Underline + TextDecoration.LineThrough
-                                                                else TextDecoration.Underline,
-                                                            )),
-                                                            linkInteractionListener = { if (hasSelection) toggle() else onOpenPage(link.pageId) },
-                                                        ), labelStart, length,
-                                                    )
-                                                }
-                                                append(content.substring(end))
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            style = contentStyle,
-                                        )
-                                    }
+                                    val content = edit?.value?.text ?: block.content
+                                    val prompt = isReadyLine && content.isEmpty()
+                                    val linked = if (!prompt && block.links.isNotEmpty() && content == block.content) {
+                                        buildAnnotatedString {
+                                            var end = 0
+                                            for (link in block.links) {
+                                                val start = link.startUtf16.toInt()
+                                                append(content.substring(end, start))
+                                                end = link.endUtf16.toInt()
+                                                val label = link.journalDate?.let {
+                                                    "[[${linkDates.value.formatCivilDay(LocalDate.parse(it))}]]"
+                                                } ?: content.substring(start, end)
+                                                val labelStart = length
+                                                append(label)
+                                                addLink(
+                                                    LinkAnnotation.Clickable(
+                                                        tag = link.pageId,
+                                                        styles = TextLinkStyles(style = SpanStyle(
+                                                            color = palette.tagBlueText,
+                                                            background = palette.tagBlueBackground,
+                                                            fontWeight = FontWeight.Medium,
+                                                            textDecoration = if (block.taskStatus == "done")
+                                                                TextDecoration.Underline + TextDecoration.LineThrough
+                                                            else TextDecoration.Underline,
+                                                        )),
+                                                        linkInteractionListener = { if (hasSelection) toggle() else onOpenPage(link.pageId) },
+                                                    ), labelStart, length,
+                                                )
+                                            }
+                                            append(content.substring(end))
+                                        }
+                                    } else null
+                                    JournalReadingText(
+                                        if (prompt) stringResource(readyLabel) else content, metrics,
+                                        done = block.taskStatus == "done", muted = prompt,
+                                        selected = isSelected, annotated = linked,
+                                    )
                                     block.taskPriority?.let { priority ->
                                         JournalPriority(priority)
                                     }

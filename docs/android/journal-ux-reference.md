@@ -84,7 +84,7 @@ the starting point instead of only the earlier approximations:
 
 ### Native v15 journal interaction implementation
 
-The current Android working tree adds these interactions on top of the
+The current Android implementation adds these interactions on top of the
 reference layouts above:
 
 - **Empty blocks.** Backspace/Delete from a physical keyboard or an empty-value
@@ -128,8 +128,9 @@ reference layouts above:
   retains content direction. No runtime font download occurs.
 - **Unified block geometry.** Root and nested blocks share one `16sp`/`25sp`
   weight-400 text scale. Resting and editing blocks use the same top-aligned
-  frame, row minimum height and vertical padding; indentation changes only the
-  horizontal offset. Task status artwork sits in the fixed leading gutter where
+  frame, row minimum height and vertical padding; indentation changes the
+  horizontal offset and available wrap width, not the vertical text metrics.
+  Task status artwork sits in the fixed leading gutter where
   the bullet would otherwise be, so task status never moves text start; tapping
   the glyph toggles task status and holding opens block options.
 
@@ -138,24 +139,33 @@ reference layouts above:
 The earlier Compose refresh was reviewed statically on December 17, 2026. The
 v15 interaction work was reviewed statically on December 18, 2026 (XML/resource
 cross-checks and source review only). The block text-frame layout stability
-change was also reviewed statically on December 18, 2026; its new Compose
-instrumentation test (`JournalBlockLayoutTest`) has not been compiled or run in
-this guest. The 2026-12-19 unified type scale/geometry, fixed task gutter,
-blank-background tap exit and focus-transfer suppression are statically
-reviewed only; the new JVM `JournalBlockGeometryTest`, Compose
-`JournalBlockLayoutTest` and updated `JournalBlockEditorTest` have not been
-compiled or run here, and no device keyboard/IME validation has occurred. The
-[subsequent host checks](roadmap.md)
-cover Rust and host binding generation, not Android. Use the internal
-GitHub Actions Android build and physical-device acceptance workflow to compile,
-run the unit and instrumentation tests, compare native captures against the
-prototype states above, and capture a `perfetto`/Macrobenchmark frame trace
-while flinging through revealed history. Do not treat automated or static
-checks as native visual, input, or performance acceptance.
+change was also reviewed statically on December 18, 2026. The 2026-12-19
+unified type scale/geometry, fixed task gutter, blank-background tap exit and
+focus-transfer suppression were subsequently compiled and tested by internal
+[CI run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
+`f636c0e`: the JVM suite passed, including `JournalBlockGeometryTest` and the
+moved `JournalBlockEditorTest`; the Compose `JournalBlockLayoutTest` and
+instrumentation APK compiled but did not execute; both code-18 debug/profile
+APKs passed signing and alignment validation. See [v18
+evidence](../testing.md#android-v18). The owner's later qualitative results
+are in the [manual registry](../manual-acceptance.md#android-v18). The local
+follow-up uses the same paragraph metrics in read and edit, keeps group
+separators out of the row, measures final indentation without animating wrap
+width, and retains the outgoing field for focus handoff. Device checks still
+need to validate these corrections, including Persian IME and anchored
+indent/outdent.
+The [subsequent host checks](roadmap.md) cover Rust and host binding generation,
+not Android. Use the internal GitHub Actions Android build and physical-device
+acceptance workflow to compile, run the unit and instrumentation tests, compare
+native captures against the prototype states above, and capture a
+`perfetto`/Macrobenchmark frame trace while flinging through revealed history.
+Do not treat automated or static checks as native visual, input, accessibility
+or performance acceptance.
 
 The v15 physical task directions above are historical. For v17 verify mirrored
 task swipes and nesting per the [current controls](README.md) in both layouts.
-The post-v15 working tree extends replay to ordinary pages by canonical ID;
+The post-v15 implementation extends replay to ordinary pages by canonical ID;
 the foundation editor is excluded. Confirm that undo on a linked page leaves
 the originating journal unchanged. Cold-start vs warmed scroll frame timing
 still needs measured evidence from a provisioned device.

@@ -62,7 +62,7 @@ feature still has to satisfy its own data-safety prerequisites.
 | --- | --- | --- | --- |
 | **M10.3 — Habits Reminders** | In-app reminders, persistent Snooze, and opt-in native delivery (M10.3.4) implemented; Fedora/Wayland acceptance pending. | [In-app behavior](habits-ui.md#in-app-due-reminders--m103), [optional desktop notifications](habits-ui.md#optional-desktop-notifications), [Snooze evidence](testing.md#m1033--persistent-habit-snooze). | One scheduler, active graph only, positive habits only, no daemon or delayed OS scheduling. |
 | **M10.4 — Habits Analytics** | M10.4.1 core and M10.4.2 Habits Insights implemented; M10.4.3 individual views and native acceptance pending. | [Graph-local analytics](habits-analytics.md) and [Insights overview](habits-ui.md#insights--m1042): Fixed consistency, After Completion cycles and explicit timeliness, elapsed time since a recorded lapse. | Authoritative definition revisions and event history, never notification history. No separate dashboard; individual views and visible timeliness controls are deferred. |
-| **M11 — Native Android client** | In progress. v16 capture, editor and retrieval baseline; v17 Journal, appearance and navigation revisions implemented. Cold-start lag remains P0. | [Build checks passed](testing.md#android-v17); [upgrade and device batch](manual-acceptance.md#android-v17) and [matched performance traces](android/performance.md) pending. | Desktop stays Tauri; the Tauri Mobile experiment is paused and left intact. Android scope, IDs, dependencies and verification are authoritative in the [Android roadmap](android/roadmap.md). |
+| **M11 — Native Android client** | In progress. v18 debug/profile APKs passed CI tests/build/signing; owner feedback reopened AND-EDIT-01/02 and kept AND-PERF-02 open. Local editor corrections await Android compilation and device retest. | [v18 CI evidence](testing.md#android-v18); [owner results](manual-acceptance.md#android-v18); [matched performance traces](android/performance.md) pending. | Desktop stays Tauri; the Tauri Mobile experiment is paused and left intact. Android scope, IDs, dependencies and TODO statuses are authoritative in the [Android roadmap](android/roadmap.md). |
 
 Native Android is intended to grow into a full client, not a companion-only app.
 Keep platform builds and releases independent in this monorepo. The Swift-compatible
@@ -82,11 +82,18 @@ Follow with progressive disclosure and optional per-graph Daily Templates
 recovery and graph isolation. Templates are approved scope, not shipped or
 approval for storage changes. No change to Desktop or Web milestones.
 
+M11 v19: [focused physical-device retest](manual-acceptance.md#android-v19) and
+[build evidence](testing.md#android-v19). AND-EDIT-01, AND-EDIT-02 and
+AND-PERF-02 remain open in the Android TODO.
+
 M11 Milestone 1: [native history comparison](android/performance.md#milestone-1-host-control)
-run; phone baseline and cause attribution pending. Editor geometry/focus source
-updates and a profileable measurement harness are prepared in the working tree;
-no Android compile, device validation or performance result is claimed yet, and
-no performance optimization has landed.
+run; phone baseline and cause attribution pending. v18 editor geometry/focus
+updates and the profileable measurement harness were built and signed by internal
+CI ([run `50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155)
+at `f636c0e`). The owner reported better history navigation but only partial
+initial cold scrolling; variant and frame evidence are missing. No cold-start
+optimization was made in the follow-up. Daily Templates and further visual
+simplification remain planned behind the writing P0s.
 
 **Authoritative Android roadmap:** see the consolidated
 [Android roadmap](android/roadmap.md) for item-level IDs, priorities,

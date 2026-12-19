@@ -7,38 +7,75 @@ acceptance request. Status stays in the [Android roadmap](roadmap.md), and any
 human/device outcomes belong only in the
 [canonical manual acceptance registry](../manual-acceptance.md).
 
-No trace has been captured for v17. Android tooling, device and
-instrumentation execution are unavailable in the development guest, so this
-guide and the source trace markers do not establish an FPS, jank or latency
-result. Do not report a performance improvement until before/after runs on the
-same device, graph and build conditions are compared.
+No trace has been captured for v17 or v18. The v18 source at `f636c0e` was
+built and both debug/profile APKs were signed and validated in
+[CI run `50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155)
+([evidence](../testing.md#android-v18)), but Android tooling, device and
+instrumentation execution are unavailable in the development guest.
+Compilation/signing is not a frame-time result; this guide and the source trace
+markers do not establish an FPS, jank or latency result. Do not report a
+performance improvement until before/after runs on the same device, graph and
+build conditions are compared.
+
+See the [owner's v18 feedback](../manual-acceptance.md#android-v18). It does not
+identify **Debug or Profile**. Both local artifact APK hashes match the
+published values; this cannot identify what was installed. If the tested
+install is unchanged, inspect `adb shell dumpsys package org.graphdesk.android`
+for `DEBUGGABLE` and match the installed base APK hash (path from
+`adb shell pm path org.graphdesk.android`) to the checksums below. If the install
+changed, record the original APK filename/hash or leave the variant unknown.
 
 ## Owner run checklist (minimal involvement)
 
 v17 baseline is preserved at `1dafecb`; keep it as the control and do not
-rewrite it. Working-tree editor and performance-harness source is not part of
-that baseline. Use a disposable synthetic graph on the authorized test phone.
-Stop if a run shows lost text or an uncertain save.
+rewrite it. The v18 editor, task-gutter and performance-harness source at
+`f636c0e` is a separate signed code-18 build. Use a disposable synthetic graph
+on the authorized test phone. Stop if a run shows lost text or an uncertain
+save.
 
 **What to install:**
 
 - **v17 control:** use the existing signed v17 **debug** APK (`1dafecb`)
-  already installed, or a debug APK built from `1dafecb`. Do not install a
-  newer editor/profile APK as the v17 control.
-- **Debug-vs-profile pair (same current source only):** install the signed
-  **debug** APK (`graphdesk-<sha>-debug.apk`) from the current workflow run,
-  capture the pair, then replace it with the signed **profile** APK
-  (`graphdesk-<sha>-profile.apk`) from that **same** run using
-  `adb install -r <profile.apk>`. It keeps `org.graphdesk.android`, the same
-  `versionCode` and the existing test certificate, so it replaces the debug
-  build in place without clearing graph data. `adb install -r` must succeed;
-  do not uninstall or clear storage. Profile isolates debug/ART overhead for
-  the same source; never compare a debug APK from one revision with a profile
-  APK from another.
-- Run the debug pair **before** replacing it with profile, and record source
+  already installed, or the signed debug APK from [v17 run
+  `50457314583`](https://github.com/azhidev/graphdesk/actions/runs/50457314583).
+  Do not install a newer editor/profile APK as the v17 control.
+- **v18 debug:** `graphdesk-f636c0e-debug.apk` from [v18 run
+  `50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155),
+  artifact `android-test-debug-apk`, code 18, APK SHA-256
+  `b7d080fd6d2fdcd52aa119c5dfde53b33747e165f342cfb594a665472f1284d1`.
+- **v18 profile:** `graphdesk-f636c0e-profile.apk` from that **same** run,
+  artifact `android-test-profile-apk`, code 18, APK SHA-256
+  `d2fa3a4f1ab1a4c37bed088a606e37e9742e31aa0ec8ff040f165a0a0cf7027d`.
+- The two v18 variants keep `org.graphdesk.android`, `versionCode` 18 and the
+  existing test certificate. `adb install -r` can replace the v17 debug build
+  or the other v18 variant in place without clearing graph data. Do not
+  uninstall or clear storage. Profile isolates debug/ART overhead for the same
+  source; never compare a debug APK from one revision with a profile APK from
+  another.
+- Run the v18 debug pair **before** replacing it with profile, and record source
   state and both APK SHA-256 values. `apps/android` can also build
   `:app:assembleProfile` locally; its APK is unsigned until signed with the
   existing test keystore.
+
+**Short cold/warm sequence** (use a disposable synthetic graph; install the
+recorded variant first and stop on data loss or uncertain save):
+
+```sh
+export PKG=org.graphdesk.android
+adb install -r graphdesk-f636c0e-debug.apk   # v17→v18 upgrade, or variant replacement
+adb shell am force-stop "$PKG"               # cold: process must not exist
+adb shell am start -W -n "$PKG/.MainActivity"
+# perform the fixed first-gesture scenario, then:
+adb shell input keyevent KEYCODE_HOME
+adb shell pidof "$PKG"                       # warm: record the same PID
+adb shell am start -W -n "$PKG/.MainActivity"
+```
+
+Then repeat with `graphdesk-f636c0e-profile.apk` via `adb install -r`. Keep
+`v17 debug ↔ v18 debug` (source changes) and `v18 debug ↔ v18 profile`
+(build overhead) as separate comparisons; never compare `v17 debug` with
+`v18 profile`. Record variant, source SHA, APK SHA-256 and device/OS for every
+pair. The detailed capture block below provides the traces and frame evidence.
 
 **Prepare one terminal on the host** (substitute your device's serial; from
 the repository root):
@@ -137,6 +174,15 @@ Single library reopen 41/38/42 µs, graph activation 21.3/20.4/23.6 ms and
 first four-day read .460/1.224/5.102 ms are observations after seeding, **not**
 process-cold startup or Android library loading. No device speedup inferred.
 
+**v18 follow-up host rerun:** Same probe, on the `f636c0e` working tree with no
+native-code changes: 1 passed. Four-day native read + encoding medians were
+0.238, 0.870 and 2.812 ms for 4, 100 and 400 rows/day, respectively. This is a
+warm host control, not an Android timing. On device, compare first-gesture
+frames with `Journal.prefetch` / `Journal.timeSummary`, which share the gate and
+may become eligible together. Distinguish those slices from startup reads and
+from main-thread layout/shaping, JIT or GC. Existing slices exclude the gate
+wait. No device trace, startup optimization or fling change was made.
+
 Smaller batches reduce uninterrupted work but repeat queries. Keep four in
 production pending device evidence. Compare 2 first if gate contention is
 confirmed. History, time summary, start-line and saves share the library gate;
@@ -145,6 +191,16 @@ Only consider eviction after measuring heap growth: retain chronology and
 exact layout anchors, pin visible/selected/dragged/edited/dirty/recovering
 days and in-flight writes, revalidate revisions and session on reload. Reject
 if retreat, drag, restoration, draft recovery or block offsets regress.
+
+## v18 matched comparison
+
+After the v17 control pair, update in place to v18 debug (`adb install -r`) and
+capture the same fixture and run sequence; then replace it with v18 profile from
+the same source run and repeat. Compare `v17 debug ↔ v18 debug` for source
+changes and `v18 debug ↔ v18 profile` for build overhead as separate axes.
+Never compare a v17 debug run with a v18 profile run. Record source SHA,
+artifact ID, APK SHA-256 and variant for every run, and do not infer a win from
+the successful CI build.
 
 ## AND-018 v17 control
 

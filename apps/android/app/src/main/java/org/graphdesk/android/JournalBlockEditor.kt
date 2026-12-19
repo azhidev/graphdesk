@@ -135,6 +135,8 @@ internal class JournalBlockEditor(
     val taskChange = mutableTaskChange.asStateFlow()
     private val timers = mutableMapOf<String, Job>()
     private val lineIds = mutableMapOf<String, String>()
+    private data class FieldOwner(val id: String, val token: Any)
+    private var fieldOwner: FieldOwner? = null
 
     fun focusChanges(session: SessionId) = state.map { it?.takeIf { current -> current.session == session }?.focus }
         .distinctUntilChanged()
@@ -493,6 +495,7 @@ internal class JournalBlockEditor(
 
     fun enter(session: SessionId) {
         if (state.value?.session == session) return
+        fieldOwner = null
         mutableTaskChange.value = null
         timers.values.forEach { it.cancel() }
         timers.clear()
@@ -525,7 +528,7 @@ internal class JournalBlockEditor(
         for (edit in awaiting) {
             val id = edit.base.id
             if ((byId[id]?.revision ?: -1L) < edit.base.revision) continue
-            if (id != current.focus && id !in current.working && edit.settled) updated.remove(id)
+            if (id != current.focus && id != fieldOwner?.id && id !in current.working && edit.settled) updated.remove(id)
             else updated[id] = edit.copy(awaitingOutline = false)
         }
         mutableState.value = current.copy(edits = updated)
@@ -568,6 +571,34 @@ internal class JournalBlockEditor(
 
     fun change(session: SessionId, id: String, value: TextFieldValue) {
         val current = current(session)?.takeIf { it.focus == id } ?: return
+        acceptInput(current, id, value)
+    }
+
+    fun fieldFocused(session: SessionId, id: String, token: Any) {
+        if (current(session)?.focus != id) return
+        val previous = fieldOwner
+        fieldOwner = FieldOwner(id, token)
+        if (previous != null && previous.id != id) finishInput(session, previous.id)
+    }
+
+    fun fieldBlurred(session: SessionId, id: String, token: Any, exitIfActive: Boolean = true) {
+        if (current(session) == null || fieldOwner?.token !== token) return
+        fieldOwner = null
+        // A handoff already moved logical focus. Flush any final native edits
+        // received by the old field; do not blur the destination.
+        if (current(session)?.focus != id) finishInput(session, id)
+        else if (exitIfActive) exit(session, id)
+    }
+
+    fun changeFromField(session: SessionId, id: String, token: Any, value: TextFieldValue) {
+        val current = current(session)?.takeIf { it.focus != null } ?: return
+        val owner = fieldOwner ?: return
+        if (owner.token !== token || owner.id != id) return
+        acceptInput(current, id, value)
+    }
+
+    private fun acceptInput(current: JournalBlockEditState, id: String, value: TextFieldValue) {
+        val session = current.session
         val edit = current.edits[id] ?: return
         if (current.locksInput(id) || edit.value == value || edit.conflict || edit.discarding) return
         val changed = edit.value.text != value.text || edit.value.composition != value.composition
@@ -590,8 +621,11 @@ internal class JournalBlockEditor(
     fun exit(session: SessionId, id: String? = current(session)?.focus) {
         val current = current(session) ?: return
         if (id == null || current.focus != id) return
+        val outgoing = fieldOwner?.id?.takeUnless { it == id }
+        fieldOwner = null
         mutableState.value = current.copy(focus = null)
         finishInput(session, id)
+        if (outgoing != null) finishInput(session, outgoing)
     }
 
     fun flush(session: SessionId) {
@@ -652,7 +686,7 @@ internal class JournalBlockEditor(
         val current = current(session) ?: return
         val edit = current.edits[id] ?: return
         if (edit.settled) {
-            if (current.focus != id && !edit.awaitingOutline) {
+            if (current.focus != id && fieldOwner?.id != id && !edit.awaitingOutline) {
                 mutableState.value = current.copy(edits = current.edits - id)
             }
             return
@@ -687,7 +721,8 @@ internal class JournalBlockEditor(
                 val latest = current(session)
                 if (latest != null) {
                     val edit = latest.edits[id]
-                    val removable = latest.focus != id && edit?.let { it.settled && !it.awaitingOutline } == true
+                    val removable = latest.focus != id && fieldOwner?.id != id &&
+                        edit?.let { it.settled && !it.awaitingOutline } == true
                     mutableState.value = latest.copy(
                         working = latest.working - id,
                         edits = if (removable) latest.edits - id else latest.edits,

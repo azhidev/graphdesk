@@ -669,16 +669,84 @@ cold/warm frames, launch and native timings. Expect responsive scrolling and
 first input, no skipped days or lost edits. Stop on save uncertainty. No
 upgrade, reset, private content or new build requested.
 
-**2026-12-19 source update — no new manual batch.** Subsequent working-tree
+**2026-12-19 earlier source update — superseded by the v18 batch below.**
+Subsequent working-tree
 source after `1dafecb` (not built, signed or installed in the development guest)
 implements the AND-EDIT-01 unified block typography/geometry/task gutter and
 AND-EDIT-02 blank-background exit/focus-transfer handling, plus a non-debuggable
-profileable measurement build and internal CI profile APK. Validation is
-pending: no Android compile, unit/instrumentation execution or device check ran
-in the guest; `JournalBlockGeometryTest` was added for the CI JVM suite and
-`JournalBlockEditorTest` gained structure-start assertions. Status of
-AND-017–019 above is unchanged; no IDs are newly requested or awaiting
-feedback, and this note is not a test result.
+profileable measurement build and internal CI profile APK. Validation was
+pending at that stage: no Android compile, unit/instrumentation execution or
+device check had run in the guest; `JournalBlockGeometryTest` was added for the
+CI JVM suite and `JournalBlockEditorTest` gained structure-start assertions.
+Status of AND-017–019 above is unchanged; no IDs were newly requested or
+awaiting feedback then, and this note is not a test result. The v18 CI run and
+requested batch below supersede its build/test status; earlier partial feedback
+and AND-017–019 statuses remain unchanged.
+
+### Android v18
+
+**2026-12-19 — requested batch after v18 internal CI.** Source `f636c0e`
+(`feature/android-native`, code 18) passed [internal CI run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155):
+JVM suite, debug/profile/instrumentation compilation, signing certificate,
+package, equal `versionCode` and alignment. **CI did not execute instrumentation
+or run a device check.** Exact APK checksums, artifact IDs and failure/fix
+history are in the [Android v18 automated evidence](testing.md#android-v18).
+This batch is limited to the delivered signed internal debug/profile APKs from
+that run; record the exact APK variant and SHA-256, phone model, Android/API,
+keyboard, locale and per-ID evidence. Use the authorized ARM64 test phone and a
+disposable synthetic graph. Do not uninstall, clear app data/storage or
+downgrade; stop on update rejection, lost acknowledged content, cross-graph
+leakage, uncertain saves or save-state errors. v17 partial findings and
+AND-017–019 statuses are unchanged.
+
+| ID / priority | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-020 / P1 unified geometry, continuous editing and background tap | Open a synthetic Journal day with root, nested, wrapped and task blocks in Outline and Compact, English and Persian RTL. Enter/edit text with the real soft keyboard and a physical keyboard if available; type mixed Persian/Latin, move the caret, use Enter to add successive blocks, empty-block Backspace, undo/redo, indent/outdent, and tap blank background. Expect resting and editing text to share alignment/width/line height with no vertical/horizontal jump; cursor, selection, IME composition and following structure actions to keep the intended block focused and keyboard available; a blank-background tap to exit editing and clear focus; ordinary-page editing and drafts to stay isolated and preserved. *Safety:* disposable graph only; do not change device settings; stop on lost text, accidental save or uncertain acknowledgement. | Failed on v18 (partial coverage); retest required for corrected editor; no new APK requested |
+| AND-021 / P2 task glyph and mirrored task swipes | On the same disposable data, tap a regular block's fixed-gutter task glyph and hold it; read status changes and block options in English/Persian and with TalkBack if enabled. Then make one long horizontal swipe right and left in LTR and RTL in Outline/Compact and try cancel/reverse. Expect tap to toggle Todo/Done without shifting text start or gesture width; hold opens block options; physical right toggles Todo and left marks Done, with nesting mirrored; regular-page and Journal background/scroll behavior stays unchanged and labels are readable at large font. *Safety:* disposable graph only; do not change accessibility settings or rely on color alone. | Not tested in owner feedback |
+| AND-022 / P1 v18 upgrade/switch and matched cold/warm comparison | On the authorized device with the existing signed v17 debug control (`1dafecb`), verify its installed data, then update in place to the v18 debug APK with `adb install -r` (no uninstall/clear). Confirm synthetic graphs, block/page IDs, unsaved draft/recovery and saved content survive and the app relaunches; verify graph A/B/A isolation. Follow the [owner run checklist](android/performance.md#owner-run-checklist-minimal-involvement) for matched cold/warm captures: keep v17 debug as the separate control; compare v17 debug vs v18 debug for source changes, then replace v18 debug with v18 profile from the same run using `adb install -r` and compare those two v18 variants for build overhead. Expect no data loss across either `-r` install and reduced debug/JIT overhead in the v18 profile pair if the hypothesis holds; record launch/first-frame/first-gesture/frames and APK hashes, never infer improvement from build success. *Safety:* disposable synthetic graph and untracked traces only; never uninstall, clear storage, mix revisions/variants in a comparison or claim a win without matched captures. | Partial qualitative feedback; variant, upgrade/replacement and matched traces unverified |
+
+**Owner feedback — tested `f636c0e`, code 18.** APK variant/hash, device/API,
+keyboard, and locale were not supplied. These are qualitative manual results,
+not a matched variant comparison or frame-time measurement.
+
+| Area | Result | Observations |
+| --- | --- | --- |
+| Journal performance | Partial | Immediate scrolling after cold startup. |
+| Journal performance | Passed | Cold versus warmed scrolling comparison; fast scrolling between previous days; opening additional days without noticeable lag. |
+| Block geometry | Failed | Consistent single-line height; stable text position entering/leaving editing; stable height and alignment during indent/outdent. |
+| Block geometry | Passed | Font size/weight across hierarchy levels; text position when converting to Todo; multiline rendering; multi-selection layout stability. |
+| Focus and keyboard | Failed | Keyboard stays open when switching blocks; successive Enter creates blocks without keyboard flicker; indent/outdent preserves text position and layout. |
+| Focus and keyboard | Passed | Tapping empty background exits editing; empty-block Backspace keeps the keyboard open. |
+| Other paths | Not tested | Continuous Persian and English writing; Journal/ordinary-page parity; task glyph interactions; RTL/LTR swipes; drag-and-drop; undo/redo; graph-switching data safety. |
+
+On a future approved build, retest the failed `AND-020` cases first. Repeat
+empty Backspace and background exit because the handoff code touches their
+shared editor, and check wrapped, selected, task and linked text because the
+text/row contract changed. Exercise both editors with physical and real soft
+input, including Persian composition, continuous Enter and rapid block changes;
+check autosave, recovery, undo/redo and graph isolation before delivery.
+
+### Android v19
+
+**Prepared — do not run until both signed v19 variants are available.** Scope:
+the signed code-19 internal build from `feature/android-native`; see
+[build evidence](testing.md#android-v19). Use an authorized ARM64 phone with
+disposable graphs A and B. Record source SHA, APK variant/hash, model, Android/API,
+locale and keyboard. Update in place with `adb install -r`; do not uninstall or
+clear app data. Confirm saved and recovered synthetic content first. Stop on
+update rejection, missing text/draft, uncertain acknowledgement or cross-graph
+data. Record failures separately from untested cases; do not send private text.
+
+| ID | Checklist | Status |
+| --- | --- | --- |
+| AND-023 / P1 geometry | **1.** Compare adjacent single-line root/nested rows at rest and while editing. **2.** Enter/leave editing on short, wrapped and multiline blocks; compare text position and bounds, including Todo and selected controls. **3.** Indent/outdent a visible block, including a root/child transition; expect no height or baseline jump for single-line text and no unnecessary viewport jump (final-width rewrap is allowed for long text). Cover Outline and Compact, English/Persian, Journal and ordinary pages. | Prepared; not run |
+| AND-024 / P1 keyboard | **4.** Use the real soft keyboard to perform 20 consecutive Enter inserts, typing a unique short marker after each; watch for flicker, duplicate or missed blocks and lost input. **5.** Make 20 direct transfers among editable blocks with the keyboard open; include a switch while Persian input is composing and verify the characters land in the intended block. **6.** Backspace an empty metadata-free leaf; expect neighbor focus and no keyboard dismissal. **7.** Tap empty background; expect intentional focus/IME dismissal and a retained edit. Repeat in Journal and an ordinary page (physical keys as a separate check if available). | Prepared; not run |
+| AND-025 / P1 data safety | **8.** Type unique synthetic markers in A and switch immediately; let autosave finish, reopen, and check exact text/order. Exercise draft recovery with a disposable interrupted/unacknowledged edit, then reopen and verify recovery without duplication. Undo/redo an insertion or indent, verify saved text and scope, and switch A→B→A; B must not show A's content/history. Verify both signed variants can replace each other in place without losing the fixture. | Prepared; not run |
+
+`AND-PERF-02` is not accepted by this writing batch. Use the existing
+[matched trace procedure](android/performance.md) if collecting cold/warm
+evidence; record the exact variant for each run.
 
 ## M10.4 — Habits analytics
 

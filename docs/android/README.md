@@ -253,7 +253,12 @@ uploads the signed debug APK (`graphdesk-<sha>-debug.apk`) as the
 (`graphdesk-<sha>-profile.apk`) as the `android-test-profile-apk` artifact,
 each retained for 7 days. The run summary includes the commit SHA, `versionCode`
 and both APK SHA-256 checksums. Download the APKs from the run's **Artifacts**
-section. The profile variant is non-debuggable and profileable for
+section. Current v18 example: [run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
+`f636c0e` passed the JVM suite and built/signed both code-18 APKs; checksums and
+limitations are in [Android v18 evidence](../testing.md#android-v18).
+
+The profile variant is non-debuggable and profileable for
 [performance comparison](performance.md); it uses the same application ID,
 test certificate and `versionCode`, so `adb install -r` can replace the debug
 build (or a previous version) in place without clearing graph data. The two
@@ -328,6 +333,17 @@ model, Android/API, kernel page size and keyboard. Stop on loss of acknowledged 
    movement and finalized text, and check exact acknowledged content after save.
 
 ## Verification evidence
+
+**Current v18 evidence (2026-12-19).** [Internal run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
+`f636c0e` passed the JVM unit suite, debug/profile/instrumentation compilation
+and signing/alignment validation of both code-18 APKs; checksums, artifact IDs
+and the failure/fix history are in [Android v18 evidence](../testing.md#android-v18).
+CI did not install the APK, execute instrumentation, exercise in-place
+upgrade/variant switch or capture a trace. Later [v18 owner feedback](../manual-acceptance.md#android-v18)
+reopened geometry and continuous editing; immediate cold scroll remains open.
+The local fixes are not in either v18 APK. The older build-input audit below
+remains historical.
 
 Audit: Ubuntu 24.04 x86-64 guest, native `feature/android-native` worktree initially
 clean at `f81173244769d636066eece69a9ca06c361a7b05`; desktop and paused Tauri Mobile

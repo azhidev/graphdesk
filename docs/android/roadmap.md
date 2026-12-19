@@ -21,14 +21,18 @@ impact-based selection recorded in that registry.
 - **Order:** correctness and data safety first, then graph/session and shared
   architecture dependencies, then UX changes. Validation prerequisites are
   listed with each item rather than silently counted as complete.
-- **Evidence boundary:** current guest tooling lacks Java/JDK 17, Android
-  SDK/NDK, Gradle execution and a device/emulator. Static review and
-  source/resource cross-checks are not compilation, instrumentation, native
-  input or visual acceptance. Existing v15 host checks covered Rust/FFI and host
-  Kotlin binding generation, not Android.
+- **Evidence boundary:** This development guest lacks Java/JDK 17, Android
+  SDK/NDK, Gradle execution and a device/emulator. The reviewed internal
+  GitHub Actions workflow is the current Android compile/unit/sign path (see
+  [v18 CI evidence](../testing.md#android-v18)); its JVM and packaging results
+  do not establish instrumentation execution, device input, visual acceptance
+  or trace performance. Static review and source/resource cross-checks are not
+  compilation, instrumentation, native input or visual acceptance. Existing
+  v15 host checks covered Rust/FFI and host Kotlin binding generation, not
+  Android.
 - **Compatibility constraints:** preserve application ID
   `org.graphdesk.android`, existing test signing/upgrade compatibility and an
-  increasing `versionCode` (currently 18). Do not create a separate app, change
+  increasing `versionCode` (v19 candidate: 19). Do not create a separate app, change
   unrelated desktop behavior, or push/publish without explicit approval. Keep
   graph data local and isolated, preserve canonical IDs and schema migrations,
   and do not substitute client shadow state for core operations.
@@ -51,6 +55,17 @@ alignment checks [passed](https://github.com/azhidev/graphdesk/actions/runs/5045
 This applies across the implemented rows below. Pending validation means
 instrumentation execution, upgrade, device behavior or measurements, not a
 missing APK. No v17 task is manually verified or completed on CI evidence alone.
+
+**v18 validation gate (2026-12-19):** [CI run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
+`f636c0e` passed the JVM unit suite, debug/profile/instrumentation compilation
+and signing/alignment validation of both code-18 debug and profile APKs
+([evidence](../testing.md#android-v18)); the artifacts are retained for 7 days.
+CI did not execute instrumentation or run a physical-device check. The
+[minimum manual batch `AND-020`–`AND-022`](../manual-acceptance.md#android-v18)
+contains the later owner results. Geometry and continuous editing failed; cold
+startup feedback is partial. Upgrade, variant-switch and matched performance
+gates remain open. No task is completed on CI evidence alone.
 
 ### Working-tree architecture decisions
 
@@ -152,36 +167,40 @@ height and permanent Undo/Redo unless separately discussed and approved.
 Profile APK compares debug overhead only against a debug APK from the same
 source run; it does not replace the preserved `1dafecb` v17 control.
 
-**Working-tree implementation, 2026-12-19 (after `1dafecb`; not compiled or
-run in this guest):** Source revisions for AND-EDIT-01/02 and a
-non-debuggable `profile` build variant/trace config are present. Android
-compilation, the new `JournalBlockGeometryTest` JVM test, CI profile signing
-and physical-device validation remain outstanding; no performance or device
-acceptance is implied. See the task rows below and [testing
-evidence](../testing.md#android-v17).
+**v18 implementation, 2026-12-19 (after `1dafecb`):** Source revisions for
+AND-EDIT-01/02, the non-debuggable `profile` build variant and trace config are
+implemented in `f636c0e`. [CI run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155)
+passed the JVM suite (including `JournalBlockGeometryTest` and the moved
+`JournalBlockEditorTest`), debug/profile/instrumentation compilation, and
+signing/alignment validation of both code-18 APKs. Physical-device visual,
+input, upgrade and matched-trace validation remain outstanding; no performance
+or device acceptance is implied. See the task rows,
+[testing evidence](../testing.md#android-v18) and the
+[requested device batch](../manual-acceptance.md#android-v18).
 
 ## Ordered tasks
 
 | Order | ID | Priority | Task | Current status |
 | --- | --- | --- | --- | --- |
-| 1 | AND-EDIT-01 | P0 | Unified block geometry | Implemented in source; JVM test added; CI/device validation pending |
-| 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Implemented in source; CI/device validation pending |
+| 1 | AND-EDIT-01 | P0 | Unified block geometry | Open: v18 manual acceptance failed; v19 measured-geometry regression and device retest required |
+| 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: v18 acceptance failed; v19 field-ownership regression and device/IME retest required |
 | 3 | AND-HIST-01 | P1 | Graph-specific independent undo/redo | Implemented in source; validation pending |
-| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; upgrade and device checks open |
+| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v18 CI build/sign/alignment passed; upgrade and device checks open |
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
 | 6 | AND-TIME-01 | P1 | Time Tracking v1 remaining upgrade/device validation | Implemented; validation pending |
-| 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; host control run, profile harness in source; device traces pending |
+| 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; trace config/device-host control and CI-built profile APK present; device traces pending |
 | 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; historical baseline and device required |
 | 9 | AND-DESIGN-01 | P2 | Shared semantic design system | Shared theme in source; audit pending |
-| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Planned revision; v17 baseline implemented |
+| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Further visual simplification remains planned after the writing P0s; no new visual work started |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
 | 12 | AND-PAGES-01 | P2 | Pages visual and navigation redesign | Implemented in source; validation pending |
 | 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved and implemented in source; validation pending |
 | 14 | AND-PAGES-02 | P2 | Capture-to-retrieval and ordinary-page editing | Implemented in source; validation pending |
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
-| 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | In progress; tracing, profile build and trace config in source; device measurements pending |
-| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Implemented in source; measurement pending |
+| 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | Open: v18 immediate cold scroll partial; installed variant and matched device traces pending |
+| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Implemented in source and compiled by v18 CI; device feel and measurement pending |
 | 19 | AND-EDIT-03 | P1 | Selection toolbar direct block movement actions | Implemented in source; validation pending |
 | 20 | AND-APPEAR-01 | P1 | Graph-scoped language and theme preferences | Implemented in source; validation pending |
 | 21 | AND-GESTURE-01 | P1 | Direction-aware task swipe convention (v17) | Implemented in source; validation pending |
@@ -189,7 +208,7 @@ evidence](../testing.md#android-v17).
 | 23 | AND-NAV-03 | P2 | Restrained directional destination transitions | Implemented in source; validation pending |
 | 24 | AND-NAV-04 | P2 | Graphs inside the navigation menu | Implemented in source; validation pending |
 | 25 | AND-JOURNAL-03 | P2 | Tracked Time and Related Pages visual alignment | Implemented in source; validation pending |
-| 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; design only |
+| 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -235,9 +254,15 @@ artwork (`JournalTaskGlyph`) now occupies the fixed leading gutter instead of a
 conditional neighbour, so task presence and status never change text start or
 gesture width; indentation changes only horizontal offset. Added JVM
 `JournalBlockGeometryTest` for the metrics/depth invariants and retained the
-existing Compose `JournalBlockLayoutTest`. Neither test was executed in this
-guest (no JDK or Android SDK); CI compile/test and device visual checks remain
-outstanding.
+existing Compose `JournalBlockLayoutTest`.
+
+**2026-12-19 v18 CI update:** [run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
+`f636c0e` executed `JournalBlockGeometryTest` successfully and compiled
+`JournalBlockLayoutTest` into the instrumentation APK; instrumentation was not
+executed. Both debug and profile APKs passed signing and alignment validation.
+Device visual, keyboard/IME, RTL/compact and nested-indent checks remain open
+(`AND-020`).
 
 **Dependencies:** Existing Journal metrics, outline rows and editor state
 machine. No blocking source dependency.
@@ -266,6 +291,18 @@ jump. No new structure API or schema.
 `AND-GESTURE-01` and
 `AND-EDIT-03` share the outline selection/animation surface; verify together on
 a provisioned device rather than adding an unrelated manual batch.
+
+**v18 manual follow-up — reopened:** The old Compose test compared a rendered
+placeholder, not the editor's typed paragraph. Root-only top padding was inside
+the row and the lazy item anchor included the separator. Animated start padding
+also changed the wrapping constraint every frame. The local correction shares
+the production row frame and explicit text metrics (no platform font padding,
+centered line height with no edge trim), moves group spacing outside the row,
+measures only the committed indent, and anchors the row content rather than the
+entire lazy item. A multiline row may still reflow once if its available width
+changes. Linked display labels can differ from raw editable source. The updated
+Compose test compares actual row and text bounds, paragraph dimensions and
+baselines with populated inputs. Compilation and native retest are pending.
 
 **Files/components:** `JournalDesign.kt`, `WorkspaceContent.kt`,
 `JournalEditControls.kt`, `androidTest/.../JournalBlockLayoutTest.kt`; related
@@ -339,10 +376,34 @@ background exits editing and clears focus; row, control and gesture taps win.
 Task glyphs in the fixed gutter toggle task status on tap (selection-aware and
 structure-busy-safe); holding the gutter opens block options. Added
 `JournalBlockEditorTest` structure-start assertions (accepted insert calls once,
-composition-blocked removal does not). This revision is statically reviewed
-only; JVM/Compose tests, CI compilation and device focus/keyboard/IME checks
-remain pending (no JDK, Android SDK, adb or device in this guest). The earlier
-2026-12-18 status above is historical.
+composition-blocked removal does not).
+
+**2026-12-19 v18 CI update:** `JournalBlockEditorTest` is now a pure JVM test in
+`src/test`. [Run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
+`f636c0e` passed the JVM suite, including its structure-start and session-isolation
+tests. The session-isolation timeout was a test synchronization problem: a
+5,000 ms autosave pause equaled the test's 5,000 ms `withTimeout`, while the
+old-session save was held in flight by the test deferred. Only that test's
+`pauseMs` changed to 5 ms; production autosave timing, assertions, timeout and
+session/working-data guards were unchanged. The Compose
+`JournalBlockLayoutTest`/instrumentation APK compiled but did not execute, and
+debug/profile signing and alignment passed. Device focus, keyboard/IME,
+blank-background-tap and ordinary-page checks remain open (`AND-020`). The
+earlier 2026-12-18 status above is historical.
+
+**v18 manual follow-up — reopened:** Enter and direct taps both changed logical
+focus before the destination field was attached, allowing outgoing field
+disposal to end its input session. Enter also had to materialize the inserted
+row from the structure result. Backspace removes the source row and locks its
+input while removal is pending; it passed on the owner's keyboard despite using
+the same follower path. The correction retains a surviving outgoing field for
+the focus transfer, presents inserted rows as soon as the structure result is
+available to the screen, and removes duplicate keyboard-show calls. Backspace
+and explicit background dismissal still require regression checks. This is not
+a continuous Android input connection guarantee; compare focus, input restart
+and IME inset/animation timing before evaluating a persistent host. Controller,
+storage and session contracts are unchanged.
 
 **Dependencies:** `AND-EDIT-01`; `AND-BUILD-01` for device validation; graph
 lifecycle/session ownership.
@@ -429,8 +490,13 @@ approval.
 workflow [`.github/workflows/android-test-build.yml`](../../.github/workflows/android-test-build.yml)
 provisions JDK 17, Android platform/build-tools/NDK and `cargo-ndk`; its
 `workflow_dispatch` (or a push to `feature/android-native`) is the shortest
-existing build/test validation route. The workflow checks signing and packaging,
-not an actual installation, instrumentation run or preservation of graph data.
+existing build/test validation route. [Run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
+`f636c0e` built and signed both code-18 debug/profile APKs and verified package,
+certificate and alignment; checksums and limitations are in the
+[v18 evidence](../testing.md#android-v18). The workflow does not perform an
+actual installation, instrumentation run, in-place upgrade or preservation of
+graph data; those device checks remain open (`AND-022`).
 
 **Dependencies:** None in source; requires approved toolchain/device
 environment. Required by all device-validation tasks and visual/performance
@@ -513,7 +579,9 @@ of inferring performance from static review.
 tool reveal are implemented; measurement pending and blocked by toolchain/device
 (`AND-013` historical, shared v17 measurements under `AND-018`). Optimize only evidenced hotspots.
 A non-debuggable profileable build variant, checked-in `docs/android/perf-trace.pbtxt`
-and minimal owner capture checklist are now in source/guide; no device trace or
+and minimal owner capture checklist are now in source/guide; [v18 CI
+run `50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155)
+built and signed the profile APK and passed the JVM suite, but no device trace or
 profile result has been captured.
 
 
@@ -929,17 +997,16 @@ or animation.
 - Do not add caching/workers/dependencies speculatively; optimize further only
   from measured traces.
 
-**2026-12-19 source harness (unverified):** Added a non-debuggable,
-shell-profileable `profile` Android build type (same application ID and
-`versionCode` 17, R8 off pending keep-rule validation) with a `src/profile`
-manifest `<profileable>` element, CI build/sign/upload of both the signed debug
-APK and a signed profile APK using the existing test certificate, and the
-checked-in Perfetto config `docs/android/perf-trace.pbtxt` used by the minimal
-owner checklist in the
-[performance guide](performance.md#owner-run-checklist-minimal-involvement).
-Local `:app:assembleProfile` output is unsigned. No Android build, trace or
-device run occurred in this guest; CI signing, install-over-debug and capture
-remain pending.
+**2026-12-19 v18 CI update:** The non-debuggable, shell-profileable `profile`
+Android build type (same application ID and `versionCode` 18; R8 off pending
+keep-rule validation) and `src/profile` manifest `<profileable>` element are
+built and signed by the internal workflow using the existing test certificate.
+[Run
+`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
+`f636c0e` passed debug/profile builds, the JVM suite and signing/alignment
+validation for both APKs. Local `:app:assembleProfile` output remains unsigned.
+No Perfetto trace or device run occurred in this guest; installation, upgrade and
+capture remain open (`AND-022`).
 
 **Acceptance criteria:**
 
@@ -957,8 +1024,10 @@ remain pending.
 
 **Validation status:** Source instrumentation, first-frame prioritization,
 profile build harness and trace config are implemented; **measurement/device
-validation pending** on a provisioned host and the owner's phone. No
-performance result is claimed.
+validation pending** on a provisioned host and the owner's phone. Immediate
+cold scrolling received partial v18 feedback; better history navigation does
+not close this task. The installed variant is unknown. The host control was
+rerun; no Android performance improvement or cause attribution is claimed.
 
 ### AND-JOURNAL-02 — Controlled, slower natural Journal scrolling (P0)
 
@@ -996,8 +1065,9 @@ Add a pure helper/constant test so the retained fraction is explicit.
 - Damping is applied last (fling only) and does not delay composition or hide
   dropped frames.
 
-**Validation status:** Implemented in source; **device feel and before/after
-measurement pending**. No claim that scrolling is validated natively.
+**Validation status:** Implemented in source and compiled by v18 CI; **device
+feel and before/after measurement pending**. No claim that scrolling is
+validated natively.
 
 ### AND-EDIT-03 — Selection toolbar direct block movement actions (P1)
 

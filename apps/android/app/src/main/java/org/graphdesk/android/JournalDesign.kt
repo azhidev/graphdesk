@@ -397,6 +397,7 @@ internal fun JournalBlockTextFrame(
     Box(
         modifier.fillMaxWidth().padding(vertical = geometry.verticalPadding),
         contentAlignment = Alignment.TopStart,
+        propagateMinConstraints = true,
         content = content,
     )
 }
@@ -422,6 +423,12 @@ internal fun journalBlockTextStyle(done: Boolean = false): TextStyle {
         textAlign = if (rtl) TextAlign.Right else TextAlign.Left,
         decoration = if (done) TextDecoration.LineThrough else null,
         family = journalFontFamily(),
+    ).copy(
+        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+            alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+            trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.None,
+        ),
     )
 }
 

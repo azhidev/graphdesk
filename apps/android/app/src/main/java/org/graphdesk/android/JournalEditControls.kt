@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,6 +49,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -69,6 +72,60 @@ internal data class JournalOutlineEditor(
     val pageId: String?,
 )
 
+// Actual native field focus, distinct from the controller's desired block. During
+// a handoff the outgoing row may still own the IME, but it no longer owns writes.
+internal class JournalInputHandoff {
+    var owner by mutableStateOf<String?>(null)
+        private set
+    private var edit: JournalBlockEdit? = null
+
+    fun gained(id: String, edit: JournalBlockEdit) {
+        this.edit = edit
+        owner = id
+    }
+
+    fun update(id: String, edit: JournalBlockEdit) {
+        if (owner == id) this.edit = edit
+    }
+
+    fun outgoing(id: String): JournalBlockEdit? = edit.takeIf { owner == id }
+
+    fun lost(id: String) {
+        if (owner == id) {
+            owner = null
+            edit = null
+        }
+    }
+}
+
+@Composable
+internal fun JournalReadingText(
+    text: String,
+    metrics: JournalMetrics,
+    done: Boolean,
+    muted: Boolean = false,
+    selected: Boolean = false,
+    annotated: AnnotatedString? = null,
+    modifier: Modifier = Modifier,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+) {
+    val palette = LocalJournalColors.current
+    val style = journalBlockTextStyle(done).forUserContent(annotated?.text ?: text)
+    val color = when {
+        muted -> palette.bulletDot
+        selected && !done -> palette.accent
+        else -> style.color
+    }
+    JournalBlockTextFrame(metrics, modifier) {
+        val paragraphStyle = style.copy(color = color)
+        if (annotated == null) {
+            BasicText(text, Modifier.fillMaxWidth(), style = paragraphStyle, onTextLayout = onTextLayout)
+        } else {
+            BasicText(annotated, Modifier.fillMaxWidth(), style = paragraphStyle, onTextLayout = onTextLayout)
+        }
+    }
+}
+
 @Composable
 internal fun JournalTextBox(
     value: TextFieldValue,
@@ -84,6 +141,7 @@ internal fun JournalTextBox(
     canRemoveEmpty: Boolean = false,
     onRemoveEmpty: () -> Unit = {},
     onNext: () -> Unit,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
@@ -113,21 +171,22 @@ internal fun JournalTextBox(
         enabled = enabled,
         readOnly = readOnly,
         textStyle = style,
+        onTextLayout = onTextLayout,
         cursorBrush = SolidColor(palette.accent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
         decorationBox = { field ->
             JournalBlockTextFrame(metrics) {
-                Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
-                    if (placeholder && value.text.isEmpty()) {
-                        Text(
-                            placeholderText ?: label,
-                            Modifier.fillMaxWidth(),
-                            style = style.copy(color = palette.bulletDot),
-                        )
-                    }
-                    field()
+                if (placeholder && value.text.isEmpty()) {
+                    val prompt = placeholderText ?: label
+                    BasicText(
+                        prompt,
+                        Modifier.fillMaxWidth(),
+                        style = journalBlockTextStyle(done || completed).forUserContent(prompt)
+                            .copy(color = palette.bulletDot),
+                    )
                 }
+                field()
             }
         },
     )
@@ -138,7 +197,9 @@ internal fun EditingJournalBlock(
     binding: JournalOutlineEditor,
     id: String,
     edit: JournalBlockEdit,
-    state: JournalRowState,
+    state: JournalRowState?,
+    active: Boolean,
+    handoff: JournalInputHandoff,
     readyLine: Boolean,
     completed: Boolean = false,
     modifier: Modifier = Modifier,
@@ -153,10 +214,11 @@ internal fun EditingJournalBlock(
     val session = binding.session
     val controller = binding.controller
     val focus = remember(id) { FocusRequester() }
+    val fieldToken = remember(session, id) { Any() }
     val keyboard = LocalSoftwareKeyboardController.current
     var everFocused by remember(id) { mutableStateOf(false) }
     var discard by remember(id) { mutableStateOf(false) }
-    val canStructure = !state.structuring && !state.inputLocked && !edit.conflict && !edit.discarding &&
+    val canStructure = active && state != null && !state.structuring && !state.inputLocked && !edit.conflict && !edit.discarding &&
         edit.saveProblem == null && edit.recoveryProblem == null
     val perform: (JournalBlockAction) -> Unit = {
         if (canStructure) {
@@ -169,45 +231,57 @@ internal fun EditingJournalBlock(
             session, id, JournalBlockAction.REMOVE_EMPTY, binding.date, onBeforeStart = onBeforeFocusTransfer,
         )
     }
-    LaunchedEffect(id, refocusTrigger) {
-        focus.requestFocus()
-        keyboard?.show()
+    LaunchedEffect(id, active, refocusTrigger) {
+        if (active) {
+            val opening = handoff.owner == null || refocusTrigger != 0
+            focus.requestFocus()
+            if (opening && handoff.owner == id) keyboard?.show()
+        }
     }
-    DisposableEffect(session, id) { onDispose { controller.exit(session, id) } }
+    DisposableEffect(session, id, handoff) {
+        onDispose {
+            controller.fieldBlurred(session, id, fieldToken)
+            handoff.lost(id)
+        }
+    }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         JournalTextBox(
             value = edit.value,
-            onValueChange = { controller.change(session, id, it) },
+            onValueChange = { controller.changeFromField(session, id, fieldToken, it) },
             modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged {
                 if (it.isFocused) {
                     everFocused = true
-                    keyboard?.show()
+                    controller.fieldFocused(session, id, fieldToken)
+                    handoff.gained(id, edit)
                     onFocused()
-                } else if (everFocused && !suppressFocusExit) controller.exit(session, id)
+                } else if (everFocused) {
+                    controller.fieldBlurred(session, id, fieldToken, exitIfActive = !suppressFocusExit)
+                    handoff.lost(id)
+                }
             },
             label = stringResource(if (readyLine) R.string.journal_capture else R.string.journal_edit_block),
             placeholder = true,
             placeholderText = stringResource(R.string.journal_write_note),
             done = done || completed,
-            readOnly = state.inputLocked || edit.conflict || edit.discarding,
+            readOnly = state?.inputLocked == true || edit.conflict || edit.discarding,
             canRemoveEmpty = canRemoveEmpty,
             onRemoveEmpty = ::removeEmpty,
             onNext = { perform(JournalBlockAction.INSERT_AFTER) },
         )
         if (priority != null) JournalPriority(priority)
-        if (state.problem != null && edit.saveProblem == null && edit.recoveryProblem == null) {
+        if (state?.problem != null && edit.saveProblem == null && edit.recoveryProblem == null) {
             Text(stringResource(R.string.journal_structure_failed), color = MaterialTheme.colorScheme.error)
         }
         if (edit.saveProblem != null || edit.recoveryProblem != null) {
             JournalEditProblem(edit)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!edit.conflict) {
-                    TextButton(onClick = { controller.retry(session, id) }, enabled = !state.hasErrorWork) {
+                    TextButton(onClick = { controller.retry(session, id) }, enabled = active && state?.hasErrorWork == false) {
                         Text(stringResource(R.string.retry_save))
                     }
                 }
-                TextButton(onClick = { discard = true }, enabled = !state.hasErrorWork) {
+                TextButton(onClick = { discard = true }, enabled = active && state?.hasErrorWork == false) {
                     Text(stringResource(R.string.time_discard))
                 }
             }

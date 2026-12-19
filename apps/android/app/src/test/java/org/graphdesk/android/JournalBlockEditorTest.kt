@@ -51,6 +51,64 @@ class JournalBlockEditorTest {
     }
 
     @Test
+    fun switchingBlocksSavesTheOutgoingCompositionAndRejectsLateFieldCallbacks() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            val next = block.copy(id = "next", content = "English")
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("سلام", composition = TextRange(0, 4)))
+            editor.begin(session, page, date, next)
+
+            // A retiring Compose field may deliver an IME update or blur after begin().
+            editor.change(session, block.id, TextFieldValue("late update"))
+            editor.exit(session, block.id)
+            val saved = states.first { it.revision == 1L && it.working.isEmpty() }
+            assertEquals(next.id, saved.focus)
+            assertEquals("English", saved.edits[next.id]?.value?.text)
+            assertEquals(listOf("capture:سلام", "save:سلام"), repository.events)
+        }
+    }
+
+    @Test
+    fun handoffCapturesFinalNativeInputWhileTheOutgoingSaveIsInFlight() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val pending = CompletableDeferred<GraphResult<BlockSnapshot>>()
+            repository.pendingSave = pending
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            val next = block.copy(id = "next", content = "English")
+            val oldField = Any()
+            val newField = Any()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.fieldFocused(session, block.id, oldField)
+            editor.changeFromField(session, block.id, oldField, TextFieldValue("سلام"))
+            editor.begin(session, page, date, next)
+            repository.started.await()
+            editor.changeFromField(session, block.id, oldField, TextFieldValue("سلام دنیا", composition = TextRange(5, 9)))
+            editor.fieldFocused(session, next.id, newField)
+            editor.fieldBlurred(session, block.id, oldField)
+            editor.changeFromField(session, block.id, oldField, TextFieldValue("obsolete"))
+            assertTrue(checkNotNull(editor.state.value).blocksGraphChange)
+
+            repository.pendingSave = null
+            pending.complete(GraphResult.Ok(BlockSnapshot(block.id, "سلام", 1)))
+            val saved = states.first { it.revision == 2L && it.working.isEmpty() }
+            assertEquals(next.id, saved.focus)
+            assertEquals("English", saved.edits[next.id]?.value?.text)
+            assertEquals(listOf("سلام", "سلام دنیا"), repository.saves.map { it.content })
+            assertEquals(listOf("سلام", "سلام دنیا"), repository.captures.map { it.content })
+            assertFalse(saved.blocksGraphChange)
+        }
+    }
+
+    @Test
     fun pauseSavesAndNewTypingAfterAnUncertainWriteIsNotLostOnRetry() = runBlocking {
         withTimeout(5_000) {
             val repository = FakeRepository()
