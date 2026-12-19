@@ -907,8 +907,8 @@ private fun OutlineList(
     list: LazyListState, sections: List<OutlineSection>, modifier: Modifier = Modifier,
     toolbar: @Composable () -> Unit = {},
     feedback: @Composable () -> Unit = {},
-    footer: LazyListScope.() -> Unit = {},
     onBackgroundTap: (() -> Unit)? = null,
+    footer: LazyListScope.() -> Unit = {},
 ) {
     val ime = WindowInsets.ime
     val density = LocalDensity.current
