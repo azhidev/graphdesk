@@ -12,6 +12,23 @@ Android device validation.
 
 ### Android v17
 
+Milestone 1 test-only follow-up on `1dafecb`: `cargo test --locked --offline
+--release -p graph-core -p graph-ffi` passed 137 Core and 41 FFI tests, none
+ignored. [History probe](android/performance.md#milestone-1-host-control)
+passed separately. No Android execution in this follow-up.
+
+2026-12-19, post-`1dafecb` working tree (editor geometry/focus revisions and
+profile build harness): no Android build, JVM test, instrumentation or device
+execution occurred because this guest has no JDK, Android SDK, adb or device.
+Added JVM unit test `JournalBlockGeometryTest` for `journalBlockGeometry` and
+pure indentation invariants, and added structure-start assertions to Compose
+`JournalBlockEditorTest`; `JournalBlockEditorTest` and `JournalBlockLayoutTest`
+remain unexecuted. Static checks in this run passed: both Android manifests
+parsed as XML, `android-test-build.yml` parsed as YAML, its `run` blocks passed
+`bash -n` syntax checking, and `git diff --check` reported no whitespace errors.
+CI compilation/unit tests, profile APK signing and physical-device validation
+remain pending.
+
 2026-12-19, Ubuntu 24.04 x86-64, Rust 1.99.1, v17 tree based on `5290531`:
 `cargo test --locked --offline -p graph-core -p graph-ffi` passed 137 Core
 and 40 FFI tests (none ignored). No local JDK, Android SDK, adb or device.

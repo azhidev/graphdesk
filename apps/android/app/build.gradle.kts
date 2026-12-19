@@ -21,13 +21,25 @@ android {
         applicationId = "org.graphdesk.android"
         minSdk = graphMinSdk
         targetSdk = 35
-        versionCode = 17
+        versionCode = 18
         versionName = "0.1.0"
         ndk.abiFilters.add(graphAbi)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures.compose = true
+    buildTypes {
+        // Release-like measurement variant: no debug flag or debuggable ART,
+        // same applicationId/versionCode/data model. R8 stays off until keep
+        // rules for UniFFI/JNA are validated; the CI signs the unsigned APK
+        // with the existing test certificate. Manifest adds profileable.
+        create("profile") {
+            isDebuggable = false
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += listOf("release")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -1,5 +1,15 @@
 # Android journal UX reference
 
+**Post-v17 design direction.** Prefer an immediately writable page to a
+collection of panels. Count persistent controls and compare visible writing
+lines with the keyboard open and closed. Remove redundant headings, cards,
+decoration and permanent tools that cost writing space. Reveal secondary
+information on demand. Keep history, date, navigation, save errors and
+recovery discoverable and accessible without gestures alone. Reserve space
+only where it prevents real jumps; avoid decorative Journal skeletons. Validate
+large text, TalkBack, English and Persian. The prototype and v17 controls below
+are references, not mandatory chrome. See the [current gates](roadmap.md#writing-first-sequence).
+
 Use the interactive prototype to compare journal layouts before implementing the
 native Compose refresh. Both layouts share the same journal data and editing
 behavior. Outline gives each day and block more space. Compact reduces heading
@@ -116,6 +126,12 @@ reference layouts above:
   used for Persian UI and for user content containing Persian/Arabic script in
   any graph/UI language; Latin text keeps platform typography and mixed text
   retains content direction. No runtime font download occurs.
+- **Unified block geometry.** Root and nested blocks share one `16sp`/`25sp`
+  weight-400 text scale. Resting and editing blocks use the same top-aligned
+  frame, row minimum height and vertical padding; indentation changes only the
+  horizontal offset. Task status artwork sits in the fixed leading gutter where
+  the bullet would otherwise be, so task status never moves text start; tapping
+  the glyph toggles task status and holding opens block options.
 
 ### Android verification boundary
 
@@ -124,7 +140,12 @@ v15 interaction work was reviewed statically on December 18, 2026 (XML/resource
 cross-checks and source review only). The block text-frame layout stability
 change was also reviewed statically on December 18, 2026; its new Compose
 instrumentation test (`JournalBlockLayoutTest`) has not been compiled or run in
-this guest. The [subsequent host checks](roadmap.md)
+this guest. The 2026-12-19 unified type scale/geometry, fixed task gutter,
+blank-background tap exit and focus-transfer suppression are statically
+reviewed only; the new JVM `JournalBlockGeometryTest`, Compose
+`JournalBlockLayoutTest` and updated `JournalBlockEditorTest` have not been
+compiled or run here, and no device keyboard/IME validation has occurred. The
+[subsequent host checks](roadmap.md)
 cover Rust and host binding generation, not Android. Use the internal
 GitHub Actions Android build and physical-device acceptance workflow to compile,
 run the unit and instrumentation tests, compare native captures against the
@@ -180,7 +201,7 @@ storage. Restore it from the overflow menu before repeating a scenario.
 | --- | --- | --- |
 | Today and history | Open on Today. Prefetch up to four older days without disrupting visible content. Reveal them only on an upward swipe at the end or via **Previous days**. Skip empty past days in the feed. Keep every date available in the calendar. | Start with both an empty Today and a populated Today. Reveal the next batch from each entry point. Confirm newest-to-oldest ordering, that an empty day can be opened from the calendar, and that returning to Today restores the main journal. |
 | Dates and layouts | Show a tinted sticky heading for the visible day. Use the graph's calendar and language settings. In Persian, confirm Jalali display and RTL layout. Keep the same data in Outline and Compact. | Load older days and scroll across a date boundary in both layouts. Switch to a Persian graph and check stickiness, date labels, indentation, and mixed-script text. Confirm the layout switch preserves edits. |
-| Block selection and drag | Hold a block to enter selection and tap more blocks to toggle them. The bullet opens block options. Drag selected roots in reading order with their descendants. Show a drag preview and indicate the target depth. | Select a parent with nested descendants and a separate block. Move them across indentation levels, reject a drop inside the selection, and verify exact block order and ancestry after saving and reopening. |
+| Block selection and drag | Hold a block to enter selection and tap more blocks to toggle them. The bullet opens block options; for task blocks, tapping the task glyph toggles status and holding it opens block options. Drag selected roots in reading order with their descendants. Show a drag preview and indicate the target depth. | Select a parent with nested descendants and a separate block. Move them across indentation levels, reject a drop inside the selection, and verify exact block order and ancestry after saving and reopening. |
 | Completed tasks | Render completed tasks with strikethrough. The visibility filter changes display only. Preserve access to open descendants when filtering. | Complete a task, hide completed tasks, then show them again. Check that the task is still completed and that any open descendants remain visible. |
 | Keyboard actions | Let the user show, hide and reorder actions, including Tomorrow. Keep the bar reachable when the keyboard opens. | Show an initially hidden action, reorder it, reopen the editor and trigger the action. Verify the retained order, then check the focused block and toolbar with the Persian IME. |
 | Time records | Show saved time records under the corresponding journal day, with start time, end time and duration where available. | Open a day with multiple saved intervals and a neighboring day with different records. Compare the rows against Time Tracking. Verify civil-day assignment for an interval near midnight. Resolve how overnight intervals appear before implementing that case. |

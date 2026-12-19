@@ -75,7 +75,20 @@ third-party plugin execution and distribution; true Jalali recurrence.
 
 ## Android journal UX priorities
 
-**Authoritative Android roadmap (v17):** see the consolidated
+**M11 after v17 — in progress.** Prioritize smooth Journal rendering, stable
+block geometry and continuous editing, then focus/keyboard continuity (P0).
+Follow with progressive disclosure and optional per-graph Daily Templates
+(P1), then improvements justified by use. Preserve existing destinations,
+recovery and graph isolation. Templates are approved scope, not shipped or
+approval for storage changes. No change to Desktop or Web milestones.
+
+M11 Milestone 1: [native history comparison](android/performance.md#milestone-1-host-control)
+run; phone baseline and cause attribution pending. Editor geometry/focus source
+updates and a profileable measurement harness are prepared in the working tree;
+no Android compile, device validation or performance result is claimed yet, and
+no performance optimization has landed.
+
+**Authoritative Android roadmap:** see the consolidated
 [Android roadmap](android/roadmap.md) for item-level IDs, priorities,
 dependencies, implementation status, acceptance criteria and required
 validation. It supersedes the historical Android slice descriptions and the

@@ -197,14 +197,23 @@ internal class JournalBlockEditor(
         mutableState.value = current.copy(line = line.copy(follow = false))
     }
 
-    fun changeStructure(session: SessionId, id: String, action: JournalBlockAction) {
+    fun changeStructure(
+        session: SessionId, id: String, action: JournalBlockAction,
+        onBeforeStart: () -> Unit = {},
+    ) {
         val current = current(session)?.takeIf { it.focus == id } ?: return
         val date = current.edits[id]?.date ?: return
-        changeStructure(session, id, action, date)
+        changeStructure(session, id, action, date, onBeforeStart)
     }
 
-    fun changeStructure(session: SessionId, id: String, action: JournalBlockAction, date: String) {
-        runStructure(session, listOf(id), date, followFocus = true, removing = action == JournalBlockAction.REMOVE_EMPTY) {
+    fun changeStructure(
+        session: SessionId, id: String, action: JournalBlockAction, date: String,
+        onBeforeStart: () -> Unit = {},
+    ) {
+        runStructure(
+            session, listOf(id), date, followFocus = true,
+            removing = action == JournalBlockAction.REMOVE_EMPTY, onBeforeStart = onBeforeStart,
+        ) {
             repository.changeJournalStructure(session, date, id, action)
         }
     }
@@ -364,6 +373,7 @@ internal class JournalBlockEditor(
         session: SessionId, ids: List<String>, date: String, followFocus: Boolean,
         removing: Boolean = false,
         onFinished: (Boolean) -> Unit = {},
+        onBeforeStart: () -> Unit = {},
         change: suspend () -> GraphResult<JournalStructureResult>,
     ) {
         val target = ids.firstOrNull()
@@ -385,6 +395,7 @@ internal class JournalBlockEditor(
             onFinished(false)
             return
         }
+        onBeforeStart()
         mutableState.value = current.copy(
             structureTarget = target, removingId = target.takeIf { removing }, structureProblem = null,
             // Choose the date at gesture time, not on completion after navigation.

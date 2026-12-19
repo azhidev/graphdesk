@@ -28,7 +28,7 @@ impact-based selection recorded in that registry.
   Kotlin binding generation, not Android.
 - **Compatibility constraints:** preserve application ID
   `org.graphdesk.android`, existing test signing/upgrade compatibility and an
-  increasing `versionCode` (currently 17). Do not create a separate app, change
+  increasing `versionCode` (currently 18). Do not create a separate app, change
   unrelated desktop behavior, or push/publish without explicit approval. Keep
   graph data local and isolated, preserve canonical IDs and schema migrations,
   and do not substitute client shadow state for core operations.
@@ -107,27 +107,80 @@ missing APK. No v17 task is manually verified or completed on CI evidence alone.
   new/revised task below records its own validation status separately from the
   historical v15 evidence.
 
+## Writing-first sequence
+
+Approved after [v17 feedback](../manual-acceptance.md#android-v17). This
+sequence supersedes older priority, placement and visual prescriptions below;
+retain v15–17 evidence and functionality. Numbers in the inventory are stable
+references, not delivery order. All new gates are proposed, not passed.
+
+1. **P0 AND-PERF-02 / 01, in progress.** First compare v17 cold and warmed
+   writing and scrolling using [matched traces](performance.md). Evaluate day
+   loading, flat vs nested virtualization, separate chronology vs lazy bodies,
+   state/recomposition, measurement, startup, serialized FFI, SQL/cache,
+   scheduling, fonts/shaping, allocation, JIT, gestures and animation. Preserve
+   immediate writing, sticky dates and uninterrupted history. AND-JOURNAL-02
+   is a feel check, not a rendering fix. No further damping as a substitute.
+2. **P0 AND-EDIT-01**, after baseline: share minimum height per density,
+   baseline, text width, padding, rail and bullet anchors across read/edit,
+   selection and task changes. Indent primarily horizontally. Permit natural
+   multiline reflow, not unexplained vertical drift or viewport jumps. Target
+   ≤1 physical pixel change in unchanged baseline/row bounds at fixed width
+   and font; compare wrapped, nested, compact and mixed-direction cases.
+3. **P0 AND-EDIT-02**, after row identity is stable: coordinate focus per
+   session. Blank background tap exits and clears focus; row taps, successive
+   Enter, empty Backspace to a valid neighbor and structural edits keep the
+   keyboard and appropriate caret. Only intentional exit/dismissal hides it.
+   Target 20 consecutive transfers per path with zero unintended hide/show,
+   lost or doubled input, including composing IMEs and delayed saves. Verify
+   undo/redo, failure recovery, restart and graph isolation before proceeding.
+4. **P1 AND-JOURNAL-01**, after P0: apply [writing-first design](journal-ux-reference.md).
+   Review AND-DESIGN-01, NAV-02 and JOURNAL-03 together. Permanent Undo/Redo
+   placement and skeletons are not requirements; preserve reachable actions,
+   stable content and accessibility. Compare identical viewports against v17:
+   no loss of writing lines, one tap to write, no obscured caret or errors.
+5. **P1 AND-TEMPLATE-01**, after the above and creation-contract review.
+6. Further work only from real use. Retain Habits, Time Tracking, Pages,
+   Search, graph switching and Quick Capture; regression-check shared paths.
+
+**Milestone 1 update, 2026-12-19:** [host control](performance.md#milestone-1-host-control)
+automatically verified equal four-day output across 1/2/4-day retrieval on
+synthetic fixtures. Initial read cost fell with smaller batches, aggregate
+work rose. No production change. AND-018 device baseline outstanding before
+choosing localized invalidation vs loading changes. Preserve minimum day
+height and permanent Undo/Redo unless separately discussed and approved.
+Profile APK compares debug overhead only against a debug APK from the same
+source run; it does not replace the preserved `1dafecb` v17 control.
+
+**Working-tree implementation, 2026-12-19 (after `1dafecb`; not compiled or
+run in this guest):** Source revisions for AND-EDIT-01/02 and a
+non-debuggable `profile` build variant/trace config are present. Android
+compilation, the new `JournalBlockGeometryTest` JVM test, CI profile signing
+and physical-device validation remain outstanding; no performance or device
+acceptance is implied. See the task rows below and [testing
+evidence](../testing.md#android-v17).
+
 ## Ordered tasks
 
 | Order | ID | Priority | Task | Current status |
 | --- | --- | --- | --- | --- |
-| 1 | AND-EDIT-01 | P1 | Block editor text-frame layout stability | Implemented; Android verification pending |
-| 2 | AND-EDIT-02 | P1 | Editor interaction reliability and v15 hardening | Implemented in source; validation pending |
+| 1 | AND-EDIT-01 | P0 | Unified block geometry | Implemented in source; JVM test added; CI/device validation pending |
+| 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Implemented in source; CI/device validation pending |
 | 3 | AND-HIST-01 | P1 | Graph-specific independent undo/redo | Implemented in source; validation pending |
 | 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; upgrade and device checks open |
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
 | 6 | AND-TIME-01 | P1 | Time Tracking v1 remaining upgrade/device validation | Implemented; validation pending |
-| 7 | AND-PERF-01 | P1 | Journal interaction performance baseline and optimization | Measurement blocked |
+| 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; host control run, profile harness in source; device traces pending |
 | 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; historical baseline and device required |
 | 9 | AND-DESIGN-01 | P2 | Shared semantic design system | Shared theme in source; audit pending |
-| 10 | AND-JOURNAL-01 | P2 | Journal spacing, empty Related Pages and compact header (v16 feedback) | Implemented; validation pending |
+| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Planned revision; v17 baseline implemented |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
 | 12 | AND-PAGES-01 | P2 | Pages visual and navigation redesign | Implemented in source; validation pending |
 | 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved and implemented in source; validation pending |
 | 14 | AND-PAGES-02 | P2 | Capture-to-retrieval and ordinary-page editing | Implemented in source; validation pending |
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
-| 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | In progress; tracing and deferred reads implemented, device measurements pending |
+| 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | In progress; tracing, profile build and trace config in source; device measurements pending |
 | 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Implemented in source; measurement pending |
 | 19 | AND-EDIT-03 | P1 | Selection toolbar direct block movement actions | Implemented in source; validation pending |
 | 20 | AND-APPEAR-01 | P1 | Graph-scoped language and theme preferences | Implemented in source; validation pending |
@@ -136,8 +189,23 @@ missing APK. No v17 task is manually verified or completed on CI evidence alone.
 | 23 | AND-NAV-03 | P2 | Restrained directional destination transitions | Implemented in source; validation pending |
 | 24 | AND-NAV-04 | P2 | Graphs inside the navigation menu | Implemented in source; validation pending |
 | 25 | AND-JOURNAL-03 | P2 | Tracked Time and Related Pages visual alignment | Implemented in source; validation pending |
+| 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; design only |
 
-### AND-EDIT-01 — Block editor text-frame layout stability (P1)
+### AND-TEMPLATE-01 — Daily Templates (P1)
+
+Optional per graph, disable anytime. Provide a fully editable starter with
+Today’s Tasks, Today’s Notes and optional Daily Review. Add, remove, edit,
+reorder, indent and outdent hierarchical plain text, tasks and page references.
+Support English/Persian, RTL and Jalali display over canonical local dates.
+Automatically initialize only newly created days once; never retrofit existing
+or cleared days. Keep calendar browsing, history prefetch and opening empty
+views read-only. Cover first write and Quick Capture, concurrent creation,
+reopen, retries, rollback, undo/redo and graph switching. Require exactly one
+template tree per eligible creation, zero partial trees or duplicate inserts,
+no changes to existing content on template edits. Local-first only; no storage
+or FFI change before [architecture review](../architecture.md#android-writing-first-review-scope).
+
+### AND-EDIT-01 — Unified block geometry (P0)
 
 **Description:** Keep a block's text in the exact visual position when entering
 or exiting inline edit mode, with no vertical or horizontal shift. Resting and
@@ -156,6 +224,20 @@ minimum height remains owned by the outline row. Placeholder text fills the
 shared width so multiline `Text` and `BasicTextField` layout match. Added
 `JournalBlockLayoutTest` for view/edit geometry across LTR/RTL, outline/compact,
 nesting and wrapped text. Compiled in CI; Compose execution remains open.
+
+**2026-12-19 writing-first revision (source implemented, validation pending):**
+Root and nested blocks now share one typography scale (`16sp`/`25sp` line
+height, weight 400) in `journalBlockTextStyle`; the depth-dependent root size
+and weight were removed. `JournalBlockGeometry` (`minHeight`,
+`verticalPadding`, `leadingWidth`) is shared by the resting/editing frame, row
+minimum height, leading gutter, gesture regions and metrics. Task status
+artwork (`JournalTaskGlyph`) now occupies the fixed leading gutter instead of a
+conditional neighbour, so task presence and status never change text start or
+gesture width; indentation changes only horizontal offset. Added JVM
+`JournalBlockGeometryTest` for the metrics/depth invariants and retained the
+existing Compose `JournalBlockLayoutTest`. Neither test was executed in this
+guest (no JDK or Android SDK); CI compile/test and device visual checks remain
+outstanding.
 
 **Dependencies:** Existing Journal metrics, outline rows and editor state
 machine. No blocking source dependency.
@@ -212,7 +294,7 @@ single/multiline editing with soft keyboard and physical keyboard; confirm no
 shift or height jump entering/exiting edit. Do not claim native visual
 acceptance from static review.
 
-### AND-EDIT-02 — Editor interaction reliability and v15 hardening (P1)
+### AND-EDIT-02 — Continuous editing, focus and keyboard (P0)
 
 **Description:** Protect acknowledged edits and harden interactions already
 introduced in v15. Finish and verify delayed/failed save isolation (start or
@@ -242,6 +324,25 @@ The existing focus fallback after nested removal, empty-task/last-block
 protection, IME/physical-key handling and gesture routing were reviewed
 statically with no additional source change identified. Historical device
 scenarios `AND-009`–`AND-012` remain unrun.
+
+**2026-12-19 writing-first revision (source implemented, validation pending):**
+Structural focus transfers (Enter insertion and empty-block removal) notify
+the editor via `onBeforeFocusTransfer`; `suppressFocusExit` prevents the
+source field's blur from exiting the session, and is cleared when the focused
+replacement block gains focus or the structure target completes; the
+`onBeforeStart` callback fires only after structure-operation guards accept, so
+a rejected action cannot leave exit suppression armed. Focus gain re-shows the
+keyboard, and structural edits do not call `clearFocus`. Added
+`journalBackgroundTap` at `PointerEventPass.Final` to the outline list for
+Journal and ordinary-page editors so only an unconsumed tap on blank
+background exits editing and clears focus; row, control and gesture taps win.
+Task glyphs in the fixed gutter toggle task status on tap (selection-aware and
+structure-busy-safe); holding the gutter opens block options. Added
+`JournalBlockEditorTest` structure-start assertions (accepted insert calls once,
+composition-blocked removal does not). This revision is statically reviewed
+only; JVM/Compose tests, CI compilation and device focus/keyboard/IME checks
+remain pending (no JDK, Android SDK, adb or device in this guest). The earlier
+2026-12-18 status above is historical.
 
 **Dependencies:** `AND-EDIT-01`; `AND-BUILD-01` for device validation; graph
 lifecycle/session ownership.
@@ -397,7 +498,7 @@ evidence and partial results stay recorded in the registry.
 **Required validation:** Disposable upgrade/device procedure when selected;
 do not duplicate the already-confirmed partial paths without an impact reason.
 
-### AND-PERF-01 — Journal interaction performance baseline and optimization (P1)
+### AND-PERF-01 — Journal interaction performance baseline and optimization (P0)
 
 **Description:** Measure identical Today-to-history flings on one seeded graph
 and phone, first cold after process start then warm; separate debug and
@@ -411,6 +512,10 @@ of inferring performance from static review.
 **Status / implementation:** Today-first prefetch, lazy rows, sticky dates and
 tool reveal are implemented; measurement pending and blocked by toolchain/device
 (`AND-013` historical, shared v17 measurements under `AND-018`). Optimize only evidenced hotspots.
+A non-debuggable profileable build variant, checked-in `docs/android/perf-trace.pbtxt`
+and minimal owner capture checklist are now in source/guide; no device trace or
+profile result has been captured.
+
 
 **Source investigation:** A day reveal adds complete sections; short days measure
 their heading, details, rows and footer, while a visible range transition can
@@ -512,7 +617,7 @@ instrumentation tests on a provisioned host; compare native captures against
 the approved prototype at both densities/themes/languages. Manual visual
 acceptance remains pending until device feedback is recorded.
 
-### AND-JOURNAL-01 — Journal spacing, empty Related Pages and three-button header (P2)
+### AND-JOURNAL-01 — Writing-first Journal presentation (P1)
 
 **Description:** Journal UX refinements (request C): hide the Related Pages
 section completely when there are no related pages, including its container,
@@ -817,12 +922,24 @@ or animation.
   guarantee: both can queue on the same gate, and subsequent batches do not
   repeat the initial wait. Check immediate reveal, retreat and batch boundaries.
 - Keep cold/warm measurement instructions and diagnostic commands (Perfetto
-  trace, `FrameTimeline`, debug vs release/profile build comparison and the
+  trace, `FrameTimeline`, debug vs profile build comparison and the
   `cmd package compile` JIT/runtime-compilation check) in a new
   [Android performance evidence guide](performance.md). The guide is a
   measurement procedure only, not a manual acceptance request.
 - Do not add caching/workers/dependencies speculatively; optimize further only
   from measured traces.
+
+**2026-12-19 source harness (unverified):** Added a non-debuggable,
+shell-profileable `profile` Android build type (same application ID and
+`versionCode` 17, R8 off pending keep-rule validation) with a `src/profile`
+manifest `<profileable>` element, CI build/sign/upload of both the signed debug
+APK and a signed profile APK using the existing test certificate, and the
+checked-in Perfetto config `docs/android/perf-trace.pbtxt` used by the minimal
+owner checklist in the
+[performance guide](performance.md#owner-run-checklist-minimal-involvement).
+Local `:app:assembleProfile` output is unsigned. No Android build, trace or
+device run occurred in this guest; CI signing, install-over-debug and capture
+remain pending.
 
 **Acceptance criteria:**
 
@@ -838,9 +955,10 @@ or animation.
   produced the evidence; unresolved costs are recorded rather than declared
   fixed.
 
-**Validation status:** Source instrumentation and first-frame prioritization
-implemented; **measurement/device validation pending** on a provisioned host and
-the owner's phone. No performance result is claimed.
+**Validation status:** Source instrumentation, first-frame prioritization,
+profile build harness and trace config are implemented; **measurement/device
+validation pending** on a provisioned host and the owner's phone. No
+performance result is claimed.
 
 ### AND-JOURNAL-02 — Controlled, slower natural Journal scrolling (P0)
 

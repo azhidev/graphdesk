@@ -1,6 +1,10 @@
 # GraphDesk
 
-A lightweight, local-first desktop knowledge app, inspired by Logseq—not a fork.
+GraphDesk is a local-first outliner for writing and thinking. Writing should
+be immediate, calm and fast even if you never use knowledge management,
+tasks, habits or time tracking. These tools should be easy to find when
+needed and stay out of the way otherwise. Logseq is an interaction reference,
+not a UI blueprint or evidence about its internals.
 Organize notes in a plain-text outliner with linked pages, journals, search and
 tasks. Each graph is an independent SQLite file. No account, cloud service or
 runtime network access is required.

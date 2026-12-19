@@ -10,6 +10,93 @@ host contract, per-graph activation and bounded Rust-owned JSON storage (schema 
 No third-party execution/loading, public SDK or unrestricted extension access.
 Historical sections below retain their original milestone scope.
 
+## Android writing-first review scope
+
+Post-v17 design review only. Compare the current feed with a separate day
+index and lazy block retrieval; compare shared row layout and coordinated
+editing sessions with replacement renderers. Preserve canonical identity,
+transactional history, autosave, recovery and session guards. Evaluate Daily
+Templates at the first day creation boundary, not during rendering. New
+persistence and shared contracts require design review before implementation.
+See the [ordered gates](android/roadmap.md#writing-first-sequence).
+
+### v17 source findings and proposed decisions
+
+Read-only review of `1dafecb`; no runtime attribution. `WorkspaceContent.kt`
+already uses a single LazyColumn, sticky dates and UUID-keyed lazy rows.
+It also iterates revealed days outside lazy rows, maintains per-day effects,
+builds flattened tree/index data and measures short sections to fill the
+viewport. `JournalHistory` retains revealed outlines. Lazy composition is
+not lazy retrieval. `library.rs::workspace_journal_history` gets up to five
+eligible dates via `previous_journals` (the fifth signals more), materializes
+up to four whole outlines and returns them together. Initial idle checks do
+not reserve time for input. These paths expose work, not proof of jank.
+
+| Alternative | Benefit and decision gate | Cost or risk |
+| --- | --- | --- |
+| Preserve flat list; isolate immutable day projections from focus, selection and refresh signals | First choice if main-thread work scales with revealed days. Recompute only affected branches/days; retain stable keys. | Invalidating too little can leave folded rows, drag targets or edits stale. |
+| Chronological metadata cursor plus bounded lazy day bodies | If traces implicate batch reads or allocations, compare current batch with one-day loading first. Then test a small metadata window, loading the next complete body before reveal. Prioritize explicit requests over speculative work. | More gate crossings, stale eligibility, late reveals, scroll restoration and eviction complexity. Recheck session/page/revision; pin visible, editing, recovering and pending days. Never evict unsaved state or insert guessed-height bodies above the reader. |
+| Nested list per day or one eager day item | Local day ownership, but no demonstrated need. Avoid as default. | Competing scroll and focus owners, sticky dates and drag across days; eager day loses block virtualization. Splitting days also cannot fix a single huge Today. |
+
+`JournalDesign` and `JournalEditControls` already share a top-aligned frame,
+25 sp line height and row minima (36/42 dp compact/regular). Root typography
+differs from child typography. Task checks consume conditional width, selection
+substitutes footer space, depth animates padding and multiple effects can
+request scroll. Extend the shared row shell to own rails, bullet, task gutter,
+text constraints and first baseline; compare stable gutter vs margin placement
+on narrow screens. Keep selection paint independent of dimensions. Give one
+owner responsibility for anchor correction after layout, respecting user
+scroll and real wrapping. Test editing with live IME, not only static text.
+
+`JournalBlockEditor` already owns logical focus, per-block capture, revision
+checks and save queues. The focused row alone mounts the `BasicTextField`;
+`EditingJournalBlock` requests focus and keyboard on entry/refocus and may
+exit on blur. Enter/removal await structural results; reorder separately pins
+the field. A gap between input connections is plausible, not measured.
+Coordinate transfer in a session-scoped owner: retain source until target is
+ready, match acknowledgements by session, scope, block and transfer generation,
+ignore stale blur and cancel on explicit exit. Preserve composition, selection
+and failed drafts; never steal focus after navigation. Only an unconsumed
+background tap exits, not a drag, control or row tap. Consider a persistent
+input host only if traces prove remount gaps survive coordination; overlay
+positioning, accessibility, cursor and bidi selection make it higher risk.
+
+### Daily Templates proposal (not implemented)
+
+Start disabled. Edit a graph-local ordered tree with local node IDs, parent,
+text including `[[links]]`, and existing task status. Validate size, order,
+depth and cycles; localize starter content once, never translate saved text.
+Prefer graph-owned versioned configuration for atomic reads over Android-only
+preferences that cannot cover every writer. Review migration, older clients,
+backup and limits before choosing storage. No schema or API approved here.
+
+`Graph::create_journal` (including explicit link ensure) and
+`Editor::submit_note_inner` (first inline focus and capture) independently
+insert journals today. Propose a common transaction-local creation helper.
+Only the winner of absent→created initializes, in the same immediate transaction
+as the triggering operation. Use fresh block UUIDs, normal reference/index and
+revision maintenance, existing request IDs and tombstone checks. Roll back all
+on failure; retry reads the winner. Never infer newness from zero blocks.
+Calendar lookup, draft-only capture and history must not create days. Explicit
+creation may make template-only days eligible for existing nonempty history.
+
+Default proposal: append the user's inline root or capture once after the tree,
+focus the inline root, preserve capture acknowledgement. Keep seed rows as
+the creation baseline; undo the user insertion separately, not by regenerating
+from today's preferences. Test simultaneous first writes, same-ID retry,
+failure between child inserts, stale sessions, undo/redo after config change,
+cleared days, disabled mode, Jalali midnight and cross-graph isolation.
+
+**2026-12-19 source update (working tree after `1dafecb`, validation pending):**
+No persistence or FFI contract changed. The shared row shell now exposes one
+block type scale for every depth, `JournalBlockGeometry` for row/gutter/frame
+dimensions, and task artwork in the fixed leading gutter so task status does
+not shift text. Editing focus transfers suppress blur exit during Enter/empty
+removal, and only an unconsumed blank-background tap exits editing. These
+address the row-level findings above; Android compilation, instrumentation,
+device input and trace evidence remain outstanding, and the alternatives table
+remains the guide for later measured work.
+
 ## Boundaries
 
 Desktop modular monolith: Svelte → typed IPC wrappers → Tauri commands → `graph-core`.

@@ -77,7 +77,6 @@ internal fun JournalTextBox(
     label: String,
     placeholder: Boolean = false,
     placeholderText: String? = null,
-    root: Boolean = false,
     done: Boolean = false,
     completed: Boolean = false,
     enabled: Boolean = true,
@@ -88,7 +87,7 @@ internal fun JournalTextBox(
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
-    val style = journalBlockTextStyle(root = root, done = done || completed).forUserContent(value.text)
+    val style = journalBlockTextStyle(done = done || completed).forUserContent(value.text)
     BasicTextField(
         value = value,
         onValueChange = { next ->
@@ -144,11 +143,11 @@ internal fun EditingJournalBlock(
     completed: Boolean = false,
     modifier: Modifier = Modifier,
     priority: JournalTaskPriority? = null,
-    root: Boolean = false,
     done: Boolean = false,
     canRemoveEmpty: Boolean = false,
     suppressFocusExit: Boolean = false,
     refocusTrigger: Int = 0,
+    onBeforeFocusTransfer: () -> Unit = {},
     onFocused: () -> Unit = {},
 ) {
     val session = binding.session
@@ -159,10 +158,16 @@ internal fun EditingJournalBlock(
     var discard by remember(id) { mutableStateOf(false) }
     val canStructure = !state.structuring && !state.inputLocked && !edit.conflict && !edit.discarding &&
         edit.saveProblem == null && edit.recoveryProblem == null
-    val perform: (JournalBlockAction) -> Unit = { if (canStructure) controller.changeStructure(session, id, it) }
+    val perform: (JournalBlockAction) -> Unit = {
+        if (canStructure) {
+            controller.changeStructure(session, id, it, onBeforeStart = onBeforeFocusTransfer)
+        }
+    }
     fun removeEmpty() {
         if (!canRemoveEmpty || !canStructure) return
-        controller.changeStructure(session, id, JournalBlockAction.REMOVE_EMPTY, binding.date)
+        controller.changeStructure(
+            session, id, JournalBlockAction.REMOVE_EMPTY, binding.date, onBeforeStart = onBeforeFocusTransfer,
+        )
     }
     LaunchedEffect(id, refocusTrigger) {
         focus.requestFocus()
@@ -177,13 +182,13 @@ internal fun EditingJournalBlock(
             modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged {
                 if (it.isFocused) {
                     everFocused = true
+                    keyboard?.show()
                     onFocused()
                 } else if (everFocused && !suppressFocusExit) controller.exit(session, id)
             },
             label = stringResource(if (readyLine) R.string.journal_capture else R.string.journal_edit_block),
             placeholder = true,
             placeholderText = stringResource(R.string.journal_write_note),
-            root = root,
             done = done || completed,
             readOnly = state.inputLocked || edit.conflict || edit.discarding,
             canRemoveEmpty = canRemoveEmpty,

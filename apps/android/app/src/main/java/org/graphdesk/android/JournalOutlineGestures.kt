@@ -97,6 +97,36 @@ internal fun <T> List<T>.journalGestureSection(itemIndex: Int, start: (T) -> Int
 }
 
 @Composable
+internal fun Modifier.journalBackgroundTap(onTap: () -> Unit): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    return pointerInput(Unit) {
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            // Observe the Final pass so row, control and gesture handlers win.
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            if (down.isConsumed) return@awaitEachGesture
+            var moved = false
+            var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (change.isConsumed) {
+                    moved = true
+                    break
+                }
+                if ((change.position - down.position).getDistance() > slop) moved = true
+                if (!change.pressed) {
+                    up = change
+                    break
+                }
+            }
+            val released = up
+            if (!moved && released != null && !released.isConsumed) tap()
+        }
+    }
+}
+
+@Composable
 internal fun Modifier.journalOutlineGestures(
     blockAt: (Offset) -> JournalGestureTarget?,
 ): Modifier {

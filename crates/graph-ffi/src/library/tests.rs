@@ -4,6 +4,110 @@ use tempfile::TempDir;
 
 const MIXED: &str = "GraphDesk — یادداشت‌ها 📝\nSaved / ذخیره شد";
 
+// Test-only alternative: same cursor and outline conversion, smaller read quantum.
+fn history_slice(lib: &GraphLibrary, session: &SessionId, before: &str, count: u32) -> JournalHistoryBatch {
+    lib.with_library(|state| state.active(session)?.session.with_open(|open| {
+        let pages = open.editor.graph().previous_journals(before, count + 1)?;
+        let has_more = pages.len() > count as usize;
+        let outlines = pages.into_iter().take(count as usize)
+            .map(|page| workspace::outline(&open.editor, page)).collect::<Result<_>>()?;
+        Ok(JournalHistoryBatch { outlines, has_more })
+    })).unwrap()
+}
+
+#[test]
+fn journal_read_quantum() {
+    use std::time::Instant;
+    let profile = std::env::var_os("GRAPHDESK_PROFILE_HISTORY").is_some();
+    let sizes: &[usize] = if profile { &[4, 100, 400] } else { &[2] };
+    let anchor = "2026-12-10";
+    for &rows in sizes {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library(&dir);
+        let active = lib.create_graph(None, "Fixture".into()).unwrap().active.unwrap();
+        for day in [9, 8, 6, 5, 3] {
+            for _ in 0..rows {
+                lib.append_journal_block(active.session_id.clone(), format!("2026-12-{day:02}"),
+                    Uuid::new_v4().to_string(), MIXED.into()).unwrap();
+            }
+        }
+        lib.close_library();
+        let start = Instant::now();
+        let lib = library(&dir);
+        let opened = start.elapsed();
+        let start = Instant::now();
+        let session = lib.open_graph(None, active.note.graph_id).unwrap().active.unwrap().session_id;
+        let activated = start.elapsed();
+        let start = Instant::now();
+        let baseline = lib.workspace_journal_history(session.clone(), anchor.into()).unwrap();
+        let first = start.elapsed();
+        assert_eq!(baseline.outlines.len(), 4);
+        if profile { println!("rows/day={rows} reopen={opened:?} activate={activated:?} first4={first:?}"); }
+        if profile {
+            lib.with_library(|state| state.active(&session)?.session.with_open(|open| {
+                let graph = open.editor.graph();
+                let mut phases = Vec::new();
+                for _ in 0..31 {
+                    let start = Instant::now();
+                    let pages = graph.previous_journals(anchor, 5)?;
+                    let metadata = start.elapsed();
+                    let start = Instant::now();
+                    for page in pages.iter().take(4) {
+                        graph.inline_references(page.id)?;
+                        graph.text_outline(page.id)?;
+                        graph.task_priorities(page.id)?;
+                    }
+                    phases.push((metadata, start.elapsed()));
+                }
+                phases.sort_by_key(|s| s.0);
+                let metadata = phases[15].0;
+                phases.sort_by_key(|s| s.1);
+                println!("metadata={metadata:?} four core reads={:?}", phases[15].1);
+                Ok(())
+            })).unwrap();
+        }
+        let mut samples = [Vec::new(), Vec::new(), Vec::new()];
+        for round in 0..if profile { 30 } else { 1 } {
+            for step in 0..3 {
+                let index = (round + step) % 3;
+                let count = 1 << index;
+                let mut before = anchor.to_owned();
+                let mut total = 0;
+                let mut sample = [0; 4];
+                for expected in baseline.outlines.chunks(count) {
+                    let start = Instant::now();
+                    let batch = if count == 4 {
+                        lib.workspace_journal_history(session.clone(), before.clone()).unwrap()
+                    } else { history_slice(&lib, &session, &before, count as u32) };
+                    let read = start.elapsed().as_nanos();
+                    assert_eq!(batch.outlines, expected);
+                    assert!(batch.has_more);
+                    let next = batch.outlines.last().unwrap().page.journal_date.clone().unwrap();
+                    let start = Instant::now();
+                    let mut bytes = Vec::new();
+                    <JournalHistoryBatch as uniffi::Lower<crate::UniFfiTag>>::write(batch, &mut bytes);
+                    let encode = start.elapsed().as_nanos();
+                    if before == anchor { sample = [read, encode, bytes.len() as u128, 0]; }
+                    total += read + encode;
+                    before = next;
+                }
+                sample[3] = total;
+                samples[index].push(sample);
+            }
+        }
+        if profile {
+            for (i, mut runs) in samples.into_iter().enumerate() {
+                let medians: [u128; 4] = std::array::from_fn(|j| {
+                    runs.sort_by_key(|s| s[j]);
+                    (runs[14][j] + runs[15][j]) / 2
+                });
+                println!("days={} read_ns,encode_ns,bytes,total4_ns={medians:?}", 1 << i);
+            }
+        }
+        lib.close_library();
+    }
+}
+
 fn root(dir: &TempDir) -> String {
     dir.path().to_str().unwrap().to_owned()
 }

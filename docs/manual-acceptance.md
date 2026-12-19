@@ -651,8 +651,34 @@ acknowledged content, cross-graph leakage or uncertain saves.
 | ID / priority | Actions and expected results | Status |
 | --- | --- | --- |
 | AND-017 / P1 upgrade and data | Record v16 graphs, known blocks/IDs where exposed, draft, activity and habit. Update in place; verify after relaunch. Switch A/B/A from drawer, keep different languages/themes, shared calendar, guard unsaved work. From history capture to Today once, edit mixed-script text, save, undo/redo, search Pages, open/edit result, Back restores query; restart and verify persistence and isolation. | Awaiting feedback |
-| AND-018 / P0 Journal | Follow [matched runs](android/performance.md). Compare first paint, immediate drag/fling and warmed use; also request Previous days immediately, reverse, then reveal >4 populated days. Expect one day per reveal, no lost request, skips, duplicate days, jumps or new stalls; verify sticky dates, summary/details and return to Today. | Awaiting feedback |
-| AND-019 / P2 presentation and interaction | English and Persian: check Calendar/Filter/Today icons, compact mode, keyboard, stable indent/outdent on wrapped nested rows, Up/Down/First/Last with groups, invalid moves, overflow at large font and undo. Long right toggles Todo in LTR and marks Done in RTL; left reverses. Check aligned Tracked Time/Related Pages, empty hiding and link target. Jump Journal ↔ Time, Pages ↔ Habits and Back: direct mirrored slides, stable first-load placeholders, retry and no stale graph. | Awaiting feedback |
+| AND-018 / P0 Journal | Follow [matched runs](android/performance.md). Compare first paint, immediate drag/fling and warmed use; also request Previous days immediately, reverse, then reveal >4 populated days. Expect one day per reveal, no lost request, skips, duplicate days, jumps or new stalls; verify sticky dates, summary/details and return to Today. | Partial feedback — early lag persists; measurements outstanding |
+| AND-019 / P2 presentation and interaction | English and Persian: check Calendar/Filter/Today icons, compact mode, keyboard, stable indent/outdent on wrapped nested rows, Up/Down/First/Last with groups, invalid moves, overflow at large font and undo. Long right toggles Todo in LTR and marks Done in RTL; left reverses. Check aligned Tracked Time/Related Pages, empty hiding and link target. Jump Journal ↔ Time, Pages ↔ Habits and Back: direct mirrored slides, stable first-load placeholders, retry and no stale graph. | Partial feedback — geometry and keyboard issues; remaining checks unresolved |
+
+**2026-12-19, v17 owner feedback after comparison with Logseq.** Journal
+scrolling still falls short, particularly after startup. Block movement and
+keyboard interruptions disrupt writing. This is qualitative evidence, not
+attribution to a specific subsystem or failure of every subcase. Exact APK,
+phone, OS, IME, timings and traces not reported. AND-017 unchanged; no new
+batch requested. See [revised gates](android/roadmap.md#writing-first-sequence).
+
+**2026-12-19 follow-up — AND-018 only, awaiting feedback.** Retain the
+qualitative report above. Request [v17 control](android/performance.md#and-018-v17-control)
+on the same physical phone, installed internal code 17 (`1dafecb` if confirmed),
+disposable graph only. Record device/API, refresh rate, keyboard, fixture and
+cold/warm frames, launch and native timings. Expect responsive scrolling and
+first input, no skipped days or lost edits. Stop on save uncertainty. No
+upgrade, reset, private content or new build requested.
+
+**2026-12-19 source update — no new manual batch.** Subsequent working-tree
+source after `1dafecb` (not built, signed or installed in the development guest)
+implements the AND-EDIT-01 unified block typography/geometry/task gutter and
+AND-EDIT-02 blank-background exit/focus-transfer handling, plus a non-debuggable
+profileable measurement build and internal CI profile APK. Validation is
+pending: no Android compile, unit/instrumentation execution or device check ran
+in the guest; `JournalBlockGeometryTest` was added for the CI JVM suite and
+`JournalBlockEditorTest` gained structure-start assertions. Status of
+AND-017–019 above is unchanged; no IDs are newly requested or awaiting
+feedback, and this note is not a test result.
 
 ## M10.4 — Habits analytics
 

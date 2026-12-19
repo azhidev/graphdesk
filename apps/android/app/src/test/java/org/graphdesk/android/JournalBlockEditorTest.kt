@@ -2,7 +2,6 @@ package org.graphdesk.android
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -26,9 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
 
-@RunWith(AndroidJUnit4::class)
 class JournalBlockEditorTest {
     private val session = SessionId("session")
     private val page = "journal"
@@ -121,12 +118,17 @@ class JournalBlockEditorTest {
             val observer = launch(start = CoroutineStart.UNDISPATCHED) {
                 editor.rowState(session, "unrelated").collect { notifications.add(it) }
             }
+            var beforeStart = 0
             try {
                 editor.begin(session, page, date, block)
                 editor.change(session, block.id, TextFieldValue("new text"))
-                editor.changeStructure(session, block.id, JournalBlockAction.INSERT_AFTER)
+                editor.changeStructure(
+                    session, block.id, JournalBlockAction.INSERT_AFTER,
+                    onBeforeStart = { beforeStart++ },
+                )
                 states.first { it.focus == next.id && it.structureTarget == null }
                 yield()
+                assertEquals(1, beforeStart)
                 assertEquals(listOf("capture:new text", "save:new text", "structure"), repository.events)
                 assertEquals(1, notifications.size)
                 assertEquals("", editor.state.value?.edits?.get(next.id)?.value?.text)
@@ -367,7 +369,12 @@ class JournalBlockEditorTest {
             editor.observeHistory(session, date, true, true)
             editor.change(session, block.id, TextFieldValue("سلام", composition = TextRange(0, 4)))
             editor.undo(session)
-            editor.changeStructure(session, block.id, JournalBlockAction.REMOVE_EMPTY)
+            var beforeStart = 0
+            editor.changeStructure(
+                session, block.id, JournalBlockAction.REMOVE_EMPTY,
+                onBeforeStart = { beforeStart++ },
+            )
+            assertEquals(0, beforeStart)
             assertTrue(repository.events.isEmpty())
             assertEquals(TextRange(0, 4), editor.state.value?.edits?.get(block.id)?.value?.composition)
             repository.pendingSave = CompletableDeferred(GraphResult.Failed(GraphProblem.Storage))

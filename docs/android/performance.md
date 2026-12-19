@@ -13,7 +13,171 @@ guide and the source trace markers do not establish an FPS, jank or latency
 result. Do not report a performance improvement until before/after runs on the
 same device, graph and build conditions are compared.
 
+## Owner run checklist (minimal involvement)
+
+v17 baseline is preserved at `1dafecb`; keep it as the control and do not
+rewrite it. Working-tree editor and performance-harness source is not part of
+that baseline. Use a disposable synthetic graph on the authorized test phone.
+Stop if a run shows lost text or an uncertain save.
+
+**What to install:**
+
+- **v17 control:** use the existing signed v17 **debug** APK (`1dafecb`)
+  already installed, or a debug APK built from `1dafecb`. Do not install a
+  newer editor/profile APK as the v17 control.
+- **Debug-vs-profile pair (same current source only):** install the signed
+  **debug** APK (`graphdesk-<sha>-debug.apk`) from the current workflow run,
+  capture the pair, then replace it with the signed **profile** APK
+  (`graphdesk-<sha>-profile.apk`) from that **same** run using
+  `adb install -r <profile.apk>`. It keeps `org.graphdesk.android`, the same
+  `versionCode` and the existing test certificate, so it replaces the debug
+  build in place without clearing graph data. `adb install -r` must succeed;
+  do not uninstall or clear storage. Profile isolates debug/ART overhead for
+  the same source; never compare a debug APK from one revision with a profile
+  APK from another.
+- Run the debug pair **before** replacing it with profile, and record source
+  state and both APK SHA-256 values. `apps/android` can also build
+  `:app:assembleProfile` locally; its APK is unsigned until signed with the
+  existing test keystore.
+
+**Prepare one terminal on the host** (substitute your device's serial; from
+the repository root):
+
+```sh
+export ANDROID_SERIAL=<device-serial>
+export PKG=org.graphdesk.android
+out="android-perf-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$out"
+adb shell getprop ro.product.model > "$out/device.txt"
+adb shell getprop ro.build.version.release >> "$out/device.txt"
+adb shell getprop ro.build.version.sdk >> "$out/device.txt"
+adb shell dumpsys display | grep -m1 'mRefreshRate' >> "$out/device.txt"
+adb shell wm density >> "$out/device.txt"
+adb shell settings get system font_scale >> "$out/device.txt"
+adb shell getprop persist.sys.locale >> "$out/device.txt"
+adb shell dumpsys input_method | grep -m1 'mInputShown' >> "$out/device.txt"
+adb shell dumpsys package "$PKG" > "$out/package-before.txt"
+```
+
+**One fixed scenario (repeat once cold and once warm for each build):** with
+the synthetic graph open on Today, start from a stopped process, launch, wait
+for Today content, drag upward toward Older days and hold briefly, release one
+normal fling, then open and close the navigation drawer once. For the warm run
+do not force-stop: press Home, relaunch, check `adb shell pidof $PKG` is
+unchanged, and repeat. Do not repeat extra flings; the first gesture is the
+measurement. Keep the phone unplugged from profiling changes, at fixed
+brightness/locale/font scale, away from midnight and active timers.
+
+**Capture each run** (`run` and `variant` are just labels):
+
+```sh
+run=debug-cold-1   # change to debug-warm-1, profile-cold-1, ...; record source+variant
+if [[ "$run" == *-cold-* ]]; then adb shell am force-stop "$PKG"; fi
+adb shell dumpsys gfxinfo "$PKG" reset > "$out/$run-gfx-reset.txt"
+adb shell perfetto --txt -c - -o "/data/misc/perfetto-traces/$run.pftrace" \
+  < docs/android/perf-trace.pbtxt &
+sleep 1
+adb shell am start -W -n "$PKG/.MainActivity" | tee "$out/$run-launch.txt"
+# perform the fixed scenario while the 20 s trace runs; then:
+wait
+adb pull "/data/misc/perfetto-traces/$run.pftrace" "$out/$run.pftrace"
+adb shell dumpsys gfxinfo "$PKG" framestats > "$out/$run-frames.txt"
+adb shell dumpsys package "$PKG" | grep -i -A4 'dexopt\|compilation' > "$out/$run-compile.txt"
+```
+
+**Optional ART/JIT check (debug or profile, disposable device only):** record
+the compile state with the command above, then:
+
+```sh
+adb shell cmd package compile --reset "$PKG"
+# repeat the cold/warm capture above as *-jitreset-*
+adb shell cmd package compile -m speed -f "$PKG"
+# repeat the cold/warm capture above as *-aot-*
+```
+
+`cmd package compile` only changes that package's compiled-code cache; it does
+not delete graph data. Never run it on a phone you do not own.
+
+**Return from `$out/`:** `device.txt`, `package-before.txt` (and `-after.txt`),
+all `*-launch.txt`, `*-frames.txt`, `*-gfx-reset.txt`, `*-compile.txt` and
+`*.pftrace` files, plus the two APK SHA-256 values and whether the two builds
+were both cold and warm. Traces contain app trace labels, not note text; still
+inspect before uploading. Keep the files untracked under `test-artifacts/` or
+in the agreed private evidence location; do not commit them.
+
+Only after these files exist can the trace be interpreted for debug/JIT,
+Compose measurement, font/shaping, allocation/GC and native-gate contention.
+Static source review or this procedure alone is not a performance result.
+
+## Milestone 1 host control
+
+2026-12-19, v17 `1dafecb` plus test-only probe, Ubuntu 24.04 x86-64,
+Rust 1.99.1 release. Reproduce from the root:
+
+```sh
+GRAPHDESK_PROFILE_HISTORY=1 cargo test --locked --offline --release -p graph-ffi journal_read_quantum -- --nocapture
+```
+
+Five saved dates with a gap, flat mixed Persian/English text, no tasks/links.
+30 rotating warm trials per size. Each cell below is median first native read
+including outline construction / median cumulative reads plus Rust UniFFI
+encoding for four days, milliseconds. Smaller calls are test-only equivalents;
+four uses the actual endpoint. No Kotlin decoding, UI or scheduler included.
+
+| Rows/day | 1 day | 2 days | 4 days | First encoded bytes (1 / 2 / 4) |
+|---|---|---|---|---|
+| 4 | .084 / .341 | .137 / .280 | .249 / .251 | 572 / 1139 / 2273 |
+| 100 | .244 / .995 | .446 / .923 | .870 / .895 | 12380 / 24755 / 49505 |
+| 400 | .738 / 3.126 | 1.423 / 2.947 | 2.838 / 2.930 | 49280 / 98555 / 197105 |
+
+In row-count order, separate 31-sample median metadata queries took 31/37/45 µs,
+four days of core reference, text/revision and priority reads 204/764/2577 µs
+(includes decoding, not SQL alone). Four-day encoding took 2/26/95 µs.
+Single library reopen 41/38/42 µs, graph activation 21.3/20.4/23.6 ms and
+first four-day read .460/1.224/5.102 ms are observations after seeding, **not**
+process-cold startup or Android library loading. No device speedup inferred.
+
+Smaller batches reduce uninterrupted work but repeat queries. Keep four in
+production pending device evidence. Compare 2 first if gate contention is
+confirmed. History, time summary, start-line and saves share the library gate;
+recovery capture uses a different gate. Idle eligibility is not priority.
+Only consider eviction after measuring heap growth: retain chronology and
+exact layout anchors, pin visible/selected/dragged/edited/dirty/recovering
+days and in-flight writes, revalidate revisions and session on reload. Reject
+if retreat, drag, restoration, draft recovery or block offsets regress.
+
+## AND-018 v17 control
+
+Use only the installed v17 build (`1dafecb`, debug control). Start with one
+cold/warm pair using the checked-in
+[`perf-trace.pbtxt`](perf-trace.pbtxt) and owner commands above, then extend to
+five for comparison. Do not substitute a profile APK from newer source for the
+v17 control; debug-vs-profile is a separate same-source build-overhead check.
+In a separate pair replace scrolling with immediate tap-to-write in an existing
+block, type a synthetic character and remove it, wait for save, then return to
+the same initial state. Record first caret/input delay and whether lag overlaps
+prefetch/time reads. Do not infer queue wait or causation from overlap. No
+compilation reset needed.
+
 ## What is instrumented (measurement only)
+
+**Post-v17 decision gate (proposed, not measured).** Use v17 as control for
+future candidates. Keep damping constant. Compare immediate launch and warm
+scroll for short days, one very long Today and many revealed days separately.
+Use at least five matched pairs per fixture; compare median per-run jank
+fraction and p95 against actual refresh deadlines. Target ≥25% relative drop
+in early missed-frame fraction when reproducibly elevated, p95 within one
+refresh interval and no >5% regression in warm p95, time to writable Today
+or first/fifth reveal latency. Report variation and extend noisy runs rather
+than declaring a win. Require zero skips, jumps or lost edits and owner review.
+
+Correlate native gate enqueue/acquire/return (wait not currently instrumented),
+query plans, outline counts and payload sizes with frame misses. Check first
+and repeated font loads, shaping, allocation/GC and JIT separately. Compare
+per-day invalidations, short-day measurement, gesture handling, indent and
+navigation animations. For keyboard interruptions correlate logical target,
+field attach/dispose, focus, input connection and IME inset timestamps, never
+text or identifiers. Do not treat a shorter fling as fewer missed deadlines.
 
 `AndroidGraph` wraps synchronous native reads performed inside the serialized
 library gate with fixed `android.os.Trace` sections. Labels contain no dates,
@@ -93,13 +257,18 @@ downgrade or clear storage. If already upgraded without a baseline, report v17
 only. Verify `adb shell dumpsys package org.graphdesk.android | grep versionCode`
 before and after `adb install -r <signed-v17.apk>`; stop on mismatch or failure.
 
-The repository's internal workflow builds the **debug** APK, which is useful for
-finding code paths and native gate contention but includes debug Compose/build
-overhead and debuggable ART behavior. Only as a separate follow-up, if available,
-compare it with a release/profile-equivalent
-build produced by the existing approved build process on the provisioned host.
-Do not add a benchmark module, dependency or signing configuration just to run
-this measurement.
+The repository's internal workflow builds two signed APKs: the **debug** APK
+(useful for finding code paths and native gate contention, but with debug
+Compose/build overhead and debuggable ART behavior) and the **profile** APK
+(`:app:assembleProfile`, non-debuggable, profileable, same application ID,
+versionCode and test certificate, R8 off until UniFFI/JNA keep rules are
+validated). Compare the same fixture and script on both variants; do not add a
+benchmark module, dependency or signing configuration just to run this
+measurement. `<profile>.apk` is signed by the internal workflow; a local build
+produces an unsigned `app-profile-unsigned.apk` that must be signed only with
+the existing test keystore. Compare debug and profile APKs from the same
+workflow run/source only; a v16→v17 comparison uses the same build type for
+both revisions, and a profile APK from newer source is not a v17 control.
 
 For each build variant:
 
@@ -145,54 +314,25 @@ value.
 ## Perfetto and FrameTimeline capture
 
 Use a `perfetto` trace config that enables the app's `android.os.Trace`
-sections plus scheduling, GC and `FrameTimeline` data. A minimal config:
-
-```protobuf
-buffers { size_kb: 65536 fill_policy: RING_BUFFER }
-data_sources {
-  config {
-    name: "linux.ftrace"
-    ftrace_config {
-      atrace_categories: "am"
-      atrace_categories: "dalvik"
-      atrace_categories: "gfx"
-      atrace_categories: "input"
-      atrace_categories: "sched"
-      atrace_categories: "view"
-      atrace_categories: "wm"
-      atrace_apps: "org.graphdesk.android"
-      ftrace_events: "sched/sched_switch"
-      ftrace_events: "sched/sched_wakeup"
-      ftrace_events: "sched/sched_waking"
-      ftrace_events: "power/suspend_resume"
-      ftrace_events: "binder/binder_transaction"
-      ftrace_events: "binder/binder_transaction_received"
-    }
-  }
-}
-data_sources {
-  config {
-    name: "android.surfaceflinger.frametimeline"
-  }
-}
-duration_ms: 20000
-```
-
-On the provisioned host (from `apps/android` or any directory with `adb`
-configured and `ANDROID_SERIAL` set):
+sections plus scheduling, GC and `FrameTimeline` data. The checked-in copy is
+[`perf-trace.pbtxt`](perf-trace.pbtxt); it is the config used by the owner
+commands above. On a provisioned host (from the repository root or any
+directory with `adb` configured and `ANDROID_SERIAL` set):
 
 ```sh
-# Save the config from the block above as trace.pbtxt, then:
-run=v16-cold-1 # change for each run, e.g. v17-warm-2
+out=android-perf-$(date +%Y%m%d-%H%M%S)
+mkdir -p "$out"
+run=v17-debug-cold-1 # change for each run, e.g. v17-warm-2
 adb shell am force-stop org.graphdesk.android # omit for warm runs
 adb shell dumpsys gfxinfo org.graphdesk.android reset
-adb shell perfetto --txt -c - -o /data/misc/perfetto-traces/$run.pftrace < trace.pbtxt &
+adb shell perfetto --txt -c - -o /data/misc/perfetto-traces/$run.pftrace \
+  < docs/android/perf-trace.pbtxt &
 sleep 1
-adb shell am start -W -n org.graphdesk.android/.MainActivity | tee "$run-launch.txt"
+adb shell am start -W -n org.graphdesk.android/.MainActivity | tee "$out/$run-launch.txt"
 # Perform the fixed scenario above while the trace runs, then wait for completion.
 wait
-adb pull /data/misc/perfetto-traces/$run.pftrace .
-adb shell dumpsys gfxinfo org.graphdesk.android framestats > "$run-frames.txt"
+adb pull /data/misc/perfetto-traces/$run.pftrace "$out/$run.pftrace"
+adb shell dumpsys gfxinfo org.graphdesk.android framestats > "$out/$run-frames.txt"
 ```
 
 The same procedure with a different output name records the warm run. Keep
@@ -257,8 +397,8 @@ Record one report per run with these fields:
 - **Frames:** p50/p95/p99 app and RenderThread frame times, missed deadlines and
   jank types for first render, first Journal scroll, first drawer open and any
   included Pages open.
-- **Comparison:** debug vs release/profile, cold vs warm and precompiled vs
-  reset conditions on the same fixture.
+- **Comparison:** debug vs profile (same source), cold vs warm and precompiled
+  vs reset conditions on the same fixture.
 - **Unresolved costs:** anything not explained by the slices/frames, and the
   next measured hypothesis. No optimization is justified by static inspection
   alone.

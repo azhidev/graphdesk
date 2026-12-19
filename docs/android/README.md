@@ -217,6 +217,15 @@ cd apps/android
 ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
+For the release-like measurement variant, build the non-debuggable `profile`
+build type with `./gradlew --no-daemon :app:assembleProfile`; it writes an
+unsigned `app-profile-unsigned.apk` under `app/build/outputs/apk/profile/`
+with the same application ID and `versionCode` (R8 remains off until keep
+rules are validated). Sign it with the existing test keystore before
+installing. `src/profile/AndroidManifest.xml` marks it shell-profileable so
+Perfetto/simpleperf traces can separate debug overhead; the app data model and
+signing identity are unchanged.
+
 The wrapper is version- and checksum-pinned. Set `JAVA_HOME` (JDK 17); use
 `ANDROID_HOME` or a Git-ignored `apps/android/local.properties` with `sdk.dir`.
 Gradle invokes one-job Cargo NDK (`--locked`) with AGP's exact NDK location and
@@ -235,14 +244,24 @@ existing test certificate so they can be installed over previous test releases.
 The [internal Android test workflow](../../.github/workflows/android-test-build.yml)
 runs on pushes to `feature/android-native` or manually from **Actions → Android
 internal test build → Run workflow**. It runs debug unit tests, compiles the
-instrumentation APK (device execution is separate), builds the debug APK,
-signs the app with the existing
-`ANDROID_TEST_KEYSTORE_B64` test certificate, verifies the certificate,
-application ID (`org.graphdesk.android`) and APK packaging, and uploads the signed
-APK as the `android-test-apk` workflow artifact for 7 days. The run summary
-includes the commit SHA, `versionCode` and APK SHA-256 checksum. Download the APK
-from the run's **Artifacts** section. No tag or GitHub Release is created, and the
-workflow does not modify the app or the tagged release workflow.
+instrumentation APK (device execution is separate), builds the debug and
+non-debuggable profile APKs, signs both apps with the existing
+`ANDROID_TEST_KEYSTORE_B64` test certificate, verifies each certificate,
+application ID (`org.graphdesk.android`), `versionCode` and APK packaging, and
+uploads the signed debug APK (`graphdesk-<sha>-debug.apk`) as the
+`android-test-debug-apk` artifact and the signed profile APK
+(`graphdesk-<sha>-profile.apk`) as the `android-test-profile-apk` artifact,
+each retained for 7 days. The run summary includes the commit SHA, `versionCode`
+and both APK SHA-256 checksums. Download the APKs from the run's **Artifacts**
+section. The profile variant is non-debuggable and profileable for
+[performance comparison](performance.md); it uses the same application ID,
+test certificate and `versionCode`, so `adb install -r` can replace the debug
+build (or a previous version) in place without clearing graph data. The two
+variants cannot be installed side by side and share a `versionCode`, so
+switching between them also uses `adb install -r`; verify the installed path or
+variant when attributing measurements. No tag or GitHub Release is created, and
+the workflow does not modify the app or the tagged release workflow (which
+still publishes only the debug APK).
 
 ### Publish a tagged Android test build
 

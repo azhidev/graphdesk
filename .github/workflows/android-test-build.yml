@@ -37,7 +37,7 @@ jobs:
         run: |
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Run unit tests and compile debug and instrumentation APKs
+      - name: Run unit tests and compile debug, profile and instrumentation APKs
         env:
           # Maven Central rate-limits cold builds from shared runner IPs.
           GRAPHDESK_ANDROID_CI_MAVEN_MIRROR: 'true'
@@ -45,7 +45,7 @@ jobs:
         run: |
           set -eo pipefail
           log="$RUNNER_TEMP/graphdesk-gradle.log"
-          if ! ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee "$log"; then
+          if ! ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:assembleDebug :app:assembleProfile :app:assembleDebugAndroidTest 2>&1 | tee "$log"; then
             # Surface only compiler diagnostics and failed test names in the Checks UI.
             # This step has no signing material. Never annotate the signing log.
             awk '/^(e: |error(\[E[0-9]+\])?: |.*\.kt:[0-9]+:[0-9]+: error: |Execution failed for task |Android resource linking failed|.*\.xml:[0-9]+: error: | +[a-zA-Z0-9.]+(Error|Exception) at )|^[-._a-zA-Z0-9]+ > [a-zA-Z0-9_]+ FAILED$/ {
@@ -93,10 +93,41 @@ jobs:
             exit 1
           fi
           checksum=$(sha256sum "$apk" | cut -d ' ' -f1)
+          profile_unsigned=apps/android/app/build/outputs/apk/profile/app-profile-unsigned.apk
+          if [[ ! -f "$profile_unsigned" ]]; then
+            profile_unsigned=$(find apps/android/app/build/outputs/apk/profile -maxdepth 1 -type f -name '*.apk' | head -n 1 || true)
+          fi
+          if [[ -z "$profile_unsigned" || ! -f "$profile_unsigned" ]]; then
+            printf 'Profile APK was not built.\n' >&2
+            exit 1
+          fi
+          profile_apk="graphdesk-${SOURCE_COMMIT:0:7}-profile.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android --out "$profile_apk" "$profile_unsigned"
+          profile_signer=$("$tools/apksigner" verify --print-certs "$profile_apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          if [[ "$profile_signer" != "$expected" ]]; then
+            printf 'The profile signing certificate does not match the previous test APKs.\n' >&2
+            exit 1
+          fi
+          "$tools/zipalign" -c -P 16 4 "$profile_apk"
+          profile_badging=$("$tools/aapt2" dump badging "$profile_apk")
+          profile_package=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$profile_badging" | head -n 1)
+          profile_version_code=$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<< "$profile_badging" | head -n 1)
+          if [[ "$profile_package" != "org.graphdesk.android" ]]; then
+            printf 'Unexpected profile application ID: %s\n' "$profile_package" >&2
+            exit 1
+          fi
+          if [[ "$profile_version_code" != "$version_code" ]]; then
+            printf 'Profile versionCode %s differs from debug %s.\n' "$profile_version_code" "$version_code" >&2
+            exit 1
+          fi
+          profile_checksum=$(sha256sum "$profile_apk" | cut -d ' ' -f1)
           printf 'file=%s\n' "$apk" >> "$GITHUB_OUTPUT"
           printf 'package=%s\n' "$package" >> "$GITHUB_OUTPUT"
           printf 'version_code=%s\n' "$version_code" >> "$GITHUB_OUTPUT"
           printf 'checksum=%s\n' "$checksum" >> "$GITHUB_OUTPUT"
+          printf 'profile_file=%s\n' "$profile_apk" >> "$GITHUB_OUTPUT"
+          printf 'profile_checksum=%s\n' "$profile_checksum" >> "$GITHUB_OUTPUT"
       - name: Write the workflow summary
         env:
           SOURCE_COMMIT: ${{ github.sha }}
@@ -104,22 +135,35 @@ jobs:
           PACKAGE: ${{ steps.apk.outputs.package }}
           VERSION_CODE: ${{ steps.apk.outputs.version_code }}
           CHECKSUM: ${{ steps.apk.outputs.checksum }}
+          PROFILE_FILE: ${{ steps.apk.outputs.profile_file }}
+          PROFILE_CHECKSUM: ${{ steps.apk.outputs.profile_checksum }}
         run: |
           {
             printf '### Android internal test build\n\n'
             printf -- '- Commit: `%s`\n' "$SOURCE_COMMIT"
             printf -- '- Application ID: `%s`\n' "$PACKAGE"
             printf -- '- versionCode: `%s`\n' "$VERSION_CODE"
-            printf -- '- Signed APK: `%s`\n' "$APK_FILE"
-            printf -- '- APK SHA-256: `%s`\n' "$CHECKSUM"
-            printf -- '- Artifact: `android-test-apk` (retained 7 days)\n'
+            printf -- '- Signed debug APK: `%s`\n' "$APK_FILE"
+            printf -- '- Debug APK SHA-256: `%s`\n' "$CHECKSUM"
+            printf -- '- Signed profile APK (non-debuggable, profileable): `%s`\n' "$PROFILE_FILE"
+            printf -- '- Profile APK SHA-256: `%s`\n' "$PROFILE_CHECKSUM"
+            printf -- '- Debug artifact: `android-test-debug-apk` (retained 7 days)\n'
+            printf -- '- Profile artifact: `android-test-profile-apk` (retained 7 days)\n'
           } >> "$GITHUB_STEP_SUMMARY"
           # Expose the APK digest in Checks too; the artifact API hashes the ZIP.
-          printf '::notice title=Signed APK::%s versionCode=%s SHA-256=%s\n' "$APK_FILE" "$VERSION_CODE" "$CHECKSUM"
+          printf '::notice title=Signed debug APK::%s versionCode=%s SHA-256=%s\n' "$APK_FILE" "$VERSION_CODE" "$CHECKSUM"
+          printf '::notice title=Signed profile APK::%s versionCode=%s SHA-256=%s\n' "$PROFILE_FILE" "$VERSION_CODE" "$PROFILE_CHECKSUM"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: android-test-apk
+          name: android-test-debug-apk
           path: ${{ steps.apk.outputs.file }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-test-profile-apk
+          path: ${{ steps.apk.outputs.profile_file }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 0

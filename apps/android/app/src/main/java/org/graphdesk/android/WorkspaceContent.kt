@@ -217,10 +217,13 @@ internal fun JournalScreen(
         val selection = remember { OutlineSelection() }
         val activity = rememberOutlineActivity(model.journalEdits, session)
         val scope = rememberCoroutineScope()
-        fun finishEditing() {
+        fun exitEditing() {
             focusManager.clearFocus()
             model.journalEdits.leaveLine(session)
             model.journalEdits.exit(session)
+        }
+        fun finishEditing() {
+            exitEditing()
             selection.ids = emptySet()
         }
         var visibleRange by remember(list) { mutableStateOf(IntRange.EMPTY) }
@@ -437,7 +440,7 @@ internal fun JournalScreen(
                     navigation++
                 },
             )
-        }) {
+        }, onBackgroundTap = { exitEditing() }) {
             if (!sections.first().hasDayAction || hasOlderDays) {
                 item("journal-history-controls:${outlineDays.lastOrNull()?.page?.journalDate ?: anchor}") {
                     JournalHistoryControls(
@@ -849,7 +852,15 @@ private fun OutlineView(
         remember(editor?.session, editor?.date) { OutlineSelection() },
         rememberOutlineActivity(model.journalEdits, editor?.session), header = header,
         onOpenBlock = onOpenBlock, highlightBlock = highlightBlock, onHighlightConsumed = onHighlightConsumed)
-    OutlineList(list, listOf(section), feedback = { if (editor != null) JournalTaskFeedback(editor.session, editor.controller) })
+    val focusManager = LocalFocusManager.current
+    OutlineList(list, listOf(section), feedback = { if (editor != null) JournalTaskFeedback(editor.session, editor.controller) },
+        onBackgroundTap = editor?.let { active ->
+            {
+                focusManager.clearFocus()
+                model.journalEdits.leaveLine(active.session, active.date)
+                model.journalEdits.exit(active.session)
+            }
+        })
 }
 
 // One subscription per outline feed. Only live edits need a per-row text/error flow.
@@ -897,6 +908,7 @@ private fun OutlineList(
     toolbar: @Composable () -> Unit = {},
     feedback: @Composable () -> Unit = {},
     footer: LazyListScope.() -> Unit = {},
+    onBackgroundTap: (() -> Unit)? = null,
 ) {
     val ime = WindowInsets.ime
     val density = LocalDensity.current
@@ -918,7 +930,9 @@ private fun OutlineList(
                 sections.journalGestureSection(item.index, OutlineSection::offset)?.gestureTarget
                     ?.invoke(item.key, point.x, layout.viewportSize.width)
             } else Modifier
-            LazyColumn(Modifier.fillMaxSize().then(modifier).then(gestures), state = list,
+            LazyColumn(Modifier.fillMaxSize().then(modifier).then(gestures).then(
+                if (onBackgroundTap != null) Modifier.journalBackgroundTap(onBackgroundTap) else Modifier,
+            ), state = list,
                 contentPadding = PaddingValues(
                     horizontal = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
                         .let { it.pagePadding - it.rowShift },
@@ -959,6 +973,7 @@ private fun outlineSection(
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     val indentStep = metrics.step
     val maxIndent = metrics.maxIndent
+    val geometry = journalBlockGeometry(metrics)
     fun outlineIndent(depth: Int) = journalIndent(depth, indentStep, maxIndent)
     LaunchedEffect(editor?.session, editor?.pageId, blocks) {
         if (editor?.pageId != null) editor.controller.observeOutline(editor.session, editor.pageId, blocks)
@@ -987,6 +1002,12 @@ private fun outlineSection(
     var pagePanelFor by remember(editor?.session, editor?.date) { mutableStateOf<String?>(null) }
     var suppressFocusExit by remember(editor?.session, editor?.date) { mutableStateOf(false) }
     var refocusTick by remember(editor?.session, editor?.date) { mutableIntStateOf(0) }
+    var previousStructureTarget by remember(editor?.session, editor?.date) { mutableStateOf<String?>(null) }
+    LaunchedEffect(activity.target) {
+        val target = activity.target
+        if (previousStructureTarget != null && target == null) suppressFocusExit = false
+        previousStructureTarget = target
+    }
     val hasSelection = selectedIds.isNotEmpty()
     BackHandler(enabled = hasSelection) { select(emptySet()) }
     val byId = remember(blocks) { blocks.associateBy { it.id } }
@@ -1306,9 +1327,10 @@ private fun outlineSection(
         val x = if (rtl) width - pointerX else pointerX
         val contentLeft = with(density) { (metrics.pagePadding - metrics.rowShift).toPx() }
         val handle = contentLeft + with(density) { outlineIndent(row.depth).toPx() }
-        val handleEnd = handle + with(density) { metrics.dotWidth.toPx() }
-        val checkWidth = if (row.block.taskStatus != null) metrics.checkWidth else 0.dp
-        val contentStart = handleEnd + with(density) { checkWidth.toPx() }
+        val handleEnd = handle + with(density) { geometry.leadingWidth.toPx() }
+        // The task glyph shares the fixed leading gutter with the bullet, so task
+        // status never changes the start of the text/gesture region.
+        val contentStart = handleEnd
         val contentEnd = width - with(density) {
             (metrics.pagePadding + if (row.hasChildren) metrics.disclosureWidth else 0.dp).toPx()
         }
@@ -1324,7 +1346,7 @@ private fun outlineSection(
         else R.string.journal_capture
     val measuredHeights = remember(sectionId) { mutableStateMapOf<String, Int>() }
     val spacing = 0
-    val minimumRow = with(density) { metrics.rowMinHeight.roundToPx() }
+    val minimumRow = with(density) { geometry.minHeight.roundToPx() }
     val listTop = metrics.listTopPadding
     // A translated or enlarged action bar may wrap. Keep its last measured height
     // while the drag preview temporarily replaces it so rows don't shift mid-drop.
@@ -1393,7 +1415,7 @@ private fun outlineSection(
                     }
                     Box(Modifier.fillMaxWidth()) {
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = metrics.rowMinHeight)
+                            Modifier.fillMaxWidth().heightIn(min = geometry.minHeight)
                                 .then(background)
                                 .then(if (lifting) Modifier.alpha(0.55f) else Modifier)
                                 .drawBehind {
@@ -1423,15 +1445,17 @@ private fun outlineSection(
                             } else null
                             val edit = state?.edit
                             val isReadyLine = editor != null && readyBlock?.id == block.id
+                            val taskStatus = block.taskStatus
                             fun toggle() {
                                 select(if (isSelected) selectedIds - block.id else selectedIds + block.id)
                             }
                             if (editor == null) {
                                 Box(
-                                    Modifier.width(metrics.dotWidth).height(metrics.checkHeight),
+                                    Modifier.width(geometry.leadingWidth).heightIn(min = metrics.checkHeight),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    JournalBulletDot(
+                                    if (taskStatus != null) JournalTaskGlyph(taskStatus)
+                                    else JournalBulletDot(
                                         root = row.depth == 0,
                                         hasChildren = row.hasChildren,
                                         folded = isCollapsed,
@@ -1449,6 +1473,14 @@ private fun outlineSection(
                                         toggle()
                                         menuId = null
                                     },
+                                    onToggleTask = {
+                                        if (hasSelection) toggle()
+                                        else if (!structureBusy) {
+                                            val next = if (taskStatus == "done") JournalTaskState.TODO
+                                            else JournalTaskState.DONE
+                                            editor.controller.setTaskState(editor.session, editor.date, block, next)
+                                        }
+                                    },
                                     onIndent = { applyIndent(setOf(block.id), it) },
                                     canChangeStructure = !structureBusy,
                                     onMove = { applyReorder(it, keepFocus = block.id == focused) },
@@ -1457,24 +1489,6 @@ private fun outlineSection(
                                         JournalMove.entries.associateWith(order::move)
                                     },
                                 )
-                            }
-                            val taskStatus = block.taskStatus
-                            if (taskStatus != null) {
-                                val taskAction = stringResource(
-                                    if (taskStatus == "done") R.string.journal_task_mark_todo
-                                    else R.string.journal_task_mark_done,
-                                )
-                                val checkModifier = if (editor != null) {
-                                    Modifier.clickable(role = Role.Button, onClickLabel = taskAction) {
-                                        if (hasSelection) toggle()
-                                        else if (!structureBusy) {
-                                            val next = if (taskStatus == "done") JournalTaskState.TODO
-                                            else JournalTaskState.DONE
-                                            editor.controller.setTaskState(editor.session, editor.date, block, next)
-                                        }
-                                    }.semantics { contentDescription = taskAction }
-                                } else Modifier
-                                JournalTaskCheck(taskStatus, checkModifier)
                             }
                             if (editor != null && state?.focused == true && edit != null) {
                                 val container = LocalPinnableContainer.current
@@ -1488,13 +1502,13 @@ private fun outlineSection(
                                     completed = block.taskStatus == "done",
                                     modifier = Modifier.weight(1f),
                                     priority = block.taskPriority,
-                                    root = row.depth == 0,
                                     done = block.taskStatus == "done",
                                     canRemoveEmpty = edit.value.text.isEmpty() &&
                                         block.taskStatus == null && block.taskPriority == null &&
                                         block.links.isEmpty() && !row.hasChildren && blocks.size > 1,
                                     suppressFocusExit = suppressFocusExit && focused == block.id,
                                     refocusTrigger = if (focused == block.id) refocusTick else 0,
+                                    onBeforeFocusTransfer = { suppressFocusExit = true },
                                     onFocused = { if (focused == block.id) suppressFocusExit = false },
                                 )
                             } else {
@@ -1518,7 +1532,6 @@ private fun outlineSection(
                                 Column(Modifier.weight(1f).then(blockModifier), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     JournalBlockTextFrame(metrics) {
                                         val baseStyle = journalBlockTextStyle(
-                                            root = row.depth == 0,
                                             done = block.taskStatus == "done",
                                         )
                                         val style = if (isSelected && block.taskStatus != "done") {
@@ -1907,6 +1920,7 @@ private fun JournalBlockMenu(
     editing: Boolean,
     folded: Boolean,
     onSelect: () -> Unit,
+    onToggleTask: () -> Unit,
     onIndent: (Boolean) -> Unit,
     canChangeStructure: Boolean,
     onMove: (JournalSiblingMove) -> Unit,
@@ -1916,17 +1930,23 @@ private fun JournalBlockMenu(
     var choosingPriority by remember(expanded) { mutableStateOf(false) }
     var choosingMove by remember(expanded) { mutableStateOf(false) }
     val label = stringResource(R.string.journal_block_actions)
+    val taskAction = row.block.taskStatus?.let {
+        stringResource(if (it == "done") R.string.journal_task_mark_todo else R.string.journal_task_mark_done)
+    }
     val taskDescription = when (row.block.taskStatus) {
         "todo" -> stringResource(R.string.journal_task_todo)
         "done" -> stringResource(R.string.journal_task_done)
         else -> null
     }
+    val gutterAction = if (taskAction != null) taskAction else label
     Box {
         Box(
-            Modifier.width(metrics.dotWidth).height(metrics.checkHeight)
-                .clickable(role = Role.Button) { onExpanded(true) }
+            Modifier.width(journalBlockGeometry(metrics).leadingWidth).heightIn(min = metrics.checkHeight)
+                .clickable(role = Role.Button) {
+                    if (taskAction != null) onToggleTask() else onExpanded(true)
+                }
                 .semantics {
-                    contentDescription = label
+                    contentDescription = gutterAction
                     if (taskDescription != null) stateDescription = taskDescription
                     onLongClick(label) {
                         onExpanded(true)
@@ -1935,7 +1955,9 @@ private fun JournalBlockMenu(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            JournalBulletDot(
+            val taskStatus = row.block.taskStatus
+            if (taskStatus != null) JournalTaskGlyph(taskStatus)
+            else JournalBulletDot(
                 root = row.depth == 0,
                 hasChildren = row.hasChildren,
                 folded = folded,

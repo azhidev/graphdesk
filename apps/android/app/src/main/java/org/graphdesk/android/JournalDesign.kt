@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -367,6 +366,23 @@ internal fun journalButtonTextStyle(color: Color? = null): TextStyle {
 }
 
 /**
+ * Single source of row geometry for resting, editing and selected blocks at
+ * every depth. Indentation only changes horizontal position; these dimensions
+ * never depend on focus, selection, task status or nesting.
+ */
+internal data class JournalBlockGeometry(
+    val minHeight: Dp,
+    val verticalPadding: Dp,
+    val leadingWidth: Dp,
+)
+
+internal fun journalBlockGeometry(metrics: JournalMetrics) = JournalBlockGeometry(
+    minHeight = metrics.rowMinHeight,
+    verticalPadding = metrics.pad,
+    leadingWidth = metrics.dotWidth,
+)
+
+/**
  * Shared content frame for resting and edited journal block text. Keeping the
  * same width, vertical padding, and top alignment in both states prevents text
  * and following rows from shifting when a block enters or leaves edit mode.
@@ -377,28 +393,29 @@ internal fun JournalBlockTextFrame(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val geometry = journalBlockGeometry(metrics)
     Box(
-        modifier.fillMaxWidth().padding(vertical = metrics.pad),
+        modifier.fillMaxWidth().padding(vertical = geometry.verticalPadding),
         contentAlignment = Alignment.TopStart,
         content = content,
     )
 }
 
+/**
+ * One typography scale for every outline depth and every block state. Root and
+ * nested blocks deliberately share size, line height and weight so entering or
+ * leaving edit mode, selecting a row, or changing nesting never changes the
+ * measured text frame. Visual hierarchy comes from the bullet/rail, not from a
+ * different type scale.
+ */
 @Composable
-internal fun journalBlockTextStyle(root: Boolean = false, done: Boolean = false): TextStyle {
+internal fun journalBlockTextStyle(done: Boolean = false): TextStyle {
     val palette = LocalJournalColors.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
-    val size = when {
-        !root -> 16.sp
-        metrics.compact -> 16.sp
-        metrics.mobile -> 17.sp
-        else -> 18.sp
-    }
     return journalStyle(
-        size = size,
+        size = 16.sp,
         lineHeight = 25.sp,
-        weight = if (root) FontWeight(655) else FontWeight(400),
+        weight = FontWeight(400),
         letterSpacing = 0.sp,
         color = if (done) palette.doneCopy else palette.bodyText,
         rtl = rtl,
@@ -593,32 +610,24 @@ internal fun JournalDateCard(
     }
 }
 
+/** Task artwork only. The caller owns the gutter/box so task status cannot move text. */
 @Composable
-internal fun JournalTaskCheck(status: String, modifier: Modifier = Modifier) {
+internal fun JournalTaskGlyph(status: String) {
     val palette = LocalJournalColors.current
-    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
-    Box(
-        modifier
-            .height(metrics.checkHeight)
-            .widthIn(min = metrics.checkWidth)
-            .padding(end = 9.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        when (status) {
-            "done" -> Icon(
-                painterResource(R.drawable.journal_ok), null, Modifier.size(21.dp), tint = palette.checkDone,
-            )
-            "todo" -> Icon(
-                painterResource(R.drawable.journal_box), null, Modifier.size(21.dp), tint = palette.checkIdle,
-            )
-            "doing" -> Box(contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.journal_box), null, Modifier.size(21.dp), tint = palette.checkDone)
-                Box(Modifier.size(5.dp).background(palette.checkDone, CircleShape))
-            }
-            "cancelled" -> Box(contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.journal_box), null, Modifier.size(21.dp), tint = palette.checkIdle)
-                Icon(painterResource(R.drawable.journal_close), null, Modifier.size(11.dp), tint = palette.checkIdle)
-            }
+    when (status) {
+        "done" -> Icon(
+            painterResource(R.drawable.journal_ok), null, Modifier.size(21.dp), tint = palette.checkDone,
+        )
+        "todo" -> Icon(
+            painterResource(R.drawable.journal_box), null, Modifier.size(21.dp), tint = palette.checkIdle,
+        )
+        "doing" -> Box(contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.journal_box), null, Modifier.size(21.dp), tint = palette.checkDone)
+            Box(Modifier.size(5.dp).background(palette.checkDone, CircleShape))
+        }
+        "cancelled" -> Box(contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.journal_box), null, Modifier.size(21.dp), tint = palette.checkIdle)
+            Icon(painterResource(R.drawable.journal_close), null, Modifier.size(11.dp), tint = palette.checkIdle)
         }
     }
 }
