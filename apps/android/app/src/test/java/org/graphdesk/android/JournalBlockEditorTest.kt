@@ -493,7 +493,7 @@ class JournalBlockEditorTest {
             val repository = FakeRepository()
             val pending = CompletableDeferred<GraphResult<BlockSnapshot>>()
             repository.pendingSave = pending
-            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
             val states = editor.state.filterNotNull()
             editor.enter(session)
             states.first { it.ready }
