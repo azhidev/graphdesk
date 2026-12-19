@@ -641,7 +641,8 @@ retest affected paths below, replacing the fixed RTL swipe expectation. No
 change to earlier partial durability results or outstanding instrumentation.
 
 **Requested batch:** only AND-017–019, signed internal `feature/android-native`
-debug APK (code 17; use the SHA and APK hash from its workflow summary), same
+debug APK (code 17, [source `a7dec61`](testing.md#android-v17) including its
+documentation-only rebuild; record the exact delivered SHA and APK hash), same
 authorized ARM64 phone and synthetic graphs as v16. Record model, Android/API,
 keyboard, locale and per-ID results. Measure **v16 first** before updating.
 Never uninstall, clear storage or downgrade. Stop on update rejection, lost

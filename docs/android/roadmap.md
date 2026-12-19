@@ -45,6 +45,13 @@ Table numbers are stable references, not execution priority: after build and
 data safety, measure AND-PERF-02 and AND-JOURNAL-02 first, sharing the warm
 baseline with AND-PERF-01. Pause further development for owner evidence.
 
+**Automatically verified at `a7dec61`:** 137 Core + 40 FFI tests; Android
+debug unit suite, app and instrumentation compilation, signing, package and
+alignment checks [passed](https://github.com/azhidev/graphdesk/actions/runs/50456402936).
+This applies across the implemented rows below. Pending validation means
+instrumentation execution, upgrade, device behavior or measurements, not a
+missing APK. No v17 task is manually verified or completed on CI evidence alone.
+
 ### Working-tree architecture decisions
 
 - AND-HIST-01: retain the active Editor and at most two inactive Editors in
@@ -111,7 +118,7 @@ baseline with AND-PERF-01. Pause further development for owner evidence.
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
 | 6 | AND-TIME-01 | P1 | Time Tracking v1 remaining upgrade/device validation | Implemented; validation pending |
 | 7 | AND-PERF-01 | P1 | Journal interaction performance baseline and optimization | Measurement blocked |
-| 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; blocked by build |
+| 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; historical baseline and device required |
 | 9 | AND-DESIGN-01 | P2 | Shared semantic design system | Shared theme in source; audit pending |
 | 10 | AND-JOURNAL-01 | P2 | Journal spacing, empty Related Pages and compact header (v16 feedback) | Implemented; validation pending |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
@@ -148,9 +155,7 @@ resting text in `WorkspaceContent.kt` and `JournalTextBox` decoration in
 minimum height remains owned by the outline row. Placeholder text fills the
 shared width so multiline `Text` and `BasicTextField` layout match. Added
 `JournalBlockLayoutTest` for view/edit geometry across LTR/RTL, outline/compact,
-nesting and wrapped text. Static/source verification only in the current guest;
-no Android compilation, Compose test execution, device run or manual request was
-performed.
+nesting and wrapped text. Compiled in CI; Compose execution remains open.
 
 **Dependencies:** Existing Journal metrics, outline rows and editor state
 machine. No blocking source dependency.
@@ -175,8 +180,8 @@ tween, and anchor the first changed root's viewport Y across indent/outdent
 completion using the lazy list's item position so a re-parented block does not
 jump. No new structure API or schema.
 
-**v16 revision validation status:** Implemented in source; no Android
-compilation or device verification in the current guest. `AND-GESTURE-01` and
+**v16 revision validation status:** Compiled; viewport stability pending.
+`AND-GESTURE-01` and
 `AND-EDIT-03` share the outline selection/animation surface; verify together on
 a provisioned device rather than adding an unrelated manual batch.
 
@@ -220,8 +225,8 @@ scroll, group drag at both edges and nesting, and backlink highlight timeout
 independent of navigation. The one-day result pruning fix in
 `JournalBlockEditor.applyStructure` is already implemented.
 
-**Status / implementation:** Implemented in source on 2026-12-18; Android
-compilation, unit/instrumentation execution and device validation are pending.
+**Status / implementation:** Implemented in source on 2026-12-18; v17 build
+and JVM suite passed. Instrumentation execution and device validation are pending.
 Clean focused exit/flush and text reverted to its saved base no longer start
 no-op work or enter `working`, so clean edits do not set `blocksGraphChange` and
 block a quick graph switch. Unfocused settled edits are pruned when input
@@ -235,9 +240,8 @@ block ID plus an incrementing token: repeating a request for the same block
 restarts the 1600ms timer, and an older timer cannot clear a newer highlight.
 The existing focus fallback after nested removal, empty-task/last-block
 protection, IME/physical-key handling and gesture routing were reviewed
-statically with no additional source change identified. Only static/source
-inspection ran in the current guest; no Android test was compiled or executed
-and device scenarios `AND-009`–`AND-012` remain unrun.
+statically with no additional source change identified. Historical device
+scenarios `AND-009`–`AND-012` remain unrun.
 
 **Dependencies:** `AND-EDIT-01`; `AND-BUILD-01` for device validation; graph
 lifecycle/session ownership.
@@ -550,8 +554,8 @@ existing touch/tint tokens at 48 dp touch height; remove the solid filled
 button treatment and shrink vertical margins; remove visible text labels while
 keeping accessible names. No new persistence preference.
 
-**v16 revision validation status:** Implemented in source; Android
-compilation/device validation pending. The empty Related Pages and spacing parts
+**v16 revision validation status:** Compiled; device validation pending.
+The empty Related Pages and spacing parts
 remain as previously recorded.
 
 **Files/components:** `WorkspaceContent.kt`, `WorkspaceRelatedPages.kt`,
@@ -916,8 +920,7 @@ layout direction.
 - Compact/narrow and large-text layouts keep all actions reachable without
   clipping and without losing indent/outdent.
 
-**Validation status:** Implemented in source; Android compilation/instrumentation
-and device validation pending.
+**Validation status:** Compiled; instrumentation execution and device validation pending.
 
 ### AND-APPEAR-01 — Graph-scoped language and theme preferences (P1)
 
@@ -962,8 +965,8 @@ The appearance dialog's existing per-graph hint covers language/theme.
 - Unit tests cover per-graph isolation, fallback/migration and null-graph
   behavior; no graph content/ID is logged or exposed in traces.
 
-**Validation status:** Implemented in source; JVM unit tests added but not
-executed (no JDK in guest); device validation pending.
+**Validation status:** Automatically verified by JVM tests for key isolation,
+legacy fallback and shared calendar. Device switching and restart pending.
 
 ### AND-GESTURE-01 — Direction-aware task swipe convention (P1)
 
@@ -1002,8 +1005,8 @@ existing unit test to cover both LTR and RTL physical directions.
   conversion remain consistent and accessible in both directions.
 - Indentation/outdent short swipes remain unchanged and direction-aware.
 
-**Validation status:** Implemented in source; unit tests updated but not
-executed; device validation pending. Supersedes the v15 fixed physical
+**Validation status:** Automatically verified for both direction mappings in
+JVM tests; device validation pending. Supersedes the v15 fixed physical
 direction recorded in the baseline.
 
 ### AND-NAV-02 — Stable skeleton loading for navigation destinations (P1)
@@ -1046,8 +1049,8 @@ or session/graph change. Failure still surfaces the existing error/retry UI.
 - No shimmer/looping animation; loading state is announced accessibly; error,
   empty and retry flows and graph/session isolation are preserved.
 
-**Validation status:** Implemented in source; Android compilation/device
-validation pending.
+**Validation status:** Cache JVM tests passed; skeleton instrumentation compiled.
+Actual loading stability and cache freshness on device pending.
 
 ### AND-NAV-03 — Restrained directional destination transitions (P2)
 
@@ -1087,8 +1090,8 @@ non-transition behavior. Keep duration modest (~200–220 ms).
 - No extra composition for unrelated state changes (typing, timers, refresh),
   and no new dependency.
 
-**Validation status:** Implemented in source; Android compilation/device
-validation pending.
+**Validation status:** JVM direction tests passed. Direct routing, animation
+smoothness and rapid navigation need device checks.
 
 ### AND-NAV-04 — Graphs inside the navigation menu (P2)
 
@@ -1127,8 +1130,8 @@ reachable; graph names use existing localized content direction.
 - RTL, large text, 48 dp targets, accessibility selected/description semantics
   and draft/session safety are preserved.
 
-**Validation status:** Implemented in source; Android compilation/device
-validation pending.
+**Validation status:** Drawer instrumentation compiled; execution and graph
+switching on device pending.
 
 ### AND-JOURNAL-03 — Tracked Time and Related Pages visual alignment (P2)
 
@@ -1162,8 +1165,7 @@ omission and existing interactions unchanged.
 - Empty sections render nothing; error/retry, open page/block and tracked
   detail behavior are unchanged; large text and 48 dp targets remain valid.
 
-**Validation status:** Implemented in source; Android compilation/device
-validation pending.
+**Validation status:** Compiled; visual alignment in both directions pending.
 
 ## Deferred and out of scope
 

@@ -17,10 +17,15 @@ Android device validation.
 and 40 FFI tests (none ignored). No local JDK, Android SDK, adb or device.
 
 The v16 [internal build](https://github.com/azhidev/graphdesk/actions/runs/50367872598)
-passed at `5290531`. For v17 the internal workflow runs `testDebugUnitTest`,
-`assembleDebug` and `assembleDebugAndroidTest`, then verifies the test signer,
-package and alignment. Use the run for the exact commit, not a previous green
-build. Instrumentation is compiled, not executed. See the [device batch](manual-acceptance.md#android-v17).
+passed at `5290531`. [v17 CI](https://github.com/azhidev/graphdesk/actions/runs/50456402936)
+passed `testDebugUnitTest`, `assembleDebug` and `assembleDebugAndroidTest`,
+verified the pinned test signer, package and alignment, then uploaded
+`graphdesk-a7dec61-debug.apk` (code 17, `org.graphdesk.android`, APK SHA-256
+`b62f113e388b2c4fcd92ae35d98e1205b06234134069a8d68117453d6302ae0f`).
+Use the corresponding workflow summary for any documentation-only rebuild;
+its artifact hashes may differ. Resource XML parsed and Kotlin string/drawable
+references resolved in English and Persian. Instrumentation compiled, not
+executed. See the [device batch](manual-acceptance.md#android-v17).
 
 ### Android Time Tracking v1
 
