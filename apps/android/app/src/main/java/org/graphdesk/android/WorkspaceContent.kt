@@ -440,7 +440,7 @@ internal fun JournalScreen(
                     navigation++
                 },
             )
-        }, onBackgroundTap = { exitEditing() }) {
+        }, onBackgroundTap = { exitEditing() }, footer = {
             if (!sections.first().hasDayAction || hasOlderDays) {
                 item("journal-history-controls:${outlineDays.lastOrNull()?.page?.journalDate ?: anchor}") {
                     JournalHistoryControls(
@@ -449,7 +449,7 @@ internal fun JournalScreen(
                     )
                 }
             }
-        }
+        })
     }
     if (chooseDate) JournalDayPicker(pickerDate?.let(LocalDate::parse) ?: date, today, onSelect = { chosen ->
         navigation++
