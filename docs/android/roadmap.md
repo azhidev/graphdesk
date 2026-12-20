@@ -67,6 +67,12 @@ contains the later owner results. Geometry and continuous editing failed; cold
 startup feedback is partial. Upgrade, variant-switch and matched performance
 gates remain open. No task is completed on CI evidence alone.
 
+**v19 validation gate:** Both signed code-19 variants and the full JVM suite
+passed CI at `676f218`; the geometry instrumentation compiled but did not run.
+See [build evidence](../testing.md#android-v19) and the [requested retest
+`AND-023`–`AND-025`](../manual-acceptance.md#android-v19). All three writing
+and cold-start P0 tasks stay open until device acceptance.
+
 ### Working-tree architecture decisions
 
 - AND-HIST-01: retain the active Editor and at most two inactive Editors in
@@ -186,7 +192,7 @@ or device acceptance is implied. See the task rows,
 | 1 | AND-EDIT-01 | P0 | Unified block geometry | Open: v18 manual acceptance failed; v19 measured-geometry regression and device retest required |
 | 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: v18 acceptance failed; v19 field-ownership regression and device/IME retest required |
 | 3 | AND-HIST-01 | P1 | Graph-specific independent undo/redo | Implemented in source; validation pending |
-| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v18 CI build/sign/alignment passed; upgrade and device checks open |
+| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v19 CI build/sign/alignment passed; upgrade and device checks open |
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
 | 6 | AND-TIME-01 | P1 | Time Tracking v1 remaining upgrade/device validation | Implemented; validation pending |
 | 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; trace config/device-host control and CI-built profile APK present; device traces pending |

@@ -729,9 +729,9 @@ check autosave, recovery, undo/redo and graph isolation before delivery.
 
 ### Android v19
 
-**Prepared — do not run until both signed v19 variants are available.** Scope:
-the signed code-19 internal build from `feature/android-native`; see
-[build evidence](testing.md#android-v19). Use an authorized ARM64 phone with
+**Requested — signed v19, `676f218`, code 19.** Use the Debug APK for the focused
+writing checklist and the same-revision Profile APK for variant replacement or
+matched profiling; see [downloads and hashes](testing.md#android-v19). Use an authorized ARM64 phone with
 disposable graphs A and B. Record source SHA, APK variant/hash, model, Android/API,
 locale and keyboard. Update in place with `adb install -r`; do not uninstall or
 clear app data. Confirm saved and recovered synthetic content first. Stop on
@@ -740,9 +740,9 @@ data. Record failures separately from untested cases; do not send private text.
 
 | ID | Checklist | Status |
 | --- | --- | --- |
-| AND-023 / P1 geometry | **1.** Compare adjacent single-line root/nested rows at rest and while editing. **2.** Enter/leave editing on short, wrapped and multiline blocks; compare text position and bounds, including Todo and selected controls. **3.** Indent/outdent a visible block, including a root/child transition; expect no height or baseline jump for single-line text and no unnecessary viewport jump (final-width rewrap is allowed for long text). Cover Outline and Compact, English/Persian, Journal and ordinary pages. | Prepared; not run |
-| AND-024 / P1 keyboard | **4.** Use the real soft keyboard to perform 20 consecutive Enter inserts, typing a unique short marker after each; watch for flicker, duplicate or missed blocks and lost input. **5.** Make 20 direct transfers among editable blocks with the keyboard open; include a switch while Persian input is composing and verify the characters land in the intended block. **6.** Backspace an empty metadata-free leaf; expect neighbor focus and no keyboard dismissal. **7.** Tap empty background; expect intentional focus/IME dismissal and a retained edit. Repeat in Journal and an ordinary page (physical keys as a separate check if available). | Prepared; not run |
-| AND-025 / P1 data safety | **8.** Type unique synthetic markers in A and switch immediately; let autosave finish, reopen, and check exact text/order. Exercise draft recovery with a disposable interrupted/unacknowledged edit, then reopen and verify recovery without duplication. Undo/redo an insertion or indent, verify saved text and scope, and switch A→B→A; B must not show A's content/history. Verify both signed variants can replace each other in place without losing the fixture. | Prepared; not run |
+| AND-023 / P1 geometry | **1.** Compare adjacent single-line root/nested rows at rest and while editing. **2.** Enter/leave editing on short, wrapped and multiline blocks; compare text position and bounds, including Todo and selected controls. **3.** Indent/outdent a visible block, including a root/child transition; expect no height or baseline jump for single-line text and no unnecessary viewport jump (final-width rewrap is allowed for long text). Cover Outline and Compact, English/Persian, Journal and ordinary pages. | Awaiting feedback |
+| AND-024 / P1 keyboard | **4.** Use the real soft keyboard to perform 20 consecutive Enter inserts, typing a unique short marker after each; watch for flicker, duplicate or missed blocks and lost input. **5.** Make 20 direct transfers among editable blocks with the keyboard open; include a switch while Persian input is composing and verify the characters land in the intended block. **6.** Backspace an empty metadata-free leaf; expect neighbor focus and no keyboard dismissal. **7.** Tap empty background; expect intentional focus/IME dismissal and a retained edit. Repeat in Journal and an ordinary page (physical keys as a separate check if available). | Awaiting feedback |
+| AND-025 / P1 data safety | **8.** Type unique synthetic markers in A and switch immediately; let autosave finish, reopen, and check exact text/order. Exercise draft recovery with a disposable interrupted/unacknowledged edit, then reopen and verify recovery without duplication. Undo/redo an insertion or indent, verify saved text and scope, and switch A→B→A; B must not show A's content/history. Verify both signed variants can replace each other in place without losing the fixture. | Awaiting feedback |
 
 `AND-PERF-02` is not accepted by this writing batch. Use the existing
 [matched trace procedure](android/performance.md) if collecting cold/warm

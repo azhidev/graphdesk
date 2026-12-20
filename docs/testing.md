@@ -20,7 +20,26 @@ or exercise a physical IME. The controller regressions include an actual
 field-owner handoff with pending autosave and final Persian composition;
 obsolete callbacks must not affect the destination or reopen the old edit.
 See the [focused manual checklist](manual-acceptance.md#android-v19) for the
-remaining device gate. Build results are recorded separately from this scope.
+remaining device gate.
+
+**Results:** [internal run `50546260078`](https://github.com/azhidev/graphdesk/actions/runs/50546260078)
+passed at `676f21865559e4e5e6e342603e6ac218a6a77209`. The full debug JVM suite
+passed, including the updated editor handoff cases and JVM geometry checks.
+`JournalBlockLayoutTest` compiled into the instrumentation APK; it did **not**
+run. CI signed and verified both variants (`org.graphdesk.android`, code 19,
+existing test certificate and alignment). The APK hashes below are the CI
+signing notices, not the artifact ZIP hashes. Sign in to GitHub to download;
+the artifacts are retained until 2026-12-26 UTC.
+
+| Signed variant | Artifact | APK SHA-256 |
+| --- | --- | --- |
+| Debug | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/50546260078/artifacts/17333790813) | `907fadf1c161207d2cd3144fed9e57100b216e39c78da93c3943f3cfb8d751e1` |
+| Profile | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/50546260078/artifacts/17333720772) | `972f88b42e1e59bce2c56938b617bbc431f09dcaf01c92782b0b16015bb51430` |
+
+Host `cargo test --locked --offline -p graph-core -p graph-ffi`: 137 Core and
+41 FFI tests passed. These and the JVM tests cover save/recovery and graph
+guards, not real-keyboard delivery, layout or device upgrade. Those remain
+open; no v19 phone run or performance trace was captured.
 
 ### Android v18
 

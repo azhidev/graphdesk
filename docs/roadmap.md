@@ -82,8 +82,8 @@ Follow with progressive disclosure and optional per-graph Daily Templates
 recovery and graph isolation. Templates are approved scope, not shipped or
 approval for storage changes. No change to Desktop or Web milestones.
 
-M11 v19: [focused physical-device retest](manual-acceptance.md#android-v19) and
-[build evidence](testing.md#android-v19). AND-EDIT-01, AND-EDIT-02 and
+M11 v19: [signed Debug and Profile builds passed CI](testing.md#android-v19);
+[focused physical-device retest](manual-acceptance.md#android-v19) awaits feedback. AND-EDIT-01, AND-EDIT-02 and
 AND-PERF-02 remain open in the Android TODO.
 
 M11 Milestone 1: [native history comparison](android/performance.md#milestone-1-host-control)
