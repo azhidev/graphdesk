@@ -16,14 +16,18 @@ mod notifications;
 mod analytics_storage;
 #[path = "timeliness.rs"]
 pub(super) mod timeliness;
+#[path = "scheduled.rs"]
+mod scheduled;
 
 #[cfg(test)]
 #[path = "storage_tests.rs"]
 mod tests;
 
+fn is_enabled(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM extensions WHERE graph_id={SCOPE} AND extension_id='graphdesk.habits' AND enabled=1)"), [], |r| r.get(0))?)
+}
 fn enabled(conn: &Connection) -> Result<()> {
-    let yes: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM extensions WHERE graph_id=(SELECT id FROM graph_identity WHERE singleton=1) AND extension_id='graphdesk.habits' AND enabled=1)", [], |r| r.get(0))?;
-    if !yes { return Err(Error::Invalid("extension is disabled".into())); }
+    if !is_enabled(conn)? { return Err(Error::Invalid("extension is disabled".into())); }
     Ok(())
 }
 fn limit_ok(limit: usize) -> Result<()> {

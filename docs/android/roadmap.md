@@ -73,6 +73,19 @@ See [build evidence](../testing.md#android-v19) and the [requested retest
 `AND-023`–`AND-025`](../manual-acceptance.md#android-v19). All three writing
 and cold-start P0 tasks stay open until device acceptance.
 
+**v19 owner feedback (qualitative, reported for signed v19 `676f218`, code 19;
+recorded 2026-12-20):** direct block-to-block switching passed; removing an
+empty metadata-free block with Backspace failed keyboard continuity because the
+keyboard dismissed/reopened across the focus transfer. Variant/hash, device,
+locale, keyboard, other keyboard steps and full data-safety/geometry coverage
+were not reported; `AND-023` and `AND-025` remain awaiting feedback.
+`AND-EDIT-02` stays open and must correct the separate source-field removal path
+without regressing the passing direct-switch path. No new APK was requested.
+Post-v19 Journal requirements (header controls, display filter, graph-scoped
+settings/scroll modes/section visibility, shared alignment, selection-only
+highlight, placeholder cleanup, natural history without Previous Days and
+seasonal artwork) are planned below and are not implemented or accepted.
+
 ### Working-tree architecture decisions
 
 - AND-HIST-01: retain the active Editor and at most two inactive Editors in
@@ -155,11 +168,22 @@ references, not delivery order. All new gates are proposed, not passed.
    Target 20 consecutive transfers per path with zero unintended hide/show,
    lost or doubled input, including composing IMEs and delayed saves. Verify
    undo/redo, failure recovery, restart and graph isolation before proceeding.
-4. **P1 AND-JOURNAL-01**, after P0: apply [writing-first design](journal-ux-reference.md).
+   The v19 failure is on the separate source-field removal path used by
+   empty-block Backspace; keep the passing direct block-switch path intact and
+   require continuous keyboard visibility (no dismissal/reopen) across removal
+   and focus transfer.
+4. **P1 AND-JOURNAL-01**: apply [writing-first design](journal-ux-reference.md)
+   independently of pending P0 device acceptance; validate together.
    Review AND-DESIGN-01, NAV-02 and JOURNAL-03 together. Permanent Undo/Redo
    placement and skeletons are not requirements; preserve reachable actions,
    stable content and accessibility. Compare identical viewports against v17:
    no loss of writing lines, one tap to write, no obscured caret or errors.
+   v19 presentation follow-ups — header/filter/settings (`AND-JOURNAL-04`,
+   `AND-JOURNAL-05`), expanded alignment (`AND-JOURNAL-03`), selection-only
+   highlighting (`AND-SELECT-01`), placeholder cleanup (`AND-PLACEHOLDER-01`)
+   and natural history without Previous Days (`AND-JOURNAL-07`) — have local
+   implementations and are coordinated with scroll/cold-start verification;
+   seasonal artwork (`AND-JOURNAL-06`) requires an approved visual proposal.
 5. **P1 AND-TEMPLATE-01**, after the above and creation-contract review.
 6. Further work only from real use. Retain Habits, Time Tracking, Pages,
    Search, graph switching and Quick Capture; regression-check shared paths.
@@ -190,7 +214,7 @@ or device acceptance is implied. See the task rows,
 | Order | ID | Priority | Task | Current status |
 | --- | --- | --- | --- | --- |
 | 1 | AND-EDIT-01 | P0 | Unified block geometry | Open: v18 manual acceptance failed; v19 measured-geometry regression and device retest required |
-| 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: v18 acceptance failed; v19 field-ownership regression and device/IME retest required |
+| 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: local source-field retention fix and controller regressions added; real-IME retest required. v19 failed Backspace; direct block switching passed. |
 | 3 | AND-HIST-01 | P1 | Graph-specific independent undo/redo | Implemented in source; validation pending |
 | 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v19 CI build/sign/alignment passed; upgrade and device checks open |
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
@@ -198,7 +222,7 @@ or device acceptance is implied. See the task rows,
 | 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; trace config/device-host control and CI-built profile APK present; device traces pending |
 | 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; historical baseline and device required |
 | 9 | AND-DESIGN-01 | P2 | Shared semantic design system | Shared theme in source; audit pending |
-| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Further visual simplification remains planned after the writing P0s; no new visual work started |
+| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Three compact controls implemented locally; device validation pending |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
 | 12 | AND-PAGES-01 | P2 | Pages visual and navigation redesign | Implemented in source; validation pending |
 | 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved and implemented in source; validation pending |
@@ -213,8 +237,14 @@ or device acceptance is implied. See the task rows,
 | 22 | AND-NAV-02 | P1 | Stable skeleton loading for navigation destinations | Implemented in source; validation pending |
 | 23 | AND-NAV-03 | P2 | Restrained directional destination transitions | Implemented in source; validation pending |
 | 24 | AND-NAV-04 | P2 | Graphs inside the navigation menu | Implemented in source; validation pending |
-| 25 | AND-JOURNAL-03 | P2 | Tracked Time and Related Pages visual alignment | Implemented in source; validation pending |
+| 25 | AND-JOURNAL-03 | P1 | Journal alignment and visual boundaries | Shared Journal insets implemented locally; visual validation pending |
 | 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
+| 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Implemented locally; validation pending |
+| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | Scroll modes, section settings and scheduled habits implemented locally; Android validation pending |
+| 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented for v20; browser captures available; owner visual acceptance pending |
+| 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented locally; device validation pending |
+| 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented locally; visual validation pending |
+| 32 | AND-PLACEHOLDER-01 | P1 | Empty writing placeholder policy | Implemented locally; device validation pending |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -411,6 +441,26 @@ a continuous Android input connection guarantee; compare focus, input restart
 and IME inset/animation timing before evaluating a persistent host. Controller,
 storage and session contracts are unchanged.
 
+**v19 owner feedback — reopened (recorded 2026-12-20):** On the reported signed
+v19 build (`676f218`, code 19; variant/hash, device, keyboard and locale not
+supplied), direct block-to-block switching passed, but empty-block Backspace
+failed keyboard continuity: the keyboard dismissed/reopened instead of staying
+continuously visible through removal and focus transfer. The direct-switch
+path must not regress. This failure is on the separate source-field removal
+path used by empty-block Backspace, where the source row/field is removed while
+the structural removal is pending; investigate that path independently rather
+than treating the passing direct-switch path as proof for removal. Preserve
+neighbor focus, caret, drafts/autosave, undo/redo and data integrity while
+keeping the keyboard continuously visible (no IME dismiss/reopen). Other
+keyboard steps and geometry/data-safety scenarios were not reported.
+
+**Local post-v19 correction:** Keep the outgoing empty field mounted and
+input-capable through removal, but leave controller writes locked. Retire it
+once the replacement owns focus, or release on failure/exit. The v19 direct
+switch path remains in use. Controller and Compose regressions were added;
+the local Gradle run was blocked before compilation (JDK unavailable), so
+the physical-IME acceptance remains open.
+
 **Dependencies:** `AND-EDIT-01`; `AND-BUILD-01` for device validation; graph
 lifecycle/session ownership.
 
@@ -427,6 +477,13 @@ lifecycle/session ownership.
   before further input, with no stale overwrite.
 - Focus after nested deletion, empty task/last-block safety, IME composition and
   graph switch guards behave as documented.
+- Empty-block Backspace on a metadata-free empty leaf keeps the keyboard
+  continuously visible with no dismissal/reopen, transfers focus to the
+  remaining editable block (previous sibling, next sibling, then parent per the
+  existing rule), preserves the caret, drafts/autosave, undo/redo and data
+  integrity, and does not regress the passing direct block-switch path; cover
+  Journal and ordinary pages with soft keyboard, IME composition and available
+  physical keys.
 - Swipes, drag preview, scrolling and backlink highlight do not cancel each
   other or leave stale state; v15 manual scenarios `AND-009`–`AND-012` are
   validated on device when requested.
@@ -434,7 +491,11 @@ lifecycle/session ownership.
 **Required validation:** Focused unit/controller tests plus Compose
 instrumentation on a provisioned host; device checks for `AND-009`–`AND-012`
 with the delayed-save/undo addition recorded in the manual acceptance registry.
-Preserve existing tests and record any failure before changing code.
+For the v19 correction, include a source-field-removal regression that checks
+keyboard visibility across empty-block Backspace, focus/caret handoff, drafts,
+autosave, undo/redo, data integrity and the direct-switch path in Journal and
+ordinary pages, including Persian composition where available. Preserve
+existing tests and record any failure before changing code.
 
 ### AND-HIST-01 — Graph-specific independent undo/redo (P1)
 
@@ -697,51 +758,63 @@ acceptance remains pending until device feedback is recorded.
 section completely when there are no related pages, including its container,
 heading and spacing; add top spacing between the Journal header and each day
 title; correct spacing with sticky date headings; redesign the Journal header
-controls with three compact icons — Calendar, Filter, Today —
-preserving the approved design language, Jalali/Gregorian calendar selection,
-RTL, scroll performance and existing filter behavior. Preserve the existing
-expandable Related Pages backlink behavior when non-empty (lazy loading,
-grouping/deduplication, page/block opening), existing Today/Calendar/Filter
-actions and header controls; Settings is now in the drawer (`AND-NAV-01`).
+controls as three functional compact controls — **Calendar**, **Filter** and
+**Journal Settings** — preserving the approved design language,
+Jalali/Gregorian calendar selection, RTL, scroll performance and existing
+filter behavior. Preserve access to essential navigation and **Today**, and
+keep Undo/Redo reachable without a large permanent toolbar. The Filter control
+opens the functional filter menu (`AND-JOURNAL-04`) rather than only toggling a
+single completed boolean; Journal Settings opens the compact graph-scoped
+settings menu (`AND-JOURNAL-05`). Preserve the existing expandable Related
+Pages backlink behavior when non-empty (lazy loading,
+grouping/deduplication, page/block opening), existing Today/Calendar actions
+and header controls; Settings remains in the drawer (`AND-NAV-01`).
 
-**Status / implementation:** A session-checked SQL EXISTS probe excludes
-self-links; full grouped data still loads on expansion. Empty sections emit
-no container; errors expose retry. Sticky headings own the inset. Icon-only
-Calendar, Filter and Today actions replace the previous solid buttons.
+**Status / implementation:** Earlier scope implemented in source: a
+session-checked SQL EXISTS probe excludes self-links; full grouped data still
+loads on expansion; empty sections emit no container and errors expose retry;
+sticky headings own the inset; icon-only Calendar, Filter and Today actions
+replaced the previous solid buttons. The post-v19 header now exposes Calendar,
+Filter and Journal Settings. Today remains available in the calendar picker;
+existing Undo/Redo actions remain in place. Device validation is pending.
 
 **Dependencies:** `AND-DESIGN-01`; Related Pages data/API in
 `WorkspaceRelatedPages.kt`/FFI (add a bounded read only if needed, with tests);
-`AND-AUDIT-01` baseline for visual acceptance. Coordinate header ownership with
-`AND-NAV-01` (Settings relocation belongs there).
+`AND-AUDIT-01` baseline for visual acceptance. Filter/settings are integration
+points, not prerequisites for implementing or testing the header. Coordinate header ownership with
+`AND-NAV-01` (drawer Settings relocation belongs there).
 
-**v16 revision problem (2026-12-18):** the Today/Journal header exposes little
-practical value while its large filled Calendar/Filters/Today buttons (and
-oversized header controls) consume writing space and look heavier than the
-approved visual identity.
+**Historical v16 revision (2026-12-18):** large filled Calendar/Filters/Today
+buttons consumed writing space. The v16 expected compact, unobtrusive header
+controls retaining Calendar, Filter, Today navigation and Undo/Redo with no
+oversized filled controls; the proposed solution used icon-only controls with
+content descriptions, a Today vector, existing touch/tint tokens, 48 dp touch
+height, no solid filled button treatment and no new persistence preference.
+Validation status then: compiled; device validation pending. The empty Related
+Pages and spacing parts remain as previously recorded. The v19 revision below
+revises the header control set and is planned.
 
-**v16 revision expected behavior:** a compact, unobtrusive header/control area
-retains Calendar, Filter, Today navigation and Undo/Redo, removes redundant
-visible labels, keeps full touch targets without oversized filled controls,
-maximizes writing space, and preserves Jalali/Gregorian selection, completed
-filter state, the reveal behavior, RTL, accessibility labels, scrolling and
-existing callbacks.
+**v19 revision problem (2026-12-20):** the header must expose three
+functional compact controls (Calendar, Filter, Journal Settings) while keeping
+Today/navigation and Undo/Redo accessible, without reintroducing a large
+permanent toolbar or reducing writing space. The current Filter button only
+toggles completed visibility and there is no Journal Settings control.
 
-**v16 revision proposed solution:** keep the existing permanent header with
-compact Undo/Redo; render the revealed Journal tools as icon-only controls with
-content descriptions (Calendar, Filter, Today) using a new Today vector and the
-existing touch/tint tokens at 48 dp touch height; remove the solid filled
-button treatment and shrink vertical margins; remove visible text labels while
-keeping accessible names. No new persistence preference.
+**v19 revision expected behavior:** a compact, unobtrusive header/control area
+shows Calendar, Filter and Journal Settings with localized accessibility names,
+48 dp touch targets, clear active/filter state, correct RTL mirroring and
+writing-first spacing. Calendar opens date selection; Filter opens the display
+filter menu; Journal Settings opens the compact settings menu (scroll mode and
+secondary-section visibility). Essential navigation, Today and Undo/Redo
+remain reachable with the keyboard open or closed. Jalali/Gregorian selection,
+date identity, compact/outline density, keyboard/IME and existing back/refresh
+behavior are preserved.
 
-**v16 revision validation status:** Compiled; device validation pending.
-The empty Related Pages and spacing parts
-remain as previously recorded.
-
-**Files/components:** `WorkspaceContent.kt`, `WorkspaceRelatedPages.kt`,
-`JournalDesign.kt`, `MainActivity.kt`, `WorkspaceCalendar.kt`,
-`JournalDayPicker.kt`, strings/resources and related tests; possibly
-graph-ffi/workspace read if emptiness cannot be determined safely from existing
-data.
+**Files/components:** `WorkspaceContent.kt`, `JournalTasks.kt`,
+`WorkspaceRelatedPages.kt`, `JournalDesign.kt`, `MainActivity.kt`,
+`WorkspaceCalendar.kt`, `JournalDayPicker.kt`, strings/resources and related
+tests; possibly graph-ffi/workspace read if emptiness cannot be determined
+safely from existing data.
 
 **Acceptance criteria:**
 
@@ -752,17 +825,24 @@ data.
 - Each day title has the specified top spacing below the Journal header and
   sticky date headings maintain correct spacing/overlap behavior while
   scrolling; no extra gap when sticky.
-- Revealed header shows Calendar, Filter and Today icons with localized
-  accessibility names, 48 dp touch targets, clear active/filter state,
-  correct RTL mirroring and no scroll jank.
+- The header exposes three functional compact controls — Calendar, Filter and
+  Journal Settings — with localized accessibility names, 48 dp touch targets,
+  clear active/filter state, correct RTL mirroring and no scroll jank; no large
+  permanent toolbar is introduced.
+- Calendar opens day selection; Filter opens the functional display-only filter
+  menu (`AND-JOURNAL-04`); Journal Settings opens the compact settings menu
+  (`AND-JOURNAL-05`); Today/navigation and Undo/Redo remain accessible without
+  duplicating the actions.
 - Jalali/Gregorian selection, date identity, completed-filter state, compact/
   outline density, keyboard/IME and existing back/refresh behavior are
   preserved; no new persistence preference without approval.
 
 **Required validation:** Focused unit/Compose tests for empty vs non-empty
-Related Pages rendering and header controls; instrumentation on a provisioned
+Related Pages rendering and the three header controls, including callbacks,
+accessibility labels, RTL and 48 dp targets; instrumentation on a provisioned
 host; device visual/scroll/RTL/calendar checks after `AND-AUDIT-01` baseline.
-Static checks do not establish native acceptance.
+Static checks do not establish native acceptance; the v19 header revision is
+not implemented or verified.
 
 ### AND-NAV-01 — Sliding drawer navigation, menu and gesture ownership (P2)
 
@@ -1327,39 +1407,439 @@ reachable; graph names use existing localized content direction.
 **Validation status:** Drawer instrumentation compiled; execution and graph
 switching on device pending.
 
-### AND-JOURNAL-03 — Tracked Time and Related Pages visual alignment (P2)
+### AND-JOURNAL-03 — Journal alignment and visual boundaries (P1)
 
 **Problem:** within a Journal day, Tracked Time and Related Pages use
 different horizontal margins, heading styles, icon sizes, spacing and
-separators, making the secondary sections visually inconsistent.
+separators, making the secondary sections visually inconsistent. The v19
+requirement broadens this to shared content insets and visual boundaries across
+Journal date cards, root blocks, empty writing areas and secondary sections in
+both LTR and RTL, while preserving nested indentation. Owner-supplied screenshot
+evidence was referenced for this visual alignment item, but no matching
+screenshot file was found in the repository; record it as owner-observed
+visual evidence only and obtain the artifact/scope if needed for comparison.
 
-**Expected behavior:** both secondary sections share aligned horizontal
-margins, heading typography/icons, spacing and content hierarchy (using the
-existing Related Pages presentation as reference), remain visually secondary to
-the main Journal content, hide when empty, and preserve all existing expand,
-open-page/block, error/retry and lazy-loading behavior.
+**Expected behavior:** date cards, root-level blocks, empty writing areas and
+secondary sections share consistent horizontal content insets and visual
+boundaries in LTR and RTL at both densities and with large text; nested
+indentation remains relative to the shared root boundary and is not flattened.
+Secondary sections share aligned horizontal margins, heading typography/icons,
+spacing and content hierarchy (using the existing Related Pages presentation as
+reference), remain visually secondary to the main Journal content, hide when
+empty, and preserve all existing expand, open-page/block, error/retry and
+lazy-loading behavior.
 
-**Priority:** P2.
+**Priority:** P1 for the v19 expanded alignment contract (earlier
+secondary-section alignment scope was P2).
 
-**Dependencies:** `AND-JOURNAL-01` (Related Pages emptiness/expansion),
-`AND-DESIGN-01` semantic tokens.
+**Dependencies:** Existing Related Pages omission behavior, `AND-DESIGN-01`
+semantic tokens and current row geometry. `AND-EDIT-01` and `AND-AUDIT-01` are
+related visual verification, not blockers; settings visibility is independent. Existing
+Tracked Time and Related Pages readers/FFI behavior are unchanged.
+
+**Status / implementation:** Earlier secondary-section alignment was
+implemented in source and compiled; device visual validation remains pending.
+Root rows now share the date card, blank writing action and details inset,
+including matching gesture/drag offsets. Details contribute no extra top
+spacing when empty. Device geometry/RTL/large-text validation is pending.
 
 **Proposed solution:** give both sections the same horizontal inset and
 vertical padding, 48 dp header touch row with 16 dp icon and `labelMedium`
 heading style, matching header/content spacing and icon/text colors, remove
 the mismatched trailing divider from Tracked Time, and align expanded detail
-content margins and typography with Related Pages rows. Keep empty-section
-omission and existing interactions unchanged.
+content margins and typography with Related Pages rows. Derive the shared inset
+from the Journal layout tokens so date cards, root rows, empty writing areas and
+secondary sections share one visual boundary without changing nested indent
+metrics. Keep empty-section omission and existing interactions unchanged.
 
 **Acceptance criteria:**
 
+- Date cards, root-level blocks, empty writing areas and secondary sections
+  align to shared content insets and visual boundaries in LTR and RTL, Outline
+  and Compact, light/dark and large text, without horizontal clipping or
+  overflow.
+- Nested block indentation remains preserved relative to the root boundary;
+  alignment changes do not flatten or shift hierarchy steps.
 - Non-empty Tracked Time and Related Pages align in left/right margins, heading
   size/weight/color, icon size and row spacing in LTR/RTL and both densities;
   expanded details align with Related Pages content.
-- Empty sections render nothing; error/retry, open page/block and tracked
-  detail behavior are unchanged; large text and 48 dp targets remain valid.
+- Empty sections render nothing; error/retry, open page/block, visibility
+  toggles and tracked detail behavior are unchanged; large text and 48 dp
+  targets remain valid.
 
-**Validation status:** Compiled; visual alignment in both directions pending.
+**Validation status:** Earlier alignment compiled; expanded v19 visual
+alignment in both directions remains pending. Compare captured LTR/RTL states
+against the owner's evidence if supplied.
+
+### AND-JOURNAL-04 — Functional Journal filter menu (P1)
+
+**Problem:** the current Filter header action only toggles a `hideCompleted`
+boolean (`journal_task_filter_hide_completed` / `journal_show_completed`) and
+does not provide a functional Journal filter menu. Users need display-only
+control over task visibility and filtering of task blocks without modifying
+saved content or losing hierarchy/context.
+
+**Expected behavior:** Filter opens a functional menu with at least **Show
+all**, **Task blocks only**, **Open/incomplete tasks** and **Show/Hide
+completed tasks**, with clear selected/active state and accessible labels. The
+menu is display-only: it performs no content writes, no task-status changes,
+no deletions or reordering, and does not alter autosave/undo recovery. Preserve
+hierarchy and context when blocks are hidden. Document hidden parent/child
+behavior explicitly:
+
+- Matching blocks retain their original sibling order and nesting depth; a
+  visible child of a hidden parent is not promoted to a root or moved in data.
+- If a parent is hidden while a descendant matches, keep the descendant visible
+  with sufficient structural/ancestor context (for example via rails/indent or
+  a required non-editable ancestor path) and never create phantom editable
+  rows; hidden ancestors are omitted unless needed as context.
+- If a parent matches while a child is filtered out, the parent remains with
+  its existing collapse/disclosure state and the hidden child is omitted from
+  display only.
+- Existing focused/selected blocks that become hidden are reconciled safely:
+  selection of hidden blocks is cleared or restricted to visible blocks as in
+  the existing completed filter, no action targets a hidden block, and changing
+  the filter does not lose unsaved drafts, IME composition or editing state.
+- Completed-task filtering continues to preserve access to open descendants and
+  respects the separate Show/Hide completed control.
+
+The core model currently has `todo` and `done` task states (plus priority
+metadata, which does not itself make a block a task). "Other task states" must
+be considered explicitly before shipping; unknown future states must not be
+silently dropped or treated as completed. Filter state is view state; graph
+data persistence is not requested for this filter.
+
+**Status / implementation:** Local source implements the display-only menu
+and a stable projection with read-only ancestor rows. Focused, transferring
+and structural target rows stay mounted until the edit/handoff ends. Selection
+is cleared on a filter change; direct drag reorder is disabled under an active
+projection to avoid ambiguous drop targets. Unknown non-null states are tasks,
+not completed. Show all resets both settings. No graph writes/schema/API changes.
+
+**Dependencies:** Existing menu/row tokens and editor state; header is a UI
+integration point, not a projection blocker. Verify draft/IME behavior with
+`AND-EDIT-02`. `AND-TEMPLATE-01` is independent and does not block filtering.
+
+**Acceptance criteria:**
+
+- Filter header action opens a functional menu with Show all, Task blocks
+  only, Open/incomplete tasks, and Show/Hide completed options; active state
+  and option semantics are clear and accessible in English/Persian RTL and
+  large text.
+- Applying any option writes nothing to the graph: content, task status,
+  order, hierarchy, autosave, recovery, undo/redo and graph isolation remain
+  unchanged; Show all restores the full display.
+- Matching blocks retain order and nesting depth; hidden parent/child behavior
+  above is honored and documented; no phantom rows, promotion, duplicates or
+  crashes occur.
+- Focused/selected hidden blocks are handled safely with no stuck selection or
+  hidden-block editing; open descendants remain reachable when completed tasks
+  are hidden; drafts and IME composition are not lost.
+- No new task state is misclassified; the menu is not persisted as graph data
+  without separate approval.
+
+**Required validation:** Unit tests for each filter projection and hidden
+parent/child case, selection/focus reconciliation and no-write assertions;
+Compose/instrumentation tests for menu options, RTL/large text/accessibility;
+device visual check on a disposable graph. Compilation alone does not establish
+acceptance.
+
+### AND-JOURNAL-05 — Compact Journal settings, scroll modes and section visibility (P1)
+
+**Problem:** Journal currently has no compact Journal Settings menu or
+graph-scoped persistent preferences for scroll mode and secondary-section
+visibility. `hideCompleted` is only `rememberSaveable` state, Related Pages and
+Tracked Time appear whenever they have data, and the Journal has only the
+existing day presentation. Users need control over scroll presentation and
+optional secondary sections without adding a large permanent toolbar.
+
+**Expected behavior:** Journal Settings opens a compact menu from the header
+with independent controls that persist per graph and survive app restart and
+graph switch/return, with safe defaults for missing/corrupt values and no
+cross-graph leakage:
+
+- **Scroll mode:** **Day-by-day** (existing viewport-sized day presentation)
+  and **Continuous** (natural content-driven day heights). Preserve sticky date
+  headings, editing, scroll stability and smooth history navigation in both
+  modes; switching modes preserves the active day/block context, selection and
+  drafts without unwanted jumps or duplicate/skipped days.
+- **Show Related Pages** (independent visibility control; preserves existing
+  lazy load, grouping, open/error/retry behavior and hides the heading/container
+  when off or empty).
+- **Show Tracked Time** (independent visibility control; preserves existing
+  lazy summary/detail behavior and hides the heading/container when off or
+  empty).
+- **Show habit deadlines / habits scheduled for the displayed day** (independent
+  visibility control; see the linked approved read design).
+
+Optional sections remain secondary and must not reduce writing space when
+hidden. No schema or FFI change is assumed; if habit visibility or scroll mode
+requires new infrastructure, complete the architecture/design review before
+implementation.
+
+**Habit schedule/deadline model inspection (read-only, 2026-12-20):**
+`crates/graph-core/src/habits/types.rs` defines `HabitDefinition` with
+`kind` (Positive/Negative), `schedule: Option<Schedule>`, `archived`,
+`native_notifications`, `due_clock` and `negative_timezone`. `Schedule` has an
+`anchor` (Unix seconds UTC), `every`, `unit`
+(Hours/Days/Weeks/Months/Years), `mode` (Fixed/AfterCompletion) and optional
+IANA `timezone`; `schedule.rs` exposes `due_state(schedule, latest_completion,
+now)` returning `occurrence`, `next_occurrence` and `due`. Negative habits have
+no schedule/due state; archived and reminders/snooze are separate concepts.
+There is currently **no Journal habit-deadline integration or Journal read
+model** on Android or in the existing Journal UI. Exact presentation — season
+of schedule/deadline to show for a displayed civil day, timezone/calendar
+conversion (Jalali vs Gregorian), inclusion of positive/negative/archived
+habits, due/overdue/completed/snoozed state wording and ordering — must be
+specified and reviewed before implementation. Do not fabricate deadline state
+client-side, infer a global scan or cold-start work, or assume an integration
+exists.
+
+**Status / implementation:** Local source provides graph-scoped preferences and
+the menu for both scroll modes and Related Pages/Tracked Time/Scheduled Habits.
+Both modes keep the same day and block keys; hidden sections do not run optional
+queries. Habits default off and load for visible, idle days with explicit civil
+date bounds and evaluation cutoff. See the [approved bounded habit read design](journal-habit-schedule-proposal.md).
+
+**Dependencies:** Existing lazy feed and graph-scoped preference pattern from
+`AND-APPEAR-01`. Header integration, alignment, history and scroll/editing
+regression checks are not mutual implementation blockers. The habit section
+uses the approved bounded core read and session-scoped FFI, with no migration.
+
+**Acceptance criteria:**
+
+- Journal Settings opens as a compact menu from the header with clear
+  localized labels, selected states, 48 dp targets, RTL/large-text support and
+  no large permanent toolbar or writing-space loss.
+- Scroll mode provides Day-by-day (viewport-sized day presentation) and
+  Continuous (natural content-driven day heights); both preserve sticky date
+  headings, inline editing/keyboard continuity, scroll stability, no
+  duplicate/skipped days and smooth history navigation; switching modes
+  preserves active context and drafts.
+- Related Pages, Tracked Time and habit-deadline/habits-scheduled-for-day
+  visibility toggles are independent, apply without modifying graph content,
+  and hide section headings/containers/spacing when off; empty behavior,
+  lazy loading, errors/retry and existing open actions are preserved.
+- Preferences persist per graph across restart and graph switch/return with no
+  cross-graph leakage; invalid/missing values fall back safely; no schema/FFI
+  change without review.
+- Habit section is implemented only after its presentation model is defined
+  and approved; it uses existing schedule/due semantics with explicit
+  evaluation time and timezone handling, does not fabricate state, and adds no
+  cold-start/performance regression.
+
+**Required validation:** Unit tests for preference graph isolation,
+persistence/serialization and defaults; projection/UI tests for each toggle and
+scroll mode; Compose/instrumentation tests for menu interaction, RTL, large
+text, sticky headings and scroll anchors; physical-device checks for restart
+persistence, graph switching, both scroll modes, editing/IME and performance.
+Habit presentation requires its own model tests and device check after design
+approval. Static checks are not enough.
+
+### AND-JOURNAL-06 — Seasonal Journal date-card artwork (P2)
+
+**Problem:** the Journal date card currently uses one vector landscape artwork
+(`JournalArtwork.kt`) with a hue-rotation variant for past days; it does not
+provide seasonal nature-inspired artwork for Spring, Summer, Autumn and Winter.
+
+**Expected behavior:** provide subtle, readable seasonal nature-inspired
+date-card artwork appropriate to the displayed date, for Spring, Summer,
+Autumn and Winter, in LTR/RTL, light/dark and both densities. Artwork stays
+secondary to date text and writing. Use lightweight local assets (e.g. existing
+Compose vector/path approach or approved local static resources), with no
+runtime network fetch, no costly animation or frame work, original or licensed
+artwork and recorded provenance. Prepare and review a visual proposal before
+replacing current artwork. Do not regress cold start, scrolling, Journal
+writing-first behavior or date/calendar semantics.
+
+**Status / implementation:** The approved four scenes are integrated as
+local Compose vectors with light/dark palettes, RTL mirroring and a separate,
+adaptive decoration slot. The [four-season comparison](../../design/journal-prototype/seasonal-artwork.html)
+and [design notes and captures](../../design/journal-prototype/SEASONAL_ARTWORK.md)
+provide visual evidence from a browser, not native Android. Native contrast,
+font scale and cold-start/scroll verification are still open.
+
+**Dependencies:** `AND-DESIGN-01` visual tokens, `AND-AUDIT-01` baseline,
+`AND-JOURNAL-01` date-card/header composition, `AND-PERF-02` cold-start and
+scroll performance, calendar/locale display (`AND-APPEAR-01` patterns for
+graph calendar/language). Season-boundary mapping for Gregorian/Jalali display
+and any locale/hemisphere consideration must be specified in the visual
+proposal before implementation; no runtime dependency is approved.
+
+**Acceptance criteria:**
+
+- A visual proposal shows all four seasonal themes, light/dark, LTR/RTL and
+  date-text readability at Outline/Compact and large text, with asset source/
+  license/attribution recorded; owner review occurs before replacing current
+  artwork.
+- Displayed-date season selection is deterministic under the approved mapping
+  (including Jalali/Gregorian display) and never changes stored dates or
+  calendar behavior.
+- Artwork is subtle and readable over text/cards, uses local lightweight assets
+  with no runtime network, no expensive animation and no excessive draw/layout/
+  allocation cost; cold start and scroll performance do not regress.
+- Existing date-card tap-to-pick-calendar, heading semantics, RTL mirroring,
+  contrast and accessibility are preserved; artwork does not add meaning
+  required to understand the date.
+
+**Required validation:** Static/asset provenance and size review plus visual
+comparison captures; Compose/instrumentation tests for contrast/date state and
+no network/asset fallback; cold-start/scroll measurement or trace comparison
+against baseline on a provisioned device. Proposal review precedes code.
+
+### AND-JOURNAL-07 — Natural history reveal without Previous Days (P1)
+
+**Problem:** the Journal currently renders a visible **Previous days** button
+and label (`journal_previous_days` in `JournalHistoryControls` in
+`WorkspaceContent.kt`) in day footer and empty-Today paths. The v19 requirement
+removes that visible control entirely and relies on natural scrolling history.
+
+**Expected behavior:** remove the visible Previous Days button and label
+completely. Earlier days are revealed naturally by scrolling to the end of the
+available feed with silent prefetch/lazy loading; no unnecessary loading
+placeholders/skeletons are shown. Preserve newest-to-oldest chronology, scroll
+position/stability, no duplicate or skipped days, calendar navigation,
+accessible history navigation, and both Day-by-day and Continuous scroll modes
+(`AND-JOURNAL-05`). Do not expose all history at startup if that harms
+performance; keep prefetch/lazy retrieval bounded and consistent with
+`AND-PERF-02`/`AND-JOURNAL-02`.
+
+**Status / implementation:** Local source removes both visible Previous Days
+paths. A scroll toward the tail appends from the bounded prefetch buffer;
+an accessibility custom action can also reveal a day. Errors still offer
+retry and the end-of-history message appears only when exhausted.
+
+**Dependencies:** Existing `JournalHistory`/`JournalDayPicker` and session-scoped
+reads. Verify with both scroll modes and filters, and include in scroll/performance
+and focus regression checks; none is a prerequisite to removing the visible control.
+
+**Acceptance criteria:**
+
+- No visible Previous Days button, label or text remains in the Journal,
+  including empty Today and error/loading paths; no equivalent large permanent
+  control is introduced.
+- Continued scrolling toward history reveals earlier days naturally with
+  silent prefetch/lazy loading; no unnecessary loading placeholders/skeletons
+  appear when data is ready or while scrolling normally.
+- Chronology is newest-to-oldest with no duplicate, skipped, out-of-order or
+  unexpectedly empty days; calendar can open any date; returning to Today and
+  history navigation preserve scroll position and content.
+- Accessible history navigation remains available via meaningful semantics,
+  calendar/keyboard/screen-reader reachable actions and revealed headings
+  without relying only on an invisible gesture; both scroll modes work.
+- Startup does not eagerly materialize all history; prefetched/loaded days
+  remain bounded and preserve session/graph guards and cold-start/scroll
+  performance.
+
+**Required validation:** Unit tests for reveal/prefetch pagination, ordering,
+duplicate/skip prevention, error/retry and accessibility actions; Compose/
+instrumentation tests for scroll-driven reveal and absence of placeholder
+banners/buttons; device checks for scroll position, TalkBack/keyboard, both
+scroll modes, calendar navigation and cold-start/performance comparison.
+
+### AND-SELECT-01 — Selection-only block highlighting (P1)
+
+**Problem:** current row highlighting in `WorkspaceContent.kt` applies
+backgrounds to more than explicit selection: `lifting`/selected, search-result
+`highlightedBlock`, held/menu rows, the editing-focused row
+(`activeEditRow`) and the `firstPrompt` empty-block prompt all receive
+background fills.
+
+**Expected behavior:** selection background appears only for explicitly
+selected blocks. Empty blocks, unfocused blocks, resting blocks and blocks
+merely being edited must not show a selection background. Distinguish logical
+selection from text-editing focus: entering editing does not select a block,
+and focus changes do not create selection/background state. Preserve
+search-result navigation feedback, error states, selection actions, drag
+behavior, RTL/LTR, accessibility semantics and `selected` announcements.
+
+**Status / implementation:** Explicit selection is the only persistent row
+fill. Search navigation uses a timed outline instead; drop-target feedback
+remains separate from selection. Device contrast and semantics checks pending.
+
+**Dependencies:** `AND-EDIT-03` (selection toolbar/actions), `AND-EDIT-01`
+(row geometry), `AND-SEARCH-01` (search-result navigation), `AND-DESIGN-01`
+(theme/contrast tokens), `AND-EDIT-02` (focus/keyboard behavior),
+placeholder cleanup is independently deliverable. No schema/data change is
+required. Accessibility and TalkBack semantics remain existing app
+conventions.
+
+**Acceptance criteria:**
+
+- Only blocks in logical selection show a selection background (including
+  drag preview for selected blocks); selected state remains clear in light/dark
+  and LTR/RTL with sufficient contrast.
+- Empty blocks, resting/unfocused blocks, blocks with focus only, held/menu
+  rows and the first-prompt/ready row do not receive selection background
+  fills; editing focus is visually carried by the caret/text editor without a
+  persistent row selection fill.
+- Logical selection and text-editing focus are separable: tapping to edit or
+  changing focus does not select a block; explicit selection still shows the
+  selection bar and supports existing actions/drag/undo.
+- Search-result navigation destination feedback and error/retry states remain
+  visible and accessible without masquerading as selection or leaving stale
+  highlights; Block selection semantics (`selected`) match explicit selection
+  only.
+- Existing accessibility labels/actions, TalkBack, large text and RTL mirroring
+  are preserved; no data or persistence change.
+
+**Required validation:** Compose/unit tests for highlight selection across
+resting, focused/editing, selected, multi-selected, blurred, empty, held/menu
+and search-highlight states; screenshot/token contrast checks; TalkBack/
+accessibility and device RTL/large-text checks on a provisioned device.
+
+### AND-PLACEHOLDER-01 — Empty writing placeholder policy (P1)
+
+**Problem:** current Journal code renders placeholders for empty unfocused
+blocks and empty writing areas: `JournalTextBox` passes
+`placeholder = true`/`journal_write_note`, and `JournalReadingText` /
+`JournalReadyLine` display `journal_first_note` / `journal_capture` labels;
+the `firstPrompt` path also adds a background highlight. These persistent
+prompts compete with the writing-first surface.
+
+**Expected behavior:** remove persistent placeholders from empty unfocused
+Journal blocks and empty writing areas. Allow only a temporary, subtle
+placeholder when a **new empty block actively receives editing focus** and
+before typing; hide it as soon as text/composition begins or editing focus
+leaves. Preserve immediate writability (one tap to write), keyboard/IME
+behavior, caret/focus handoff, accessibility names/actions, blank-background
+tap exit, and existing draft/recovery behavior. Empty blocks/writing areas
+remain discoverable and operable without persistent visible prompt text.
+
+**Status / implementation:** Journal's empty insertion row is blank but
+tappable and accessibility-labelled; an existing empty row remains editable.
+The field prompt is limited to focused, not-yet-typed empty input and is hidden
+during IME composition, retirement or focus loss. Device checks pending.
+
+**Dependencies:** `AND-EDIT-01`/`AND-EDIT-02` (editing frame/focus/keyboard),
+`AND-DESIGN-01` typography/color tokens. No dependency on selection, header or
+secondary-section presentation.
+Existing draft recovery and accessibility conventions.
+
+**Acceptance criteria:**
+
+- Empty unfocused Journal blocks and empty writing areas show no persistent
+  placeholder text, icon or selection-like background; existing empty blocks
+  remain immediately tappable/editable with one tap and no layout jump.
+- A temporary subtle placeholder appears only when an empty block newly receives
+  active editing focus before typing; it disappears on first character, IME
+  composition, focus loss or block removal, and does not re-appear as a
+  persistent prompt after blur.
+- Immediate writability, keyboard/IME continuity, caret placement, Enter
+  insertion, empty-block Backspace, autosave/drafts, undo/redo and blank
+  background tap exit are preserved; no duplicate placeholder or ghost text.
+- Accessibility names/hints for empty blocks and writing areas remain available
+  to TalkBack/screen readers without relying on persistent visible text;
+  localized strings adapt to English/Persian/RTL, large text and dark/light
+  contrast.
+- Geometry and scroll layout remain stable when placeholders appear/disappear;
+  no scroll jumps or cold-start/scroll regressions.
+
+**Required validation:** Compose/unit tests for placeholder visibility state
+(empty/unfocused, focused-before-typing, typing/composition, blur, selection),
+immediate tap-to-edit and accessibility semantics; instrumentation/device
+checks with soft keyboard, physical keyboard, Persian IME, RTL and large text;
+verify no layout shift or performance regression.
 
 ## Deferred and out of scope
 

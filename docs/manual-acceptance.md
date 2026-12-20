@@ -741,12 +741,60 @@ data. Record failures separately from untested cases; do not send private text.
 | ID | Checklist | Status |
 | --- | --- | --- |
 | AND-023 / P1 geometry | **1.** Compare adjacent single-line root/nested rows at rest and while editing. **2.** Enter/leave editing on short, wrapped and multiline blocks; compare text position and bounds, including Todo and selected controls. **3.** Indent/outdent a visible block, including a root/child transition; expect no height or baseline jump for single-line text and no unnecessary viewport jump (final-width rewrap is allowed for long text). Cover Outline and Compact, English/Persian, Journal and ordinary pages. | Awaiting feedback |
-| AND-024 / P1 keyboard | **4.** Use the real soft keyboard to perform 20 consecutive Enter inserts, typing a unique short marker after each; watch for flicker, duplicate or missed blocks and lost input. **5.** Make 20 direct transfers among editable blocks with the keyboard open; include a switch while Persian input is composing and verify the characters land in the intended block. **6.** Backspace an empty metadata-free leaf; expect neighbor focus and no keyboard dismissal. **7.** Tap empty background; expect intentional focus/IME dismissal and a retained edit. Repeat in Journal and an ordinary page (physical keys as a separate check if available). | Awaiting feedback |
+| AND-024 / P1 keyboard | **4.** Use the real soft keyboard to perform 20 consecutive Enter inserts, typing a unique short marker after each; watch for flicker, duplicate or missed blocks and lost input. **5.** Make 20 direct transfers among editable blocks with the keyboard open; include a switch while Persian input is composing and verify the characters land in the intended block. **6.** Backspace an empty metadata-free leaf; expect neighbor focus and no keyboard dismissal. **7.** Tap empty background; expect intentional focus/IME dismissal and a retained edit. Repeat in Journal and an ordinary page (physical keys as a separate check if available). | Failed (step 6 empty-block Backspace keyboard continuity); direct block-to-block switching passed; remaining scope unreported — see feedback below |
 | AND-025 / P1 data safety | **8.** Type unique synthetic markers in A and switch immediately; let autosave finish, reopen, and check exact text/order. Exercise draft recovery with a disposable interrupted/unacknowledged edit, then reopen and verify recovery without duplication. Undo/redo an insertion or indent, verify saved text and scope, and switch A→B→A; B must not show A's content/history. Verify both signed variants can replace each other in place without losing the fixture. | Awaiting feedback |
+
+**Owner feedback — signed v19, `676f218`, code 19 (qualitative report;
+recorded 2026-12-20).** The owner reported testing the v19 build. APK variant/hash,
+device/API, locale, keyboard, exact test date and whether other checklist items
+were exercised were not supplied. This is not a matched-variant comparison,
+automated result or full-batch acceptance.
+
+| Area | Result | Observations |
+| --- | --- | --- |
+| Direct block-to-block switching | Passed | Switching directly between editable blocks kept continuous editing/keyboard behavior. This covers only the direct-switch path reported by the owner; it does not establish all 20-transfer, Persian-composition or structural cases in step 5. |
+| Empty-block Backspace keyboard continuity | Failed | Backspacing/removing an empty metadata-free block did not keep the keyboard continuously visible; the keyboard dismissed/reopened across the focus transfer. Neighbor focus, caret, drafts, autosave, undo/redo and data integrity for this path were not reported. |
+| Other keyboard checks (steps 4, 7 and remaining scope) | Not reported | No result supplied; remain unverified. |
+| Geometry and data safety | Not reported | `AND-023` and `AND-025` remain **Awaiting feedback**; owner feedback did not cover them. |
+
+The `AND-024` failure keeps `AND-EDIT-02` open until all continuous-editing
+criteria pass. The direct-switch path that passed must be preserved while the
+separate source-field removal path used by empty-block Backspace is investigated
+and corrected. No new APK was requested by this documentation update.
+
+**Post-v19 local source (no APK):** The Backspace retirement path has changed.
+`AND-024` requires retest on the next verified build, including the direct
+switching path because it shares field ownership. The v19 findings above remain
+historical results. No human retest has been requested yet. `AND-023` and
+`AND-025` are not closed by this work.
+
+Scheduled habits and seasonal date cards also have local changes. Native
+checks remain unrequested until a verified build exists: graph-specific
+toggle retention, scheduled-day selection across calendars and timezones,
+and date-card contrast/layout at large text in both directions. Browser
+screenshots are design evidence only.
 
 `AND-PERF-02` is not accepted by this writing batch. Use the existing
 [matched trace procedure](android/performance.md) if collecting cold/warm
 evidence; record the exact variant for each run.
+
+### Android v20 — post-v19 Journal
+
+Use the signed same-source Debug and Profile artifacts after CI verification.
+Use disposable graphs A and B on an ARM64 phone, upgrade in place from v19,
+and record variant/hash, model, Android version, keyboard and locale. Do not
+uninstall, clear app data or use personal graphs. Stop if saved text or drafts
+are missing or appear in the wrong graph.
+
+| Batch | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-026 / editing and data safety | Repeat `AND-024` steps 4–7 in Journal and an ordinary page (real IME, including Persian composition). Backspace must focus the surviving block without hiding/reopening the IME; direct switches must preserve input and caret. A blank-background tap should dismiss intentionally. Verify autosave, draft recovery, Undo/Redo, graph isolation, and in-place Debug/Profile replacement as in `AND-025`. | Retest required |
+| AND-027 / Journal workflow | Open Calendar, Filter and Journal Settings. Check Today in Calendar and date selection in Gregorian/Jalali. Exercise Show all, Tasks only, Open only, and the completed toggle with nested tasks, drafts and selection; hidden ancestors may provide read-only context but matches must keep depth/order. In both scroll modes swipe from empty and populated Today into older days; dates stay sticky, ordered and unique, with no Previous Days button. Toggle Related Pages, Tracked Time and Scheduled Habits independently, restart and switch A→B→A. Scheduled Habits should default off, omit empty sections, reflect the displayed civil date (including past/future and a timezone boundary), and link to Habits. | Pending |
+| AND-028 / presentation | In English/LTR and Persian/RTL, light/dark, Outline/Compact and large text, check shared date-card, root row, blank writing and optional-section insets; preserve child indentation. Only selected rows get a selection fill; search feedback is distinct. Empty rows stay writable without a persistent prompt; an editing prompt clears on typing or blur. Compare Spring, Summer, Autumn and Winter to the [proposal captures](../design/journal-prototype/SEASONAL_ARTWORK.md); confirm readable dates, RTL mirroring and the season change at calendar boundaries. Geometry remains separately open as in `AND-023`. | Pending; artwork provisional |
+
+Keep `AND-PERF-02` open until matched [cold/warm traces](android/performance.md)
+are available on a provisioned phone. Packaging and host tests do not establish
+IME, layout, performance or visual acceptance.
 
 ## M10.4 — Habits analytics
 

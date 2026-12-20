@@ -163,19 +163,40 @@ class WorkspacePresentationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         compose.setContent {
             MaterialTheme {
-                JournalTools(hidden = false, onToday = {}, onCalendar = {}, onToggleCompleted = {})
+                JournalTools(JournalFilter(), JournalSettings(), onCalendar = {}, onFilter = {}, onSettings = {})
             }
         }
         compose.onNodeWithText(context.getString(R.string.journal_calendar)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.journal_today)).assertDoesNotExist()
         for (label in listOf(
             R.string.journal_calendar,
-            R.string.journal_task_filter_hide_completed,
-            R.string.journal_today,
+            R.string.journal_filters,
+            R.string.journal_settings,
         )) {
             compose.onNodeWithContentDescription(context.getString(label))
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
+        }
+    }
+
+    @Test
+    fun journalSettingsMenuUpdatesIndependentChoices() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = mutableStateOf(JournalSettings())
+        compose.setContent {
+            MaterialTheme {
+                JournalTools(JournalFilter(), settings.value, onCalendar = {}, onFilter = {}, onSettings = { settings.value = it })
+            }
+        }
+        fun open() = compose.onNodeWithContentDescription(context.getString(R.string.journal_settings)).performClick()
+        open()
+        compose.onNodeWithText(context.getString(R.string.journal_day_by_day)).assertIsSelected()
+        compose.onNodeWithText(context.getString(R.string.journal_continuous)).performClick()
+        open()
+        compose.onNodeWithText(context.getString(R.string.journal_continuous)).assertIsSelected()
+        compose.onNodeWithText(context.getString(R.string.journal_show_tracked)).performClick()
+        compose.runOnIdle {
+            assertEquals(JournalSettings(continuous = true, trackedTime = false), settings.value)
         }
     }
 
@@ -232,10 +253,11 @@ class WorkspacePresentationTest {
                         Column {
                             JournalDayHeading(day, true, hidden.value, { dates++ }, { hidden.value = !hidden.value }, onToday = {})
                             JournalTools(
-                                hidden = hidden.value,
-                                onToday = {},
+                                filter = JournalFilter(hideCompleted = hidden.value),
+                                settings = JournalSettings(),
                                 onCalendar = {},
-                                onToggleCompleted = { hidden.value = !hidden.value },
+                                onFilter = { hidden.value = it.hideCompleted },
+                                onSettings = {},
                             )
                             JournalTextBox(draft.value, { draft.value = it }, Modifier.fillMaxWidth(), name, onNext = {})
                             ActivityLine(name, false) {
@@ -249,9 +271,9 @@ class WorkspacePresentationTest {
         compose.onNodeWithTag("date-card:$day").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         val edit = compose.onNode(hasSetTextAction())
         edit.performClick().performTextInput("گزارش GraphDesk")
-        compose.onNodeWithContentDescription(context.getString(R.string.journal_task_filter_hide_completed))
+        compose.onNodeWithContentDescription(context.getString(R.string.journal_filters))
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithContentDescription(context.getString(R.string.journal_show_completed)).performClick()
+        compose.onNodeWithText(context.getString(R.string.journal_show_completed)).performClick()
         edit.assertIsFocused().assertTextContains("گزارش GraphDesk")
         compose.onNodeWithContentDescription(context.getString(R.string.time_choose_end_named, name))
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()

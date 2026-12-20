@@ -983,6 +983,39 @@ fn mobile_habit_outcomes_replay_persist_and_stay_in_their_graph() {
 }
 
 #[test]
+fn mobile_scheduled_habits_respects_cutoff_and_graph_session() {
+    use super::habits::MobileHabitChange::*;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let session = lib.create_graph(None, "Journal A".into()).unwrap().active.unwrap().session_id;
+    let query = |session, evaluated_at| lib.mobile_scheduled_habits(session, 86_400, 172_800, evaluated_at);
+    let disabled = query(session.clone(), 86_400).unwrap();
+    assert!(disabled.rows.is_empty() && !disabled.truncated);
+    let id = Uuid::new_v4().to_string();
+    lib.change_mobile_habit(session.clone(), Enable { enabled: true }).unwrap();
+    lib.change_mobile_habit(session.clone(), Create {
+        id: id.clone(), name: "نمونه".into(), zone: "UTC".into(), anchor: 0,
+        days: Some(1), after_completion: false,
+    }).unwrap();
+
+    for (cutoff, due) in [(86_399, false), (86_400, true)] {
+        let result = query(session.clone(), cutoff).unwrap();
+        assert!(!result.truncated);
+        assert_eq!(result.rows.len(), 1);
+        let row = &result.rows[0];
+        assert_eq!((&row.id, row.name.as_str(), row.occurrence, row.due), (&id, "نمونه", 86_400, due));
+    }
+    assert!(matches!(query(session.clone(), 172_800), Err(GraphError::Invalid)));
+    lib.change_mobile_habit(session.clone(), Enable { enabled: false }).unwrap();
+    assert!(query(session.clone(), 86_400).unwrap().rows.is_empty());
+
+    let other = lib.create_graph(Some(session.clone()), "Journal B".into()).unwrap().active.unwrap().session_id;
+    assert!(matches!(query(session, 86_400), Err(GraphError::StaleSession)));
+    lib.change_mobile_habit(other.clone(), Enable { enabled: true }).unwrap();
+    assert!(query(other, 86_400).unwrap().rows.is_empty());
+}
+
+#[test]
 fn journal_empty_leaf_removal_undo_redo_and_related_pages_are_grouped() {
     use crate::JournalBlockAction::*;
     let dir = tempfile::tempdir().unwrap();

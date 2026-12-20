@@ -177,7 +177,7 @@ internal fun JournalTextBox(
         keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
         decorationBox = { field ->
             JournalBlockTextFrame(metrics) {
-                if (placeholder && value.text.isEmpty()) {
+                if (placeholder && value.text.isEmpty() && value.composition == null) {
                     val prompt = placeholderText ?: label
                     BasicText(
                         prompt,
@@ -206,9 +206,12 @@ internal fun EditingJournalBlock(
     priority: JournalTaskPriority? = null,
     done: Boolean = false,
     canRemoveEmpty: Boolean = false,
+    retiringForRemoval: Boolean = false,
     suppressFocusExit: Boolean = false,
     refocusTrigger: Int = 0,
     onBeforeFocusTransfer: () -> Unit = {},
+    onRemoveStarted: () -> Unit = {},
+    onRemoveFailed: () -> Unit = {},
     onFocused: () -> Unit = {},
 ) {
     val session = binding.session
@@ -217,8 +220,10 @@ internal fun EditingJournalBlock(
     val fieldToken = remember(session, id) { Any() }
     val keyboard = LocalSoftwareKeyboardController.current
     var everFocused by remember(id) { mutableStateOf(false) }
+    var startedTyping by remember(id, active) { mutableStateOf(edit.value.text.isNotEmpty()) }
     var discard by remember(id) { mutableStateOf(false) }
-    val canStructure = active && state != null && !state.structuring && !state.inputLocked && !edit.conflict && !edit.discarding &&
+    val canStructure = active && !retiringForRemoval && state != null && !state.structuring && !state.inputLocked &&
+        !edit.conflict && !edit.discarding &&
         edit.saveProblem == null && edit.recoveryProblem == null
     val perform: (JournalBlockAction) -> Unit = {
         if (canStructure) {
@@ -227,8 +232,14 @@ internal fun EditingJournalBlock(
     }
     fun removeEmpty() {
         if (!canRemoveEmpty || !canStructure) return
-        controller.changeStructure(
-            session, id, JournalBlockAction.REMOVE_EMPTY, binding.date, onBeforeStart = onBeforeFocusTransfer,
+        var started = false
+        controller.removeEmptyFromField(
+            session, id, fieldToken,
+            onFinished = { if (started && !it) onRemoveFailed() },
+            onBeforeStart = {
+                started = true
+                onRemoveStarted()
+            },
         )
     }
     LaunchedEffect(id, active, refocusTrigger) {
@@ -248,7 +259,10 @@ internal fun EditingJournalBlock(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         JournalTextBox(
             value = edit.value,
-            onValueChange = { controller.changeFromField(session, id, fieldToken, it) },
+            onValueChange = {
+                if (it.text.isNotEmpty() || it.composition != null) startedTyping = true
+                controller.changeFromField(session, id, fieldToken, it)
+            },
             modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged {
                 if (it.isFocused) {
                     everFocused = true
@@ -261,11 +275,14 @@ internal fun EditingJournalBlock(
                 }
             },
             label = stringResource(if (readyLine) R.string.journal_capture else R.string.journal_edit_block),
-            placeholder = true,
+            placeholder = active && handoff.owner == id && !startedTyping && !retiringForRemoval,
             placeholderText = stringResource(R.string.journal_write_note),
             done = done || completed,
-            readOnly = state?.inputLocked == true || edit.conflict || edit.discarding,
-            canRemoveEmpty = canRemoveEmpty,
+            // readOnly would stop Compose's native input session before the
+            // replacement can focus. The controller still locks pending removal
+            // writes and drops callbacks for the deleted edit after acknowledgement.
+            readOnly = (state?.inputLocked == true && !retiringForRemoval) || edit.conflict || edit.discarding,
+            canRemoveEmpty = canRemoveEmpty && canStructure,
             onRemoveEmpty = ::removeEmpty,
             onNext = { perform(JournalBlockAction.INSERT_AFTER) },
         )

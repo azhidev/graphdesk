@@ -60,6 +60,34 @@ internal fun WorkspaceCalendar.numericDate(day: LocalDate): String {
         fields.get(Calendar.MONTH) + 1, fields.get(Calendar.DAY_OF_MONTH))
 }
 
+internal enum class JournalSeason { Spring, Summer, Autumn, Winter }
+
+/** Fixed northern-temperate scenes keyed to the displayed civil calendar, not the clock or locale. */
+internal fun WorkspaceCalendar.journalSeason(day: LocalDate): JournalSeason? = when (this) {
+    WorkspaceCalendar.Gregorian -> when (day.monthValue) {
+        in 3..5 -> JournalSeason.Spring
+        in 6..8 -> JournalSeason.Summer
+        in 9..11 -> JournalSeason.Autumn
+        else -> JournalSeason.Winter
+    }
+    WorkspaceCalendar.Persian -> {
+        val month = try {
+            civilCalendar(day).get(Calendar.MONTH) + 1
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: ArithmeticException) {
+            null
+        }
+        when (month) {
+            in 1..3 -> JournalSeason.Spring
+            in 4..6 -> JournalSeason.Summer
+            in 7..9 -> JournalSeason.Autumn
+            in 10..12 -> JournalSeason.Winter
+            else -> null
+        }
+    }
+}
+
 private val datePattern = Regex("""([0-9]{4})([-/])([0-9]{2})\2([0-9]{2})""")
 
 internal fun normalizeCalendarDigits(input: String): String = buildString(input.length) {

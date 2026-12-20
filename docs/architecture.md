@@ -110,6 +110,70 @@ composition routing, follow keyed lazy rows, and isolate session changes;
 its extra lifecycle and accessibility risks do not justify implementing it
 without physical IME evidence. No persistence or FFI changes were made.
 
+### Post-v19 Journal changes (no schema migration)
+
+Local source implements the editing and writing-first changes; Android checks
+are still pending. Item IDs,
+dependencies and acceptance criteria are authoritative in the
+[Android roadmap](android/roadmap.md#ordered-tasks); owner results
+are in the [manual acceptance registry](manual-acceptance.md#android-v19).
+
+- **Continuous editing (`AND-EDIT-02`):** the v19 report passed direct
+  block-to-block switching and failed empty-block Backspace keyboard continuity
+  (dismissed/reopened keyboard). The source-field removal path is separate from
+  direct-switch focus handoff and must be fixed independently, keeping the
+  keyboard visible, neighbor focus/caret, drafts/autosave, undo/redo and data
+  integrity without regressing the passing path.
+- **Display-only Journal filter (`AND-JOURNAL-04`, `AND-JOURNAL-01`):** filter
+  state projects the acknowledged outline for display only; no writes, task
+  changes, reordering or schema impact. Matching blocks keep original order/
+  depth; visible descendants of hidden parents remain visible with structural
+  context and are never promoted to roots or given hidden-block actions.
+  Filter state is view state; graph persistence is not requested.
+- **Journal settings and scroll modes (`AND-JOURNAL-05`, `AND-JOURNAL-01`):**
+  graph-scoped persistent preferences (ideally reusing the existing
+  graph-scoped preference approach with global/managed defaults) control
+  Day-by-day vs Continuous scroll and independent Related Pages, Tracked Time
+  and habit-schedule/deadline visibility. Preferences must survive restart and
+  graph switch with safe defaults. Continuous mode changes day height from
+  viewport-sized to natural content height; preserve sticky headings, scroll
+  anchors, editing/keyboard and history boundaries. Preferences are Android
+  presentation state, not part of graph history or storage.
+- **Habit schedule/deadline presentation (inside `AND-JOURNAL-05`):** core
+  habits already define positive/negative kind, optional Fixed/After
+  Completion schedule with anchor/interval/unit/IANA timezone, archived state
+  and `due_state` at an explicit evaluation instant; negative habits have no
+  schedule/due state, and reminders/snooze are separate. The approved
+  [day projection](android/journal-habit-schedule-proposal.md) has a narrow
+  session-guarded FFI read; it evaluates a bounded preview and marks incomplete
+  results. Android computes only the civil-day bounds and uses the existing
+  Habits destination for the full list. The setting is off by default and
+  never starts a query for offscreen or loading days.
+- **Shared alignment and selection/placeholders (`AND-JOURNAL-03`,
+  `AND-SELECT-01`, `AND-PLACEHOLDER-01`):** alignment and secondary-section
+  insets should derive from shared Journal layout tokens while preserving nested
+  indentation in LTR/RTL. Selection background is presentation state only and
+  must be driven by explicit selection, not text focus/empty prompts/resting
+  rows; keep accessibility `selected` semantics aligned and preserve search/
+  error feedback. Placeholders are transient editing affordances only, with
+  accessible names for empty writable content; no data/storage impact.
+- **Natural history (`AND-JOURNAL-07`):** remove visible Previous Days UI;
+  reveal earlier days with bounded silent prefetch/lazy loading at scroll
+  boundaries, preserving newest-to-oldest chronology, scroll anchors, calendar
+  navigation, accessibility and both scroll modes. Existing session guards and
+  read paths are reused; do not materialize all history at startup. Any change
+  to the history retrieval boundary requires review and performance evidence.
+- **Seasonal artwork (`AND-JOURNAL-06`):** lightweight local vector/static
+  assets with no runtime network or expensive animation, cached/cheap to draw
+  and no cold-start regression; original or licensed assets with recorded
+  provenance and a visual proposal before replacing current artwork. Season
+  mapping must be defined for the displayed date/calendar.
+
+Existing priorities remain cold-start performance, unified block geometry,
+continuous editing/keyboard, writing-first simplification, Daily Templates,
+data protection/recovery/graph isolation and Undo/Redo. No production code,
+schema, APK or FFI change occurred with these requirement records.
+
 ## Boundaries
 
 Desktop modular monolith: Svelte → typed IPC wrappers → Tauri commands → `graph-core`.

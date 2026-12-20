@@ -6,6 +6,20 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Post-v19 Android working tree
+
+Local checks: `git diff --check` and English/Persian strings XML parsing passed.
+`./gradlew --no-daemon --console=plain :app:testDebugUnitTest
+:app:compileDebugAndroidTestKotlin` stopped at the wrapper because Java/JDK is
+unavailable. The new controller, projection, preference and Compose checks
+have not compiled or run; no device/IME, performance or APK check was run.
+The full host suite passed (`cargo test --locked --offline --release -p graph-core
+-p graph-ffi -j 1`): 142 Core and 42 FFI tests, including six scheduled-habit
+regressions for cutoff, recurrence, DST, bounded work/SQLite index use,
+extension state and stale sessions.
+The [seasonal design captures](../design/journal-prototype/SEASONAL_ARTWORK.md)
+are browser-only evidence; Android season-boundary tests were added but not run.
+
 The [M11-N1 Android evidence and build procedure](android/README.md#verification-evidence)
 distinguishes shared Rust/SQLite, host binding generation, APK checks, and physical
 Android device validation.

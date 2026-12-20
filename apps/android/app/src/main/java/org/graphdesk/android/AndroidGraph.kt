@@ -88,6 +88,11 @@ internal class AndroidGraph(
 
     suspend fun habits(session: SessionId, archived: Boolean, after: String?) =
         withLibrary { mobileHabits(session.native(), archived, after) }
+    suspend fun scheduledHabits(session: SessionId, day: JournalHabitDay) = withLibrary {
+        journalRead("Journal.scheduledHabits") {
+            mobileScheduledHabits(session.native(), day.start, day.end, day.evaluatedAt)
+        }
+    }
     suspend fun reports(session: SessionId, habit: String, before: org.graphdesk.ffi.MobileReport?) =
         withLibrary { mobileHabitReports(session.native(), habit, before) }
     suspend fun changeHabit(session: SessionId, change: org.graphdesk.ffi.MobileHabitChange) =

@@ -78,6 +78,24 @@ pub struct HabitPage {
     pub after: Option<Uuid>, pub exhausted: bool, pub examined: usize,
 }
 
+/// A single current or next occurrence in the requested Journal day.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ScheduledHabit {
+    pub id: Uuid,
+    pub name: String,
+    pub occurrence: i64,
+    /// True only for the selected current occurrence when due at the cutoff.
+    /// A caller should only show a Due label for its own Today.
+    pub due: bool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ScheduledHabits {
+    pub rows: Vec<ScheduledHabit>,
+    /// A candidate, history, or output limit prevented a complete answer.
+    pub truncated: bool,
+}
+
 /// One candidate window. Add counts and take the earliest transition across
 /// pages at the same evaluation instant; only exhaustion completes the scan.
 #[derive(Debug, PartialEq, Eq, Serialize)]

@@ -352,6 +352,114 @@ class JournalBlockEditorTest {
     }
 
     @Test
+    fun delayedBackspaceKeepsOnlyTheTrustedNeighborCaretAndDraftAcrossBothScopes() = runBlocking {
+        withTimeout(5_000) {
+            for (outlinePage in listOf(WorkspacePage(page, date, date), WorkspacePage("project", "Project", null))) {
+                val repository = FakeRepository()
+                val deletion = CompletableDeferred<GraphResult<JournalStructureResult>>()
+                repository.pendingStructure = deletion
+                val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+                val states = editor.state.filterNotNull()
+                val child = block.copy(id = "empty", parentId = block.id, content = "")
+                val scope = outlinePage.editScope
+                val parentField = Any()
+                val emptyField = Any()
+                val transferredField = Any()
+                editor.enter(session)
+                states.first { it.ready }
+                editor.begin(session, outlinePage.id, scope, block)
+                editor.fieldFocused(session, block.id, parentField)
+                val draft = TextFieldValue("سلام GraphDesk", TextRange(4))
+                editor.changeFromField(session, block.id, parentField, draft)
+                // Keep the neighbor's autosave outstanding when Backspace hands off.
+                val save = CompletableDeferred<GraphResult<BlockSnapshot>>()
+                repository.pendingSave = save
+                editor.begin(session, outlinePage.id, scope, child)
+                repository.started.await()
+                editor.fieldFocused(session, child.id, emptyField)
+                editor.fieldBlurred(session, block.id, parentField)
+                var accepted = 0
+                val finished = CompletableDeferred<Boolean>()
+                editor.removeEmptyFromField(session, child.id, emptyField,
+                    onFinished = { finished.complete(it) }, onBeforeStart = { accepted++ })
+                repository.structureStarted.await()
+                assertEquals(1, accepted)
+                val pending = checkNotNull(editor.state.value)
+                assertEquals(child.id, pending.focus)
+                assertTrue(pending.locksInput(child.id))
+                assertTrue(pending.blocksGraphChange)
+                editor.changeFromField(session, child.id, emptyField, TextFieldValue("late source input"))
+                assertEquals("", editor.state.value?.edits?.get(child.id)?.value?.text)
+
+                // The outlined parent is stale while its captured draft is in flight.
+                val removed = JournalStructureResult(WorkspaceOutline(outlinePage, listOf(block), true, false), block.id)
+                deletion.complete(GraphResult.Ok(removed))
+                assertTrue(finished.await())
+                assertEquals(block.id, editor.state.value?.focus)
+                assertEquals(draft, editor.insertionTarget(session, block.id))
+                assertFalse(child.id in checkNotNull(editor.state.value).edits)
+                editor.changeFromField(session, child.id, emptyField, TextFieldValue("after acknowledgement"))
+                editor.removeEmptyFromField(session, child.id, emptyField,
+                    onFinished = { assertFalse(it) }, onBeforeStart = { error("Obsolete removal was accepted") })
+                editor.fieldFocused(session, block.id, transferredField)
+                editor.fieldBlurred(session, child.id, emptyField)
+                assertEquals(draft, editor.insertionTarget(session, block.id))
+
+                repository.pendingSave = null
+                save.complete(GraphResult.Ok(BlockSnapshot(block.id, draft.text, 1)))
+                states.first { it.working.isEmpty() }
+                val savedParent = block.copy(content = draft.text, revision = 1)
+                assertEquals(listOf(draft.text), repository.captures.map { it.content })
+                assertEquals(listOf(SaveIntent(BlockSnapshot(block.id, block.content, 0), draft.text)), repository.saves)
+
+                repository.structureResponse = JournalStructureResult(
+                    WorkspaceOutline(outlinePage, listOf(savedParent, child), true, true), child.id)
+                editor.undo(session)
+                val restored = states.first { it.structureResult === repository.structureResponse }
+                assertEquals(child.id, restored.focus)
+                assertEquals("", restored.edits[child.id]?.value?.text)
+                repository.structureResponse = JournalStructureResult(
+                    WorkspaceOutline(outlinePage, listOf(savedParent), true, false), block.id)
+                editor.redo(session)
+                val redone = states.first { it.structureResult === repository.structureResponse }
+                assertEquals(block.id, redone.focus)
+                assertEquals(listOf(savedParent), redone.structureResult?.outline?.blocks)
+                assertEquals(listOf(scope), repository.undoScopes)
+                assertEquals(listOf("undo", "redo"), repository.historyCalls)
+            }
+        }
+    }
+
+    @Test
+    fun rejectedRemovalUnlocksTheSameFieldWithoutLosingItsNativeOwner() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val failure = CompletableDeferred<GraphResult<JournalStructureResult>>()
+            repository.pendingStructure = failure
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            val empty = block.copy(content = "")
+            val field = Any()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, empty)
+            editor.fieldFocused(session, empty.id, field)
+            val finished = CompletableDeferred<Boolean>()
+            editor.removeEmptyFromField(session, empty.id, field,
+                onFinished = { finished.complete(it) }, onBeforeStart = {})
+            failure.complete(GraphResult.Failed(GraphProblem.Storage))
+            assertFalse(finished.await())
+            val failed = checkNotNull(editor.state.value)
+            assertEquals(empty.id, failed.focus)
+            assertFalse(failed.locksInput(empty.id))
+            assertEquals(empty.id to GraphProblem.Storage, failed.structureProblem)
+            editor.changeFromField(session, empty.id, field, TextFieldValue("سلام", composition = TextRange(0, 4)))
+            assertEquals(TextRange(0, 4), editor.state.value?.edits?.get(empty.id)?.value?.composition)
+            assertTrue(repository.saves.isEmpty())
+        }
+    }
+
+    @Test
     fun anotherDayCannotDropAnInFlightSaveOrItsRecoveryOnFailure() = runBlocking {
         withTimeout(5_000) {
             val repository = FakeRepository()
@@ -696,6 +804,8 @@ class JournalBlockEditorTest {
         val saves = mutableListOf<SaveIntent>()
         val started = CompletableDeferred<Unit>()
         var pendingSave: CompletableDeferred<GraphResult<BlockSnapshot>>? = null
+        val structureStarted = CompletableDeferred<Unit>()
+        var pendingStructure: CompletableDeferred<GraphResult<JournalStructureResult>>? = null
         var structureResponse: JournalStructureResult? = null
         var lastMove: JournalSiblingMove? = null
         val taskChanges = mutableListOf<Pair<String?, String?>>()
@@ -714,6 +824,8 @@ class JournalBlockEditorTest {
             session: SessionId, date: String, id: String, action: JournalBlockAction,
         ): GraphResult<JournalStructureResult> {
             events += "structure"
+            structureStarted.complete(Unit)
+            pendingStructure?.let { return it.await() }
             return structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
         }
 

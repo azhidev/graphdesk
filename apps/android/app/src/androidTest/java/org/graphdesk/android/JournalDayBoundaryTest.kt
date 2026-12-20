@@ -118,18 +118,19 @@ class JournalDayBoundaryTest {
         val missing = today.minusDays(2)
         val older = today.minusDays(3)
         val blank = today.minusDays(4)
-        val firstNote = { compose.onNodeWithText(label(R.string.journal_first_note)) }
+        fun firstNote(day: LocalDate) = compose.onNodeWithTag("journal-write-area:$day")
         val previous = { compose.onNodeWithText(label(R.string.journal_previous_days)) }
         withJournal(listOf(newer to "newer", older to "older"), blank) { _, _, _ ->
             heading(today).assertIsDisplayed()
             assertTrue(dayIndex(newer) < 0)
-            compose.waitUntil(10000) { firstNote().isDisplayed() }
-            firstNote().assertIsDisplayed()
-            previous().assertIsDisplayed()
-            firstNote().performClick()
+            compose.waitUntil(10000) { firstNote(today).isDisplayed() }
+            firstNote(today).assertIsDisplayed()
+            previous().assertDoesNotExist()
+            compose.onNodeWithText(label(R.string.journal_first_note)).assertDoesNotExist()
+            firstNote(today).performClick()
             compose.onNode(hasSetTextAction()).assertIsDisplayed()
-            previous().performClick()
-            compose.waitUntil(10000) { heading(newer).isDisplayed() }
+            revealThrough(newer)
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(dayIndex(newer))
             heading(newer).assertIsDisplayed()
 
             val scroll = compose.onNode(hasScrollToIndexAction())
@@ -146,8 +147,8 @@ class JournalDayBoundaryTest {
             }
             compose.onNodeWithContentDescription(calendar.formatDay(missing, locale)).performClick()
             heading(missing).assertIsDisplayed()
-            compose.waitUntil(10000) { firstNote().isDisplayed() }
-            firstNote().performClick()
+            compose.waitUntil(10000) { firstNote(missing).isDisplayed() }
+            firstNote(missing).performClick()
             compose.onNode(hasSetTextAction()).performTextInput("یادداشت قدیمی")
 
             // Navigate away directly; the return to Today must include the completed autosave.
@@ -373,18 +374,22 @@ class JournalDayBoundaryTest {
                 }
             }
 
+            fun toggleCompleted() {
+                compose.onNodeWithContentDescription(label(R.string.journal_filters)).performClick()
+                compose.onNodeWithText(label(R.string.journal_show_completed)).performClick()
+            }
             assignedDone(retract = true)
-            compose.onNodeWithContentDescription(label(R.string.journal_task_filter_hide_completed)).performClick()
+            toggleCompleted()
             task.assertIsDisplayed()
 
-            compose.onNodeWithContentDescription(label(R.string.journal_show_completed)).performClick()
+            toggleCompleted()
             assignedDone(retract = false)
-            compose.onNodeWithContentDescription(label(R.string.journal_task_filter_hide_completed)).performClick()
+            toggleCompleted()
             compose.waitUntil(10_000) { !task.isDisplayed() }
             compose.onNodeWithText("یادداشت دیگر").assertIsDisplayed()
             compose.onNodeWithText(label(R.string.journal_task_undo)).performClick()
             compose.waitUntil(10_000) { task.isDisplayed() }
-            compose.onNodeWithContentDescription(label(R.string.journal_show_completed)).performClick()
+            toggleCompleted()
 
             fun openActions() {
                 compose.onAllNodesWithContentDescription(label(R.string.journal_block_actions)).onFirst().performClick()
@@ -438,9 +443,10 @@ class JournalDayBoundaryTest {
         }) { height, _, _ ->
             compose.runOnIdle { height.value = 520.dp }
             val previous = compose.onNodeWithText(label(R.string.journal_previous_days))
-            compose.waitUntil(10_000) { previous.isDisplayed() }
+            previous.assertDoesNotExist()
             section.assertDoesNotExist()
-            previous.performClick()
+            revealThrough(prior)
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(dayIndex(prior))
             compose.waitUntil(10_000) { section.isDisplayed() }
             compose.onNodeWithText(formatElapsed(Duration.ofMinutes(30), locale, keepHours = true)).assertIsDisplayed()
             study.assertDoesNotExist()

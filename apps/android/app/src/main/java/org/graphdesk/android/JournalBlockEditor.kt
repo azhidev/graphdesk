@@ -220,6 +220,22 @@ internal class JournalBlockEditor(
         }
     }
 
+    fun removeEmptyFromField(
+        session: SessionId, id: String, token: Any,
+        onFinished: (Boolean) -> Unit, onBeforeStart: () -> Unit,
+    ) {
+        val current = current(session)
+        val edit = current?.edits?.get(id)
+        if (current?.focus != id || fieldOwner?.token !== token || edit == null) {
+            onFinished(false)
+            return
+        }
+        runStructure(session, listOf(id), edit.date, followFocus = true, removing = true,
+            onFinished = onFinished, onBeforeStart = onBeforeStart) {
+            repository.changeJournalStructure(session, edit.date, id, JournalBlockAction.REMOVE_EMPTY)
+        }
+    }
+
     fun reorderSiblings(
         session: SessionId, date: String, ids: List<String>, before: String?,
         onFinished: (Boolean) -> Unit = {},

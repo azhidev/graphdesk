@@ -494,7 +494,7 @@ private fun GraphWorkspace(
                                         }
                                     }
                                     WorkspaceScreen.Journal -> screens.SaveableStateProvider("journal") {
-                                        JournalScreen(editor, model, openPage, openBlock, onMenuSwipe = {
+                                        JournalScreen(editor, model, openPage, openBlock, onOpenHabits = { select(WorkspaceDestination.Habits) }, onMenuSwipe = {
                                             val edits = model.journalEdits.state.value
                                             if (!keyboardOpen && !state.editorFrozen && edits?.session == session &&
                                                 edits.focus == null && !edits.blocksGraphChange &&

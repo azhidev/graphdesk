@@ -49,6 +49,20 @@ pub struct MobileHabit {
 pub struct MobileHabitPage { pub enabled: bool, pub rows: Vec<MobileHabit>, pub next: Option<String> }
 
 #[derive(Debug, uniffi::Record)]
+pub struct MobileScheduledHabit {
+    pub id: String,
+    pub name: String,
+    pub occurrence: i64,
+    pub due: bool,
+}
+
+#[derive(Debug, uniffi::Record)]
+pub struct MobileScheduledHabits {
+    pub rows: Vec<MobileScheduledHabit>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, uniffi::Record)]
 pub struct MobileReport {
     pub id: String, pub kind: ReportKind, pub at: i64, pub since: Option<i64>, pub until: Option<i64>,
     pub revision: i64, pub voided: bool,
@@ -66,6 +80,18 @@ impl GraphLibrary {
 
 #[uniffi::export]
 impl GraphLibrary {
+    pub fn mobile_scheduled_habits(&self, session: SessionId, start: i64, end: i64, evaluated_at: i64) -> Result<MobileScheduledHabits> {
+        self.with_habit_editor(session, |editor| {
+            let result = editor.graph().habit_scheduled_day(start, end, evaluated_at)?;
+            Ok(MobileScheduledHabits {
+                rows: result.rows.into_iter().map(|row| MobileScheduledHabit {
+                    id: row.id.to_string(), name: row.name, occurrence: row.occurrence, due: row.due,
+                }).collect(),
+                truncated: result.truncated,
+            })
+        })
+    }
+
     pub fn mobile_habits(&self, session: SessionId, archived: bool, after: Option<String>) -> Result<MobileHabitPage> {
         self.with_habit_editor(session, |editor| {
             let graph = editor.graph();

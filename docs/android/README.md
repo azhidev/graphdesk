@@ -15,11 +15,20 @@ lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
 the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
-The Android workspace opens today's **Journal**. Each day fills at least the available journal viewport.
-An empty Today shows **Write your first note** and **Previous days** above the fold.
-Swipe upward toward history or tap **Previous days** to open earlier journals, newest first.
+**Post-v19 local source:** The Journal changes and remaining verification are
+tracked in the [Android roadmap](roadmap.md). These local changes are not in
+the v19 APKs and have not received Android acceptance.
+Current manual results are in the [acceptance registry](../manual-acceptance.md#android-v19).
+
+The Android workspace opens today's **Journal**. The default Day-by-day mode
+uses viewport-sized days; Continuous scroll follows the content height.
+Journal Settings also controls Related Pages, Tracked Time and Scheduled
+Habits per graph. Scheduled Habits defaults off, shows a read-only preview for
+the displayed date, and opens the Habits workspace for the full habit list.
+A blank, accessibility-labelled writing row starts an entry without a visible prompt.
+Swipe upward toward history to open earlier journals, newest first.
 The feed quietly prepares up to four older days with entries and reveals one at a time
-as you scroll to the end of each day or tap **Previous days**. A tinted date heading and divider separate days.
+as you scroll to the end of each day. A tinted date heading separates days.
 The date stays at the top until the next day reaches it. Tap a date heading to open any date
 in the calendar, including an empty day. Once a note saves, that day appears in date order in the feed.
 Tap the writing line at the end of the outline to start a block, or tap an existing block to edit it in
@@ -43,8 +52,8 @@ directions follow the interface language.
 Hold and drag vertically to select a range, with scrolling at the screen
 edges. Use the selection bar or swipe a selected block to move the group.
 Up, Down, First and Last are in **Move** on narrow or large-text layouts.
-Consecutive siblings move together with their order and subtrees. Only explicitly
-selected blocks use the selection highlight. The drag preview keeps the initial
+Only explicitly selected blocks use the selection fill; search navigation
+uses a temporary outline. The drag preview keeps the initial
 pointer-to-block grab offset and pointer coordinates, including during edge
 auto-scroll, without a preview animation.
 
@@ -77,7 +86,8 @@ layout is configured from the appearance settings dialog rather than the
 journal screen, is saved per graph, and is restored on startup and graph switch.
 Today's secondary journal header tools are hidden by default, reveal smoothly
 when scrolling upward toward Today, and remain visible for past-date anchors;
-Calendar, Filter and Today are icons. History prepares silently after layout;
+the three icons open Calendar, Filter and Journal Settings. Today remains in
+the calendar picker. History prepares silently after layout;
 see the [phone comparison procedure](performance.md) before upgrading v16.
 
 **Quick Capture:** write directly in Today as usual. While reading an earlier

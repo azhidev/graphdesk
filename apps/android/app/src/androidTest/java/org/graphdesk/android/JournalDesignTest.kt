@@ -104,14 +104,21 @@ class JournalDesignTest {
     }
 
     @Test
-    fun pastDateHueRotationMatchesPrototypeTintAndPreservesAlpha() {
-        val base = journalColors(false).dateCardBackground
-        assertEquals(base, journalHueRotate(base, 0f))
-        val firstPast = journalHueRotate(base, 32f)
-        val secondPast = journalHueRotate(base, -30f)
-        assertTrue(firstPast != base)
-        assertTrue(secondPast != base)
-        assertTrue(firstPast != secondPast)
-        assertEquals(base.alpha, firstPast.alpha, 0f)
+    fun seasonalArtworkFollowsTheDisplayedCalendar() {
+        val gregorian = WorkspaceCalendar.Gregorian
+        val persian = WorkspaceCalendar.Persian
+        val march = LocalDate.of(2026, 3, 1)
+        assertEquals(JournalSeason.Spring, gregorian.journalSeason(march))
+        assertEquals(JournalSeason.Winter, persian.journalSeason(march))
+        for ((calendar, boundaries) in listOf(
+            gregorian to listOf("2026-03-01", "2026-06-01", "2026-09-01", "2026-12-01"),
+            persian to listOf("1405-01-01", "1405-04-01", "1405-07-01", "1405-10-01"),
+        )) {
+            for ((index, boundary) in boundaries.withIndex()) {
+                val day = checkNotNull(calendar.parseNumericDate(boundary))
+                assertEquals(JournalSeason.entries[index], calendar.journalSeason(day))
+                assertEquals(JournalSeason.entries[(index + 3) % 4], calendar.journalSeason(day.minusDays(1)))
+            }
+        }
     }
 }

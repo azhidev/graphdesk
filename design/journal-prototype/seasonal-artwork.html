@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Seasonal Journal date cards · GraphDesk</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; color-scheme: light;
+    --page: #fdfefc; --ink: #222f32; --muted: #465e56; --line: #d7e3dc;
+    --tray: #edf4ef; --accent: #096553; --bullet: #087866; --halo: #def3eb;
+    --card: #def3e9; --title: #144d42; --date: #36685c;
+    background: var(--page); color: var(--ink);
+    font: 1rem/1.5 system-ui, sans-serif;
+  }
+  body[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #171f1b; --ink: #e7efe7; --muted: #b1c2b7; --line: #3a4b42;
+    --tray: #202a24; --accent: #a8d7b8; --bullet: #a8d7b8; --halo: #2d4d3a;
+    --card: #234438; --title: #d7f0dd; --date: #a8c7b4;
+  }
+  .wrap { max-inline-size: 1050px; margin-inline: auto; padding-inline: 14px; }
+  body[data-width="wide"] .wrap { max-inline-size: 1550px; }
+  header { padding-block: 34px 22px; border-block-end: 1px solid var(--line); }
+  .eyebrow {
+    color: var(--accent); font-size: .75rem; font-weight: 750;
+    text-transform: uppercase; letter-spacing: .12em;
+  }
+  h1, h2, p { margin: 0; }
+  h1 { margin-block: 5px 8px; font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; letter-spacing: -.045em; }
+  header p { max-inline-size: 65ch; color: var(--muted); }
+  .settings {
+    display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 20px 14px;
+    padding: .8rem; background: var(--tray); border: 1px solid var(--line); border-radius: 12px;
+  }
+  .settings label { display: grid; flex: 1 1 128px; gap: .2rem; font-size: .83rem; font-weight: 650; }
+  select {
+    inline-size: 100%; min-inline-size: 0; min-block-size: 2.5rem;
+    padding: .28rem .4rem; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--page); color: var(--ink); font: inherit;
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .hint, .caption { color: var(--muted); font-size: .875rem; }
+  .study { border-block-end: 1px solid var(--line); padding-block: 24px; }
+  .study h2 { font-size: 1.25rem; letter-spacing: -.025em; }
+  .caption { margin-block: 1px 12px; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 295px), 1fr)); gap: 12px; }
+  body[data-width="wide"] .pair { grid-template-columns: repeat(auto-fit, minmax(min(100%, 655px), 1fr)); }
+  figure { margin: 0; min-inline-size: 0; }
+  figcaption { margin-block-end: 5px; }
+  .sample {
+    max-inline-size: 362px; min-inline-size: 0;
+    --min-card: 82px; --radius: 16px; --inset: 14px; --title-size: 1.3125em;
+    --date-size: .8125em; --row-pad: 8px; --row-min: 42px; --step: 21px;
+  }
+  body[data-width="narrow"] .sample { max-inline-size: 292px; }
+  body[data-width="wide"] .sample { max-inline-size: 736px; }
+  body[data-width="wide"] .sample.wide-metrics {
+    --min-card: 94px; --inset: 22px; --title-size: 1.4375em;
+    --date-size: .875em; --row-pad: 9px; --step: 28px;
+  }
+  body[data-density="compact"] .sample {
+    --min-card: 65px; --radius: 11px; --title-size: 1.1875em;
+    --date-size: .75em; --row-pad: 5px; --row-min: 36px; --step: 16px;
+  }
+  body[data-density="compact"] .sample.wide-metrics {
+    --min-card: 65px; --title-size: 1.1875em; --date-size: .875em; --row-pad: 5px; --step: 19px;
+  }
+  body[data-size="large"] .sample { font-size: 2rem; }
+  .date-card {
+    position: relative; isolation: isolate; overflow: hidden;
+    display: grid; align-items: center; min-block-size: var(--min-card);
+    border-radius: var(--radius); background: var(--card); color: var(--title);
+  }
+  .date-copy {
+    position: relative; min-inline-size: 0; padding: 6px var(--inset);
+    overflow-wrap: anywhere;
+  }
+  .day { display: block; font-size: var(--title-size); font-weight: 700; line-height: 1.22; }
+  time { display: block; margin-block-start: 1px; color: var(--date); font-size: var(--date-size); font-weight: 500; line-height: 1.35; }
+  .art { position: absolute; inset-inline-end: 0; inline-size: 100%; display: block; pointer-events: none; }
+  [dir="rtl"] .art { transform: scaleX(-1); }
+  .reference .art {
+    block-size: 100%; inline-size: 53%; inset-block-end: 0;
+    mask-image: linear-gradient(to right, transparent 4%, black 46%);
+  }
+  .wide-metrics .reference .art {
+    inline-size: 60%; mask-image: linear-gradient(to right, transparent, black 36%);
+  }
+  .proposal { grid-template-columns: minmax(0, 1fr) 44%; }
+  .proposal .date-copy { padding-inline-end: 0; }
+  .proposal .art {
+    position: relative; align-self: end; block-size: var(--min-card);
+    fill: var(--mid);
+  }
+  body[data-size="large"] .proposal { grid-template-columns: minmax(0, 1fr) 30%; }
+  /* At text zoom or an unusually narrow embedding, keep a plain surface rather than squeeze the date. */
+  .sample { container-type: inline-size; }
+  @container (max-width: 250px) {
+    .proposal { grid-template-columns: minmax(0, 1fr); }
+    .proposal .date-copy { padding-inline-end: var(--inset); }
+    .proposal .art { display: none; }
+  }
+  /* Light/dark are authored, not filter variants. Surface and date tokens stay constant across seasons. */
+  .spring { --far: #c4e6d7; --mid: #9dcdb5; --near: #71ac91; --detail: #397c64; --light: #f2d5bf; --glint: #fff0dc; }
+  .summer { --far: #bddbd8; --mid: #8dbdbb; --near: #67a7a5; --detail: #3e827e; --light: #e8c180; --glint: #dfefe1; }
+  .autumn { --far: #d5e0c2; --mid: #bec9a4; --near: #9fa780; --detail: #8c644f; --light: #d6a36e; --glint: #e9c38b; }
+  .winter { --far: #c5dcd9; --mid: #a6c5cc; --near: #89afb7; --detail: #5a8992; --light: #f2f7ed; --glint: #dcebe6; }
+  [data-theme="dark"] .spring { --far: #2c5245; --mid: #396451; --near: #43735c; --detail: #73a089; --light: #b39386; --glint: #ccb3a0; }
+  [data-theme="dark"] .summer { --far: #305352; --mid: #386364; --near: #437575; --detail: #6b9794; --light: #ab915f; --glint: #76a3a0; }
+  [data-theme="dark"] .autumn { --far: #475743; --mid: #5c6349; --near: #6b7052; --detail: #bc9071; --light: #a87d54; --glint: #c39b6c; }
+  [data-theme="dark"] .winter { --far: #324c50; --mid: #48696f; --near: #537980; --detail: #7da2aa; --light: #a4bbb9; --glint: #8eaeb0; }
+  .notes { margin-block-start: 7px; padding-inline: 7px; }
+  .note { display: flex; align-items: baseline; gap: .64em; min-block-size: var(--row-min); padding-block: var(--row-pad); line-height: 1.35; }
+  .note::before {
+    content: ""; flex: none; inline-size: .48em; block-size: .48em; border-radius: 100%;
+    background: var(--bullet); box-shadow: 0 0 0 4px var(--halo);
+  }
+  .note.root { font-weight: 650; }
+  .note.child { margin-inline-start: .22em; padding-inline-start: var(--step); border-inline-start: 1px solid var(--line); }
+  .note.child::before { opacity: .6; box-shadow: none; inline-size: .34em; block-size: .34em; }
+  .notes span { min-inline-size: 0; overflow-wrap: anywhere; }
+  .policy { padding-block: 24px 42px; }
+  .policy h2 { font-size: 1.25rem; margin-block-end: 6px; }
+  .policy p { margin-block-end: 8px; max-inline-size: 75ch; }
+  .policy dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin: 14px 0; }
+  .policy dl > div { background: var(--tray); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .policy dt { font-weight: 680; }
+  .policy dd { margin: 0; color: var(--muted); font-size: .875rem; }
+  @media (forced-colors: active) {
+    .date-card { border: 1px solid CanvasText; }
+    .proposal { grid-template-columns: minmax(0, 1fr) !important; }
+    .proposal .date-copy { padding-inline-end: var(--inset); }
+    .art { display: none; }
+  }
+</style>
+</head>
+<body data-theme="light" data-width="phone" data-density="outline" data-size="standard">
+<header>
+  <div class="wrap">
+    <div class="eyebrow">GraphDesk / Design review / AND-JOURNAL-06 · P2</div>
+    <h1>Four seasons, one Journal</h1>
+    <p>A small landscape changes with the displayed season, while the date and writing keep their place. This offline study compares the previous archive artwork with the seasonal design; it is not an Android capture.</p>
+  </div>
+</header>
+<main class="wrap">
+  <form class="settings" aria-label="Comparison settings" autocomplete="off">
+    <label>Theme <select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label>Language &amp; direction <select id="direction"><option value="ltr">English · LTR</option><option value="rtl">فارسی · RTL</option></select></label>
+    <label>Calendar <select id="calendar"><option value="gregory">Gregorian</option><option value="persian">Jalali</option></select></label>
+    <label>Density <select id="density"><option value="outline">Outline</option><option value="compact">Compact</option></select></label>
+    <label>Sample width <select id="width"><option value="phone">Phone · 390</option><option value="narrow">Narrow · 320</option><option value="wide">Wide · 736 card</option></select></label>
+    <label>Sample text <select id="size"><option value="standard">100%</option><option value="large">200%</option></select></label>
+  </form>
+  <p class="hint">Settings apply to both sides of all four pairs. On a narrow window the pairs stack. Dates and writing rows are fixed fixtures, not a live feed. The date cards do not open a picker in this study.</p>
+  <noscript><p>This offline study uses inline JavaScript to render the comparisons. Enable it in the local browser to use the board.</p></noscript>
+  <div id="board" aria-label="Four seasonal date card comparisons"></div>
+  <section class="policy" aria-labelledby="policy-title">
+    <h2 id="policy-title">Calendar rule</h2>
+    <p>Use the month of the civil date printed on the card, in its selected calendar. The first day of each named month starts the season; use the same rule for Today, archived days, future dates and empty days.</p>
+    <dl>
+      <div><dt>Spring</dt><dd>Gregorian: March–May</dd><dd>Jalali: Farvardin–Khordad (1–3)</dd></div>
+      <div><dt>Summer</dt><dd>Gregorian: June–August</dd><dd>Jalali: Tir–Shahrivar (4–6)</dd></div>
+      <div><dt>Autumn</dt><dd>Gregorian: September–November</dd><dd>Jalali: Mehr–Azar (7–9)</dd></div>
+      <div><dt>Winter</dt><dd>Gregorian: December–February</dd><dd>Jalali: Dey–Esfand (10–12)</dd></div>
+    </dl>
+    <p>Example: 20 March 2026 is Gregorian spring but 29 Esfand 1404 (Jalali winter). 21 March is 1 Farvardin 1405 (Jalali spring). This northern-temperate illustration scheme is not a weather, location or hemisphere feature. Changing language alone does not affect artwork when the calendar is held fixed.</p>
+    <p class="hint">Provenance: original inline seasonal drawings under the repository MIT license. The reference redrawn in SVG uses the existing Android vector, which reproduces the captured prototype landscape. See <code>SEASONAL_ARTWORK.md</code> for sources, review criteria and limits.</p>
+  </section>
+</main>
+<script>
+  'use strict';
+  const form = document.querySelector('.settings');
+  const board = document.querySelector('#board');
+  const vars = name => `var(--${name})`;
+  const path = (d, color) => `<path d="${d}" fill="${vars(color)}"/>`;
+  const circle = (x, y, r, color) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${vars(color)}"/>`;
+  const sprig = (d, color, width = 2) => `<path d="${d}" fill="none" stroke="${vars(color)}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+  // Original seasonal paths. Each drawing is complete at the end edge, even in Compact mode.
+  const scenes = {
+    spring: [
+      path('M7 100 Q57 94 99 72 T179 51 Q210 50 240 34 V100Z', 'far'),
+      path('M49 100 Q95 86 135 83 T240 62 V100Z', 'mid'),
+      path('M103 100 Q151 95 179 82 T240 76 V100Z', 'near'),
+      sprig('M236 82 Q214 59 203 48 Q191 36 174 32 M206 51 Q210 39 205 31 M197 43 Q181 46 171 43 M222 66 Q231 60 231 50 M185 37 L182 24', 'detail', 3),
+      path('M208 52 Q217 42 222 46 Q219 54 208 52Z M195 44 Q190 54 183 52 Q186 46 195 44Z M222 68 Q207 70 206 63 Q217 61 222 68Z', 'detail'),
+      path('M174 31 C166 33 162 25 168 22 C167 14 178 14 180 19 C187 18 190 27 184 29 C184 35 178 36 174 31Z M202 33 C196 29 197 24 202 24 C203 18 212 19 213 25 C219 29 214 36 209 34 C207 38 202 37 202 33Z M228 50 C220 49 223 42 227 41 C228 35 237 37 237 42 C244 45 239 53 234 51 C232 55 227 54 228 50Z M167 45 C161 48 155 43 159 38 C158 33 165 32 168 36 C174 35 177 41 173 44 C173 48 169 49 167 45Z', 'light'),
+      path('M174 23a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M204 28a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M229 45a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M163 39a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0', 'glint'),
+    ],
+    summer: [
+      circle(179, 36, 23, 'light'),
+      path('M9 100 Q54 92 94 66 L132 48 161 59 191 64 221 52 240 56 V100Z', 'far'),
+      path('M45 100 Q100 89 130 77 Q174 67 240 67 V100Z', 'mid'),
+      path('M69 100 Q130 92 159 80 Q198 71 240 76 V100Z', 'near'),
+      path('M193 100 Q222 91 240 91 V100Z M216 73 H238 L231 64 H235 L228 50 L221 64 H224Z M201 73 H214 L208 59Z', 'detail'),
+      sprig('M161 81 H185 M174 87 H197 M133 92 H163 M197 82 H205', 'glint', 1.8),
+    ],
+    autumn: [
+      path('M10 100 Q56 92 95 72 Q138 50 184 62 Q213 63 240 55 V100Z', 'far'),
+      path('M43 100 Q92 85 134 86 Q184 91 240 69 V100Z', 'mid'),
+      path('M95 100 Q144 94 169 88 Q210 76 240 80 V100Z', 'near'),
+      path('M174 63 C154 63 148 49 156 39 C153 27 165 19 176 21 C183 9 202 12 207 22 C221 20 231 30 227 40 C238 51 228 65 212 65Z', 'light'),
+      path('M159 39 Q159 25 177 25 Q184 15 195 20 Q180 22 177 33 Q165 31 159 39Z M207 25 Q223 27 222 38 Q213 32 204 35Z M161 73 Q148 76 142 65 Q155 65 161 73Z M133 52 Q122 51 117 43 Q130 42 133 52Z M103 67 Q93 69 88 61 Q98 59 103 67Z', 'glint'),
+      sprig('M189 88 Q193 70 190 48 M191 69 L175 54 M192 63 L208 47', 'detail', 3),
+    ],
+    winter: [
+      path('M11 100 L83 73 125 43 153 53 188 19 240 58 V100Z', 'far'),
+      path('M79 100 L150 62 188 19 240 58 V100Z', 'mid'),
+      path('M146 63 L188 19 223 45 203 40 198 47 188 35 177 48 168 47Z M106 59 L125 43 146 50 129 51 121 57Z', 'light'),
+      path('M36 100 Q105 83 145 85 Q201 85 240 65 V100Z', 'near'),
+      path('M66 100 Q108 90 154 92 Q202 92 240 77 V100Z', 'glint'),
+      path('M188 100 H214 L206 88 H211 L202 72 L193 88 H197Z M208 100 H240 L231 88 H237 L225 66 L213 88 H219Z M164 100 H184 L174 83Z', 'detail'),
+      path('M221 74 L225 66 231 77 226 75 225 78Z M198 79 L202 72 207 81 202 79Z', 'light'),
+    ],
+  };
+
+  const samples = [
+    {key: 'spring', name: 'Spring', iso: '2026-04-16', detail: 'Blossoms and the first green slopes.', hue: 32},
+    {key: 'summer', name: 'Summer', iso: '2026-07-14', detail: 'A high sun over still water.', hue: -30},
+    {key: 'autumn', name: 'Autumn', iso: '2026-09-30', detail: 'A turning canopy and a few falling leaves.', hue: 32},
+    {key: 'winter', name: 'Winter', iso: '2026-12-25', detail: 'A snow line above a stand of firs.', hue: -30},
+  ];
+  const copy = {
+    ltr: [['Morning walk', 'Notice what has changed along the path.'], 'en-US'],
+    rtl: [['پیاده‌روی صبح', 'به تغییرات مسیر توجه کن.'], 'fa-IR'],
+  };
+
+  // sRGB HSV rotation as in JournalDesign.kt, not CSS hue-rotate from the HAR prototype.
+  function rotate(hex, degrees) {
+    const [r, g, b] = hex.match(/../g).map(ch => parseInt(ch, 16) / 255);
+    const max = Math.max(r, g, b), delta = max - Math.min(r, g, b);
+    const h = delta === 0 ? 0 : max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+    const i = ((h + degrees / 60) % 6 + 6) % 6;
+    const x = delta * (1 - Math.abs(i % 2 - 1)), m = max - delta;
+    return `rgb(${[[delta, x, 0], [x, delta, 0], [0, delta, x], [0, x, delta], [x, 0, delta], [delta, 0, x]][Math.floor(i)].map(v => Math.round((v + m) * 255)).join(',')})`;
+  }
+
+  // Reference geometry from JournalArtwork.kt / original/app.js; see provenance in SEASONAL_ARTWORK.md.
+  function currentArt(hue) {
+    const color = hex => rotate(hex, hue);
+    const trees = Array.from({length: 41}, (_, i) => {
+      const x = 160 + i * 7, y = 102 - (x - 160) * .098 + 6 * Math.sin(x / 37);
+      const scale = (10 + 16 * Math.sin(i * 9) ** 2) * (x / 290) / 30;
+      return `<path transform="translate(${x} ${y}) scale(${scale})" d="M0 -30l-5 13h2l-5 10h3l-5 8H10L5-7h3l-5-10h2Z"/>`;
+    }).join('');
+    return `<svg class="art" viewBox="0 0 430 100" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
+      <circle cx="316" cy="39" r="23" fill="${color('ffce80')}"/>
+      <path fill="${color('f3fbec')}" d="M175 32q8-5 15-3 12-19 26-2 10-2 18 5M346 19q8-6 14-4 9-14 21-1 8-2 14 5"/>
+      <path fill="${color('b5dfcd')}" d="M0 100Q85 79 175 66L239 36 265 47 278 44 322 60 383 25 430 39V100Z"/>
+      <path fill="${color('8dcab6')}" d="M65 100L177 56 258 72 298 55 326 58 392 36 430 52V100Z"/>
+      <path fill="${color('5caf9d')}" d="M80 100Q165 54 244 78T430 44V100Z"/>
+      <path fill="${color('309184')}" d="M106 100Q258 96 320 73T430 53V100Z"/>
+      <g fill="${color('176e65')}">${trees}<path d="M125 100Q360 90 430 62V100Z"/></g>
+      <path fill="none" stroke="${color('246559')}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M248 18q5 0 7 4 2-5 7-6M273 29q4 0 5 3 2-4 6-4M222 13q4 0 5 3 1-4 5-4"/>
+    </svg>`;
+  }
+
+  function render() {
+    const {theme, width, density, size, direction, calendar} = Object.fromEntries([...form.querySelectorAll('select')].map(select => [select.id, select.value]));
+    Object.assign(document.body.dataset, {theme, width, density, size});
+    const [notes, locale] = copy[direction];
+    const base = theme === 'dark' ? ['234438', 'd7f0dd', 'a8c7b4'] : ['def3e9', '144d42', '36685c'];
+    const options = {calendar, timeZone: 'UTC'};
+    const weekday = new Intl.DateTimeFormat(locale, {...options, weekday: 'long'});
+    const longDate = new Intl.DateTimeFormat(locale, {...options, year: 'numeric', month: 'long', day: 'numeric'});
+    board.innerHTML = samples.map(({key, name, iso, detail, hue}) => {
+      const day = new Date(`${iso}T00:00:00Z`);
+      const date = longDate.formatToParts(day).filter(part => part.type !== 'era').map(part => part.value).join('').trim();
+      const label = `<div class="date-copy"><strong class="day">${weekday.format(day)}</strong><time datetime="${iso}">${date}</time></div>`;
+      const art = `<svg class="art" viewBox="0 0 240 100" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" focusable="false">${scenes[key].join('')}</svg>`;
+      const writing = `<div class="notes"><div class="note root"><span>${notes[0]}</span></div><div class="note child"><span>${notes[1]}</span></div></div>`;
+      function figure(caption, card) {
+        return `<figure><figcaption class="eyebrow">${caption}</figcaption><div class="sample" dir="${direction}" lang="${locale}">${card}${writing}</div></figure>`;
+      }
+      const [surface, title, secondary] = base.map(hex => rotate(hex, hue));
+      return `<section class="study" aria-labelledby="${key}"><h2 id="${key}">${name}</h2><p class="caption">${detail}</p><div class="pair">
+        ${figure('Current · archive', `<div class="date-card reference" style="--card:${surface};--title:${title};--date:${secondary}">${currentArt(hue)}${label}</div>`)}
+        ${figure('Proposed · seasonal', `<div class="date-card proposal ${key}">${label}${art}</div>`)}
+      </div></section>`;
+    }).join('');
+    setWidths();
+  }
+
+  // CSS-px approximation of the native width breakpoints. The sample itself measures 28px less than the phone profile.
+  const resize = new ResizeObserver(entries => {
+    for (const {target, contentRect} of entries) target.classList.toggle('wide-metrics', contentRect.width > 602);
+  });
+  function setWidths() {
+    resize.disconnect();
+    for (const sample of board.querySelectorAll('.sample')) resize.observe(sample);
+  }
+  form.addEventListener('change', render);
+  render();
+</script>
+</body>
+</html>

@@ -2,11 +2,14 @@ package org.graphdesk.android
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -16,6 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -26,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,17 +68,37 @@ internal val JournalTaskPriority.label: Int
         JournalTaskPriority.HIGH -> R.string.journal_task_priority_high
     }
 
-/** Keep unfinished rows and their original ancestor path in the outline. */
-internal fun journalWithoutCompleted(blocks: List<WorkspaceBlock>, focused: String? = null): List<WorkspaceBlock> {
+internal enum class JournalTaskFilter(val label: Int) {
+    All(R.string.journal_filter_all), Tasks(R.string.journal_filter_tasks), Open(R.string.journal_filter_open_tasks),
+}
+
+internal data class JournalFilter(val mode: JournalTaskFilter = JournalTaskFilter.All, val hideCompleted: Boolean = false) {
+    val active get() = mode != JournalTaskFilter.All || hideCompleted
+
+    fun matches(status: String?): Boolean = when {
+        status == "done" -> !hideCompleted && mode != JournalTaskFilter.Open
+        status != null -> true // Unknown task states are not assumed completed.
+        else -> mode == JournalTaskFilter.All
+    }
+}
+
+internal data class JournalProjection(val blocks: List<WorkspaceBlock>, val context: Set<String>)
+
+/** Keep actual ancestor rows as read-only context; never rewrite parent IDs. */
+internal fun journalProject(blocks: List<WorkspaceBlock>, filter: JournalFilter, pinned: Set<String>): JournalProjection {
+    if (!filter.active) return JournalProjection(blocks, emptySet())
     val byId = blocks.associateBy { it.id }
+    val matches = blocks.filter { it.id in pinned || filter.matches(it.taskStatus) }.mapTo(mutableSetOf()) { it.id }
     val keep = mutableSetOf<String>()
-    for (block in blocks) {
-        if (block.taskStatus == "done" && block.id != focused) continue
-        var id: String? = block.id
+    for (match in matches) {
+        var id: String? = match
         while (id != null && keep.add(id)) id = byId[id]?.parentId
     }
-    return blocks.filter { it.id in keep }
+    return JournalProjection(blocks.filter { it.id in keep }, keep - matches)
 }
+
+internal fun journalWithoutCompleted(blocks: List<WorkspaceBlock>, focused: String? = null): List<WorkspaceBlock> =
+    journalProject(blocks, JournalFilter(hideCompleted = true), setOfNotNull(focused)).blocks
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -81,7 +107,7 @@ internal fun JournalDayHeading(
     onToday: () -> Unit,
     primary: String? = null,
     secondary: String? = null,
-    hueDegrees: Float = 0f,
+    season: JournalSeason? = null,
     dayKey: String? = null,
     onMenuSwipe: (() -> Unit)? = null,
 ) {
@@ -97,24 +123,24 @@ internal fun JournalDayHeading(
             secondary = secondary.orEmpty(),
             onClick = onChooseDate,
             modifier = Modifier.testTag("date-card:${dayKey ?: date}").semantics { heading() },
-            hueDegrees = hueDegrees,
+            season = season,
         )
     }
 }
 
 @Composable
 internal fun JournalTools(
-    hidden: Boolean,
-    onToday: () -> Unit,
+    filter: JournalFilter,
+    settings: JournalSettings,
     onCalendar: () -> Unit,
-    onToggleCompleted: () -> Unit,
+    onFilter: (JournalFilter) -> Unit,
+    onSettings: (JournalSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
-    val filterAction = stringResource(
-        if (hidden) R.string.journal_show_completed else R.string.journal_task_filter_hide_completed,
-    )
+    var filterMenu by remember { mutableStateOf(false) }
+    var settingsMenu by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().padding(
             start = metrics.rowShift,
@@ -133,26 +159,66 @@ internal fun JournalTools(
             minWidth = WorkspaceDesign.touch,
             color = palette.toolsText,
         )
-        JournalToolButton(
-            onClick = onToggleCompleted,
-            icon = R.drawable.journal_filter,
-            contentDescription = filterAction,
-            active = hidden,
-            activeFill = Color.Transparent,
-            activeColor = palette.accent,
-            height = WorkspaceDesign.touch,
-            minWidth = WorkspaceDesign.touch,
-            color = palette.toolsText,
-        )
-        JournalToolButton(
-            onClick = onToday,
-            icon = R.drawable.journal_today,
-            contentDescription = stringResource(R.string.journal_today),
-            height = WorkspaceDesign.touch,
-            minWidth = WorkspaceDesign.touch,
-            color = palette.toolsText,
-        )
+        Box {
+            JournalToolButton(
+                onClick = { filterMenu = true }, icon = R.drawable.journal_filter,
+                contentDescription = stringResource(R.string.journal_filters), active = filter.active,
+                activeFill = Color.Transparent, activeColor = palette.accent,
+                height = WorkspaceDesign.touch, minWidth = WorkspaceDesign.touch, color = palette.toolsText,
+            )
+            DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+                for (mode in JournalTaskFilter.entries) {
+                    JournalMenuChoice(mode.label, filter.mode == mode && (mode != JournalTaskFilter.All || !filter.hideCompleted)) {
+                        onFilter(if (mode == JournalTaskFilter.All) JournalFilter() else filter.copy(mode = mode))
+                        filterMenu = false
+                    }
+                }
+                JournalMenuChoice(R.string.journal_show_completed, !filter.hideCompleted && filter.mode != JournalTaskFilter.Open,
+                    enabled = filter.mode != JournalTaskFilter.Open) {
+                    onFilter(filter.copy(hideCompleted = !filter.hideCompleted))
+                    filterMenu = false
+                }
+            }
+        }
+        Box {
+            JournalToolButton(
+                onClick = { settingsMenu = true }, icon = R.drawable.workspace_settings,
+                contentDescription = stringResource(R.string.journal_settings),
+                height = WorkspaceDesign.touch, minWidth = WorkspaceDesign.touch, color = palette.toolsText,
+            )
+            DropdownMenu(expanded = settingsMenu, onDismissRequest = { settingsMenu = false }) {
+                JournalMenuChoice(R.string.journal_day_by_day, !settings.continuous) {
+                    onSettings(settings.copy(continuous = false)); settingsMenu = false
+                }
+                JournalMenuChoice(R.string.journal_continuous, settings.continuous) {
+                    onSettings(settings.copy(continuous = true)); settingsMenu = false
+                }
+                JournalMenuChoice(R.string.journal_show_related, settings.relatedPages) {
+                    onSettings(settings.copy(relatedPages = !settings.relatedPages)); settingsMenu = false
+                }
+                JournalMenuChoice(R.string.journal_show_tracked, settings.trackedTime) {
+                    onSettings(settings.copy(trackedTime = !settings.trackedTime)); settingsMenu = false
+                }
+                JournalMenuChoice(R.string.journal_show_scheduled_habits, settings.scheduledHabits) {
+                    onSettings(settings.copy(scheduledHabits = !settings.scheduledHabits)); settingsMenu = false
+                }
+                JournalMenuChoice(R.string.journal_show_scheduled_habits, settings.scheduledHabits) {
+                    onSettings(settings.copy(scheduledHabits = !settings.scheduledHabits)); settingsMenu = false
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun JournalMenuChoice(label: Int, checked: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(label)) },
+        trailingIcon = { if (checked) Text("✓") },
+        modifier = Modifier.semantics { selected = checked },
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 @Composable

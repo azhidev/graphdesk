@@ -18,6 +18,7 @@ internal class MobileHabits(private val graph: AndroidGraph, private val scope: 
     val revision = changes.asStateFlow()
 
     suspend fun list(session: SessionId, archived: Boolean, after: String?) = graph.habits(session, archived, after)
+    suspend fun scheduled(session: SessionId, day: JournalHabitDay) = graph.scheduledHabits(session, day)
     suspend fun history(session: SessionId, habit: String, before: MobileReport?) = graph.reports(session, habit, before)
 
     fun submit(session: SessionId, change: MobileHabitChange) {

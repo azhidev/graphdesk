@@ -59,6 +59,24 @@ class JournalTasksTest {
     }
 
     @Test
+    fun projectionsKeepOnlyMatchingTasksAndReadOnlyContextInOriginalOrder() {
+        fun row(id: String, parent: String? = null, status: String? = null) =
+            WorkspaceBlock(id, parent, id, 0, emptyList(), status, null)
+        val input = listOf(row("note"), row("done", "note", "done"), row("open", "done", "todo"),
+            row("private-note"), row("future", status = "waiting"), row("other-done", status = "done"))
+        val tasks = journalProject(input, JournalFilter(JournalTaskFilter.Tasks), emptySet())
+        assertEquals(input - input[3], tasks.blocks)
+        assertEquals(setOf("note"), tasks.context)
+        val open = journalProject(input, JournalFilter(JournalTaskFilter.Open), emptySet())
+        assertEquals(listOf(input[0], input[1], input[2], input[4]), open.blocks)
+        assertEquals(setOf("note", "done"), open.context)
+        val editing = journalProject(input, JournalFilter(JournalTaskFilter.Tasks, true), setOf("private-note"))
+        assertEquals(input.dropLast(1), editing.blocks)
+        assertEquals(setOf("note", "done"), editing.context)
+        assertEquals(JournalProjection(input, emptySet()), journalProject(input, JournalFilter(), emptySet()))
+    }
+
+    @Test
     fun todoSwipeTogglesMembershipWhileDoneSwipeStillMarksDone() {
         assertEquals("todo", JournalTaskState.TODO.swipedStatus(null))
         assertNull(JournalTaskState.TODO.swipedStatus("todo"))
