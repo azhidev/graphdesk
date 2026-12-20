@@ -89,7 +89,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customAccessibilityActions
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -455,7 +455,7 @@ internal fun JournalScreen(
         }
         val earlierDays = stringResource(R.string.journal_previous_days)
         val historyAccess = if (canRevealHistory && historyProblem == null) Modifier.semantics {
-            customAccessibilityActions = listOf(CustomAccessibilityAction(earlierDays) {
+            customActions = listOf(CustomAccessibilityAction(earlierDays) {
                 revealHistory(jump = !hasOlderDays)
                 true
             })
