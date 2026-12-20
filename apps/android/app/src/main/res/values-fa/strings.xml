@@ -147,8 +147,12 @@
     <string name="journal_open_day">باز کردن روز ژورنال</string>
     <string name="journal_first_block">اولین یادداشت را بنویسید</string>
     <string name="journal_today">امروز</string>
-    <string name="capture_today">＋ امروز</string>
-    <string name="capture_continue">ادامهٔ پیش‌نویس</string>
+    <string name="capture_today">امروز+</string>
+    <string name="capture_today_action">رفتن به روزنگار امروز</string>
+    <string name="capture_todo_action">افزودن وظیفه به روزنگار امروز</string>
+    <string name="capture_todo_title">وظیفه برای امروز</string>
+    <string name="capture_todo_label">یک وظیفه بنویسید</string>
+    <string name="capture_todo_added">وظیفه به %1$s اضافه شد</string>
     <string name="capture_view">مشاهده</string>
     <string name="capture_added">به %1$s اضافه شد</string>
     <string name="capture_kept">با بستن، پیش‌نویس می‌ماند. برای ثبت در روزنگار، افزودن را بزنید.</string>

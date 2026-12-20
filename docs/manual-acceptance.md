@@ -795,7 +795,39 @@ are missing or appear in the wrong graph.
 
 Keep `AND-PERF-02` open until matched [cold/warm traces](android/performance.md)
 are available on a provisioned phone. Packaging and host tests do not establish
-IME, layout, performance or visual acceptance.
+IME, layout, performance or visual acceptance. The v20 results apply only to
+signed v20 `480f9b1`; see the post-v20 local-source checks below.
+
+### Post-v20 local source (uncommitted; no APK)
+
+**Not requested — pending build.** Uncommitted local source after signed v20
+`480f9b1` fixes the v20 one-way Continuous scroll toggle and reworks
+**Today+**. These changes are not part of signed v20; `AND-026`–`AND-028` stay
+scoped to that signed build and are not silently invalidated. No new APK or
+manual retest has been requested, so the checks below are recorded as **Not
+run** for a future verified build, not as an awaiting-feedback batch. Use
+disposable graphs and stop on lost acknowledged text or cross-graph leakage.
+
+Local validation (2026-12-20): the host Rust suite passed 145 Core and 45 FFI
+tests, including recovery-store v2→v3 migration (older pending notes remain
+ordinary notes), persisted note-vs-Todo draft intent, atomic/idempotent
+append+Todo creation, partial-block resume and conflict on later task-state
+changes ([details](testing.md#post-v20-android-working-tree)). The guest has
+no JDK, Android SDK, Gradle, `adb` or device, and no CI push/trigger was
+authorized, so added Kotlin unit/instrumentation tests were not compiled or
+run and no APK exists. Device checks below remain pending.
+
+**First phone check after a verified build:** (1) In a disposable graph toggle
+Day-by-day → Continuous → Day-by-day, relaunch, and confirm the selection and
+the same short-day height persist; (2) from an older day, tap **Today+** and
+confirm it returns to today without opening capture; (3) from an older day,
+hold **Today+**, save one Todo for today, and confirm exactly one Todo is added
+without moving the reading position.
+
+| Batch | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-029 / Journal scroll mode round-trip | In a disposable graph, open Journal Settings and toggle Day-by-day → Continuous → Day-by-day. Verify the selected row follows each choice and both directions work, swipe from empty and populated Today into older days in each mode, and confirm both keep the same minimum viewport-height day layout for short days while longer days grow naturally; Continuous removes only the day-boundary history restriction. Close/relaunch and switch A → B → A: each graph retains its own scroll mode, and changing B does not change A. | Not run — pending verified build and device |
+| AND-030 / Today+ gestures and Todo capture | From an older Journal day in English/LTR and Persian/RTL (including TalkBack if enabled), verify the **Today+** (`امروز+`) shortcut exposes distinct tap and long-press accessibility labels. Tap returns to today's Journal without opening capture or creating a today page. Long press opens a focused Quick Capture for a Todo in today's Journal while keeping the current reading position, preserves existing drafts, uses the draft/recovery path with persisted Todo intent and atomic append+Todo, saves exactly once, and shows the Todo receipt/View; after Return/View and reopen, the block has Todo status and the expected text. If a draft is recovered after interruption, confirm it keeps its original date, text, stable ID and Todo intent and retrying yields one Todo; changing a Todo to another task state before retry must report a conflict instead of overwriting it. | Not run — pending verified build and device |
 
 ## M10.4 — Habits analytics
 

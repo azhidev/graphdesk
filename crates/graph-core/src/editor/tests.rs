@@ -77,6 +77,69 @@ fn initial_note_lost_ack_reconciles_after_reopen_without_duplicate() -> Result<(
 }
 
 #[test]
+fn todo_note_creation_is_atomic_idempotent_and_resumes_partial_initial_block() -> Result<()> {
+    use crate::TaskStatus;
+
+    let mut e = Editor::new(Graph::in_memory()?);
+    let id = Uuid::new_v4();
+    let first = e.submit_note_with_todo("2024-02-29", id, "کار امروز", true)?;
+    assert_eq!(first.revision, 0);
+    assert_eq!(first.block.id, id);
+    assert_eq!(first.block.content, "کار امروز");
+    assert_eq!(first.block.task_status.as_deref(), Some("todo"));
+    assert_eq!(e.graph.page_blocks(first.page.id)?.len(), 1);
+
+    // Lost acknowledgement retry returns the same Todo block without a duplicate.
+    let retry = e.submit_note_with_todo("2024-02-29", id, "کار امروز", true)?;
+    assert_eq!((retry.page.clone(), retry.block.clone(), retry.revision),
+        (first.page.clone(), first.block.clone(), first.revision));
+    assert_eq!(e.graph.page_blocks(first.page.id)?.len(), 1);
+
+    // A plain note retry preserves an already assigned Todo state.
+    let plain = e.submit_note("2024-02-29", id, "کار امروز")?;
+    assert_eq!(plain.block.task_status.as_deref(), Some("todo"));
+
+    // Simulate an older two-step interruption: the initial block exists without Todo.
+    let partial_id = Uuid::new_v4();
+    e.submit_note("2024-03-01", partial_id, "ادامه")?;
+    let resumed = e.submit_note_with_todo("2024-03-01", partial_id, "ادامه", true)?;
+    assert_eq!(resumed.block.id, partial_id);
+    assert_eq!(resumed.block.task_status.as_deref(), Some("todo"));
+    assert_eq!(resumed.revision, 0);
+    let page = e.find_journal("2024-03-01")?.expect("journal page");
+    assert_eq!(e.graph.page_blocks(page.id)?.len(), 1);
+
+    // A later explicit task state is not overwritten by an ambiguous retry.
+    let page_id = first.page.id;
+    e.apply(page_id, EditAction::Task {
+        id, expected: Some(TaskStatus::Todo), status: Some(TaskStatus::Done),
+    }, None)?;
+    assert!(matches!(e.submit_note_with_todo("2024-02-29", id, "کار امروز", true), Err(Error::Conflict(_))));
+    let block = e.note_state(id)?.block.expect("todo block");
+    assert_eq!(block.task_status.as_deref(), Some("done"));
+    assert_eq!(e.graph.page_blocks(page_id)?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn todo_note_creation_rolls_back_page_block_references_and_history_on_failure() -> Result<()> {
+    let mut e = Editor::new(Graph::in_memory()?);
+    let target = e.create_page("Target")?;
+    let id = Uuid::new_v4();
+    e.graph.conn.execute_batch("CREATE TEMP TRIGGER fail_todo_note AFTER INSERT ON inline_references BEGIN SELECT RAISE(ABORT,'injected'); END")?;
+    assert!(e.submit_note_with_todo("2024-02-29", id, "[[Target]]", true).is_err());
+    assert!(e.graph.lookup_journal("2024-02-29")?.is_none());
+    assert!(e.note_state(id)?.revision.is_none());
+    assert!(e.graph.incoming_links(target.id)?.is_empty());
+    assert_eq!(e.graph.pages()?.len(), 1);
+    e.graph.conn.execute_batch("DROP TRIGGER fail_todo_note")?;
+    let created = e.submit_note_with_todo("2024-02-29", id, "[[Target]]", true)?;
+    assert_eq!(created.block.task_status.as_deref(), Some("todo"));
+    assert_eq!(e.graph.incoming_links(target.id)?.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn note_retries_reject_modified_deleted_aba_and_wrong_page() -> Result<()> {
     let mut e = Editor::new(Graph::in_memory()?);
     let id = Uuid::new_v4();

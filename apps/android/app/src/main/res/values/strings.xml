@@ -147,8 +147,12 @@
     <string name="journal_open_day">Open journal day</string>
     <string name="journal_first_block">Write your first note</string>
     <string name="journal_today">Today</string>
-    <string name="capture_today">＋ Today</string>
-    <string name="capture_continue">Continue draft</string>
+    <string name="capture_today">Today+</string>
+    <string name="capture_today_action">Scroll to today&#8217;s journal</string>
+    <string name="capture_todo_action">Add a Todo to today&#8217;s journal</string>
+    <string name="capture_todo_title">Todo for today</string>
+    <string name="capture_todo_label">Write a Todo</string>
+    <string name="capture_todo_added">Todo added to %1$s</string>
     <string name="capture_view">View</string>
     <string name="capture_added">Added to %1$s</string>
     <string name="capture_kept">Closing keeps this draft. Add saves it to the journal.</string>

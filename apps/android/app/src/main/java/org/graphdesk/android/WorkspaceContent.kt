@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -188,6 +189,7 @@ internal fun JournalScreen(
         val anchorIsToday = date == today
         var toolsRevealed by rememberSaveable(anchor) { mutableStateOf(!anchorIsToday) }
         val list = rememberLazyListState()
+        val coroutineScope = rememberCoroutineScope()
         val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
         // Refreshes (including autosave on Today) must not steal history from an older day.
         DisposableEffect(session, anchor, refresh?.ready) {
@@ -294,7 +296,6 @@ internal fun JournalScreen(
                 val section = outlineSection(blocks, onOpenPage, binding, structure, model, list, day, offset, selection, activity, handoff,
                     journalHeading = true,
                     filter = filter,
-                    continuous = settings.continuous,
                     onOpenBlock = onOpenBlock,
                     aboveHeader = if (dayPosition == 0) ({
                         AnimatedVisibility(
@@ -466,6 +467,7 @@ internal fun JournalScreen(
             onRetreat = { if (!jumpToHistory) historyState.value = historyState.value.retreat() },
             onLoad = { revealHistory(jump = false) },
             onUserScroll = { deltaY -> if (anchorIsToday) toolsRevealed = deltaY > 0f },
+            restrictToDayEnd = !settings.continuous,
         )
         val pastStart = dayEntries.indexOfFirst { (it?.page?.journalDate ?: anchor) < today.toString() }
             .takeIf { it >= 0 }?.let { sections[it].offset }
@@ -473,6 +475,15 @@ internal fun JournalScreen(
             JournalTaskFeedback(session, model.journalEdits)
             JournalQuickCapture(editor, model, today, list, pastStart,
                 available = anchorReady && selection.ids.isEmpty() && activity.focus == null && activity.target == null,
+                onToday = {
+                    if (anchorIsToday) {
+                        toolsRevealed = true
+                        coroutineScope.launch { list.scrollToItem(0) }
+                    } else {
+                        selectedDate = null
+                        navigation++
+                    }
+                },
                 onView = { target ->
                     selectedDate = target.takeUnless { it == today }?.toString()
                     navigation++
@@ -535,6 +546,13 @@ private fun JournalDraftRecovery(editor: NoteEditor, model: NoteViewModel, local
             for (pending in journal?.loadedDrafts.orEmpty()) {
                 val label = remember(pending.date, locale, calendar) { calendar.formatDay(LocalDate.parse(pending.date), locale) }
                 Column {
+                    if (pending.todo) {
+                        Text(
+                            stringResource(R.string.journal_todo),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Text(
                         pending.content, maxLines = 2,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -559,7 +577,7 @@ private fun JournalDraftRecovery(editor: NoteEditor, model: NoteViewModel, local
                     value = draft.value,
                     onValueChange = { model.journal.edit(session, draft.date, it) },
                     modifier = Modifier.weight(1f),
-                    label = stringResource(R.string.journal_capture),
+                    label = stringResource(if (draft.todo) R.string.capture_todo_label else R.string.journal_capture),
                     placeholder = true,
                     enabled = journal.ready && journal.work != JournalSession.Work.Loading,
                     readOnly = draft.sealedForRetry || journal?.work == JournalSession.Work.Discarding,
@@ -999,7 +1017,6 @@ private fun outlineSection(
     offset: Int, selectionState: OutlineSelection, activity: OutlineActivity, handoff: JournalInputHandoff,
     journalHeading: Boolean = false,
     filter: JournalFilter = JournalFilter(),
-    continuous: Boolean = false,
     aboveHeader: (@Composable () -> Unit)? = null,
     belowHeading: (@Composable () -> Unit)? = null,
     onOpenBlock: (String, String) -> Unit = { page, _ -> onOpenPage(page) },
@@ -1422,7 +1439,7 @@ private fun outlineSection(
         gestureTarget = if (editor == null) null else ::gestureTarget,
         rows = { viewport ->
             // Long outlines already clear the viewport. Keep their block rows fully lazy.
-            val measure = journalHeading && !continuous && displayRows.size.toLong() * minimumRow < viewport
+            val measure = journalHeading && displayRows.size.toLong() * minimumRow < viewport
             fun measured(key: String): Modifier = if (measure) Modifier.onSizeChanged {
                 if (measuredHeights[key] != it.height) measuredHeights[key] = it.height
             } else Modifier
@@ -1724,8 +1741,8 @@ private fun outlineSection(
                             (if (hasSelection) selectionHeight else 0) +
                             displayRows.sumOf { measuredHeights[it.block.id] ?: minimumRow }
                     } else viewport
-                    val height = if (continuous) 24.dp.roundToPx()
-                        else journalDayRemainder(viewport, content, itemCount, spacing).coerceAtLeast(32.dp.roundToPx())
+                    val height = journalDayRemainder(viewport, content, itemCount, spacing)
+                        .coerceAtLeast(32.dp.roundToPx())
                     layout(constraints.minWidth, height) {}
                 })
             }

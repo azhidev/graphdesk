@@ -138,7 +138,9 @@ reference layouts above:
 
 These requirements were recorded from owner v19 feedback and new Journal
 directions. Local source includes Scheduled Habits and seasonal artwork.
-No new APK or manual acceptance yet. Task IDs,
+Signed v20 covers the first post-v19 Journal candidate; uncommitted post-v20
+source fixes the one-way Continuous scroll toggle and reworks Today+. No new
+APK or manual acceptance exists for those local changes yet. Task IDs,
 dependencies and acceptance criteria are authoritative in the
 [Android roadmap](roadmap.md); owner results remain in the
 [manual acceptance registry](../manual-acceptance.md#android-v19).
@@ -166,10 +168,14 @@ dependencies and acceptance criteria are authoritative in the
   hidden-block actions; hidden child is omitted from display only).
 - **Journal Settings and scroll modes (P1, `AND-JOURNAL-05`):** a compact
   menu with graph-scoped persistent preferences surviving restart/graph switch:
-  - **Scroll mode:** **Day-by-day** (existing viewport-sized day presentation)
-    and **Continuous** (natural content-driven day heights). Preserve sticky
-    date headings, editing, scroll stability, scroll anchors/drafts on switch
-    and smooth history navigation.
+  - **Scroll mode:** **Day-by-day** and **Continuous** share the same minimum
+    viewport-height day layout, with longer days growing naturally. Day-by-day
+    keeps the day-boundary restriction on loading earlier history; Continuous
+    removes only that restriction. Both preserve sticky date headings, editing,
+    scroll stability, scroll anchors/drafts on switch and smooth history
+    navigation. One graph-scoped scroll-mode choice updates symmetrically
+    (Day-by-day ↔ Continuous) and persists per graph across restart and graph
+    switches.
   - **Independent visibility controls** for **Related Pages**, **Tracked
     Time**, and **Habit deadlines / habits scheduled for the displayed day**.
     Hidden sections stay secondary and leave no heading/container/spacing.
@@ -203,6 +209,18 @@ dependencies and acceptance criteria are authoritative in the
   Preserve scroll position, calendar navigation, accessible history navigation
   and both scroll modes; do not expose all history at startup if that harms
   cold start or scrolling.
+- **Today+ shortcut split (`AND-CAPTURE-01`, post-v20 local source):** while
+  reading an earlier day, the end-aligned **Today+** shortcut (`امروز+` in
+  Persian) exposes two mutually exclusive actions with localized accessibility
+  labels. **Tap** returns to today's Journal without creating a page.
+  **Long press** opens a focused Quick Capture for a Todo in today's Journal
+  and keeps the current reading position intact. Capture reuses the existing
+  draft/recovery flow and an atomic single-block append+Todo path, saves once
+  with Todo task status, and preserves existing drafts (unresolved drafts are
+  never retargeted). Todo intent is persisted with the recovery draft (schema
+  v3; older drafts migrate as ordinary notes) and restored with date, text and
+  stable block ID; retries resume an interrupted append and report conflicts
+  instead of overwriting later task states.
 - **Seasonal date-card artwork (P2, `AND-JOURNAL-06`):** lightweight local
   nature-inspired artwork for Spring, Summer, Autumn and Winter, appropriate
   to the displayed date and subtle/readable in LTR/RTL and light/dark. No
@@ -250,8 +268,12 @@ The v19 owner's qualitative feedback (reported for `676f218`, code 19; recorded
 Backspace keyboard continuity; the full keyboard, geometry and data-safety
 checklists remain unreported/unaccepted. See the
 [v19 manual registry](../manual-acceptance.md#android-v19) and the
-[roadmap](roadmap.md) for task status. None of the post-v19 planned Journal
-requirements above is implemented or verified.
+[roadmap](roadmap.md) for task status. Post-v19 Journal requirements above are
+implemented in local source (including post-v20 scroll-toggle and Today+
+changes) but are not verified on device; signed v20 has the pre-fix scroll
+toggle and pre-rework capture behavior. Host Rust tests pass for the local
+recovery/Todo changes (145 Core, 45 FFI), but the Android Kotlin/Compose checks
+were not compiled or run here (no JDK/SDK/device).
 
 The v15 physical task directions above are historical. For v17 verify mirrored
 task swipes and nesting per the [current controls](README.md) in both layouts.
@@ -316,9 +338,11 @@ prototype table above is superseded by natural scrolling history with the
 visible button/label removed (`AND-JOURNAL-07`); the Completed tasks filter is
 expanded into the display-only filter menu (`AND-JOURNAL-04`); the header
 Today slot becomes Journal Settings while Today remains accessible
-(`AND-JOURNAL-01`); and persistent empty prompts/selection-like backgrounds
-are replaced per `AND-PLACEHOLDER-01`/`AND-SELECT-01`. The prototype remains
-the historical visual reference for density, rhythm and interaction.
+(`AND-JOURNAL-01`); the earlier Quick Capture shortcut becomes **Today+** with
+tap-to-today and long-press Todo capture (`AND-CAPTURE-01`); and persistent
+empty prompts/selection-like backgrounds are replaced per
+`AND-PLACEHOLDER-01`/`AND-SELECT-01`. The prototype remains the historical
+visual reference for density, rhythm and interaction.
 
 ## Compose entry points
 

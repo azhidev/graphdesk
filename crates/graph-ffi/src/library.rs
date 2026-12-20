@@ -280,9 +280,9 @@ impl GraphLibrary {
         }))
     }
 
-    pub fn append_journal_block(&self, session: SessionId, date: String, id: String, content: String) -> Result<()> {
+    pub fn append_journal_block(&self, session: SessionId, date: String, id: String, content: String, todo: bool) -> Result<()> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
-            open.editor.submit_note(&date, parse_id(&id)?, &content)?;
+            open.editor.submit_note_with_todo(&date, parse_id(&id)?, &content, todo)?;
             Ok(())
         }))
     }
@@ -542,8 +542,8 @@ impl GraphLibrary {
         self.with_drafts(&session, |scope| scope.remove_journal_edit(parse_id(&edit.id)?, &edit.content, edit.updated_at))
     }
 
-    pub fn capture_journal_draft(&self, session: SessionId, id: String, date: String, content: String) -> Result<StoredJournalDraft> {
-        self.with_drafts(&session, |scope| scope.put_journal(parse_id(&id)?, &date, &content))
+    pub fn capture_journal_draft(&self, session: SessionId, id: String, date: String, content: String, todo: bool) -> Result<StoredJournalDraft> {
+        self.with_drafts(&session, |scope| scope.put_journal(parse_id(&id)?, &date, &content, todo))
     }
 
     pub fn list_journal_drafts(&self, session: SessionId) -> Result<Vec<StoredJournalDraft>> {
@@ -555,18 +555,24 @@ impl GraphLibrary {
                 let mut drafts = Vec::new();
                 for note in scope.journal_notes()? {
                     let stored = open.editor.note_state(note.block_id)?;
-                    let committed = if let (Some(0), Some(block)) = (stored.revision, stored.block.as_ref()) {
+                    let matches_initial = if let (Some(0), Some(block)) = (stored.revision, stored.block.as_ref()) {
                         block.content == note.content && block.parent_id.is_none()
                             && open.editor.find_journal(&note.journal_date)?.is_some_and(|page| page.id == block.page_id)
                     } else {
                         false
                     };
-                    if committed || note.content.is_empty() && stored.revision.is_none() {
+                    let todo_confirmed = !note.todo || stored.block.as_ref()
+                        .is_some_and(|block| block.task_status.as_deref() == Some("todo"));
+                    // A Todo draft is only reconciled after the block itself has Todo
+                    // state. An exact initial block without it is resumable by ID.
+                    let resumable_todo = matches_initial && note.todo
+                        && stored.block.as_ref().is_some_and(|block| block.task_status.is_none());
+                    if (matches_initial && todo_confirmed) || note.content.is_empty() && stored.revision.is_none() {
                         scope.remove_journal(note.id, note.version)?;
                         continue;
                     }
                     let mut draft = StoredJournalDraft::from(note);
-                    draft.conflict = stored.revision.is_some() || stored.block.is_some();
+                    draft.conflict = (stored.revision.is_some() || stored.block.is_some()) && !resumable_todo;
                     drafts.push(draft);
                 }
                 Ok(drafts)

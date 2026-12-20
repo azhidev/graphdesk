@@ -187,20 +187,20 @@ internal fun JournalTools(
                 height = WorkspaceDesign.touch, minWidth = WorkspaceDesign.touch, color = palette.toolsText,
             )
             DropdownMenu(expanded = settingsMenu, onDismissRequest = { settingsMenu = false }) {
-                JournalMenuChoice(R.string.journal_day_by_day, !settings.continuous) {
-                    onSettings(settings.copy(continuous = false)); settingsMenu = false
-                }
-                JournalMenuChoice(R.string.journal_continuous, settings.continuous) {
-                    onSettings(settings.copy(continuous = true)); settingsMenu = false
+                for (mode in JournalScrollMode.entries) {
+                    JournalMenuChoice(
+                        if (mode == JournalScrollMode.DayByDay) R.string.journal_day_by_day
+                        else R.string.journal_continuous,
+                        settings.scrollMode == mode,
+                    ) {
+                        onSettings(settings.withScrollMode(mode)); settingsMenu = false
+                    }
                 }
                 JournalMenuChoice(R.string.journal_show_related, settings.relatedPages) {
                     onSettings(settings.copy(relatedPages = !settings.relatedPages)); settingsMenu = false
                 }
                 JournalMenuChoice(R.string.journal_show_tracked, settings.trackedTime) {
                     onSettings(settings.copy(trackedTime = !settings.trackedTime)); settingsMenu = false
-                }
-                JournalMenuChoice(R.string.journal_show_scheduled_habits, settings.scheduledHabits) {
-                    onSettings(settings.copy(scheduledHabits = !settings.scheduledHabits)); settingsMenu = false
                 }
                 JournalMenuChoice(R.string.journal_show_scheduled_habits, settings.scheduledHabits) {
                     onSettings(settings.copy(scheduledHabits = !settings.scheduledHabits)); settingsMenu = false

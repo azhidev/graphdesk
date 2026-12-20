@@ -85,7 +85,7 @@ pub(crate) async fn recovery_clear<R: tauri::Runtime>(app: tauri::AppHandle<R>, 
 #[tauri::command]
 pub(crate) async fn recovery_note_put<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, RecoveryState>, session: Uuid,
     id: Uuid, block_id: Uuid, date: String, content: String) -> Result<PendingJournalNote, RecoveryError> {
-    run(app, state.inner().clone(), session, move |store, graph| store.note_put(graph, id, block_id, &date, &content, now())).await
+    run(app, state.inner().clone(), session, move |store, graph| store.note_put(graph, id, block_id, &date, &content, false, now())).await
 }
 
 #[tauri::command]

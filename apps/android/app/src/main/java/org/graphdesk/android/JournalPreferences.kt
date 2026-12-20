@@ -2,12 +2,22 @@ package org.graphdesk.android
 
 import android.content.Context
 
+internal enum class JournalScrollMode(val continuous: Boolean) {
+    DayByDay(false),
+    Continuous(true),
+}
+
 internal data class JournalSettings(
     val continuous: Boolean = false,
     val relatedPages: Boolean = true,
     val trackedTime: Boolean = true,
     val scheduledHabits: Boolean = false,
-)
+) {
+    val scrollMode: JournalScrollMode
+        get() = if (continuous) JournalScrollMode.Continuous else JournalScrollMode.DayByDay
+
+    fun withScrollMode(mode: JournalScrollMode): JournalSettings = copy(continuous = mode.continuous)
+}
 
 /** Local UI preferences, keyed by stable graph identity (never by session or path). */
 internal class JournalPreferences(context: Context) {

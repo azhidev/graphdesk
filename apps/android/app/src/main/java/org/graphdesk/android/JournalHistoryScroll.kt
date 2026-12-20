@@ -22,6 +22,13 @@ internal fun journalFlingConsumed(available: Velocity): Velocity {
     return Velocity(available.x - retained.x, available.y - retained.y)
 }
 
+internal fun journalHistoryBoundaryReached(
+    outlinesEmpty: Boolean,
+    lastItemEnd: Int,
+    viewportEnd: Int,
+    restrictToDayEnd: Boolean,
+): Boolean = !restrictToDayEnd || outlinesEmpty || lastItemEnd <= viewportEnd
+
 @Composable
 internal fun Modifier.journalHistoryScroll(
     list: LazyListState,
@@ -29,11 +36,13 @@ internal fun Modifier.journalHistoryScroll(
     onRetreat: () -> Unit,
     onLoad: () -> Unit,
     onUserScroll: (Float) -> Unit = {},
+    restrictToDayEnd: Boolean = true,
 ): Modifier {
     val window by rememberUpdatedState(history)
     val retreat by rememberUpdatedState(onRetreat)
     val load by rememberUpdatedState(onLoad)
     val userScroll by rememberUpdatedState(onUserScroll)
+    val restrictBoundary by rememberUpdatedState(restrictToDayEnd)
     val connection = remember(list) {
         object : NestedScrollConnection {
             private var towardHistory = false
@@ -53,7 +62,12 @@ internal fun Modifier.journalHistoryScroll(
                 val layout = list.layoutInfo
                 val last = layout.visibleItemsInfo.lastOrNull() ?: return Offset.Zero
                 val count = layout.totalItemsCount
-                val atDayEnd = window().outlines.isEmpty() || last.offset + last.size <= layout.viewportEndOffset
+                val atDayEnd = journalHistoryBoundaryReached(
+                    outlinesEmpty = window().outlines.isEmpty(),
+                    lastItemEnd = last.offset + last.size,
+                    viewportEnd = layout.viewportEndOffset,
+                    restrictToDayEnd = restrictBoundary,
+                )
                 // Available deltas still flow here when today's rows fit and the list cannot consume a swipe.
                 // Wait for this append to reach the layout before considering another edge.
                 if (atDayEnd && !window().requested && count != requestedAtItemCount &&

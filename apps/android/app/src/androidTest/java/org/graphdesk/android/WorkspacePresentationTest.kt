@@ -194,9 +194,26 @@ class WorkspacePresentationTest {
         compose.onNodeWithText(context.getString(R.string.journal_continuous)).performClick()
         open()
         compose.onNodeWithText(context.getString(R.string.journal_continuous)).assertIsSelected()
+        compose.onNodeWithText(context.getString(R.string.journal_day_by_day)).performClick()
+        open()
+        compose.onNodeWithText(context.getString(R.string.journal_day_by_day)).assertIsSelected()
+        compose.runOnIdle {
+            assertEquals(JournalSettings(), settings.value)
+            assertEquals(JournalScrollMode.DayByDay, settings.value.scrollMode)
+        }
+        compose.onNodeWithText(context.getString(R.string.journal_continuous)).performClick()
+        open()
+        compose.onNodeWithText(context.getString(R.string.journal_continuous)).assertIsSelected()
+        compose.onAllNodesWithText(context.getString(R.string.journal_show_scheduled_habits)).assertCountEquals(1)
+        compose.onNodeWithText(context.getString(R.string.journal_show_scheduled_habits)).performClick()
+        open()
+        compose.onNodeWithText(context.getString(R.string.journal_show_scheduled_habits)).assertIsSelected()
         compose.onNodeWithText(context.getString(R.string.journal_show_tracked)).performClick()
         compose.runOnIdle {
-            assertEquals(JournalSettings(continuous = true, trackedTime = false), settings.value)
+            assertEquals(
+                JournalSettings(continuous = true, trackedTime = false, scheduledHabits = true),
+                settings.value,
+            )
         }
     }
 

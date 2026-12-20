@@ -24,6 +24,7 @@ import org.graphdesk.ffi.JournalHistoryBatch
 import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -86,6 +87,58 @@ class JournalHistoryScrollTest {
         deltas.clear()
         compose.onNodeWithTag("journal").performTouchInput { swipeDown(durationMillis = 130) }
         compose.runOnIdle { assertTrue(deltas.any { it > 0f }) }
+    }
+
+    @Test
+    fun continuousModeLoadsBeforeDayEndAndObservesLiveRestrictionChanges() {
+        val feed = Feed()
+        var restrict by mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                val list = rememberLazyListState()
+                LazyColumn(
+                    Modifier.height(200.dp).testTag("journal").journalHistoryScroll(
+                        list, { feed.history }, { feed.history = feed.history.retreat() }, feed::request,
+                        restrictToDayEnd = restrict,
+                    ),
+                    state = list,
+                ) {
+                    item("today") { Text("Today", Modifier.height(50.dp)) }
+                    items(feed.history.outlines, key = { it.page.id }) { day ->
+                        Text(day.page.title, Modifier.height(600.dp))
+                    }
+                    item("history:${feed.history.before}") { TextButton(onClick = feed::request) { Text("Previous days") } }
+                }
+            }
+        }
+        compose.runOnIdle {
+            feed.history = feed.history.receive("2026-12-10", batch("2026-12-09")).reveal()
+        }
+        fun shortSwipe() {
+            compose.onNodeWithTag("journal").performTouchInput {
+                swipeUp(startY = height * 0.8f, endY = height * 0.5f, durationMillis = 180)
+            }
+        }
+        shortSwipe()
+        compose.runOnIdle {
+            assertFalse(feed.history.requested)
+            assertTrue(feed.requests.isEmpty())
+        }
+        compose.runOnIdle { restrict = false }
+        shortSwipe()
+        compose.runOnIdle {
+            assertTrue(feed.history.requested)
+            assertEquals(listOf("2026-12-09"), feed.requests)
+        }
+        compose.runOnIdle {
+            feed.history = feed.history.retreat()
+            restrict = true
+        }
+        shortSwipe()
+        compose.runOnIdle {
+            assertFalse(feed.history.requested)
+            assertEquals(listOf("2026-12-09"), feed.requests)
+        }
     }
 
     private fun swipe() {

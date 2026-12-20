@@ -115,6 +115,15 @@ class JournalHistoryTest {
     }
 
     @Test
+    fun historyBoundaryOnlyRequiresDayEndInDayByDayMode() {
+        assertTrue(journalHistoryBoundaryReached(outlinesEmpty = true, lastItemEnd = 900, viewportEnd = 300, restrictToDayEnd = true))
+        assertTrue(journalHistoryBoundaryReached(outlinesEmpty = false, lastItemEnd = 300, viewportEnd = 300, restrictToDayEnd = true))
+        assertFalse(journalHistoryBoundaryReached(outlinesEmpty = false, lastItemEnd = 301, viewportEnd = 300, restrictToDayEnd = true))
+        assertTrue(journalHistoryBoundaryReached(outlinesEmpty = false, lastItemEnd = 301, viewportEnd = 300, restrictToDayEnd = false))
+        assertTrue(journalHistoryBoundaryReached(outlinesEmpty = false, lastItemEnd = 900, viewportEnd = 300, restrictToDayEnd = false))
+    }
+
+    @Test
     fun emptyBatchStopsHistoryForAnEmptyGraph() {
         val today = JournalHistory("2026-12-10")
         val done = today.reveal().receive(today.before, JournalHistoryBatch(emptyList(), false))

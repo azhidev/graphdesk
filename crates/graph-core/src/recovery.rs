@@ -20,8 +20,8 @@ use crate::{Error, Result};
 
 const RETENTION_SECONDS: i64 = 14 * 24 * 60 * 60;
 const APPLICATION_ID: i64 = 0x47524452; // GRDR; deliberately not a graph database.
-const STORE_VERSION: i64 = 2;
-const NOTES_SQL: &str = "CREATE TABLE pending_journal_notes (
+const STORE_VERSION: i64 = 3;
+const NOTES_SQL_V2: &str = "CREATE TABLE pending_journal_notes (
     id TEXT PRIMARY KEY NOT NULL,
     graph_id TEXT NOT NULL,
     block_id TEXT NOT NULL,
@@ -29,6 +29,17 @@ const NOTES_SQL: &str = "CREATE TABLE pending_journal_notes (
     content TEXT NOT NULL,
     version INTEGER NOT NULL CHECK(version > 0),
     updated_at INTEGER NOT NULL
+) STRICT";
+// Older v2 rows have no stored intent and migrate as ordinary notes (todo=0).
+const NOTES_SQL: &str = "CREATE TABLE pending_journal_notes (
+    id TEXT PRIMARY KEY NOT NULL,
+    graph_id TEXT NOT NULL,
+    block_id TEXT NOT NULL,
+    journal_date TEXT NOT NULL,
+    content TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK(version > 0),
+    updated_at INTEGER NOT NULL,
+    todo INTEGER NOT NULL CHECK(todo IN (0, 1))
 ) STRICT";
 const NOTES_INDEX_SQL: &str = "CREATE INDEX pending_journal_notes_expiry ON pending_journal_notes(graph_id, updated_at, id)";
 // Persistent generation survives conditional removal/expiry and ID reuse (ABA).
@@ -71,12 +82,15 @@ pub struct PendingJournalNote {
     pub content: String,
     pub version: i64,
     pub updated_at: i64,
+    #[serde(default)]
+    pub todo: bool,
 }
 
 impl fmt::Debug for PendingJournalNote {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PendingJournalNote").field("id", &self.id)
-            .field("content", &"[redacted]").field("version", &self.version).finish_non_exhaustive()
+            .field("content", &"[redacted]").field("version", &self.version)
+            .field("todo", &self.todo).finish_non_exhaustive()
     }
 }
 
@@ -101,9 +115,13 @@ pub struct RecoveryStore {
 }
 
 impl RecoveryStore {
-    /// Capture pre-submission text without opening or locking the graph. The
-    /// generation changes even for identical text and survives removal/ID reuse.
-    pub fn note_put(&mut self, graph: Uuid, id: Uuid, block: Uuid, date: &str, content: &str, now: i64) -> Result<PendingJournalNote> {
+    /// Capture pre-submission text and intent without opening or locking the
+    /// graph. The generation changes even for identical text and survives
+    /// removal/ID reuse.
+    #[allow(clippy::too_many_arguments)]
+    pub fn note_put(
+        &mut self, graph: Uuid, id: Uuid, block: Uuid, date: &str, content: &str, todo: bool, now: i64,
+    ) -> Result<PendingJournalNote> {
         crate::validate_journal_date(date)?;
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // An ID is bound to the intended graph/block/date while it exists.
@@ -117,10 +135,13 @@ impl RecoveryStore {
             tx.execute("DELETE FROM pending_journal_notes WHERE graph_id=?1 AND updated_at<=?2", params![graph.to_string(), cutoff])?;
         }
         let version: i64 = tx.query_row("UPDATE pending_note_generation SET version=version+1 WHERE singleton=1 RETURNING version", [], |r| r.get(0))?;
-        let note = tx.query_row("INSERT INTO pending_journal_notes(id,graph_id,block_id,journal_date,content,version,updated_at)
-            VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET content=excluded.content,version=excluded.version,updated_at=excluded.updated_at
-            RETURNING id,graph_id,block_id,journal_date,content,version,updated_at",
-            params![id.to_string(), graph.to_string(), block.to_string(), date, content, version, now], read_note)?;
+        let note = tx.query_row("INSERT INTO pending_journal_notes(id,graph_id,block_id,journal_date,content,version,updated_at,todo)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+            ON CONFLICT(id) DO UPDATE SET content=excluded.content,version=excluded.version,
+                updated_at=excluded.updated_at,todo=excluded.todo
+            RETURNING id,graph_id,block_id,journal_date,content,version,updated_at,todo",
+            params![id.to_string(), graph.to_string(), block.to_string(), date, content, version, now, todo],
+            read_note)?;
         tx.commit()?;
         Ok(note)
     }
@@ -132,7 +153,7 @@ impl RecoveryStore {
             tx.execute("DELETE FROM pending_journal_notes WHERE graph_id=?1 AND updated_at<=?2", params![graph.to_string(), cutoff])?;
         }
         let notes = {
-            let mut stmt = tx.prepare("SELECT id,graph_id,block_id,journal_date,content,version,updated_at FROM pending_journal_notes
+            let mut stmt = tx.prepare("SELECT id,graph_id,block_id,journal_date,content,version,updated_at,todo FROM pending_journal_notes
                 WHERE graph_id=?1 ORDER BY updated_at DESC,id DESC")?;
             let rows = stmt.query_map([graph.to_string()], read_note)?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
@@ -346,15 +367,16 @@ fn initialize(conn: &mut Connection) -> Result<()> {
             ("table".to_owned(), "recovery_drafts".to_owned(), TABLE_SQL.to_owned()),
             ("index".to_owned(), "recovery_drafts_expiry".to_owned(), INDEX_SQL.to_owned()),
         ];
-        if version == STORE_VERSION {
+        if version == 2 || version == STORE_VERSION {
+            let notes = if version == 2 { NOTES_SQL_V2 } else { NOTES_SQL };
             expected.extend([
-                ("table".into(), "pending_journal_notes".into(), NOTES_SQL.into()),
+                ("table".into(), "pending_journal_notes".into(), notes.into()),
                 ("index".into(), "pending_journal_notes_expiry".into(), NOTES_INDEX_SQL.into()),
                 ("table".into(), "pending_note_generation".into(), GENERATION_SQL.into()),
             ]);
             expected.sort_by(|a, b| a.1.cmp(&b.1));
         }
-        if identity != APPLICATION_ID || !matches!(version, 1 | STORE_VERSION) || objects != expected {
+        if identity != APPLICATION_ID || !matches!(version, 1 | 2 | STORE_VERSION) || objects != expected {
             return Err(Error::Migration("unknown recovery store identity, version or schema".into()));
         }
     }
@@ -373,6 +395,17 @@ fn initialize(conn: &mut Connection) -> Result<()> {
         tx.execute_batch(NOTES_INDEX_SQL)?;
         tx.execute_batch(GENERATION_SQL)?;
         tx.execute("INSERT INTO pending_note_generation VALUES(1,0)", [])?;
+    } else if version == 2 {
+        // Rebuild rather than ALTER so the resulting schema matches NOTES_SQL
+        // exactly; older rows gain the default note intent (todo=0).
+        tx.execute_batch("ALTER TABLE pending_journal_notes RENAME TO pending_journal_notes_v2")?;
+        tx.execute_batch(NOTES_SQL)?;
+        tx.execute("INSERT INTO pending_journal_notes(id,graph_id,block_id,journal_date,content,version,updated_at,todo)
+            SELECT id,graph_id,block_id,journal_date,content,version,updated_at,0 FROM pending_journal_notes_v2", [])?;
+        tx.execute_batch("DROP TABLE pending_journal_notes_v2")?;
+        tx.execute_batch(NOTES_INDEX_SQL)?;
+    }
+    if empty || version == 1 || version == 2 {
         tx.pragma_update(None, "user_version", STORE_VERSION)?;
     }
     let generation: Option<i64> = tx.query_row("SELECT version FROM pending_note_generation WHERE singleton=1", [], |r| r.get(0)).optional()?;
@@ -396,7 +429,8 @@ fn read_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<PendingJournalNote> {
     let date: String = row.get(3)?;
     crate::validate_journal_date(&date).map_err(|_| rusqlite::Error::InvalidQuery)?;
     Ok(PendingJournalNote { id: id(row, 0)?, graph_id: id(row, 1)?, block_id: id(row, 2)?,
-        journal_date: date, content: row.get(4)?, version: row.get(5)?, updated_at: row.get(6)? })
+        journal_date: date, content: row.get(4)?, version: row.get(5)?, updated_at: row.get(6)?,
+        todo: row.get(7)? })
 }
 
 fn read_draft(row: &rusqlite::Row<'_>) -> rusqlite::Result<RecoveryDraft> {
@@ -445,15 +479,61 @@ mod tests {
             assert_eq!(store.list(graph, 101).unwrap()[0].id, draft_id);
             let draft = &store.list(graph, 101).unwrap()[0];
             assert_eq!((&*draft.base, draft.revision, &*draft.content), ("base", 7, "retained 😀"));
-            store.note_put(graph, note_id, block, "2024-02-29", "پیش\u{200c}نویس 😀\n", 101).unwrap()
+            store.note_put(graph, note_id, block, "2024-02-29", "پیش\u{200c}نویس 😀\n", false, 101).unwrap()
         };
         let mut store = RecoveryStore::open(&path).unwrap();
         let recovered = &store.notes(graph, 102).unwrap()[0];
         assert_eq!(recovered.id, note.id);
         assert_eq!(recovered.journal_date, "2024-02-29");
         assert_eq!(recovered.content, note.content);
+        assert!(!recovered.todo);
         assert!(!format!("{recovered:?}").contains("پیش"));
         assert_eq!(store.list(graph, 102).unwrap()[0].id, draft_id);
+    }
+
+    #[test]
+    fn v2_upgrade_keeps_pending_note_as_ordinary_and_persists_todo_intent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v2.db");
+        let (graph, _, block) = ids();
+        let note_id = Uuid::new_v4();
+        {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
+            drop(options.open(&path).unwrap());
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(TABLE_SQL).unwrap();
+            conn.execute_batch(INDEX_SQL).unwrap();
+            conn.execute_batch(NOTES_SQL_V2).unwrap();
+            conn.execute_batch(NOTES_INDEX_SQL).unwrap();
+            conn.execute_batch(GENERATION_SQL).unwrap();
+            conn.execute("INSERT INTO pending_note_generation VALUES(1,7)", []).unwrap();
+            conn.execute("INSERT INTO pending_journal_notes VALUES(?1,?2,?3,'2024-02-29','retained 😀',7,100)",
+                params![note_id.to_string(), graph.to_string(), block.to_string()]).unwrap();
+            conn.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
+            conn.pragma_update(None, "user_version", 2).unwrap();
+        }
+        let todo_note = {
+            let mut store = RecoveryStore::open(&path).unwrap();
+            let rows = store.notes(graph, 101).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].id, note_id);
+            assert_eq!(rows[0].content, "retained 😀");
+            assert_eq!(rows[0].version, 7);
+            assert!(!rows[0].todo);
+            store.note_put(graph, note_id, block, "2024-02-29", "retained 😀", true, 102).unwrap()
+        };
+        let mut store = RecoveryStore::open(&path).unwrap();
+        let version: i64 = store.conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(version, STORE_VERSION);
+        let rows = store.notes(graph, 103).unwrap();
+        assert_eq!(rows[0].id, todo_note.id);
+        assert!(rows[0].todo);
+        assert!(rows[0].version > 7);
+        // Generation survives the schema upgrade/migration.
+        let next = store.note_put(graph, Uuid::new_v4(), block, "2024-03-01", "next", false, 104).unwrap();
+        assert!(next.version > rows[0].version);
     }
 
     #[test]
@@ -462,27 +542,34 @@ mod tests {
         let mut store = RecoveryStore::open(dir.path().join("notes.db")).unwrap();
         let (graph, _, block) = ids();
         let id = Uuid::new_v4();
-        let first = store.note_put(graph, id, block, "2024-02-29", "same", 100).unwrap();
-        let second = store.note_put(graph, id, block, "2024-02-29", "same", 100).unwrap();
+        let first = store.note_put(graph, id, block, "2024-02-29", "same", false, 100).unwrap();
+        let second = store.note_put(graph, id, block, "2024-02-29", "same", false, 100).unwrap();
         assert!(second.version > first.version);
         assert!(store.note_remove(graph, id, first.version).is_err());
         assert_eq!(store.notes(graph, 101).unwrap().len(), 1);
         store.note_remove(Uuid::new_v4(), id, second.version).unwrap();
         assert_eq!(store.notes(graph, 101).unwrap().len(), 1);
         store.note_remove(graph, id, second.version).unwrap();
-        let third = store.note_put(graph, id, block, "2024-02-29", "same", 100).unwrap();
+        let third = store.note_put(graph, id, block, "2024-02-29", "same", false, 100).unwrap();
         assert!(third.version > second.version);
         assert!(store.note_remove(graph, id, second.version).is_err());
         for (g, b, date) in [(Uuid::new_v4(), block, "2024-02-29"), (graph, Uuid::new_v4(), "2024-02-29"), (graph, block, "2024-03-01")] {
-            assert!(store.note_put(g, id, b, date, "wrong identity", 101).is_err());
+            assert!(store.note_put(g, id, b, date, "wrong identity", false, 101).is_err());
         }
-        assert!(store.note_put(graph, Uuid::new_v4(), block, "2023-02-29", "bad date", 101).is_err());
+        assert!(store.note_put(graph, Uuid::new_v4(), block, "2023-02-29", "bad date", false, 101).is_err());
+        // Intent is not part of the fixed identity and can change in place.
+        let converted = store.note_put(graph, id, block, "2024-02-29", "same", true, 101).unwrap();
+        assert!(converted.todo);
+        assert!(converted.version > third.version);
         store.conn.execute_batch("CREATE TEMP TRIGGER fail_note BEFORE UPDATE ON pending_journal_notes BEGIN SELECT RAISE(ABORT,'injected'); END").unwrap();
-        assert!(store.note_put(graph, id, block, "2024-02-29", "not captured", 101).is_err());
-        assert_eq!(store.notes(graph, 102).unwrap()[0].version, third.version);
-        assert_eq!(store.notes(graph, 100 + RETENTION_SECONDS - 1).unwrap()[0].updated_at, 100);
-        assert!(store.notes(graph, 100 + RETENTION_SECONDS).unwrap().is_empty());
-        store.note_remove(graph, id, third.version).unwrap();
+        assert!(store.note_put(graph, id, block, "2024-02-29", "not captured", false, 102).is_err());
+        let retained = &store.notes(graph, 102).unwrap()[0];
+        assert_eq!(retained.version, converted.version);
+        assert!(retained.todo);
+        assert_eq!(retained.content, "same");
+        assert_eq!(store.notes(graph, 101 + RETENTION_SECONDS - 1).unwrap()[0].updated_at, 101);
+        assert!(store.notes(graph, 101 + RETENTION_SECONDS).unwrap().is_empty());
+        store.note_remove(graph, id, converted.version).unwrap();
     }
 
     #[test]

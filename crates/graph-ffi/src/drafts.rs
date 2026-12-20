@@ -36,6 +36,7 @@ pub struct StoredJournalDraft {
     pub content: String,
     pub version: i64,
     pub conflict: bool,
+    pub todo: bool,
 }
 
 impl std::fmt::Debug for StoredJournalDraft {
@@ -44,6 +45,7 @@ impl std::fmt::Debug for StoredJournalDraft {
             .field("id", &self.id)
             .field("version", &self.version)
             .field("conflict", &self.conflict)
+            .field("todo", &self.todo)
             .finish_non_exhaustive()
     }
 }
@@ -56,6 +58,7 @@ impl From<PendingJournalNote> for StoredJournalDraft {
             content: note.content,
             version: note.version,
             conflict: false,
+            todo: note.todo,
         }
     }
 }
@@ -139,9 +142,9 @@ impl DraftScope {
         Ok(store.remove_matching(graph, id, &draft.content, draft.updated_at)?)
     }
 
-    pub fn put_journal(&mut self, id: Uuid, date: &str, content: &str) -> Result<StoredJournalDraft> {
+    pub fn put_journal(&mut self, id: Uuid, date: &str, content: &str, todo: bool) -> Result<StoredJournalDraft> {
         let graph = self.graph;
-        Ok(self.store()?.note_put(graph, id, id, date, content, now())?.into())
+        Ok(self.store()?.note_put(graph, id, id, date, content, todo, now())?.into())
     }
 
     pub fn journal_notes(&mut self) -> Result<Vec<PendingJournalNote>> {

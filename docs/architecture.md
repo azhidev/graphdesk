@@ -135,10 +135,13 @@ are in the [manual acceptance registry](manual-acceptance.md#android-v19).
   graph-scoped preference approach with global/managed defaults) control
   Day-by-day vs Continuous scroll and independent Related Pages, Tracked Time
   and habit-schedule/deadline visibility. Preferences must survive restart and
-  graph switch with safe defaults. Continuous mode changes day height from
-  viewport-sized to natural content height; preserve sticky headings, scroll
-  anchors, editing/keyboard and history boundaries. Preferences are Android
-  presentation state, not part of graph history or storage.
+  graph switch with safe defaults. Both scroll modes share the same minimum
+  viewport-height day layout, with longer days growing naturally; Continuous
+  removes only the day-boundary restriction on loading earlier history.
+  Preserve sticky headings, scroll anchors, editing/keyboard and history
+  boundaries. One graph-scoped scroll mode is updated symmetrically
+  (Day-by-day ↔ Continuous). Preferences are Android presentation state, not
+  part of graph history or storage.
 - **Habit schedule/deadline presentation (inside `AND-JOURNAL-05`):** core
   habits already define positive/negative kind, optional Fixed/After
   Completion schedule with anchor/interval/unit/IANA timezone, archived state
@@ -163,6 +166,26 @@ are in the [manual acceptance registry](manual-acceptance.md#android-v19).
   navigation, accessibility and both scroll modes. Existing session guards and
   read paths are reused; do not materialize all history at startup. Any change
   to the history retrieval boundary requires review and performance evidence.
+- **Today+ capture (`AND-CAPTURE-01`, post-v20 local source):** while reading
+  earlier days the end-aligned **Today+** shortcut has two mutually exclusive,
+  localized accessibility actions. Tap returns to today's Journal without
+  creating a page; long press opens a focused Quick Capture for a Todo in
+  today's Journal while keeping the current reading position. Capture reuses
+  the existing `JournalController` draft/recovery flow and an atomic
+  single-block append path. The graph-scoped recovery store (schema version 3)
+  persists note-vs-Todo capture intent with the draft; v1/v2 stores migrate
+  older pending notes as ordinary notes (`todo=false`), so existing drafts stay
+  readable and never become Todos. Restoring a Todo draft keeps its date, text,
+  stable block ID and intent. `Editor::submit_note_with_todo` (used by FFI
+  `append_journal_block(..., todo)`) creates the block and its Todo status in
+  one transaction; an exact retry confirms or repairs Todo on the same initial
+  block ID, while a later conflicting task state returns a conflict rather
+  than overwriting it. Draft cleanup occurs only after the block and Todo state
+  match; a partial legacy initial block remains resumable. The Android
+  controller waits for intent acknowledgment before Add, parks acknowledged
+  different-day drafts and never silently retargets unresolved drafts, showing
+  success/clearing the draft only after Todo confirmation. Desktop capture
+  continues to store ordinary notes (`todo=false`).
 - **Seasonal artwork (`AND-JOURNAL-06`):** lightweight local vector/static
   assets with no runtime network or expensive animation, cached/cheap to draw
   and no cold-start regression; original or licensed assets with recorded
@@ -608,7 +631,7 @@ graph schema. Normalized matching can alter ranking and return both distinct
 variant-title pages. Raw SQLite mutation clients must register the scalar function;
 raw writes remain unsupported. Read-only inspection does not need it. Existing
 backups need the usual pre-upgrade precautions; older binaries reject graph version
-5 and recovery-store version 2 rather than discarding unknown data.
+5 and recovery-store version 3 rather than discarding unknown data.
 
 ## Milestone 6 graph management and navigation
 

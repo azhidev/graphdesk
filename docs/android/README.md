@@ -18,10 +18,17 @@ the original single-graph baseline; the build instructions still apply. See
 **Post-v19 local source:** The Journal changes and remaining verification are
 tracked in the [Android roadmap](roadmap.md). The [signed v20 test APKs](../testing.md#android-v20)
 are ready for manual acceptance; device results are still pending.
-Current manual results are in the [acceptance registry](../manual-acceptance.md#android-v19).
+Local uncommitted source also fixes the v20 one-way Continuous scroll toggle
+and reworks **Today+**; those changes are not part of signed v20 and require a
+new verified build and the checks recorded in the [acceptance
+registry](../manual-acceptance.md#post-v20-local-source-uncommitted-no-apk).
+Host Rust tests pass for the recovery/Todo changes, while Android Kotlin tests
+and device checks remain unbuilt/unrun here. Current signed-build manual
+results are in the [acceptance registry](../manual-acceptance.md#android-v19).
 
-The Android workspace opens today's **Journal**. The default Day-by-day mode
-uses viewport-sized days; Continuous scroll follows the content height.
+The Android workspace opens today's **Journal**. Day-by-day and Continuous use
+the same minimum viewport-height day layout, with longer days growing
+naturally; Continuous only removes the day-boundary scroll restriction.
 Journal Settings also controls Related Pages, Tracked Time and Scheduled
 Habits per graph. Scheduled Habits defaults off, shows a read-only preview for
 the displayed date, and opens the Habits workspace for the full habit list.
@@ -90,11 +97,18 @@ the three icons open Calendar, Filter and Journal Settings. Today remains in
 the calendar picker. History prepares silently after layout;
 see the [phone comparison procedure](performance.md) before upgrading v16.
 
-**Quick Capture:** write directly in Today as usual. While reading an earlier
-day, use **＋ Today** to write without leaving that day. Check the date above
-the editor, then choose Add. Closing keeps a recovery draft; it does not save
-a journal block. The confirmation offers View, or simply keep reading. Uncertain
-saves retain their original ID and target date for retry.
+**Today+ (Quick Capture):** write directly in Today as usual. While reading an
+earlier day, the end-aligned **Today+** shortcut (`امروز+` in Persian) has two
+separate actions: **tap** returns to today's Journal without creating a page,
+while **long press** opens a focused Quick Capture for a Todo in today's
+Journal and leaves the current reading position intact. Both actions expose
+localized accessibility labels. Check the date and Todo label above the
+editor, then choose Add. Closing keeps a recovery draft together with its
+note-vs-Todo intent; it does not save a journal block. Append+Todo is one
+atomic transaction that resumes the same block ID/date/text/intent on retry,
+including after a partial interrupted append; cleanup happens only after Todo
+is confirmed. Recovered Todo drafts keep their intent and show a Todo label.
+The confirmation offers View, or simply keep reading.
 
 Vazirmatn Regular, Medium, SemiBold, and Bold are bundled with their OFL license.
 Persian UI text uses Vazirmatn; user content containing Persian/Arabic script

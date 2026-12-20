@@ -66,6 +66,99 @@ class AndroidGraphTest {
     }
 
     @Test
+    fun todoJournalBlockIsAppendedOnceWithTaskStatusAndRetriesIdempotently() = runBlocking {
+        withFixture { fixture ->
+            val graph = AndroidGraph(fixture)
+            try {
+                val a = graph.createGraph(null, "Todo journal").valueOrFail().activeOrFail()
+                val day = "2026-12-02"
+                val id = UUID.randomUUID().toString()
+                graph.appendJournalBlock(a.sessionId, day, id, "کار امروز", todo = true).valueOrFail()
+                val block = graph.workspaceJournal(a.sessionId, day).valueOrFail()!!.blocks.single()
+                assertEquals(id, block.id)
+                assertEquals("کار امروز", block.content)
+                assertEquals("todo", block.taskStatus)
+
+                // Replaying the same capture request leaves one block with the same Todo state.
+                graph.appendJournalBlock(a.sessionId, day, id, "کار امروز", todo = true).valueOrFail()
+                assertEquals(listOf(block), graph.workspaceJournal(a.sessionId, day).valueOrFail()!!.blocks)
+
+                val plainId = UUID.randomUUID().toString()
+                graph.appendJournalBlock(a.sessionId, day, plainId, "یادداشت").valueOrFail()
+                val plain = graph.workspaceJournal(a.sessionId, day).valueOrFail()!!.blocks.single { it.id == plainId }
+                assertNull(plain.taskStatus)
+            } finally {
+                graph.close()
+            }
+        }
+    }
+
+    @Test
+    fun journalTodoRecoveryPersistsIntentAndResumesEachInterruptedWindowExactlyOnce() = runBlocking {
+        withFixture { fixture ->
+            val graph = AndroidGraph(fixture)
+            val reopened = AndroidGraph(fixture)
+            val restarted = AndroidGraph(fixture)
+            try {
+                val a = graph.createGraph(null, "Todo recovery").valueOrFail().activeOrFail()
+                val graphId = a.note.graphId
+                // 1. Interruption after capture intent but before append.
+                val beforeId = UUID.randomUUID().toString()
+                val beforeDay = "2026-12-02"
+                val before = graph.captureJournalDraft(a.sessionId, beforeId, beforeDay, "قبل از افزودن 🌱", true).valueOrFail()
+                assertTrue(before.todo)
+                assertFalse(before.conflict)
+                graph.close()
+
+                val afterCapture = reopened.openGraph(null, graphId).valueOrFail().activeOrFail()
+                assertEquals(listOf(before), reopened.listJournalDrafts(afterCapture.sessionId).valueOrFail())
+                assertNull(reopened.workspaceJournal(afterCapture.sessionId, beforeDay).valueOrFail())
+                reopened.appendJournalBlock(afterCapture.sessionId, beforeDay, beforeId, "قبل از افزودن 🌱", todo = true).valueOrFail()
+                assertTrue(reopened.listJournalDrafts(afterCapture.sessionId).valueOrFail().isEmpty())
+                val beforeBlock = reopened.workspaceJournal(afterCapture.sessionId, beforeDay).valueOrFail()!!.blocks.single()
+                assertEquals(beforeId, beforeBlock.id)
+                assertEquals("todo", beforeBlock.taskStatus)
+
+                // 2. Interruption after an append and before Todo is confirmed (legacy two-step partial state).
+                val partialId = UUID.randomUUID().toString()
+                val partialDay = "2026-12-03"
+                val partial = reopened.captureJournalDraft(afterCapture.sessionId, partialId, partialDay, "نیمه‌کاره", true).valueOrFail()
+                reopened.appendJournalBlock(afterCapture.sessionId, partialDay, partialId, "نیمه‌کاره", todo = false).valueOrFail()
+                assertEquals(
+                    listOf(partial),
+                    reopened.listJournalDrafts(afterCapture.sessionId).valueOrFail()
+                        .also { assertFalse(it.single().conflict) },
+                )
+                reopened.appendJournalBlock(afterCapture.sessionId, partialDay, partialId, "نیمه‌کاره", todo = true).valueOrFail()
+                reopened.appendJournalBlock(afterCapture.sessionId, partialDay, partialId, "نیمه‌کاره", todo = true).valueOrFail()
+                val partialBlock = reopened.workspaceJournal(afterCapture.sessionId, partialDay).valueOrFail()!!.blocks.single()
+                assertEquals(partialId, partialBlock.id)
+                assertEquals("todo", partialBlock.taskStatus)
+                assertTrue(reopened.listJournalDrafts(afterCapture.sessionId).valueOrFail().isEmpty())
+
+                // 3. Interruption after Todo committed but before draft cleanup acknowledgement.
+                val committedId = UUID.randomUUID().toString()
+                val committedDay = "2026-12-04"
+                reopened.captureJournalDraft(afterCapture.sessionId, committedId, committedDay, "ثبت‌شده", true).valueOrFail()
+                reopened.appendJournalBlock(afterCapture.sessionId, committedDay, committedId, "ثبت‌شده", todo = true).valueOrFail()
+                reopened.close()
+
+                val afterCommit = restarted.openGraph(null, graphId).valueOrFail().activeOrFail()
+                assertTrue(restarted.listJournalDrafts(afterCommit.sessionId).valueOrFail().isEmpty())
+                restarted.appendJournalBlock(afterCommit.sessionId, committedDay, committedId, "ثبت‌شده", todo = true).valueOrFail()
+                val committedBlocks = restarted.workspaceJournal(afterCommit.sessionId, committedDay).valueOrFail()!!.blocks
+                assertEquals(1, committedBlocks.size)
+                assertEquals(committedId, committedBlocks.single().id)
+                assertEquals("todo", committedBlocks.single().taskStatus)
+            } finally {
+                restarted.close()
+                reopened.close()
+                graph.close()
+            }
+        }
+    }
+
+    @Test
     fun workspaceOpensTrackingAndGuardsNavigationWhileEditing() = runBlocking {
         withFixture { fixture ->
             val application = object : Application() {

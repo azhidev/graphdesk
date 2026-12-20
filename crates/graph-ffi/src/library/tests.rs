@@ -28,7 +28,7 @@ fn journal_read_quantum() {
         for day in [9, 8, 6, 5, 3] {
             for _ in 0..rows {
                 lib.append_journal_block(active.session_id.clone(), format!("2026-12-{day:02}"),
-                    Uuid::new_v4().to_string(), MIXED.into()).unwrap();
+                    Uuid::new_v4().to_string(), MIXED.into(), false).unwrap();
             }
         }
         lib.close_library();
@@ -259,7 +259,7 @@ fn failed_resident_switch_keeps_history_and_external_changes_invalidate_it() {
     let lib = library(&dir);
     let date = "2026-12-17";
     let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
-    lib.append_journal_block(a.session_id.clone(), date.into(), Uuid::new_v4().to_string(), MIXED.into()).unwrap();
+    lib.append_journal_block(a.session_id.clone(), date.into(), Uuid::new_v4().to_string(), MIXED.into(), false).unwrap();
     let b = lib.create_graph(Some(a.session_id), "B".into()).unwrap().active.unwrap();
     let catalog = dir.path().join(catalog::FILE);
     let backup = catalog.with_extension("original");
@@ -510,7 +510,7 @@ fn journal_keyboard_actions_use_existing_task_and_reference_storage() {
 
     let id = Uuid::new_v4().to_string();
     let text = format!("سلام [[{}]]", journal.title);
-    lib.append_journal_block(session.clone(), date.into(), id.clone(), text.clone()).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), text.clone(), false).unwrap();
     let converted = lib.set_journal_todo(session.clone(), date.into(), id.clone(), true).unwrap();
     assert_eq!(converted.outline.blocks[0].task_status.as_deref(), Some("todo"));
     assert_eq!(converted.outline.blocks[0].content, text);
@@ -530,7 +530,7 @@ fn journal_group_indent_preserves_subtrees_and_rejects_invalid_selection_atomica
     let date = "2026-12-07";
     let ids: Vec<_> = (0..5).map(|_| Uuid::new_v4().to_string()).collect();
     for (index, id) in ids.iter().enumerate() {
-        lib.append_journal_block(session.clone(), date.into(), id.clone(), index.to_string()).unwrap();
+        lib.append_journal_block(session.clone(), date.into(), id.clone(), index.to_string(), false).unwrap();
     }
     lib.change_journal_structure(session.clone(), date.into(), ids[2].clone(), JournalBlockAction::Indent).unwrap();
     let before = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
@@ -598,7 +598,7 @@ fn journal_history_batches_skip_missing_days_and_support_editing_an_older_page()
     let dates = ["2026-12-09", "2026-12-07", "2026-11-22", "2026-11-19", "2026-10-10",
         "2026-08-03", "2026-01-01", "2025-12-20", "2025-07-14"];
     for date in dates.iter().rev().chain([&"2026-12-11"]) {
-        lib.append_journal_block(session.clone(), (*date).into(), Uuid::new_v4().to_string(), "سلام".into()).unwrap();
+        lib.append_journal_block(session.clone(), (*date).into(), Uuid::new_v4().to_string(), "سلام".into(), false).unwrap();
     }
     lib.ensure_workspace_journal(session.clone(), "2026-11-30".into()).unwrap();
     lib.start_journal_line(session.clone(), "2026-11-29".into(), Uuid::new_v4().to_string()).unwrap();
@@ -655,7 +655,7 @@ fn journal_workspace_keeps_legacy_note_and_resolves_links_across_reopen() {
 
     let id = Uuid::new_v4().to_string();
     let content = "🚀 سلام [[android foundation]] [[Missing]] [[Android Foundation]]";
-    let add = || lib.append_journal_block(session.clone(), date.into(), id.clone(), content.into());
+    let add = || lib.append_journal_block(session.clone(), date.into(), id.clone(), content.into(), false);
     add().unwrap();
     add().unwrap();
     let outline = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
@@ -671,7 +671,7 @@ fn journal_workspace_keeps_legacy_note_and_resolves_links_across_reopen() {
     assert_eq!(labels, ["[[android foundation]]", "[[Android Foundation]]"]);
     assert_eq!(lib.workspace_page(session.clone(), outline.page.id.clone()).unwrap(), outline);
     assert_eq!(lib.read_note(session.clone()).unwrap().block, legacy);
-    assert_eq!(lib.append_journal_block(session.clone(), date.into(), id, "different".into()), Err(GraphError::Conflict));
+    assert_eq!(lib.append_journal_block(session.clone(), date.into(), id, "different".into(), false), Err(GraphError::Conflict));
 
     let b = lib.create_graph(Some(session.clone()), "Journal B".into()).unwrap().active.unwrap();
     assert_eq!(lib.workspace_pages(session), Err(GraphError::StaleSession));
@@ -696,8 +696,8 @@ fn journal_drafts_stay_with_graph_and_date_and_reconcile_a_lost_acknowledgement(
     let a = lib.create_graph(None, "Recovered journal".into()).unwrap().active.unwrap();
     let id = Uuid::new_v4().to_string();
     let date = "2026-12-02";
-    let stale = lib.capture_journal_draft(a.session_id.clone(), id.clone(), date.into(), "earlier".into()).unwrap();
-    let draft = lib.capture_journal_draft(a.session_id.clone(), id.clone(), date.into(), MIXED.into()).unwrap();
+    let stale = lib.capture_journal_draft(a.session_id.clone(), id.clone(), date.into(), "earlier".into(), false).unwrap();
+    let draft = lib.capture_journal_draft(a.session_id.clone(), id.clone(), date.into(), MIXED.into(), false).unwrap();
     assert_eq!(lib.discard_journal_draft(a.session_id.clone(), id.clone(), stale.version), Err(GraphError::Conflict));
     assert!(lib.workspace_journal(a.session_id.clone(), date.into()).unwrap().is_none());
 
@@ -711,7 +711,7 @@ fn journal_drafts_stay_with_graph_and_date_and_reconcile_a_lost_acknowledgement(
     assert_eq!(lib.list_journal_drafts(a.session_id.clone()).unwrap(), [draft.clone()]);
     assert!(lib.workspace_journal(a.session_id.clone(), "2026-12-03".into()).unwrap().is_none());
     for _ in 0..2 {
-        lib.append_journal_block(a.session_id.clone(), draft.date.clone(), draft.id.clone(), draft.content.clone()).unwrap();
+        lib.append_journal_block(a.session_id.clone(), draft.date.clone(), draft.id.clone(), draft.content.clone(), false).unwrap();
     }
     drop(lib); // The block committed, but recovery cleanup wasn't acknowledged.
 
@@ -725,6 +725,118 @@ fn journal_drafts_stay_with_graph_and_date_and_reconcile_a_lost_acknowledgement(
 }
 
 #[test]
+fn journal_todo_draft_persists_intent_and_retries_after_interruption_before_append() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "Todo recovery".into()).unwrap().active.unwrap();
+    let id = Uuid::new_v4().to_string();
+    let date = "2026-12-02";
+    let other = "2026-12-03";
+    let draft = lib.capture_journal_draft(a.session_id.clone(), id.clone(), date.into(), MIXED.into(), true).unwrap();
+    assert!(draft.todo);
+    assert_eq!((draft.id.as_str(), draft.date.as_str(), draft.content.as_str()), (id.as_str(), date, MIXED));
+    drop(lib);
+
+    let lib = library(&dir);
+    let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
+    assert_eq!(lib.list_journal_drafts(a.session_id.clone()).unwrap(), [draft.clone()]);
+    assert!(lib.workspace_journal(a.session_id.clone(), date.into()).unwrap().is_none());
+    // Interruption before append: retrying creates the intended Todo once.
+    lib.append_journal_block(a.session_id.clone(), date.into(), id.clone(), MIXED.into(), true).unwrap();
+    assert!(lib.list_journal_drafts(a.session_id.clone()).unwrap().is_empty());
+    let journal = lib.workspace_journal(a.session_id.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(journal.blocks.len(), 1);
+    assert_eq!(journal.blocks[0].id, id);
+    assert_eq!(journal.blocks[0].content, MIXED);
+    assert_eq!(journal.blocks[0].task_status.as_deref(), Some("todo"));
+    assert!(lib.workspace_journal(a.session_id.clone(), other.into()).unwrap().is_none());
+
+    let b = lib.create_graph(Some(a.session_id.clone()), "Other graph".into()).unwrap().active.unwrap();
+    assert!(lib.list_journal_drafts(b.session_id.clone()).unwrap().is_empty());
+    assert!(lib.workspace_journal(b.session_id, date.into()).unwrap().is_none());
+}
+
+#[test]
+fn journal_todo_draft_resumes_a_partial_append_by_stable_id_before_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "Partial Todo".into()).unwrap().active.unwrap();
+    let graph_id = a.note.graph_id;
+    let session = a.session_id;
+    let id = Uuid::new_v4().to_string();
+    let date = "2026-12-02";
+    let other = "2026-12-03";
+    let draft = lib.capture_journal_draft(session.clone(), id.clone(), date.into(), MIXED.into(), true).unwrap();
+    // Simulate an older two-step write interrupted after append and before Todo.
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into(), false).unwrap();
+    let partial = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(partial.blocks.len(), 1);
+    assert_eq!(partial.blocks[0].task_status, None);
+    drop(lib);
+
+    let lib = library(&dir);
+    let a = lib.open_graph(None, graph_id).unwrap().active.unwrap();
+    let session = a.session_id;
+    let pending = lib.list_journal_drafts(session.clone()).unwrap();
+    assert_eq!(pending, [draft.clone()]);
+    assert!(!pending[0].conflict);
+    assert!(pending[0].todo);
+
+    // Retrying safely repairs Todo on the existing stable block ID.
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into(), true).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into(), true).unwrap();
+    let repaired = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(repaired.blocks.len(), 1);
+    assert_eq!(repaired.blocks[0].id, id);
+    assert_eq!(repaired.blocks[0].content, MIXED);
+    assert_eq!(repaired.blocks[0].task_status.as_deref(), Some("todo"));
+    assert!(lib.workspace_journal(session.clone(), other.into()).unwrap().is_none());
+    assert!(lib.list_journal_drafts(session.clone()).unwrap().is_empty());
+    lib.discard_journal_draft(session.clone(), id, draft.version).unwrap();
+
+    // A later user task state is not silently overwritten by a stale Todo retry.
+    let changed_id = Uuid::new_v4().to_string();
+    lib.capture_journal_draft(session.clone(), changed_id.clone(), date.into(), "تغییر وضعیت".into(), true).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), changed_id.clone(), "تغییر وضعیت".into(), false).unwrap();
+    lib.set_journal_task_state(session.clone(), date.into(), changed_id.clone(), crate::JournalTaskState::Done).unwrap();
+    let conflicts = lib.list_journal_drafts(session.clone()).unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert!(conflicts[0].conflict);
+    assert_eq!(
+        lib.append_journal_block(session.clone(), date.into(), changed_id, "تغییر وضعیت".into(), true),
+        Err(GraphError::Conflict),
+    );
+    assert_eq!(lib.list_journal_drafts(session.clone()).unwrap().len(), 1);
+}
+
+#[test]
+fn journal_todo_draft_clears_only_after_acknowledged_todo_survives_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let a = lib.create_graph(None, "Lost Todo ack".into()).unwrap().active.unwrap();
+    let session = a.session_id;
+    let id = Uuid::new_v4().to_string();
+    let date = "2026-12-02";
+    let draft = lib.capture_journal_draft(session.clone(), id.clone(), date.into(), MIXED.into(), true).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into(), true).unwrap();
+    // Block and Todo committed, but cleanup was not acknowledged.
+    drop(lib);
+
+    let lib = library(&dir);
+    let a = lib.open_graph(None, a.note.graph_id).unwrap().active.unwrap();
+    assert!(lib.list_journal_drafts(a.session_id.clone()).unwrap().is_empty());
+    lib.append_journal_block(a.session_id.clone(), date.into(), id.clone(), MIXED.into(), true).unwrap();
+    let journal = lib.workspace_journal(a.session_id.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(journal.blocks.len(), 1);
+    assert_eq!(journal.blocks[0].id, id);
+    assert_eq!(journal.blocks[0].content, MIXED);
+    assert_eq!(journal.blocks[0].task_status.as_deref(), Some("todo"));
+    assert!(lib.workspace_journal(a.session_id.clone(), "2026-12-03".into()).unwrap().is_none());
+    assert!(lib.list_journal_drafts(a.session_id.clone()).unwrap().is_empty());
+    lib.discard_journal_draft(a.session_id, id, draft.version).unwrap();
+}
+
+#[test]
 fn journal_recovery_preserves_conflicting_text_and_clears_an_erased_draft() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);
@@ -732,12 +844,12 @@ fn journal_recovery_preserves_conflicting_text_and_clears_an_erased_draft() {
     let session = a.session_id;
     let date = "2026-12-03";
     let erased = Uuid::new_v4().to_string();
-    lib.capture_journal_draft(session.clone(), erased.clone(), date.into(), "cleared".into()).unwrap();
-    lib.capture_journal_draft(session.clone(), erased, date.into(), String::new()).unwrap();
+    lib.capture_journal_draft(session.clone(), erased.clone(), date.into(), "cleared".into(), false).unwrap();
+    lib.capture_journal_draft(session.clone(), erased, date.into(), String::new(), false).unwrap();
 
     let id = Uuid::new_v4().to_string();
-    let draft = lib.capture_journal_draft(session.clone(), id.clone(), date.into(), MIXED.into()).unwrap();
-    lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into()).unwrap();
+    let draft = lib.capture_journal_draft(session.clone(), id.clone(), date.into(), MIXED.into(), false).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into(), false).unwrap();
     lib.with_library(|state| state.active(&session)?.session.with_open(|open| {
         open.editor.graph_mut().delete_block(parse_id(&id)?)?;
         Ok(())
@@ -745,7 +857,7 @@ fn journal_recovery_preserves_conflicting_text_and_clears_an_erased_draft() {
 
     let recovered = lib.list_journal_drafts(session.clone()).unwrap();
     assert_eq!(recovered, [StoredJournalDraft { conflict: true, ..draft.clone() }]);
-    assert_eq!(lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into()), Err(GraphError::Conflict));
+    assert_eq!(lib.append_journal_block(session.clone(), date.into(), id.clone(), MIXED.into(), false), Err(GraphError::Conflict));
     lib.discard_journal_draft(session.clone(), id, draft.version).unwrap();
     assert!(lib.list_journal_drafts(session.clone()).unwrap().is_empty());
     assert!(lib.workspace_journal(session, date.into()).unwrap().unwrap().blocks.is_empty());
@@ -760,7 +872,7 @@ fn journal_edit_preserves_links_and_recovers_exact_retries_without_overwriting_n
     let date = "2026-12-04";
     let block = Uuid::new_v4().to_string();
     let old_text = "سلام [[Android Foundation]]";
-    lib.append_journal_block(session.clone(), date.into(), block.clone(), old_text.into()).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), block.clone(), old_text.into(), false).unwrap();
     let outline = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
     let base = BlockSnapshot { id: crate::BlockId { value: block.clone() }, content: old_text.into(), revision: outline.blocks[0].revision };
     let new_text = format!("{old_text} امروز");
@@ -802,7 +914,7 @@ fn graph_switch_restores_each_journals_undo_and_redo_with_a_new_lease() {
     let date = "2026-12-17";
     let id = Uuid::new_v4().to_string();
     let a = lib.create_graph(None, "A".into()).unwrap().active.unwrap();
-    lib.append_journal_block(a.session_id.clone(), date.into(), id.clone(), "before".into()).unwrap();
+    lib.append_journal_block(a.session_id.clone(), date.into(), id.clone(), "before".into(), false).unwrap();
     let base = BlockSnapshot { id: crate::BlockId { value: id.clone() }, content: "before".into(), revision: 0 };
     let saved = lib.save_journal_edit(a.session_id.clone(), date.into(), base, MIXED.into()).unwrap();
     let undone = lib.undo_journal_change(a.session_id.clone(), date.into()).unwrap().outline;
@@ -812,7 +924,7 @@ fn graph_switch_restores_each_journals_undo_and_redo_with_a_new_lease() {
 
     // Even the same date and block UUID in B have independent stacks.
     let b = lib.create_graph(Some(a.session_id.clone()), "B".into()).unwrap().active.unwrap();
-    lib.append_journal_block(b.session_id.clone(), date.into(), id, "B only".into()).unwrap();
+    lib.append_journal_block(b.session_id.clone(), date.into(), id, "B only".into(), false).unwrap();
     let other = lib.workspace_journal(b.session_id.clone(), date.into()).unwrap().unwrap();
     assert!(other.can_undo && !other.can_redo);
     let again = lib.open_graph(Some(b.session_id.clone()), a.note.graph_id).unwrap().active.unwrap();
@@ -838,7 +950,7 @@ fn history_eviction_is_lru_and_explicit_close_only_forgets_the_active_editor() {
     let date = "2026-12-17";
     let create = |source, name: &str| {
         let graph = lib.create_graph(source, name.into()).unwrap().active.unwrap();
-        lib.append_journal_block(graph.session_id.clone(), date.into(), Uuid::new_v4().to_string(), name.into()).unwrap();
+        lib.append_journal_block(graph.session_id.clone(), date.into(), Uuid::new_v4().to_string(), name.into(), false).unwrap();
         graph
     };
     let read = |session| lib.workspace_journal(session, date.into()).unwrap().unwrap();
@@ -869,7 +981,7 @@ fn active_journal_history_keeps_other_drafts_and_uses_the_replayed_revision() {
     let session = active.session_id;
     let create = |date: &str| {
         let id = Uuid::new_v4().to_string();
-        lib.append_journal_block(session.clone(), date.into(), id.clone(), "before".into()).unwrap();
+        lib.append_journal_block(session.clone(), date.into(), id.clone(), "before".into(), false).unwrap();
         let day = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
         (day.page.id, BlockSnapshot { id: crate::BlockId { value: id }, content: "before".into(), revision: day.blocks[0].revision })
     };
@@ -903,7 +1015,7 @@ fn journal_outline_actions_move_subtrees_and_insert_an_editable_sibling() {
     let date = "2026-12-06";
     let (a, b, c) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
     for (id, content) in [(&a, "A"), (&b, "سلام [[Android Foundation]]"), (&c, "C")] {
-        lib.append_journal_block(session.clone(), date.into(), id.clone(), content.into()).unwrap();
+        lib.append_journal_block(session.clone(), date.into(), id.clone(), content.into(), false).unwrap();
     }
     let apply = |id: &str, action| lib.change_journal_structure(session.clone(), date.into(), id.into(), action).unwrap();
     let get = |outline: &WorkspaceOutline, id: &str| outline.blocks.iter().find(|block| block.id == id).unwrap().clone();
@@ -1028,7 +1140,7 @@ fn journal_empty_leaf_removal_undo_redo_and_related_pages_are_grouped() {
     assert_eq!(target.title, "Related Target");
     assert_eq!(target.journal_date, None);
     let source = "[[related target]] and [[Related Target]]";
-    lib.append_journal_block(session.clone(), date.into(), Uuid::new_v4().to_string(), source.into()).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), Uuid::new_v4().to_string(), source.into(), false).unwrap();
     let related = lib.workspace_related_pages(session.clone(), target.id.clone()).unwrap();
     assert_eq!(related.len(), 1);
     assert_eq!(related[0].page.journal_date.as_deref(), Some(date));
@@ -1065,7 +1177,7 @@ fn journal_task_assignment_and_priority_persist_and_clear_without_changing_text(
     let id = Uuid::new_v4().to_string();
     let title = "مرور یادداشت";
     let session = active.session_id.clone();
-    lib.append_journal_block(session.clone(), date.into(), id.clone(), title.into()).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), title.into(), false).unwrap();
     let set = |status| lib.set_journal_task_state(session.clone(), date.into(), id.clone(), status).unwrap().outline.blocks.remove(0);
     let priority = |value| lib.set_journal_task_priority(session.clone(), date.into(), id.clone(), value);
     assert!(matches!(priority(Some(Low)), Err(GraphError::Invalid)));
@@ -1100,7 +1212,7 @@ fn journal_task_undo_restores_exact_status_and_rejects_stale_changes() {
     let date = "2026-12-10";
     let id = Uuid::new_v4().to_string();
     let child_text = "سلام GraphDesk";
-    lib.append_journal_block(session.clone(), date.into(), id.clone(), child_text.into()).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), child_text.into(), false).unwrap();
     let change = |expected: Option<&str>, status: Option<&str>| lib.change_journal_task_status(
         session.clone(), date.into(), id.clone(), expected.map(str::to_owned), status.map(str::to_owned),
     );

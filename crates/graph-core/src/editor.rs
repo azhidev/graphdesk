@@ -166,21 +166,27 @@ impl Editor {
     /// Retry only the identical intended UUID/content at its initial revision.
     /// A tombstone or content ABA is a conflict, never permission to recreate.
     pub fn submit_note(&mut self, date: &str, id: Uuid, content: &str) -> Result<SubmittedNote> {
+        self.submit_note_with_todo(date, id, content, false)
+    }
+
+    /// Create or resume a journal note and its Todo intent in one transaction.
+    /// Exact retries either confirm the intended Todo state or return a conflict.
+    pub fn submit_note_with_todo(&mut self, date: &str, id: Uuid, content: &str, todo: bool) -> Result<SubmittedNote> {
         if content.trim().is_empty() { return Err(Error::Invalid("note content cannot be empty".into())); }
-        self.submit_note_inner(LineTarget::Journal(date), id, content)
+        self.submit_note_inner(LineTarget::Journal(date), id, content, todo)
     }
 
     /// Materialize a new root block when the inline journal editor gets focus.
     pub fn start_journal_block(&mut self, date: &str, id: Uuid) -> Result<SubmittedNote> {
-        self.submit_note_inner(LineTarget::Journal(date), id, "")
+        self.submit_note_inner(LineTarget::Journal(date), id, "", false)
     }
 
     /// Same retry/tombstone contract as a journal line, but never create a page.
     pub fn start_page_block(&mut self, page: Uuid, id: Uuid) -> Result<SubmittedNote> {
-        self.submit_note_inner(LineTarget::Page(page), id, "")
+        self.submit_note_inner(LineTarget::Page(page), id, "", false)
     }
 
-    fn submit_note_inner(&mut self, target: LineTarget<'_>, id: Uuid, content: &str) -> Result<SubmittedNote> {
+    fn submit_note_inner(&mut self, target: LineTarget<'_>, id: Uuid, content: &str, todo: bool) -> Result<SubmittedNote> {
         let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.history.check_version(&tx)?;
         let destination = match target {
@@ -195,8 +201,21 @@ impl Editor {
         let existing = tx.query_row("SELECT id,page_id,parent_id,position,content,task_status FROM blocks WHERE id=?1",
             [id.to_string()], read_block).optional()?.map(decode_block).transpose()?;
         if revision.is_some() || existing.is_some() {
-            if let (Some(0), Some(block), Some(page)) = (revision, existing, destination) {
+            if let (Some(0), Some(mut block), Some(page)) = (revision, existing, destination) {
                 if block.page_id == page.id && block.content == content {
+                    if todo {
+                        match block.task_status.as_deref() {
+                            Some(status) if status == crate::TaskStatus::Todo.as_str() => {}
+                            None => {
+                                tx.execute("UPDATE blocks SET task_status=?2,updated_at=unixepoch() WHERE id=?1",
+                                    params![id.to_string(), crate::TaskStatus::Todo.as_str()])?;
+                                block = tx.query_row("SELECT id,page_id,parent_id,position,content,task_status FROM blocks WHERE id=?1",
+                                    [id.to_string()], read_block).optional()?.map(decode_block).transpose()?
+                                    .ok_or(Error::NotFound)?;
+                            }
+                            Some(_) => return Err(Error::Conflict("intended note task state changed; compare persisted state".into())),
+                        }
+                    }
                     tx.commit()?;
                     return Ok(SubmittedNote { page, block, revision: 0 });
                 }
@@ -214,9 +233,9 @@ impl Editor {
             }
         };
         if matches!(target, LineTarget::Journal(_)) { crate::references::resolve(&tx)?; }
-        tx.execute("INSERT INTO blocks(id,page_id,position,content)
-            SELECT ?1,?2,coalesce(max(position)+1,0),?3 FROM blocks WHERE page_id=?2 AND parent_id IS NULL",
-            params![id.to_string(), page.id.to_string(), content])?;
+        tx.execute("INSERT INTO blocks(id,page_id,position,content,task_status)
+            SELECT ?1,?2,coalesce(max(position)+1,0),?3,?4 FROM blocks WHERE page_id=?2 AND parent_id IS NULL",
+            params![id.to_string(), page.id.to_string(), content, todo.then_some(crate::TaskStatus::Todo.as_str())])?;
         crate::references::sync(&tx, id, content, None)?;
         let after = snapshot_scope(&tx, page.id, Some(id))?;
         let block = after[&id].block.clone();

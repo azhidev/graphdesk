@@ -94,8 +94,18 @@ visibility, shared alignment, selection-only highlighting, placeholder cleanup,
 and natural history without Previous Days — have local source changes awaiting
 physical Android verification. Scheduled habits and seasonal artwork are also
 integrated in the [signed v20 candidate](testing.md#android-v20). See the
-[Android roadmap](android/roadmap.md) for remaining gates.
-AND-EDIT-01, AND-EDIT-02 and AND-PERF-02 remain open in the Android TODO.
+[Android roadmap](android/roadmap.md) for remaining gates. Post-v20
+uncommitted local source (no APK) fixes the signed-v20 one-way Continuous
+scroll toggle (both modes share the viewport-height day layout; Continuous only
+removes the day-boundary history restriction) and reworks **Today+** (tap
+returns to today without creating a page; long press opens a Todo Quick Capture
+for today without moving the reading position). Todo draft intent is persisted
+in recovery schema v3 (older drafts migrate as notes) and append+Todo is atomic
+and retry-safe, including partial-block resume and later-task-state conflicts.
+Host Rust tests passed (145 Core, 45 FFI); Android Kotlin tests were not
+compiled or run here. A new verified build and device checks are pending;
+`AND-JOURNAL-05` and `AND-CAPTURE-01` remain open, as do `AND-TEMPLATE-01`,
+`AND-EDIT-02`, `AND-EDIT-01` and `AND-PERF-02` in the Android TODO.
 
 M11 Milestone 1: [native history comparison](android/performance.md#milestone-1-host-control)
 run; phone baseline and cause attribution pending. v18 editor geometry/focus
@@ -107,7 +117,7 @@ also passed CI ([v19 evidence](testing.md#android-v19)). v19 owner feedback
 recorded direct block switching passed but empty-block Backspace keyboard
 continuity failed; other checks are unreported or awaiting feedback. No
 cold-start optimization was made in the follow-up. Daily Templates and the
-post-v19 Journal refinements are in the local working tree; see the
+post-v19/post-v20 Journal refinements are in the local working tree; see the
 authoritative [Android roadmap](android/roadmap.md).
 
 **Authoritative Android roadmap:** see the consolidated

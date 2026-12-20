@@ -132,8 +132,8 @@ internal class AndroidGraph(
         createWorkspacePage(session.native(), title)
     }
 
-    override suspend fun appendJournalBlock(session: SessionId, date: String, id: String, text: String) = withLibrary {
-        appendJournalBlock(session.native(), date, id, text)
+    override suspend fun appendJournalBlock(session: SessionId, date: String, id: String, text: String, todo: Boolean) = withLibrary {
+        appendJournalBlock(session.native(), date, id, text, todo)
     }
 
     override suspend fun readTimeTracking(session: SessionId, historyOffset: UInt): GraphResult<TimeTrackingSnapshot> =
@@ -205,8 +205,8 @@ internal class AndroidGraph(
         journalRead("Journal.blockDrafts") { listJournalDrafts(session.native()) }
     }
 
-    override suspend fun captureJournalDraft(session: SessionId, id: String, date: String, text: String) = withRecovery {
-        captureJournalDraft(session.native(), id, date, text)
+    override suspend fun captureJournalDraft(session: SessionId, id: String, date: String, text: String, todo: Boolean) = withRecovery {
+        captureJournalDraft(session.native(), id, date, text, todo)
     }
 
     override suspend fun discardJournalDraft(session: SessionId, id: String, version: Long) = withRecovery {

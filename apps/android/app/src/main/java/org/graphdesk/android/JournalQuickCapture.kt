@@ -1,5 +1,6 @@
 package org.graphdesk.android
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,15 +29,18 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun JournalQuickCapture(
     editor: NoteEditor, model: NoteViewModel, today: LocalDate,
-    list: LazyListState, pastStart: Int?, available: Boolean, onView: (LocalDate) -> Unit,
+    list: LazyListState, pastStart: Int?, available: Boolean,
+    onToday: () -> Unit, onView: (LocalDate) -> Unit,
 ) {
     val session = editor.key.sessionId
     val browsingPast by remember(list, pastStart) {
         derivedStateOf { pastStart != null && list.firstVisibleItemIndex >= pastStart }
     }
     var target by rememberSaveable(session.value) { mutableStateOf<String?>(null) }
+    var targetTodo by rememberSaveable(session.value) { mutableStateOf(false) }
     var submitting by rememberSaveable(session.value) { mutableStateOf<String?>(null) }
     var receipt by remember { mutableStateOf<LocalDate?>(null) }
+    var receiptTodo by remember { mutableStateOf(false) }
     val ime = WindowInsets.ime
     val density = LocalDensity.current
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
@@ -46,42 +52,72 @@ internal fun JournalQuickCapture(
     LaunchedEffect(journal.lastAddedId, submitting) {
         if (submitting != null && submitting == journal.lastAddedId) {
             receipt = target?.let(LocalDate::parse)
+            receiptTodo = journal.lastAddedTodo
             target = null
+            targetTodo = false
             submitting = null
         }
     }
     receipt?.let { date ->
-        LaunchedEffect(date) { delay(4_000); receipt = null }
+        LaunchedEffect(date) { delay(4_000); receipt = null; receiptTodo = false }
+        val locale = LocalConfiguration.current.locales[0]
+        val day = LocalWorkspaceCalendar.current.formatDay(date, locale)
         Snackbar(action = {
-            TextButton(onClick = { receipt = null; onView(date) }) {
+            TextButton(onClick = { receipt = null; receiptTodo = false; onView(date) }) {
                 Text(stringResource(R.string.capture_view), color = MaterialTheme.colorScheme.inversePrimary)
             }
-        }) { Text(stringResource(R.string.capture_added, LocalWorkspaceCalendar.current.formatDay(date, LocalConfiguration.current.locales[0]))) }
+        }) {
+            Text(stringResource(if (receiptTodo) R.string.capture_todo_added else R.string.capture_added, day))
+        }
         return
     }
     val date = target?.let(LocalDate::parse)
     if (date == null) {
+        val openTodoCapture: () -> Unit = {
+            if (controller.prepareCapture(session, today, todo = true)) {
+                target = today.toString()
+                targetTodo = true
+            } else if (draft != null) {
+                target = draft.date.toString()
+                targetTodo = draft.todo
+            } else {
+                controller.load(session)
+            }
+        }
+        val todayAction = stringResource(R.string.capture_today_action)
+        val todoAction = stringResource(R.string.capture_todo_action)
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            FilledTonalButton(onClick = {
-                if (controller.prepareCapture(session, today)) target = today.toString()
-                else if (draft != null) target = draft.date.toString()
-                else controller.load(session)
-            }, enabled = journal.work == null, modifier = Modifier.heightIn(min = WorkspaceDesign.touch)) {
-                Text(stringResource(when {
-                    !journal.ready -> R.string.recovery_retry
-                    draft != null && (draft.sealedForRetry || draft.needsCapture) -> R.string.capture_continue
-                    else -> R.string.capture_today
-                }))
+            Surface(
+                modifier = Modifier
+                    .heightIn(min = WorkspaceDesign.touch)
+                    .combinedClickable(
+                        enabled = journal.work == null,
+                        role = Role.Button,
+                        onClickLabel = todayAction,
+                        onLongClickLabel = todoAction,
+                        onClick = onToday,
+                        onLongClick = openTodoCapture,
+                    )
+                    .semantics(mergeDescendants = true) {},
+                shape = WorkspaceDesign.shape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.capture_today), style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         return
     }
+    val todoCapture = targetTodo
     val busy = journal.work == JournalSession.Work.Adding
     val close = {
         if (!busy) {
             controller.finishCapture(session)
             submitting = null
             target = null
+            targetTodo = false
         }
     }
     val save: () -> Unit = {
@@ -99,10 +135,18 @@ internal fun JournalQuickCapture(
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(WorkspaceDesign.gutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(LocalWorkspaceCalendar.current.formatDay(date, locale), style = MaterialTheme.typography.titleMedium)
+            if (todoCapture) {
+                Text(
+                    stringResource(R.string.capture_todo_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             JournalTextBox(value = draft?.value ?: TextFieldValue(),
-                onValueChange = { controller.edit(session, date, it) },
+                onValueChange = { controller.edit(session, date, it, todo = todoCapture) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 180.dp).focusRequester(focus),
-                label = stringResource(R.string.journal_capture), placeholder = true,
+                label = stringResource(if (todoCapture) R.string.capture_todo_label else R.string.journal_capture),
+                placeholder = true,
                 readOnly = draft?.sealedForRetry == true, onNext = save)
             when {
                 draft?.problem == GraphProblem.Conflict -> Status(stringResource(R.string.journal_recovery_conflict), error = true)

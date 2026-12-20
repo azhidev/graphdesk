@@ -6,6 +6,35 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Post-v20 Android working tree
+
+Uncommitted post-v20 source fixes the one-way Continuous scroll toggle and
+reworks Today+. Local static checks passed: `git diff --check` and parsing of
+English and Persian `strings.xml`. Host Rust tests passed
+(`cargo test --locked --offline -p graph-core -p graph-ffi -j 1`): 145 Core and
+45 FFI tests, including recovery-store v2→v3 migration with existing notes
+staying ordinary, persisted Todo intent, atomic/idempotent Todo append and
+partial-block resume, later-task-state conflict, rollback on failure, and the
+three Todo interruption windows (before append, after append before Todo, and
+after Todo committed before cleanup/reopen). Added/updated Kotlin checks cover
+symmetric scroll-mode preferences and persistence/round-trip per graph, the
+day-boundary history helper and `restrictToDayEnd` live changes, unified
+viewport-height day geometry in Continuous mode, menu round-trip without the
+duplicate Scheduled Habits item, Today+ tap/long-press semantics and Todo
+capture in Persian/RTL and English/LTR, controller Todo intent/restoration/
+retry, and AndroidGraph interruption/reopen coverage. `cargo check --locked
+--offline -p graphdesk-desktop -j 1` passed. `cargo test --locked --offline -p
+graphdesk-desktop -j 1` passed 46 tests including the recovery IPC checks but
+reported one unrelated failure in
+`m5_notes_search_preferences_and_stale_sessions_ipc`: its fixture omits the
+`habit_notification_names` and `habit_notification_policy` defaults returned by
+unchanged preferences code (neither file was modified by this work). No JDK,
+Android SDK, Gradle, `adb` or device is available in this guest, so these Kotlin
+unit/instrumentation tests were not compiled or run, and no internal CI run
+was requested (it requires an authorized push/workflow trigger). No
+instrumentation, physical-device, APK or native IME/layout check was
+performed. This working tree is not signed v20 `480f9b1`.
+
 ### Post-v19 Android working tree
 
 Local checks: `git diff --check` and English/Persian strings XML parsing passed.

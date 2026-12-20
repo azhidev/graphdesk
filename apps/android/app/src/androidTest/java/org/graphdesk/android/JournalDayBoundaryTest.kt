@@ -3,6 +3,7 @@ package org.graphdesk.android
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.view.ViewConfiguration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -13,7 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -38,6 +41,7 @@ import java.time.Duration
 import org.graphdesk.ffi.TimeTrackingChange
 import org.graphdesk.ffi.JournalDropPlacement
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -50,7 +54,7 @@ class JournalDayBoundaryTest {
     private val locale = Locale.forLanguageTag("fa")
 
     @Test
-    fun captureWhileReadingYesterdayAddsToTodayWithoutLeavingYesterday() {
+    fun todayPlusTapReturnsToTodayAndLongPressAddsTodoWithoutLeavingYesterday() {
         val yesterday = today.minusDays(1)
         withJournal((1..16).map { yesterday to "Yesterday $it" }) { _, model, session ->
             compose.runOnIdle {
@@ -64,14 +68,116 @@ class JournalDayBoundaryTest {
             revealThrough(yesterday)
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Yesterday 10"))
             compose.waitUntil(10_000) { shortcut.isDisplayed() }
+            val node = shortcut.fetchSemanticsNode()
+            assertEquals(label(R.string.capture_today_action), node.config.getOrNull(SemanticsActions.OnClick)?.label)
+            assertEquals(label(R.string.capture_todo_action), node.config.getOrNull(SemanticsActions.OnLongClick)?.label)
+
+            // Tap returns to today without opening capture or creating a today page.
             shortcut.performClick()
-            compose.onNode(hasSetTextAction()).performTextInput("Quick یادداشت")
+            compose.waitUntil(10_000) { heading(today).isDisplayed() && !heading(yesterday).isDisplayed() }
+            compose.onNode(hasSetTextAction()).assertDoesNotExist()
+            assertNull(model.journal.state.value?.draft)
+            assertTrue(model.journal.state.value?.loadedDrafts.isNullOrEmpty())
+            assertNull((runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok).value)
+
+            // Long press from an older day opens a Todo capture for today and keeps the reading position.
+            revealThrough(yesterday)
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Yesterday 10"))
+            compose.waitUntil(10_000) { shortcut.isDisplayed() }
+            val readingTop = compose.onNodeWithText("Yesterday 10").getUnclippedBoundsInRoot().top
+            val headingTop = heading(yesterday).getUnclippedBoundsInRoot().top
+            shortcut.performTouchInput { longClick(durationMillis = ViewConfiguration.getLongPressTimeout() + 100L) }
+            compose.waitUntil(10_000) { compose.onNodeWithText(label(R.string.capture_todo_title)).isDisplayed() }
+            compose.onNode(hasSetTextAction()).performTextInput("Quick وظیفه")
             compose.waitUntil(10_000) { model.journal.state.value?.draft?.canAdd == true }
             compose.onNodeWithText(label(R.string.journal_add)).performClick()
             compose.waitUntil(10_000) { model.journal.state.value?.lastAddedId != null }
+            assertTrue(model.journal.state.value?.lastAddedTodo == true)
+            val saved = (runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok).value!!
+            val block = saved.blocks.single()
+            assertEquals("Quick وظیفه", block.content)
+            assertEquals("todo", block.taskStatus)
+
+            compose.waitUntil(10_000) { compose.onNodeWithText(label(R.string.capture_view)).isDisplayed() }
+            val receipt = localizedContext(locale).getString(
+                R.string.capture_todo_added, calendar.formatDay(today, locale),
+            )
+            compose.onNodeWithText(receipt).assertIsDisplayed()
             heading(yesterday).assertIsDisplayed()
-            val saved = runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok
-            assertEquals("Quick یادداشت", saved.value?.blocks?.single()?.content)
+            assertTrue(abs((compose.onNodeWithText("Yesterday 10").getUnclippedBoundsInRoot().top - readingTop).value) <= 1f)
+            assertTrue(abs((heading(yesterday).getUnclippedBoundsInRoot().top - headingTop).value) <= 1f)
+
+            compose.onNodeWithText(label(R.string.capture_view)).performClick()
+            compose.waitUntil(10_000) { heading(today).isDisplayed() }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Quick وظیفه").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Quick وظیفه").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun todayPlusExposesEnglishTapAndTodoAlternativesInLtr() {
+        val english = Locale.US
+        val yesterday = today.minusDays(1)
+        withJournal(
+            (1..16).map { yesterday to "Yesterday $it" },
+            locale = english,
+            calendar = WorkspaceCalendar.Gregorian,
+            direction = LayoutDirection.Ltr,
+        ) { _, model, session ->
+            compose.runOnIdle {
+                val editor = checkNotNull((model.state.value as NoteScreenState.Available).editor)
+                model.journal.enter(session, editor.note.graphId)
+                model.journalEdits.enter(session)
+            }
+            compose.waitUntil(10_000) { model.journal.state.value?.ready == true }
+            val shortcut = compose.onNodeWithText(label(R.string.capture_today, english))
+            revealThrough(yesterday)
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Yesterday 10"))
+            compose.waitUntil(10_000) { shortcut.isDisplayed() }
+            val node = shortcut.fetchSemanticsNode()
+            assertEquals(label(R.string.capture_today_action, english), node.config.getOrNull(SemanticsActions.OnClick)?.label)
+            assertEquals(label(R.string.capture_todo_action, english), node.config.getOrNull(SemanticsActions.OnLongClick)?.label)
+
+            shortcut.performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntil(10_000) { heading(today).isDisplayed() && !heading(yesterday).isDisplayed() }
+            assertNull((runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok).value)
+            compose.onNode(hasSetTextAction()).assertDoesNotExist()
+
+            revealThrough(yesterday)
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Yesterday 10"))
+            compose.waitUntil(10_000) { shortcut.isDisplayed() }
+            shortcut.performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.waitUntil(10_000) {
+                compose.onNodeWithText(label(R.string.capture_todo_title, english)).isDisplayed()
+            }
+            compose.onNode(hasSetTextAction()).performTextInput("Ship regression")
+            compose.waitUntil(10_000) { model.journal.state.value?.draft?.canAdd == true }
+            compose.onNodeWithText(label(R.string.journal_add, english)).performClick()
+            compose.waitUntil(10_000) { model.journal.state.value?.lastAddedId != null }
+            assertTrue(model.journal.state.value?.lastAddedTodo == true)
+            val block = (runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok)
+                .value!!.blocks.single()
+            assertEquals("Ship regression", block.content)
+            assertEquals("todo", block.taskStatus)
+        }
+    }
+
+    @Test
+    fun continuousModeKeepsViewportHeightDayLayout() {
+        val older = today.minusDays(4)
+        val entries = (0..15).map { older to "entry $it" } +
+            (1L..7L).filterNot { it == 4L }.map { today.minusDays(it) to "short $it" }
+        withJournal(entries, continuous = true) { height, _, _ ->
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            val footer = compose.onNodeWithTag("day-end:$today", useUnmergedTree = true)
+            heading(today).assertIsDisplayed()
+            assertTrue(footer.getUnclippedBoundsInRoot().bottom >= scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
+            compose.runOnIdle { height.value = 300.dp }
+            assertTrue(footer.getUnclippedBoundsInRoot().bottom >= scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
+            revealThrough(older)
+            heading(older).assertIsDisplayed()
         }
     }
 
@@ -180,9 +286,8 @@ class JournalDayBoundaryTest {
             val scroll = compose.onNode(hasScrollToIndexAction())
             scroll.performScrollToIndex(dayIndex(newer))
             val first = compose.onNodeWithText("newer first")
-            val app = ApplicationProvider.getApplicationContext<Context>()
             first.performTouchInput { longClick(durationMillis = ViewConfiguration.getLongPressTimeout() + 100L) }
-            compose.onNodeWithText(app.getString(R.string.journal_selected_count, 1)).assertIsDisplayed()
+            compose.onNodeWithText(localizedContext(locale).getString(R.string.journal_selected_count, 1)).assertIsDisplayed()
             compose.onNodeWithText(label(R.string.journal_selection_clear)).performClick()
 
             scroll.performScrollToIndex(dayIndex(older))
@@ -404,8 +509,7 @@ class JournalDayBoundaryTest {
             }
             openPriority()
             compose.onNodeWithText(label(R.string.journal_task_priority_high)).performClick()
-            val app = ApplicationProvider.getApplicationContext<Context>()
-            val badge = compose.onNodeWithText(app.getString(R.string.journal_task_priority_badge,
+            val badge = compose.onNodeWithText(localizedContext(locale).getString(R.string.journal_task_priority_badge,
                 label(R.string.journal_task_priority_high)))
             compose.waitUntil(10_000) { badge.isDisplayed() }
             openPriority()
@@ -464,7 +568,13 @@ class JournalDayBoundaryTest {
 
     private fun heading(day: LocalDate) = compose.onNodeWithTag("date-card:$day")
 
-    private fun label(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
+    private fun localizedContext(locale: Locale): Context {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val configuration = Configuration(app.resources.configuration).apply { setLocale(locale) }
+        return app.createConfigurationContext(configuration)
+    }
+
+    private fun label(id: Int, locale: Locale = this.locale) = localizedContext(locale).getString(id)
 
     private fun dayIndex(day: LocalDate): Int {
         val feed = compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode()
@@ -475,6 +585,10 @@ class JournalDayBoundaryTest {
         entries: List<Pair<LocalDate, String>>,
         blank: LocalDate? = null,
         parents: Map<String, String> = emptyMap(),
+        continuous: Boolean = false,
+        locale: Locale = this.locale,
+        calendar: WorkspaceCalendar = this.calendar,
+        direction: LayoutDirection = if (locale.language == "fa") LayoutDirection.Rtl else LayoutDirection.Ltr,
         seed: suspend (AndroidGraph, SessionId, ZoneId) -> Unit = { _, _, _ -> },
         test: (MutableState<Dp>, NoteViewModel, SessionId) -> Unit,
     ) {
@@ -487,23 +601,25 @@ class JournalDayBoundaryTest {
             override fun getNoBackupFilesDir() = dir
         }
         val store = ViewModelStore()
+        val preferencesStore = app.getSharedPreferences("journal_presentation", Context.MODE_PRIVATE)
+        var graphId: String? = null
         try {
             val graph = AndroidGraph(fixture)
-            val graphId = runBlocking {
+            val id = runBlocking {
                 try {
                     val created = graph.createGraph(null, "Fixture") as GraphResult.Ok
                     val active = checkNotNull(created.value.active)
                     val ids = mutableMapOf<String, Pair<LocalDate, String>>()
                     for ((day, text) in entries) {
-                        val id = UUID.randomUUID().toString()
-                        check(graph.appendJournalBlock(active.sessionId, day.toString(), id, text) is GraphResult.Ok)
-                        if (parents.isNotEmpty()) ids[text] = day to id
+                        val blockId = UUID.randomUUID().toString()
+                        check(graph.appendJournalBlock(active.sessionId, day.toString(), blockId, text) is GraphResult.Ok)
+                        if (parents.isNotEmpty()) ids[text] = day to blockId
                     }
                     for ((child, parent) in parents) {
-                        val (day, id) = ids.getValue(child)
+                        val (day, blockId) = ids.getValue(child)
                         val (parentDay, parentId) = ids.getValue(parent)
                         check(day == parentDay)
-                        check(graph.moveJournalSubtrees(active.sessionId, day.toString(), listOf(id), parentId,
+                        check(graph.moveJournalSubtrees(active.sessionId, day.toString(), listOf(blockId), parentId,
                             JournalDropPlacement.INSIDE) is GraphResult.Ok)
                     }
                     if (blank != null) {
@@ -514,32 +630,40 @@ class JournalDayBoundaryTest {
                     active.note.graphId
                 } finally { graph.close() }
             }
+            graphId = id
+            val preferences = JournalPreferences(app)
+            preferences.save(id, preferences.read(id).copy(continuous = continuous))
             val model = runBlocking(Dispatchers.Main) {
                 ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory(application))[NoteViewModel::class.java]
             }
             val editor = runBlocking {
                 withTimeout(15000) {
                     val first = model.state.filterIsInstance<NoteScreenState.Available>().first()
-                    if (first.editor == null) withContext(Dispatchers.Main) { model.openGraph(graphId) }
+                    if (first.editor == null) withContext(Dispatchers.Main) { model.openGraph(id) }
                     checkNotNull(model.state.filterIsInstance<NoteScreenState.Available>().first { it.editor != null }.editor)
                 }
             }
-            val configuration = android.content.res.Configuration(app.resources.configuration).apply {
-                setLocale(this@JournalDayBoundaryTest.locale)
-            }
+            val configuration = Configuration(app.resources.configuration).apply { setLocale(locale) }
+            val context = app.createConfigurationContext(configuration)
             val height = mutableStateOf(320.dp)
             compose.setContent {
                 CompositionLocalProvider(
+                    LocalContext provides context,
+                    LocalResources provides context.resources,
                     LocalWorkspaceCalendar provides calendar,
                     LocalConfiguration provides configuration,
-                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    LocalLayoutDirection provides direction,
                 ) {
                     MaterialTheme { Box(Modifier.height(height.value)) { JournalScreen(editor, model, onOpenPage = {}) } }
                 }
             }
             test(height, model, editor.key.sessionId)
-            compose.onNodeWithText(label(R.string.workspace_loading)).assertDoesNotExist()
+            compose.onNodeWithText(label(R.string.workspace_loading, locale)).assertDoesNotExist()
         } finally {
+            graphId?.let { id ->
+                preferencesStore.edit().remove("continuous:$id").remove("related:$id")
+                    .remove("tracked:$id").remove("habits:$id").apply()
+            }
             runBlocking(Dispatchers.Main) { store.clear() }
             dir.deleteRecursively()
         }

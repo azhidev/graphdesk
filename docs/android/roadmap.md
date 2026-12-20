@@ -81,10 +81,35 @@ locale, keyboard, other keyboard steps and full data-safety/geometry coverage
 were not reported; `AND-023` and `AND-025` remain awaiting feedback.
 `AND-EDIT-02` stays open and must correct the separate source-field removal path
 without regressing the passing direct-switch path. No new APK was requested.
-Post-v19 Journal requirements (header controls, display filter, graph-scoped
-settings/scroll modes/section visibility, shared alignment, selection-only
-highlight, placeholder cleanup, natural history without Previous Days and
-seasonal artwork) are planned below and are not implemented or accepted.
+At the time of that v19 report, the post-v19 Journal requirements (header
+controls, display filter, graph-scoped settings/scroll modes/section
+visibility, shared alignment, selection-only highlight, placeholder cleanup,
+natural history without Previous Days and seasonal artwork) were not yet
+implemented or accepted; later implementation status is recorded per item
+below and in the v20 evidence.
+
+**Signed v20 and post-v20 local source (recorded 2026-12-20):** Signed v20
+`480f9b1` (code 20) passed internal CI JVM/compilation/signing for Debug and
+Profile ([evidence](../testing.md#android-v20)); device acceptance
+`AND-026`–`AND-028` is requested and pending in the
+[manual registry](../manual-acceptance.md#android-v20--post-v19-journal).
+Signed v20 still has the one-way Continuous scroll toggle and the old
+capture-only shortcut. Uncommitted post-v20 local source fixes the scroll-mode
+choice (`AND-JOURNAL-05`) and reworks **Today+** (`AND-CAPTURE-01`): both
+scroll modes share the minimum viewport-height day layout with longer days
+growing naturally, and Continuous removes only the day-boundary history
+restriction; Today+ tap returns to today's Journal without creating a page,
+while long press opens a focused Quick Capture for a Todo in today's Journal
+without moving the reading position. Todo capture intent is persisted with
+graph-scoped drafts (recovery schema v3; older drafts migrate as notes) and
+append+Todo is one atomic, retry-safe transaction that resumes a partial
+initial block by stable ID and rejects later task-state conflicts. The host
+Rust suite passed 145 Core and 45 FFI tests for these changes; this guest has
+no JDK, Android SDK, Gradle or device, so the added Kotlin/Compose checks
+were not compiled or run, no CI push/trigger was requested and no new APK
+exists. `AND-JOURNAL-05`, `AND-CAPTURE-01`, `AND-TEMPLATE-01`, `AND-EDIT-02`
+and `AND-PERF-02` remain open; old signed-v20 device results must not be
+treated as validating this local source.
 
 ### Working-tree architecture decisions
 
@@ -225,7 +250,7 @@ or device acceptance is implied. See the task rows,
 | 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Three compact controls implemented locally; device validation pending |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
 | 12 | AND-PAGES-01 | P2 | Pages visual and navigation redesign | Implemented in source; validation pending |
-| 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved and implemented in source; validation pending |
+| 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved; Today+ tap-to-today and long-press Todo capture implemented in post-v20 local source; validation pending |
 | 14 | AND-PAGES-02 | P2 | Capture-to-retrieval and ordinary-page editing | Implemented in source; validation pending |
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
@@ -240,7 +265,7 @@ or device acceptance is implied. See the task rows,
 | 25 | AND-JOURNAL-03 | P1 | Journal alignment and visual boundaries | Shared Journal insets implemented locally; visual validation pending |
 | 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
 | 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Implemented locally; validation pending |
-| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | Scroll modes, section settings and scheduled habits implemented locally; Android validation pending |
+| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | Scroll modes, section settings and scheduled habits implemented locally; post-v20 symmetric toggle fix and shared viewport-height layout pending validation |
 | 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented in signed v20; browser captures available; owner visual acceptance pending |
 | 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented locally; device validation pending |
 | 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented locally; visual validation pending |
@@ -936,30 +961,56 @@ recovery, Jalali/Gregorian dates, RTL and scroll performance. Do not duplicate
 note state or bypass core save acknowledgement.
 
 **Status / implementation:** Owner approved the hybrid design. Today retains
-direct inline writing. `JournalQuickCapture` offers a small end-aligned action
-when the first visible section is earlier than Today. The sheet keeps the feed
-mounted and labels the actual target day using the selected calendar. The
-target is fixed when opened; crossing midnight never silently moves text.
+direct inline writing. Signed v20's `JournalQuickCapture` offered a small
+end-aligned capture-only shortcut when the first visible section was earlier
+than Today. Post-v20 local source reworks that shortcut as **Today+** with two
+mutually exclusive, localized accessibility actions: tap returns to today's
+Journal without creating a page; long press opens a focused Quick Capture for
+a Todo in today's Journal while keeping the current reading position. Existing
+drafts are preserved: a clean acknowledged same-day draft can be marked Todo,
+a different-day acknowledged draft is parked in recovery, and unresolved
+drafts are never silently retargeted. Capture uses the existing draft/recovery
+flow and an atomic single-block append+Todo path (`Editor::submit_note_with_todo`,
+exposed as FFI `append_journal_block(..., todo)`), saving exactly one intended
+block without a separate `set_journal_todo` call. The recovery store (schema
+version 3) persists note-vs-Todo intent with each draft; v1/v2 stores migrate
+existing pending notes as ordinary notes (`todo=false`), so older drafts remain
+readable and never become Todos. Restoring a Todo draft keeps its original
+date, text, stable ID and intent. An exact retry confirms or repairs Todo on
+the same initial block ID (including a partial legacy append interrupted
+before Todo), while a later conflicting task state returns a conflict rather
+than overwriting it. Draft cleanup waits for confirmed Todo state and the
+controller shows success/clears only after acknowledgment. The sheet keeps
+the feed mounted and labels the actual target day using the selected calendar.
+The target is fixed when opened; crossing midnight never silently moves text.
 Only an acknowledged Add for the submitted UUID shows the receipt and View.
-Close preserves a draft without appending a block. Different-day acknowledged
-drafts remain recoverable; unresolved writes cannot be silently repurposed.
-`JournalControllerTest` covers date, composition, lease and retry boundaries.
+Close preserves a draft without appending a block. `JournalControllerTest`,
+`AndroidGraphTest` and `JournalDayBoundaryTest` add Todo intent persistence,
+restore/retry, interruption windows, conflict and English/LTR + Persian/RTL
+gesture checks; host Rust Core/FFI tests pass for the recovery migration,
+atomic append and interruption/reopen behavior, but these Kotlin tests have
+not compiled or run in this guest (no JDK/SDK/device).
 
 **Dependencies:** `AND-NAV-01`, `AND-DESIGN-01`, `AND-EDIT-01`; approved hybrid placement.
 
 **Files/components:** `design/journal-prototype/capture-hybrid.html`,
 `WorkspaceContent.kt`, `MainActivity.kt`, `JournalBlockEditor.kt`,
-`JournalController.kt`, recovery/preferences as applicable, strings/resources.
+`JournalController.kt`, `crates/graph-core/src/editor.rs`,
+`crates/graph-core/src/recovery.rs`, `crates/graph-ffi/src/{library,drafts}.rs`,
+recovery/preferences as applicable, strings/resources.
 
 **Acceptance criteria:** Approved placement is reachable while browsing earlier
-days; capture uses existing journal creation/save/recovery semantics with
-session/graph guards; no sample/localStorage state; all date/calendar/RTL/
-accessibility/performance requirements preserved.
+days; Today+ tap returns to today without creating a page and long press opens
+a focused Todo Quick Capture for today while leaving the reading position
+intact, with distinct localized accessibility labels; capture uses existing
+journal creation/save/recovery semantics with session/graph guards; no sample/
+localStorage state; all date/calendar/RTL/accessibility/performance
+requirements preserved.
 
 **Required validation:** Unit/controller and Compose tests for capture, date
-targeting and guard behavior; instrumentation/device checks after decision and
-on provisioned host. Record the placement decision in docs before or with the
-implementation.
+targeting, Todo intent, both Today+ gestures and guard behavior;
+instrumentation/device checks after decision and on provisioned host. Record
+the placement decision in docs before or with the implementation.
 
 ### AND-PAGES-02 — Capture-to-retrieval and ordinary-page editing (P2)
 
@@ -1558,11 +1609,14 @@ with independent controls that persist per graph and survive app restart and
 graph switch/return, with safe defaults for missing/corrupt values and no
 cross-graph leakage:
 
-- **Scroll mode:** **Day-by-day** (existing viewport-sized day presentation)
-  and **Continuous** (natural content-driven day heights). Preserve sticky date
-  headings, editing, scroll stability and smooth history navigation in both
-  modes; switching modes preserves the active day/block context, selection and
-  drafts without unwanted jumps or duplicate/skipped days.
+- **Scroll mode:** **Day-by-day** and **Continuous** share the same minimum
+  viewport-height day layout, with longer days growing naturally. Day-by-day
+  keeps the day-boundary restriction on loading earlier history; Continuous
+  removes only that restriction. Preserve sticky date headings, editing,
+  scroll stability and smooth history navigation in both modes; switching
+  modes preserves the active day/block context, selection and drafts without
+  unwanted jumps or duplicate/skipped days. Both directions of the
+  Day-by-day ↔ Continuous choice must update and persist per graph.
 - **Show Related Pages** (independent visibility control; preserves existing
   lazy load, grouping, open/error/retry behavior and hides the heading/container
   when off or empty).
@@ -1600,6 +1654,18 @@ the menu for both scroll modes and Related Pages/Tracked Time/Scheduled Habits.
 Both modes keep the same day and block keys; hidden sections do not run optional
 queries. Habits default off and load for visible, idle days with explicit civil
 date bounds and evaluation cutoff. See the [approved bounded habit read design](journal-habit-schedule-proposal.md).
+Post-v20 local source makes scroll mode a single symmetric
+`JournalScrollMode` preference and menu loop, removes the duplicate Scheduled
+Habits menu choice, and unifies both modes on the minimum viewport-height day
+layout; Continuous removes only the day-boundary history restriction
+(`restrictToDayEnd`). Sticky dates, scroll anchors, lazy history, drafts,
+selection and the no Previous Days/no loading spinner behavior are preserved.
+Regression tests were added for the preference round-trip/relaunch/graph
+isolation, boundary helper, menu round-trip, live restriction changes and
+Continuous geometry, but they have not compiled or run in this guest (no
+JDK/SDK/device); validation remains pending. The host Rust Core/FFI suite
+passed 145 Core and 45 FFI tests for the separate recovery/Todo changes, but
+does not cover this Android-only scroll/preferences behavior.
 
 **Dependencies:** Existing lazy feed and graph-scoped preference pattern from
 `AND-APPEAR-01`. Header integration, alignment, history and scroll/editing
@@ -1611,8 +1677,9 @@ uses the approved bounded core read and session-scoped FFI, with no migration.
 - Journal Settings opens as a compact menu from the header with clear
   localized labels, selected states, 48 dp targets, RTL/large-text support and
   no large permanent toolbar or writing-space loss.
-- Scroll mode provides Day-by-day (viewport-sized day presentation) and
-  Continuous (natural content-driven day heights); both preserve sticky date
+- Scroll mode provides Day-by-day and Continuous over the same minimum
+  viewport-height day layout, with longer days growing naturally; Continuous
+  removes only the day-boundary history restriction. Both preserve sticky date
   headings, inline editing/keyboard continuity, scroll stability, no
   duplicate/skipped days and smooth history navigation; switching modes
   preserves active context and drafts.
