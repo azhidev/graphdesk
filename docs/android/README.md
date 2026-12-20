@@ -16,8 +16,8 @@ the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
 **Post-v19 local source:** The Journal changes and remaining verification are
-tracked in the [Android roadmap](roadmap.md). These local changes are not in
-the v19 APKs and have not received Android acceptance.
+tracked in the [Android roadmap](roadmap.md). The [signed v20 test APKs](../testing.md#android-v20)
+are ready for manual acceptance; device results are still pending.
 Current manual results are in the [acceptance registry](../manual-acceptance.md#android-v19).
 
 The Android workspace opens today's **Journal**. The default Day-by-day mode

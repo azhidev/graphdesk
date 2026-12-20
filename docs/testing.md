@@ -20,6 +20,28 @@ extension state and stale sessions.
 The [seasonal design captures](../design/journal-prototype/SEASONAL_ARTWORK.md)
 are browser-only evidence; Android season-boundary tests were added but not run.
 
+### Android v20
+
+The initial [internal run 50660055773](https://github.com/azhidev/graphdesk/actions/runs/50660055773)
+at `9f56841` failed Kotlin compilation on the Compose history accessibility
+property. `480f9b1` uses the supported `customActions` property. The subsequent
+[internal run 50660890605](https://github.com/azhidev/graphdesk/actions/runs/50660890605)
+passed on Ubuntu 24.04 with JDK 17 at `480f9b1d474734f2bea43049930d175bcb963e1d`.
+It ran the debug JVM suite, compiled the instrumentation APK, and signed Debug
+and Profile from that SHA. The workflow verified `org.graphdesk.android`,
+versionCode 20, the pinned existing signer and 16 KiB alignment. APK hashes
+below are from the CI signing notices, not the artifact ZIP hashes. Sign in to
+GitHub to download; artifacts are retained for seven days.
+
+| Signed variant | Artifact | APK SHA-256 |
+| --- | --- | --- |
+| Debug | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/50660890605/artifacts/17380640995) | `bcc92084ec8ee24b0e0c368b88fc69f8b4d872df9d2a26ca7831f5a8f0233955` |
+| Profile | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/50660890605/artifacts/17380178148) | `4534648a41284e2bf4c65a9199a7c63de6ef1cc9a11a03da4ccfbe0edec937ec` |
+
+No device instrumentation executed, no APK was independently rehashed locally,
+and no physical IME, upgrade, visual or performance acceptance took place.
+See the [requested manual batch](manual-acceptance.md#android-v20--post-v19-journal).
+
 The [M11-N1 Android evidence and build procedure](android/README.md#verification-evidence)
 distinguishes shared Rust/SQLite, host binding generation, APK checks, and physical
 Android device validation.

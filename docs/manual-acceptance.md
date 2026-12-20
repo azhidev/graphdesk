@@ -780,7 +780,8 @@ evidence; record the exact variant for each run.
 
 ### Android v20 — post-v19 Journal
 
-Use the signed same-source Debug and Profile artifacts after CI verification.
+**Requested — signed v20, `480f9b1`, code 20.** Use the [verified same-source
+Debug and Profile artifacts](testing.md#android-v20).
 Use disposable graphs A and B on an ARM64 phone, upgrade in place from v19,
 and record variant/hash, model, Android version, keyboard and locale. Do not
 uninstall, clear app data or use personal graphs. Stop if saved text or drafts
@@ -788,9 +789,9 @@ are missing or appear in the wrong graph.
 
 | Batch | Actions and expected results | Status |
 | --- | --- | --- |
-| AND-026 / editing and data safety | Repeat `AND-024` steps 4–7 in Journal and an ordinary page (real IME, including Persian composition). Backspace must focus the surviving block without hiding/reopening the IME; direct switches must preserve input and caret. A blank-background tap should dismiss intentionally. Verify autosave, draft recovery, Undo/Redo, graph isolation, and in-place Debug/Profile replacement as in `AND-025`. | Retest required |
-| AND-027 / Journal workflow | Open Calendar, Filter and Journal Settings. Check Today in Calendar and date selection in Gregorian/Jalali. Exercise Show all, Tasks only, Open only, and the completed toggle with nested tasks, drafts and selection; hidden ancestors may provide read-only context but matches must keep depth/order. In both scroll modes swipe from empty and populated Today into older days; dates stay sticky, ordered and unique, with no Previous Days button. Toggle Related Pages, Tracked Time and Scheduled Habits independently, restart and switch A→B→A. Scheduled Habits should default off, omit empty sections, reflect the displayed civil date (including past/future and a timezone boundary), and link to Habits. | Pending |
-| AND-028 / presentation | In English/LTR and Persian/RTL, light/dark, Outline/Compact and large text, check shared date-card, root row, blank writing and optional-section insets; preserve child indentation. Only selected rows get a selection fill; search feedback is distinct. Empty rows stay writable without a persistent prompt; an editing prompt clears on typing or blur. Compare Spring, Summer, Autumn and Winter to the [proposal captures](../design/journal-prototype/SEASONAL_ARTWORK.md); confirm readable dates, RTL mirroring and the season change at calendar boundaries. Geometry remains separately open as in `AND-023`. | Pending; artwork provisional |
+| AND-026 / editing and data safety | Repeat `AND-024` steps 4–7 in Journal and an ordinary page (real IME, including Persian composition). Backspace must focus the surviving block without hiding/reopening the IME; direct switches must preserve input and caret. A blank-background tap should dismiss intentionally. Verify autosave, draft recovery, Undo/Redo, graph isolation, and in-place Debug/Profile replacement as in `AND-025`. | Awaiting feedback |
+| AND-027 / Journal workflow | Open Calendar, Filter and Journal Settings. Check Today in Calendar and date selection in Gregorian/Jalali. Exercise Show all, Tasks only, Open only, and the completed toggle with nested tasks, drafts and selection; hidden ancestors may provide read-only context but matches must keep depth/order. In both scroll modes swipe from empty and populated Today into older days; dates stay sticky, ordered and unique, with no Previous Days button. Toggle Related Pages, Tracked Time and Scheduled Habits independently, restart and switch A→B→A. Scheduled Habits should default off, omit empty sections, reflect the displayed civil date (including past/future and a timezone boundary), and link to Habits. | Awaiting feedback |
+| AND-028 / presentation | In English/LTR and Persian/RTL, light/dark, Outline/Compact and large text, check shared date-card, root row, blank writing and optional-section insets; preserve child indentation. Only selected rows get a selection fill; search feedback is distinct. Empty rows stay writable without a persistent prompt; an editing prompt clears on typing or blur. Compare Spring, Summer, Autumn and Winter to the [proposal captures](../design/journal-prototype/SEASONAL_ARTWORK.md); confirm readable dates, RTL mirroring and the season change at calendar boundaries. Geometry remains separately open as in `AND-023`. | Awaiting feedback; artwork provisional |
 
 Keep `AND-PERF-02` open until matched [cold/warm traces](android/performance.md)
 are available on a provisioned phone. Packaging and host tests do not establish

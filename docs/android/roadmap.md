@@ -241,7 +241,7 @@ or device acceptance is implied. See the task rows,
 | 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
 | 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Implemented locally; validation pending |
 | 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | Scroll modes, section settings and scheduled habits implemented locally; Android validation pending |
-| 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented for v20; browser captures available; owner visual acceptance pending |
+| 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented in signed v20; browser captures available; owner visual acceptance pending |
 | 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented locally; device validation pending |
 | 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented locally; visual validation pending |
 | 32 | AND-PLACEHOLDER-01 | P1 | Empty writing placeholder policy | Implemented locally; device validation pending |

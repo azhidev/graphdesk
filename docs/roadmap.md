@@ -92,8 +92,9 @@ the source-field removal path correction. The new post-v19 Journal requirements
 header and filter/settings menus, graph-scoped scroll modes and section
 visibility, shared alignment, selection-only highlighting, placeholder cleanup,
 and natural history without Previous Days — have local source changes awaiting
-Android verification. Scheduled habits and seasonal artwork are also integrated
-locally; see the [Android roadmap](android/roadmap.md) for evidence and remaining gates.
+physical Android verification. Scheduled habits and seasonal artwork are also
+integrated in the [signed v20 candidate](testing.md#android-v20). See the
+[Android roadmap](android/roadmap.md) for remaining gates.
 AND-EDIT-01, AND-EDIT-02 and AND-PERF-02 remain open in the Android TODO.
 
 M11 Milestone 1: [native history comparison](android/performance.md#milestone-1-host-control)

@@ -171,8 +171,9 @@ are in the [manual acceptance registry](manual-acceptance.md#android-v19).
 
 Existing priorities remain cold-start performance, unified block geometry,
 continuous editing/keyboard, writing-first simplification, Daily Templates,
-data protection/recovery/graph isolation and Undo/Redo. No production code,
-schema, APK or FFI change occurred with these requirement records.
+data protection/recovery/graph isolation and Undo/Redo. The v20 build includes the
+read-only scheduled-habits FFI addition without a schema migration; see the
+[test evidence](testing.md#android-v20) for remaining Android validation.
 
 ## Boundaries
 
