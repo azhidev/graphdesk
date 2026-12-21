@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Dp
@@ -602,7 +603,7 @@ class JournalDayBoundaryTest {
         }
         val store = ViewModelStore()
         val preferencesStore = app.getSharedPreferences("journal_presentation", Context.MODE_PRIVATE)
-        var graphId: String? = null
+        var graphPreferenceKey: String? = null
         try {
             val graph = AndroidGraph(fixture)
             val id = runBlocking {
@@ -630,9 +631,10 @@ class JournalDayBoundaryTest {
                     active.note.graphId
                 } finally { graph.close() }
             }
-            graphId = id
+            val preferenceKey = id.value
+            graphPreferenceKey = preferenceKey
             val preferences = JournalPreferences(app)
-            preferences.save(id, preferences.read(id).copy(continuous = continuous))
+            preferences.save(preferenceKey, preferences.read(preferenceKey).copy(continuous = continuous))
             val model = runBlocking(Dispatchers.Main) {
                 ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory(application))[NoteViewModel::class.java]
             }
@@ -660,9 +662,9 @@ class JournalDayBoundaryTest {
             test(height, model, editor.key.sessionId)
             compose.onNodeWithText(label(R.string.workspace_loading, locale)).assertDoesNotExist()
         } finally {
-            graphId?.let { id ->
-                preferencesStore.edit().remove("continuous:$id").remove("related:$id")
-                    .remove("tracked:$id").remove("habits:$id").apply()
+            graphPreferenceKey?.let { key ->
+                preferencesStore.edit().remove("continuous:$key").remove("related:$key")
+                    .remove("tracked:$key").remove("habits:$key").apply()
             }
             runBlocking(Dispatchers.Main) { store.clear() }
             dir.deleteRecursively()
