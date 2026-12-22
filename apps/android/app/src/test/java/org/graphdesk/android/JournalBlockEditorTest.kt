@@ -999,7 +999,7 @@ class JournalBlockEditorTest {
             creates += CreateCall(date, id, content)
             events += "create:$content"
             createStarted.complete(Unit)
-            return pendingCreate?.await() ?: GraphResult.Ok(CreatedJournalBlock(page, BlockSnapshot(id, content, 0)))
+            return pendingCreate?.await() ?: GraphResult.Ok(CreatedJournalBlock("journal", BlockSnapshot(id, content, 0)))
         }
 
         override suspend fun changeJournalStructure(
