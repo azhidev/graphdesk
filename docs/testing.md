@@ -6,6 +6,27 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Post-v21 Android working tree
+
+Uncommitted post-v21 source implements the empty-Journal deferred first-block
+affordance (`AND-JOURNAL-08`/`AND-031`) and the Day-by-day/Continuous
+scroll-mode fix (`AND-JOURNAL-05`/`AND-029`): loaded empty days expose the
+localized Add block starter without persisting a blank block, and Day-by-day now
+snaps one adjacent day per gesture in both directions while Continuous scrolls
+freely with the shared viewport-height day layout and live mode switching.
+Added/updated Kotlin checks cover deferred first-block editing/saving and
+GraphDesk native helpers in unit/androidTest, plus pure JVM snap-target tests
+(`JournalDaySnapTest`) and Compose regressions in `JournalDayBoundaryTest` for
+multiple already-loaded days, tall-day scrolling, Continuous free scrolling,
+live switching both ways with position preservation, and reopening. Local
+static validation only: `git diff --check`, English/Persian `strings.xml`
+parsing, source review and delimiter balance passed. No JDK, Gradle, Android
+SDK, Rust toolchain, `adb` or device is available in this guest, so these
+Kotlin/Compose/native tests were not compiled or executed and no APK was built;
+the signed v21 CI/build evidence above and in the roadmap remains the latest
+built artifact, and no new CI run was requested. `AND-029` and `AND-031` remain
+retest required on a verified build.
+
 ### Post-v20 Android working tree
 
 Uncommitted post-v20 source fixes the one-way Continuous scroll toggle and

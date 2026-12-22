@@ -156,6 +156,15 @@ internal class AndroidGraph(
         startJournalLine(session.native(), date, id)
     }
 
+    override suspend fun createJournalBlock(session: SessionId, date: String, id: String, content: String): GraphResult<CreatedJournalBlock> =
+        withLibrary {
+            if (content.isBlank()) throw GraphException.Invalid()
+            appendJournalBlock(session.native(), date, id, content, false)
+            val outline = workspaceJournal(session.native(), date) ?: throw GraphException.NotFound()
+            val block = outline.blocks.firstOrNull { it.id == id } ?: throw GraphException.NotFound()
+            CreatedJournalBlock(outline.page.id, BlockSnapshot(block.id, block.content, block.revision))
+        }
+
     override suspend fun changeJournalStructure(session: SessionId, date: String, id: String, action: JournalBlockAction) = withLibrary {
         changeJournalStructure(session.native(), date, id, action)
     }

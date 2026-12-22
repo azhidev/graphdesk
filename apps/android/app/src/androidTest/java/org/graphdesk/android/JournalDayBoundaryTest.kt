@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -183,6 +184,234 @@ class JournalDayBoundaryTest {
     }
 
     @Test
+    fun dayByDaySnapsAcrossMultipleLoadedDaysAndAllowsTallDayScrolling() {
+        val tall = today.minusDays(5)
+        val entries = (1L..4L).map { today.minusDays(it) to "day $it" } +
+            (1..30).map { tall to "tall $it" }
+        withJournal(entries) { _, _, _ ->
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            fun position() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            fun swipeUp() = scroll.performTouchInput {
+                swipeUp(startY = height * 0.72f, endY = height * 0.35f, durationMillis = 240)
+            }
+            fun swipeDown() = scroll.performTouchInput {
+                swipeDown(startY = height * 0.35f, endY = height * 0.72f, durationMillis = 240)
+            }
+            fun tallAtStart() = headingDisplayed(tall) &&
+                compose.onAllNodesWithText("tall 1").fetchSemanticsNodes().isNotEmpty()
+            revealThrough(tall)
+            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+
+            // Already-loaded short days advance exactly one day per gesture in both directions.
+            for (offset in 2L..4L) {
+                swipeUp()
+                compose.waitUntil(10_000) { dayAligned(today.minusDays(offset)) }
+            }
+            for (offset in 3L downTo 2L) {
+                swipeDown()
+                compose.waitUntil(10_000) { dayAligned(today.minusDays(offset)) }
+            }
+
+            // A tall day receives normal scrolling without snapping away mid-day.
+            scroll.performScrollToIndex(dayIndex(today.minusDays(4)))
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(4)) }
+            swipeUp()
+            compose.waitUntil(10_000) { tallAtStart() }
+            compose.waitForIdle()
+            val tallStart = position()
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.58f, endY = height * 0.48f, durationMillis = 800)
+            }
+            compose.waitForIdle()
+            assertTrue(position() > tallStart)
+            heading(tall).assertIsDisplayed()
+            compose.onNodeWithText("tall 1").assertIsDisplayed()
+
+            // At the tall day's top, another gesture returns to the previous short day.
+            scroll.performScrollToIndex(dayIndex(tall))
+            compose.waitUntil(10_000) { tallAtStart() }
+            compose.waitForIdle()
+            swipeDown()
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(4)) }
+        }
+    }
+
+    @Test
+    fun continuousModeScrollsFreelyAcrossDayBoundaries() {
+        val entries = (1L..4L).map { today.minusDays(it) to "day $it" }
+        withJournal(entries, continuous = true) { _, _, _ ->
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            fun position() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            revealThrough(today.minusDays(4))
+            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+            val start = position()
+
+            // A short slow drag rests partway through the day instead of snapping.
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.60f, endY = height * 0.50f, durationMillis = 900)
+            }
+            compose.waitForIdle()
+            assertTrue(position() > start)
+            assertTrue(!dayAligned(today.minusDays(2)))
+            val footer = compose.onNodeWithTag("day-end:${today.minusDays(1)}", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertTrue(footer.bottom < scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
+
+            // Normal swipes cross into older days without forced alignment.
+            repeat(6) {
+                if (headingDisplayed(today.minusDays(1))) {
+                    scroll.performTouchInput { swipeUp(durationMillis = 140) }
+                    compose.waitForIdle()
+                }
+            }
+            compose.waitUntil(10_000) { !headingDisplayed(today.minusDays(1)) }
+            assertTrue(dayIndex(today.minusDays(2)) >= 0)
+        }
+    }
+
+    @Test
+    fun scrollModeSwitchesLiveInBothDirectionsAndPreservesPosition() {
+        val entries = (1L..4L).map { today.minusDays(it) to "day $it" }
+        withJournal(entries) { _, model, _ ->
+            val graph = checkNotNull((model.state.value as NoteScreenState.Available).editor).note.graphId.value
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            fun position() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            fun revealTools() {
+                scroll.performScrollToIndex(0)
+                compose.waitForIdle()
+                scroll.performTouchInput {
+                    swipeDown(startY = height * 0.35f, endY = height * 0.65f, durationMillis = 200)
+                }
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithContentDescription(label(R.string.journal_settings))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            fun choose(choice: Int) {
+                compose.onNodeWithContentDescription(label(R.string.journal_settings)).performClick()
+                compose.onNodeWithText(label(choice)).performClick()
+                compose.waitForIdle()
+            }
+            fun partialSwipeUp() = scroll.performTouchInput {
+                swipeUp(startY = height * 0.60f, endY = height * 0.50f, durationMillis = 900)
+            }
+
+            revealTools()
+            val before = position()
+            choose(R.string.journal_continuous)
+            assertTrue(JournalPreferences(ApplicationProvider.getApplicationContext<Context>()).read(graph).continuous)
+            heading(today).assertIsDisplayed()
+            assertTrue(abs(position() - before) <= 1f)
+
+            revealThrough(today.minusDays(2))
+            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+            val continuousStart = position()
+            partialSwipeUp()
+            compose.waitForIdle()
+            assertTrue(position() > continuousStart)
+            val continuousFooter = compose.onNodeWithTag("day-end:${today.minusDays(1)}", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertTrue(continuousFooter.bottom < scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
+            assertTrue(!dayAligned(today.minusDays(2)))
+
+            revealTools()
+            choose(R.string.journal_day_by_day)
+            assertTrue(!JournalPreferences(ApplicationProvider.getApplicationContext<Context>()).read(graph).continuous)
+            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.60f, endY = height * 0.42f, durationMillis = 250)
+            }
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(2)) }
+
+            revealTools()
+            choose(R.string.journal_continuous)
+            assertTrue(JournalPreferences(ApplicationProvider.getApplicationContext<Context>()).read(graph).continuous)
+            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+            val switchedStart = position()
+            partialSwipeUp()
+            compose.waitForIdle()
+            assertTrue(position() > switchedStart)
+            val switchedFooter = compose.onNodeWithTag("day-end:${today.minusDays(1)}", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertTrue(switchedFooter.bottom < scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
+            assertTrue(!dayAligned(today.minusDays(2)))
+        }
+    }
+
+    @Test
+    fun scrollModeReappliesAfterReopeningJournal() {
+        val entries = (1L..3L).map { today.minusDays(it) to "day $it" }
+        val reopen = mutableStateOf(0)
+        withJournal(entries, screenKey = reopen) { _, model, _ ->
+            val graph = checkNotNull((model.state.value as NoteScreenState.Available).editor).note.graphId.value
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            fun waitReady() {
+                compose.waitUntil(15_000) {
+                    compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty() &&
+                        headingDisplayed(today)
+                }
+            }
+            fun revealTools() {
+                scroll.performScrollToIndex(0)
+                compose.waitForIdle()
+                scroll.performTouchInput {
+                    swipeDown(startY = height * 0.35f, endY = height * 0.65f, durationMillis = 200)
+                }
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithContentDescription(label(R.string.journal_settings))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            fun choose(choice: Int) {
+                compose.onNodeWithContentDescription(label(R.string.journal_settings)).performClick()
+                compose.onNodeWithText(label(choice)).performClick()
+                compose.waitForIdle()
+            }
+            fun partialSwipeUp() = scroll.performTouchInput {
+                swipeUp(startY = height * 0.60f, endY = height * 0.50f, durationMillis = 900)
+            }
+
+            revealTools()
+            choose(R.string.journal_continuous)
+            assertTrue(JournalPreferences(ApplicationProvider.getApplicationContext<Context>()).read(graph).continuous)
+
+            compose.runOnIdle { reopen.value += 1 }
+            compose.waitForIdle()
+            waitReady()
+            revealThrough(today.minusDays(2))
+            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+            val reopenedContinuousStart = position()
+            partialSwipeUp()
+            compose.waitForIdle()
+            assertTrue(position() > reopenedContinuousStart)
+            val reopenedContinuousFooter = compose.onNodeWithTag("day-end:${today.minusDays(1)}", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertTrue(reopenedContinuousFooter.bottom < scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
+            assertTrue(!dayAligned(today.minusDays(2)))
+
+            revealTools()
+            choose(R.string.journal_day_by_day)
+            assertTrue(!JournalPreferences(ApplicationProvider.getApplicationContext<Context>()).read(graph).continuous)
+            compose.runOnIdle { reopen.value += 1 }
+            compose.waitForIdle()
+            waitReady()
+            revealThrough(today.minusDays(1))
+            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.60f, endY = height * 0.42f, durationMillis = 250)
+            }
+            compose.waitUntil(10_000) { dayAligned(today.minusDays(2)) }
+        }
+    }
+
+    @Test
     fun shortTodayRevealsHistoryInPlaceAndHeadingsFollowScrollBothWays() {
         val older = today.minusDays(4)
         val entries = (0..15).map { older to "entry $it" } +
@@ -227,7 +456,7 @@ class JournalDayBoundaryTest {
         val blank = today.minusDays(4)
         fun firstNote(day: LocalDate) = compose.onNodeWithTag("journal-write-area:$day")
         val previous = { compose.onNodeWithText(label(R.string.journal_previous_days)) }
-        withJournal(listOf(newer to "newer", older to "older"), blank) { _, _, _ ->
+        withJournal(listOf(newer to "newer", older to "older"), blank) { _, model, session ->
             heading(today).assertIsDisplayed()
             assertTrue(dayIndex(newer) < 0)
             compose.waitUntil(10000) { firstNote(today).isDisplayed() }
@@ -260,6 +489,10 @@ class JournalDayBoundaryTest {
 
             // Navigate away directly; the return to Today must include the completed autosave.
             heading(missing).performClick()
+            compose.waitUntil(15_000) {
+                val outline = runBlocking { model.workspaceJournal(session, missing.toString()) }
+                (outline as? GraphResult.Ok)?.value?.blocks?.singleOrNull()?.content == "یادداشت قدیمی"
+            }
             compose.onNodeWithTag("picker-today").performClick()
             heading(today).assertIsDisplayed()
             previous().assertIsDisplayed().performClick()
@@ -520,6 +753,139 @@ class JournalDayBoundaryTest {
         }
     }
 
+    @Test
+    fun emptyUncreatedDayFromCalendarOffersAddBlockWithoutPersistingUntilTextIsSaved() {
+        val missing = today.minusDays(2)
+        val addLabel = label(R.string.journal_add_block)
+        withJournal(emptyList()) { _, model, session ->
+            heading(today).assertIsDisplayed()
+            heading(today).performClick()
+            val month = TimeReportMonth.containing(today, calendar, ZoneOffset.UTC)
+            if (missing < month.first) {
+                compose.onNodeWithContentDescription(label(R.string.time_report_previous_month)).performClick()
+            }
+            compose.onNodeWithContentDescription(calendar.formatDay(missing, locale)).performClick()
+            heading(missing).assertIsDisplayed()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription(addLabel).assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithText(addLabel).assertIsDisplayed()
+            assertNull((runBlocking { model.workspaceJournal(session, missing.toString()) } as GraphResult.Ok).value)
+
+            compose.onNodeWithContentDescription(addLabel).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasSetTextAction()).assertIsFocused()
+            assertNull((runBlocking { model.workspaceJournal(session, missing.toString()) } as GraphResult.Ok).value)
+            assertEquals(1, runBlocking { model.journalEdits.pendingBlockIds(session, missing.toString()).first() }.size)
+
+            // Leaving an untouched first block must discard the in-memory row.
+            heading(missing).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(label(R.string.cancel)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(label(R.string.cancel)).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithContentDescription(addLabel).assertIsDisplayed()
+            assertNull((runBlocking { model.workspaceJournal(session, missing.toString()) } as GraphResult.Ok).value)
+            assertTrue(runBlocking {
+                model.journalEdits.pendingBlockIds(session, missing.toString()).first()
+            }.isEmpty())
+
+            // Saving the first nonblank text creates exactly one block for this date.
+            compose.onNodeWithContentDescription(addLabel).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasSetTextAction()).performTextInput("یادداشت تازه")
+            compose.waitUntil(15_000) {
+                val result = runBlocking { model.workspaceJournal(session, missing.toString()) }
+                (result as? GraphResult.Ok)?.value?.blocks?.singleOrNull()?.content == "یادداشت تازه"
+            }
+            val saved = (runBlocking { model.workspaceJournal(session, missing.toString()) } as GraphResult.Ok).value!!
+            assertEquals(1, saved.blocks.size)
+            assertEquals(missing.toString(), saved.page.journalDate)
+            compose.waitUntil(10_000) {
+                runBlocking { model.journalEdits.pendingBlockIds(session, missing.toString()).first() }.isEmpty()
+            }
+            compose.onNodeWithContentDescription(addLabel).assertDoesNotExist()
+            compose.onNodeWithText(addLabel).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun existingZeroBlockDayShowsAddBlockAndCreatesOneBlockOnlyAfterText() {
+        val english = Locale.US
+        val addLabel = label(R.string.journal_add_block, english)
+        withJournal(
+            emptyList(),
+            locale = english,
+            calendar = WorkspaceCalendar.Gregorian,
+            direction = LayoutDirection.Ltr,
+            seed = { graph, session, _ ->
+                check(graph.ensureWorkspaceJournal(session, today.toString()) is GraphResult.Ok)
+            },
+        ) { _, model, session ->
+            val existing = (runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok).value!!
+            assertTrue(existing.blocks.isEmpty())
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription(addLabel).assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithText(addLabel).assertIsDisplayed()
+
+            compose.onNodeWithContentDescription(addLabel).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasSetTextAction()).assertIsFocused()
+            assertTrue(runBlocking {
+                (model.workspaceJournal(session, today.toString()) as GraphResult.Ok).value!!.blocks
+            }.isEmpty())
+
+            compose.onNode(hasSetTextAction()).performTextInput("First note")
+            compose.waitUntil(15_000) {
+                val result = runBlocking { model.workspaceJournal(session, today.toString()) }
+                (result as? GraphResult.Ok)?.value?.blocks?.singleOrNull()?.content == "First note"
+            }
+            val saved = (runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok).value!!
+            assertEquals(listOf("First note"), saved.blocks.map { it.content })
+            assertEquals(today.toString(), saved.page.journalDate)
+            compose.waitUntil(10_000) {
+                runBlocking { model.journalEdits.pendingBlockIds(session, today.toString()).first() }.isEmpty()
+            }
+            compose.onNodeWithContentDescription(addLabel).assertDoesNotExist()
+            compose.onNodeWithText(addLabel).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun filterHiddenPopulatedDayDoesNotOfferTheEmptyDayAddBlock() {
+        val older = today.minusDays(2)
+        withJournal(listOf(older to "Only a plain note")) { _, _, _ ->
+            heading(today).performClick()
+            val month = TimeReportMonth.containing(today, calendar, ZoneOffset.UTC)
+            if (older < month.first) {
+                compose.onNodeWithContentDescription(label(R.string.time_report_previous_month)).performClick()
+            }
+            compose.onNodeWithContentDescription(calendar.formatDay(older, locale)).performClick()
+            heading(older).assertIsDisplayed()
+            compose.waitUntil(10_000) { compose.onNodeWithText("Only a plain note").isDisplayed() }
+
+            compose.waitUntil(10_000) {
+                compose.onNodeWithContentDescription(label(R.string.journal_filters)).isDisplayed()
+            }
+            compose.onNodeWithContentDescription(label(R.string.journal_filters)).performClick()
+            compose.onNodeWithText(label(R.string.journal_filter_tasks)).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Only a plain note").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithContentDescription(label(R.string.journal_add_block)).assertDoesNotExist()
+            compose.onNodeWithText(label(R.string.journal_add_block)).assertDoesNotExist()
+        }
+    }
+
     private fun revealThrough(day: LocalDate) {
         val feed = compose.onNode(hasScrollToIndexAction())
         repeat(20) {
@@ -569,6 +935,19 @@ class JournalDayBoundaryTest {
 
     private fun heading(day: LocalDate) = compose.onNodeWithTag("date-card:$day")
 
+    private fun headingDisplayed(day: LocalDate): Boolean =
+        runCatching { heading(day).isDisplayed() }.getOrDefault(false)
+
+    private fun dayAligned(day: LocalDate): Boolean {
+        val viewport = runCatching {
+            compose.onNode(hasScrollToIndexAction()).getUnclippedBoundsInRoot()
+        }.getOrNull() ?: return false
+        val footer = runCatching {
+            compose.onNodeWithTag("day-end:$day", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        }.getOrNull() ?: return false
+        return abs((footer.bottom - viewport.bottom).value) <= 2f
+    }
+
     private fun localizedContext(locale: Locale): Context {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val configuration = Configuration(app.resources.configuration).apply { setLocale(locale) }
@@ -587,6 +966,7 @@ class JournalDayBoundaryTest {
         blank: LocalDate? = null,
         parents: Map<String, String> = emptyMap(),
         continuous: Boolean = false,
+        screenKey: MutableState<Int>? = null,
         locale: Locale = this.locale,
         calendar: WorkspaceCalendar = this.calendar,
         direction: LayoutDirection = if (locale.language == "fa") LayoutDirection.Rtl else LayoutDirection.Ltr,
@@ -645,6 +1025,12 @@ class JournalDayBoundaryTest {
                     checkNotNull(model.state.filterIsInstance<NoteScreenState.Available>().first { it.editor != null }.editor)
                 }
             }
+            // GraphWorkspace owns this lifecycle in the app; direct JournalScreen tests
+            // must enter the same editing/recovery state before composing rows.
+            runBlocking(Dispatchers.Main) {
+                model.journal.enter(editor.key.sessionId, editor.note.graphId)
+                model.journalEdits.enter(editor.key.sessionId)
+            }
             val configuration = Configuration(app.resources.configuration).apply { setLocale(locale) }
             val context = app.createConfigurationContext(configuration)
             val height = mutableStateOf(320.dp)
@@ -656,8 +1042,14 @@ class JournalDayBoundaryTest {
                     LocalConfiguration provides configuration,
                     LocalLayoutDirection provides direction,
                 ) {
-                    MaterialTheme { Box(Modifier.height(height.value)) { JournalScreen(editor, model, onOpenPage = {}) } }
+                    key(screenKey?.value ?: 0) {
+                        MaterialTheme { Box(Modifier.height(height.value)) { JournalScreen(editor, model, onOpenPage = {}) } }
+                    }
                 }
+            }
+            compose.waitUntil(15_000) {
+                model.journal.state.value?.let { it.session == editor.key.sessionId && it.ready } == true &&
+                    model.journalEdits.state.value?.let { it.session == editor.key.sessionId && it.ready } == true
             }
             test(height, model, editor.key.sessionId)
             compose.onNodeWithText(label(R.string.workspace_loading, locale)).assertDoesNotExist()

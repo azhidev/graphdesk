@@ -88,28 +88,42 @@ natural history without Previous Days and seasonal artwork) were not yet
 implemented or accepted; later implementation status is recorded per item
 below and in the v20 evidence.
 
-**Signed v20 and post-v20 local source (recorded 2026-12-20):** Signed v20
+**Signed v20 and signed v21 (recorded 2026-12-20/21):** Signed v20
 `480f9b1` (code 20) passed internal CI JVM/compilation/signing for Debug and
 Profile ([evidence](../testing.md#android-v20)); device acceptance
 `AND-026`–`AND-028` is requested and pending in the
 [manual registry](../manual-acceptance.md#android-v20--post-v19-journal).
-Signed v20 still has the one-way Continuous scroll toggle and the old
-capture-only shortcut. Uncommitted post-v20 local source fixes the scroll-mode
-choice (`AND-JOURNAL-05`) and reworks **Today+** (`AND-CAPTURE-01`): both
+Signed v20 still had the one-way Continuous scroll toggle and the old
+capture-only shortcut. Signed v21
+`5a16319993b27b230e4ee6c71bc5b420c2df3c40` (code 21) contains the post-v20
+scroll-mode (`AND-JOURNAL-05`) and **Today+** (`AND-CAPTURE-01`) changes: both
 scroll modes share the minimum viewport-height day layout with longer days
-growing naturally, and Continuous removes only the day-boundary history
-restriction; Today+ tap returns to today's Journal without creating a page,
-while long press opens a focused Quick Capture for a Todo in today's Journal
-without moving the reading position. Todo capture intent is persisted with
-graph-scoped drafts (recovery schema v3; older drafts migrate as notes) and
-append+Todo is one atomic, retry-safe transaction that resumes a partial
-initial block by stable ID and rejects later task-state conflicts. The host
-Rust suite passed 145 Core and 45 FFI tests for these changes; this guest has
-no JDK, Android SDK, Gradle or device, so the added Kotlin/Compose checks
-were not compiled or run, no CI push/trigger was requested and no new APK
-exists. `AND-JOURNAL-05`, `AND-CAPTURE-01`, `AND-TEMPLATE-01`, `AND-EDIT-02`
-and `AND-PERF-02` remain open; old signed-v20 device results must not be
-treated as validating this local source.
+growing naturally; Today+ tap returns to today's Journal without creating a
+page, while long press opens a focused Quick Capture for a Todo in today's
+Journal without moving the reading position. Todo capture intent is persisted
+with graph-scoped drafts (recovery schema v3; older drafts migrate as notes)
+and append+Todo is one atomic, retry-safe transaction that resumes a partial
+initial block by stable ID and rejects later task-state conflicts. Internal CI
+run [`50742781577`](https://github.com/azhidev/graphdesk/actions/runs/50742781577)
+passed the JVM unit suite, debug/profile/instrumentation compilation and
+signing/alignment validation for code-21 Debug and Profile APKs; instrumentation
+was compiled, not executed. The profile APK is
+`graphdesk-5a16319-profile.apk` (SHA-256
+`4d7b8d43e02740f34576dcf1b985ffb5e32a2c33140da8da0baaa234ecfae0d7`,
+package `org.graphdesk.android`, versionCode 21, signer certificate SHA-256
+`6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea`).
+Owner-reported Profile v21 results are recorded in the
+[v21 manual checks](../manual-acceptance.md#android-v21--continuous-scroll-today-and-empty-journal):
+scroll-mode persistence after close/relaunch passed, but live switching in
+either direction and sustained Day-by-day scrolling failed (`AND-029`), and a
+newly created empty Journal opened blank with no visible way to add a block
+(`AND-JOURNAL-08`, `AND-031`). Untested subchecks, including graph isolation,
+remain pending; `AND-030` remains Not run. Old signed-v20 device results must
+not be treated as validating v21. Working-tree fixes for the empty-Journal bug
+(`AND-JOURNAL-08`) and the Day-by-day/Continuous scroll behavior
+(`AND-JOURNAL-05`/`AND-029`) are implemented but have not been compiled, built
+into an APK, or device-verified here; `AND-031` and `AND-029` remain retest
+required on a verified build.
 
 ### Working-tree architecture decisions
 
@@ -241,16 +255,16 @@ or device acceptance is implied. See the task rows,
 | 1 | AND-EDIT-01 | P0 | Unified block geometry | Open: v18 manual acceptance failed; v19 measured-geometry regression and device retest required |
 | 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: local source-field retention fix and controller regressions added; real-IME retest required. v19 failed Backspace; direct block switching passed. |
 | 3 | AND-HIST-01 | P1 | Graph-specific independent undo/redo | Implemented in source; validation pending |
-| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v19 CI build/sign/alignment passed; upgrade and device checks open |
+| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v21 CI build/sign/alignment passed; upgrade and device checks open |
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
 | 6 | AND-TIME-01 | P1 | Time Tracking v1 remaining upgrade/device validation | Implemented; validation pending |
 | 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; trace config/device-host control and CI-built profile APK present; device traces pending |
 | 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; historical baseline and device required |
 | 9 | AND-DESIGN-01 | P2 | Shared semantic design system | Shared theme in source; audit pending |
-| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Three compact controls implemented locally; device validation pending |
+| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Calendar, Filter and Journal Settings wired in source and v21 CI-compiled; Today via Calendar and Undo/Redo remain reachable in source; phone validation pending |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
 | 12 | AND-PAGES-01 | P2 | Pages visual and navigation redesign | Implemented in source; validation pending |
-| 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved; Today+ tap-to-today and long-press Todo capture implemented in post-v20 local source; validation pending |
+| 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved; Today+ tap-to-today and long-press Todo capture implemented in signed v21 and CI-compiled; device acceptance pending (`AND-030` Not run) |
 | 14 | AND-PAGES-02 | P2 | Capture-to-retrieval and ordinary-page editing | Implemented in source; validation pending |
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
@@ -264,12 +278,13 @@ or device acceptance is implied. See the task rows,
 | 24 | AND-NAV-04 | P2 | Graphs inside the navigation menu | Implemented in source; validation pending |
 | 25 | AND-JOURNAL-03 | P1 | Journal alignment and visual boundaries | Shared Journal insets implemented locally; visual validation pending |
 | 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
-| 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Implemented locally; validation pending |
-| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | Scroll modes, section settings and scheduled habits implemented locally; post-v20 symmetric toggle fix and shared viewport-height layout pending validation |
+| 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Menu wired in source and CI-compiled in v21; phone validation pending (`AND-027`) |
+| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | Implemented and CI-compiled in v21; owner-reported `AND-029` persistence passed, but live switching and sustained Day-by-day failed; working-tree day-snap/live-mode fix and regressions implemented, not compiled or device-verified (`AND-029` retest required); graph isolation and other subchecks pending |
 | 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented in signed v20; browser captures available; owner visual acceptance pending |
-| 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented locally; device validation pending |
-| 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented locally; visual validation pending |
-| 32 | AND-PLACEHOLDER-01 | P1 | Empty writing placeholder policy | Implemented locally; device validation pending |
+| 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented and CI-compiled in v21; device validation pending |
+| 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented and CI-compiled in v21; visual validation pending |
+| 32 | AND-PLACEHOLDER-01 | P1 | Empty writing placeholder policy | Implemented and CI-compiled in v21; device validation pending |
+| 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented in working tree: visible localized Add block with deferred first-block creation; controller/Compose/native regressions added; local compilation and device retest pending (`AND-031`) |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -798,10 +813,41 @@ and header controls; Settings remains in the drawer (`AND-NAV-01`).
 **Status / implementation:** Earlier scope implemented in source: a
 session-checked SQL EXISTS probe excludes self-links; full grouped data still
 loads on expansion; empty sections emit no container and errors expose retry;
-sticky headings own the inset; icon-only Calendar, Filter and Today actions
-replaced the previous solid buttons. The post-v19 header now exposes Calendar,
-Filter and Journal Settings. Today remains available in the calendar picker;
-existing Undo/Redo actions remain in place. Device validation is pending.
+sticky headings own the inset; icon-only controls replaced the previous solid
+buttons. Source inspection of the post-v19 header (compiled by v21 CI, not
+phone-verified) shows the three compact controls wired in `JournalTools`
+(`JournalTasks.kt`) and `JournalScreen` (`WorkspaceContent.kt`):
+
+- **Calendar** opens `JournalDayPicker`, a month calendar with previous/next
+  month, localized Gregorian/Jalali dates, day selection and a **Today**
+  control (`picker-today`). Tapping a day heading/date card also opens the same
+  picker. There is no permanent separate Today button in the Journal header.
+- **Filter** opens a `DropdownMenu` with **Show all**, **Task blocks only**,
+  **Open tasks only** and **Show completed** (`journal_show_completed`; its
+  selected state reflects completed visibility, acting as the Show/Hide
+  completed control); choices show selected semantics, the header button shows
+  active state, and a filter change clears selection. Filter state is view-only
+  (`rememberSaveable` per session) and performs no graph writes.
+- **Journal Settings** opens a `DropdownMenu` with **Day-by-day**,
+  **Continuous scroll**, **Show Related Pages**, **Show Tracked Time** and
+  **Show Scheduled Habits**. Each choice shows selected semantics; scroll mode
+  and section settings update `JournalSettings` state immediately and are
+  saved through graph-scoped `JournalPreferences` (`preferences.save(graph,
+  settings)`). Menu wiring is implemented, but whether settings actually change
+  behavior is tracked separately: v21 owner feedback passed close/relaunch
+  persistence but failed live scroll-mode switching and sustained Day-by-day
+  behavior (`AND-029`), and filter/section behavior still needs phone
+  validation.
+- **Today** remains reachable in the source through the Calendar picker's
+  Today button (and Today+ when browsing older days). **Undo/Redo** remain
+  permanent icon `JournalToolButton`s in the app header in `MainActivity.kt`
+  beside the graph switcher, outside the customizable Journal tools, enabled
+  from active Journal history state. Phone/accessibility/keyboard-open
+  verification of their reachability and behavior is still pending.
+
+No phone acceptance evidence for the three header controls as a set has been
+recorded; `AND-JOURNAL-01` remains open. Menu wiring is not acceptance of
+filter/settings behavior.
 
 **Dependencies:** `AND-DESIGN-01`; Related Pages data/API in
 `WorkspaceRelatedPages.kt`/FFI (add a bounded read only if needed, with tests);
@@ -854,10 +900,12 @@ safely from existing data.
   Journal Settings — with localized accessibility names, 48 dp touch targets,
   clear active/filter state, correct RTL mirroring and no scroll jank; no large
   permanent toolbar is introduced.
-- Calendar opens day selection; Filter opens the functional display-only filter
-  menu (`AND-JOURNAL-04`); Journal Settings opens the compact settings menu
-  (`AND-JOURNAL-05`); Today/navigation and Undo/Redo remain accessible without
-  duplicating the actions.
+- Calendar opens day selection with a reachable Today action; Filter opens the
+  functional display-only filter menu (`AND-JOURNAL-04`); Journal Settings
+  opens the compact settings menu (`AND-JOURNAL-05`) and its choices are wired
+  to the settings/preferences state; Today/navigation and Undo/Redo remain
+  accessible without duplicating the actions. Menu wiring alone does not
+  establish that settings change behavior.
 - Jalali/Gregorian selection, date identity, completed-filter state, compact/
   outline density, keyboard/IME and existing back/refresh behavior are
   preserved; no new persistence preference without approval.
@@ -865,9 +913,13 @@ safely from existing data.
 **Required validation:** Focused unit/Compose tests for empty vs non-empty
 Related Pages rendering and the three header controls, including callbacks,
 accessibility labels, RTL and 48 dp targets; instrumentation on a provisioned
-host; device visual/scroll/RTL/calendar checks after `AND-AUDIT-01` baseline.
-Static checks do not establish native acceptance; the v19 header revision is
-not implemented or verified.
+host; device visual/scroll/RTL/calendar checks after `AND-AUDIT-01` baseline,
+including Today reachability and Undo/Redo with the keyboard open or closed,
+and verification that Filter and Journal Settings choices actually change
+display/scroll behavior. Static checks and CI compilation do not establish
+native acceptance. The header wiring is implemented and compiled in v21 CI,
+but phone acceptance remains pending; the earlier contradictory wording is
+resolved as "wired and CI-compiled, not device-verified."
 
 ### AND-NAV-01 — Sliding drawer navigation, menu and gesture ownership (P2)
 
@@ -963,14 +1015,14 @@ note state or bypass core save acknowledgement.
 **Status / implementation:** Owner approved the hybrid design. Today retains
 direct inline writing. Signed v20's `JournalQuickCapture` offered a small
 end-aligned capture-only shortcut when the first visible section was earlier
-than Today. Post-v20 local source reworks that shortcut as **Today+** with two
-mutually exclusive, localized accessibility actions: tap returns to today's
-Journal without creating a page; long press opens a focused Quick Capture for
-a Todo in today's Journal while keeping the current reading position. Existing
-drafts are preserved: a clean acknowledged same-day draft can be marked Todo,
-a different-day acknowledged draft is parked in recovery, and unresolved
-drafts are never silently retargeted. Capture uses the existing draft/recovery
-flow and an atomic single-block append+Todo path (`Editor::submit_note_with_todo`,
+than Today. Signed v21 reworks that shortcut as **Today+** with two mutually
+exclusive, localized accessibility actions: tap returns to today's Journal
+without creating a page; long press opens a focused Quick Capture for a Todo in
+today's Journal while keeping the current reading position. Existing drafts are
+preserved: a clean acknowledged same-day draft can be marked Todo, a
+different-day acknowledged draft is parked in recovery, and unresolved drafts
+are never silently retargeted. Capture uses the existing draft/recovery flow
+and an atomic single-block append+Todo path (`Editor::submit_note_with_todo`,
 exposed as FFI `append_journal_block(..., todo)`), saving exactly one intended
 block without a separate `set_journal_todo` call. The recovery store (schema
 version 3) persists note-vs-Todo intent with each draft; v1/v2 stores migrate
@@ -980,16 +1032,17 @@ date, text, stable ID and intent. An exact retry confirms or repairs Todo on
 the same initial block ID (including a partial legacy append interrupted
 before Todo), while a later conflicting task state returns a conflict rather
 than overwriting it. Draft cleanup waits for confirmed Todo state and the
-controller shows success/clears only after acknowledgment. The sheet keeps
-the feed mounted and labels the actual target day using the selected calendar.
-The target is fixed when opened; crossing midnight never silently moves text.
-Only an acknowledged Add for the submitted UUID shows the receipt and View.
-Close preserves a draft without appending a block. `JournalControllerTest`,
+controller shows success/clears only after acknowledgment. The sheet keeps the
+feed mounted and labels the actual target day using the selected calendar. The
+target is fixed when opened; crossing midnight never silently moves text. Only
+an acknowledged Add for the submitted UUID shows the receipt and View. Close
+preserves a draft without appending a block. `JournalControllerTest`,
 `AndroidGraphTest` and `JournalDayBoundaryTest` add Todo intent persistence,
 restore/retry, interruption windows, conflict and English/LTR + Persian/RTL
-gesture checks; host Rust Core/FFI tests pass for the recovery migration,
-atomic append and interruption/reopen behavior, but these Kotlin tests have
-not compiled or run in this guest (no JDK/SDK/device).
+gesture checks; host Rust Core/FFI tests passed for the recovery migration,
+atomic append and interruption/reopen behavior. v21 CI compiled the Kotlin
+tests and ran the JVM suite; instrumentation was not executed on a device.
+`AND-030` remains Not run pending phone acceptance.
 
 **Dependencies:** `AND-NAV-01`, `AND-DESIGN-01`, `AND-EDIT-01`; approved hybrid placement.
 
@@ -1560,12 +1613,17 @@ be considered explicitly before shipping; unknown future states must not be
 silently dropped or treated as completed. Filter state is view state; graph
 data persistence is not requested for this filter.
 
-**Status / implementation:** Local source implements the display-only menu
-and a stable projection with read-only ancestor rows. Focused, transferring
-and structural target rows stay mounted until the edit/handoff ends. Selection
-is cleared on a filter change; direct drag reorder is disabled under an active
-projection to avoid ambiguous drop targets. Unknown non-null states are tasks,
-not completed. Show all resets both settings. No graph writes/schema/API changes.
+**Status / implementation:** Implemented in source, compiled in v21 CI and
+wired from the header Filter control: the display-only menu exposes Show all,
+Task blocks only, Open tasks only and Show completed (`journal_show_completed`,
+whose selected state reflects completed visibility), and a stable
+projection with read-only ancestor rows. Focused, transferring and structural
+target rows stay mounted until the edit/handoff ends. Selection is cleared on
+a filter change; direct drag reorder is disabled under an active projection to
+avoid ambiguous drop targets. Unknown non-null states are tasks, not completed.
+Show all resets both settings. No graph writes/schema/API changes. Phone
+validation of the menu and projection remains pending (`AND-027`); compilation
+and wiring do not establish acceptance.
 
 **Dependencies:** Existing menu/row tokens and editor state; header is a UI
 integration point, not a projection blocker. Verify draft/IME behavior with
@@ -1610,13 +1668,15 @@ graph switch/return, with safe defaults for missing/corrupt values and no
 cross-graph leakage:
 
 - **Scroll mode:** **Day-by-day** and **Continuous** share the same minimum
-  viewport-height day layout, with longer days growing naturally. Day-by-day
-  keeps the day-boundary restriction on loading earlier history; Continuous
-  removes only that restriction. Preserve sticky date headings, editing,
-  scroll stability and smooth history navigation in both modes; switching
-  modes preserves the active day/block context, selection and drafts without
-  unwanted jumps or duplicate/skipped days. Both directions of the
-  Day-by-day ↔ Continuous choice must update and persist per graph.
+  viewport-height day layout, with longer days growing naturally. **Day-by-day
+  must consistently respect each day boundary across successive already-loaded
+  days, not only during the first swipe or history loading.** **Continuous
+  scrolls freely across day boundaries.** Switching either way must take effect
+  immediately without an app restart. Both modes keep the same day layout and
+  preserve the active day/block context, reading position and drafts without
+  unwanted jumps or duplicate/skipped days, along with sticky date headings,
+  editing and scroll stability. Both directions of the Day-by-day ↔ Continuous
+  choice must update and persist per graph.
 - **Show Related Pages** (independent visibility control; preserves existing
   lazy load, grouping, open/error/retry behavior and hides the heading/container
   when off or empty).
@@ -1649,23 +1709,63 @@ specified and reviewed before implementation. Do not fabricate deadline state
 client-side, infer a global scan or cold-start work, or assume an integration
 exists.
 
-**Status / implementation:** Local source provides graph-scoped preferences and
-the menu for both scroll modes and Related Pages/Tracked Time/Scheduled Habits.
-Both modes keep the same day and block keys; hidden sections do not run optional
-queries. Habits default off and load for visible, idle days with explicit civil
-date bounds and evaluation cutoff. See the [approved bounded habit read design](journal-habit-schedule-proposal.md).
-Post-v20 local source makes scroll mode a single symmetric
-`JournalScrollMode` preference and menu loop, removes the duplicate Scheduled
-Habits menu choice, and unifies both modes on the minimum viewport-height day
-layout; Continuous removes only the day-boundary history restriction
-(`restrictToDayEnd`). Sticky dates, scroll anchors, lazy history, drafts,
-selection and the no Previous Days/no loading spinner behavior are preserved.
-Regression tests were added for the preference round-trip/relaunch/graph
-isolation, boundary helper, menu round-trip, live restriction changes and
-Continuous geometry, but they have not compiled or run in this guest (no
-JDK/SDK/device); validation remains pending. The host Rust Core/FFI suite
-passed 145 Core and 45 FFI tests for the separate recovery/Todo changes, but
-does not cover this Android-only scroll/preferences behavior.
+**Status / implementation:** Implemented in signed v21
+`5a16319993b27b230e4ee6c71bc5b420c2df3c40` and compiled by CI run
+[`50742781577`](https://github.com/azhidev/graphdesk/actions/runs/50742781577).
+Source provides graph-scoped preferences and the menu for both scroll modes and
+Related Pages/Tracked Time/Scheduled Habits. Both modes keep the same day and
+block keys; hidden sections do not run optional queries. Habits default off and
+load for visible, idle days with explicit civil date bounds and evaluation
+cutoff. See the [approved bounded habit read design](journal-habit-schedule-proposal.md).
+The post-v20 source made scroll mode a single symmetric `JournalScrollMode`
+preference and menu loop, removed the duplicate Scheduled Habits menu choice,
+and unified both modes on the minimum viewport-height day layout. `restrictToDayEnd`
+now gates only the existing day-end history-loading boundary; it does not stop
+scrolling across already-loaded day rows. Sticky dates, scroll anchors, lazy
+history, drafts, selection and the no Previous Days/no loading spinner
+behavior are preserved.
+
+**Owner-reported Profile v21 results (recorded 2026-12-21; see
+[manual registry](../manual-acceptance.md#android-v21--continuous-scroll-today-and-empty-journal)):**
+scroll-mode persistence after close/relaunch **passed**. Live switching in
+either direction (Day-by-day ↔ Continuous) had **no noticeable effect**, and
+Day-by-day moved day by day only on fresh open before subsequent days scrolled
+continuously after the first transition: **failed**. The owner also reported
+that a newly created empty Journal opens blank with no visible way to add a
+block; that separate bug is tracked in `AND-JOURNAL-08`/`AND-031`. Graph
+isolation, section-visibility toggles, shared-layout checks, sticky dates and
+other manual subchecks were not reported and remain pending. The added
+preference/menu/geometry/boundary regression tests were compiled by v21 CI but
+instrumentation was not executed on a device; JVM unit tests ran in CI. Host
+Rust Core/FFI tests do not cover this Android-only scroll/preferences behavior.
+`AND-JOURNAL-05` and `AND-029` remain open pending the scroll fix and device
+retest.
+
+**Working-tree scroll fix (recorded 2026-12-22, unverified):** In the v21
+source `restrictToDayEnd` only gated day-end history loading, so Day-by-day did
+not snap and changing the setting did not change scrolling behavior.
+`JournalHistoryScroll.kt` now adds `JournalDaySpan`/`journalDayIndex` and a pure
+`journalSnapTargetDay` target resolver, tracks gesture start item, direction and
+day-start state, and on fling end requests a snap that waits for scroll idle
+then `animateScrollToItem`s the target day start. Short (viewport-fitting) days
+advance or retreat exactly one day per gesture in either direction; fast flings
+never skip multiple days; tall days keep normal in-day scrolling and snap only
+at their edges or when re-entering from a boundary. At the last loaded day a
+pending snap waits for asynchronous history append; a new gesture or live mode
+switch cancels the pending request. `JournalScreen` now passes
+`snapToDays = !settings.continuous` live, day spans from outline section
+offsets/sizes, and `OutlineSection.fitsViewport()` derived from measured day
+content versus viewport. Continuous leaves the same viewport-height day layout
+and natural free scrolling, and both modes preserve section/day keys, sticky
+headings, drafts, history prefetch and graph-scoped preferences. Added JVM
+`JournalDaySnapTest` for index/target rules and Compose regressions in
+`JournalDayBoundaryTest` for multiple already-loaded days, tall-day scrolling,
+Continuous free scrolling, live switching both ways with position preservation,
+and reopening. Only source review, `git diff --check`, strings XML parsing and
+delimiter checks were run locally: this guest has no local JDK/Gradle/Android
+SDK/Rust toolchain or device, so these Kotlin/Compose/native tests were not
+compiled or executed and no APK was built. `AND-JOURNAL-05`/`AND-029` remain
+open with device retest required; the v21 failure evidence above is preserved.
 
 **Dependencies:** Existing lazy feed and graph-scoped preference pattern from
 `AND-APPEAR-01`. Header integration, alignment, history and scroll/editing
@@ -1678,11 +1778,14 @@ uses the approved bounded core read and session-scoped FFI, with no migration.
   localized labels, selected states, 48 dp targets, RTL/large-text support and
   no large permanent toolbar or writing-space loss.
 - Scroll mode provides Day-by-day and Continuous over the same minimum
-  viewport-height day layout, with longer days growing naturally; Continuous
-  removes only the day-boundary history restriction. Both preserve sticky date
-  headings, inline editing/keyboard continuity, scroll stability, no
-  duplicate/skipped days and smooth history navigation; switching modes
-  preserves active context and drafts.
+  viewport-height day layout, with longer days growing naturally. Day-by-day
+  consistently respects each day boundary across successive already-loaded
+  days, not just during the first swipe or history loading; Continuous scrolls
+  freely across boundaries. Switching either way takes effect immediately
+  without a restart. Both modes keep the same day layout, preserve reading
+  position and drafts, and preserve sticky date headings, inline editing/
+  keyboard continuity, scroll stability, no duplicate/skipped days and smooth
+  history navigation.
 - Related Pages, Tracked Time and habit-deadline/habits-scheduled-for-day
   visibility toggles are independent, apply without modifying graph content,
   and hide section headings/containers/spacing when off; empty behavior,
@@ -1699,9 +1802,12 @@ uses the approved bounded core read and session-scoped FFI, with no migration.
 persistence/serialization and defaults; projection/UI tests for each toggle and
 scroll mode; Compose/instrumentation tests for menu interaction, RTL, large
 text, sticky headings and scroll anchors; physical-device checks for restart
-persistence, graph switching, both scroll modes, editing/IME and performance.
-Habit presentation requires its own model tests and device check after design
-approval. Static checks are not enough.
+persistence, graph switching, immediate switching both ways, sustained
+Day-by-day boundary behavior across successive already-loaded days, Continuous
+free scrolling, shared day layout, preserved reading position/drafts,
+editing/IME and performance. Habit presentation requires its own model tests
+and device check after design approval. Static checks, CI compilation and
+partial persistence results are not enough.
 
 ### AND-JOURNAL-06 — Seasonal Journal date-card artwork (P2)
 
@@ -1907,6 +2013,124 @@ Existing draft recovery and accessibility conventions.
 immediate tap-to-edit and accessibility semantics; instrumentation/device
 checks with soft keyboard, physical keyboard, Persian IME, RTL and large text;
 verify no layout shift or performance regression.
+
+### AND-JOURNAL-08 — Empty Journal first-block affordance (P1, implemented in working tree; device retest pending)
+
+**Problem:** On owner-reported Profile v21
+(`5a16319993b27b230e4ee6c71bc5b420c2df3c40`, code 21), a newly created empty
+Journal first opens blank and offers no visible way to add a block. Source
+inspection shows the empty Journal renders `JournalReadyLine` with
+`showLabel = !journalHeading`; for Journal days (`journalHeading == true`) the
+label is suppressed, leaving only a blank, content-described tappable row
+without a visible starter row or Add button. This blocks the primary writing
+flow for a new/empty graph and empty days.
+
+**Expected behavior:** When an empty Journal day is displayed, show an empty
+starter row with a visible, accessible **Add** button alongside it (or an
+equivalent inline affordance) that clearly indicates where to begin writing.
+Activating Add/starter must start editing the first block for the displayed
+date, with keyboard/IME/focus continuity matching normal editing. Merely
+opening or viewing the empty Journal must **not** persist a blank block; no
+block is created until the user starts writing, and saving the first block
+creates exactly one block with the typed content. Preserve English/Persian
+localization, RTL, large text/TalkBack accessibility, 48 dp touch targets,
+graph/session isolation, drafts/recovery and existing `AND-PLACEHOLDER-01`
+empty-block behavior (this starter affordance is an explicit first-block
+control, not a persistent placeholder inside an existing unfocused block). Do
+not regress normal empty-day tap-to-write or create duplicate blank blocks.
+
+**Status / implementation:** Recorded from owner-reported Profile v21 results
+(2026-12-21) as an open bug; manual acceptance case `AND-031` was added in the
+[manual registry](../manual-acceptance.md#android-v21--continuous-scroll-today-and-empty-journal).
+The fix is now **implemented in the working tree**, without Rust/FFI or schema
+changes: it uses the existing first-write flow and defers persistence until the
+first nonblank save.
+
+- `WorkspaceContent.kt`: creates the Journal binding once a day's read returns
+  `Ok` (including an uncreated day with `Ok(null)`), computes `emptyDay` only for
+  a loaded `Ok` day with no stored blocks (so loading, errors and filter-hidden
+  populated days are not treated as empty), and shows a visible localized
+  `journal_add_block` label ("Add block" / Persian "افزودن بلاک") on the
+  existing 48 dp `JournalReadyLine` button with button role and content
+  description. Tapping Add on an empty day starts the in-memory first block.
+  Pending controller block IDs are surfaced as synthetic rows and pinned in
+  `journalProject`; stored outlines and graph isolation stay unchanged.
+- `JournalBlockEditor.kt`: adds `JournalBlockEdit.newBlock`,
+  `startFirstBlock`, `pendingBlockIds`, and a deferred `createJournalBlock`
+  repository call. A blank/whitespace first block settles in memory and is
+  discarded on exit/cancel with no persistence. Nonblank text is created once
+  through the new call; failures remain retryable/discardable in memory with
+  the same ID/content; successful creation reconciles with the outline and
+  saves newer text typed during the request. Structure and history actions are
+  guarded while a pending first block exists, and pending nonblank text counts
+  as a graph change.
+- `AndroidGraph.kt`: `createJournalBlock` rejects blank content as Invalid,
+  appends through the existing native `appendJournalBlock` (idempotent on
+  exact retry), and returns the created page ID plus block snapshot; missing
+  outline/block maps to NotFound.
+- `JournalEditControls.kt` and `JournalBlockMenu`: disable structure/history
+  actions while the edit is a pending new block.
+- Strings/resources: English and Persian `journal_add_block` labels.
+- Regressions added: controller tests in `JournalBlockEditorTest.kt`
+  (`FakeRepository.createJournalBlock`) for blank cancellation/no persistence,
+  single creation plus outline reconciliation, pending graph-change and
+  structure/history guards, failure retry with the same ID/content, discard
+  then fresh ID, and newer text typed during creation. Compose tests in
+  `JournalDayBoundaryTest.kt` cover a Persian/RTL uncreated day opened from the
+  calendar, an English existing zero-block day (`ensureWorkspaceJournal`), and
+  a filter-hidden populated day. `AndroidGraphTest.kt` covers native
+  `createJournalBlock` on uncreated and existing zero-block days, blank
+  rejection and idempotent retry. `JournalDayBoundaryTest.withJournal` now
+  enters the journal editing/recovery state and waits for readiness like the
+  app.
+
+**Validation record (working tree, 2026-12-22):** Static review of the changed
+Kotlin/Compose/FFI call paths and `git diff --check` passed (no output); both
+`strings.xml` resources parsed as valid XML with no duplicate string names.
+This guest has no local JDK/Gradle/Android SDK/Rust toolchain or device, so the
+controller JVM tests, Compose tests and Android instrumentation test have
+**not** been compiled or executed here; no APK was built. `AND-031` remains
+**Retest required** on a verified build, and existing v21 owner-reported
+failures remain recorded as history.
+
+**Dependencies:** `AND-PLACEHOLDER-01` (empty writing placeholder policy — keep
+this explicit Add control consistent with that policy), `AND-EDIT-02`
+(focus/keyboard continuity), `AND-JOURNAL-05` (shared day layout),
+`AND-TEMPLATE-01` (future templates must not conflict with first-block
+creation). No schema/FFI change expected.
+
+**Files/components:** `WorkspaceContent.kt` (`JournalReadyLine`,
+`outlineSection`, `JournalBlockMenu`), `JournalEditControls.kt`,
+`JournalBlockEditor.kt` (deferred first block; `JournalController.kt`
+first-write/draft behavior preserved), `AndroidGraph.kt` (`createJournalBlock`),
+strings/resources and unit/Compose/instrumentation tests
+(`JournalBlockEditorTest.kt`, `JournalDayBoundaryTest.kt`,
+`AndroidGraphTest.kt`).
+
+**Acceptance criteria:**
+
+- A newly created empty Journal (and any displayed empty day) shows a visible,
+  accessible Add/starter affordance alongside an empty starter row or
+  equivalent inline affordance; it is labeled/localized in English and
+  Persian, RTL-mirrored, readable at large text and meets 48 dp touch targets.
+- Activating Add/starter opens editing for the first block for the displayed
+  date and preserves focus/keyboard behavior; typing then saving creates
+  exactly one block with the entered text.
+- Merely opening, scrolling through, or leaving the empty Journal creates no
+  block and persists no blank block; reopening remains empty until the user
+  saves content. Repeated activation/retry does not create duplicates or lose
+  drafts.
+- Existing empty-block editing, `AND-PLACEHOLDER-01` behavior, Related
+  Pages/Tracked Time/habit secondary sections, calendar/date identity, RTL,
+  dark/light and graph isolation remain intact.
+
+**Required validation:** Compose/unit tests for an empty newly created Journal
+showing the visible/accessible Add starter affordance, starting first-block
+editing without immediate persistence, saving one block, and no blank block
+after open/close; English/Persian RTL, large text and TalkBack semantics;
+instrumentation on a provisioned host; phone check via `AND-031` starting from
+a newly created empty graph/Journal through saving and reopening the first
+block. Static inspection and CI compilation do not establish acceptance.
 
 ## Deferred and out of scope
 

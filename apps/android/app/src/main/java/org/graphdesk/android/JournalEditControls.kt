@@ -223,7 +223,7 @@ internal fun EditingJournalBlock(
     var startedTyping by remember(id, active) { mutableStateOf(edit.value.text.isNotEmpty()) }
     var discard by remember(id) { mutableStateOf(false) }
     val canStructure = active && !retiringForRemoval && state != null && !state.structuring && !state.inputLocked &&
-        !edit.conflict && !edit.discarding &&
+        !edit.conflict && !edit.discarding && !edit.newBlock &&
         edit.saveProblem == null && edit.recoveryProblem == null
     val perform: (JournalBlockAction) -> Unit = {
         if (canStructure) {

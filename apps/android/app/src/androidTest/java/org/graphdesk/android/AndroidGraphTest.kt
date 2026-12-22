@@ -94,6 +94,49 @@ class AndroidGraphTest {
     }
 
     @Test
+    fun deferredFirstJournalBlockCreatesTheDayOnlyForNonblankContentAndReplays() = runBlocking {
+        withFixture { fixture ->
+            val graph = AndroidGraph(fixture)
+            try {
+                val active = graph.createGraph(null, "Deferred journal").valueOrFail().activeOrFail()
+                val day = "2026-12-05"
+                val id = UUID.randomUUID().toString()
+                assertNull(graph.workspaceJournal(active.sessionId, day).valueOrFail())
+                assertEquals(
+                    GraphResult.Failed(GraphProblem.Invalid),
+                    graph.createJournalBlock(active.sessionId, day, id, "  \n"),
+                )
+                assertNull(graph.workspaceJournal(active.sessionId, day).valueOrFail())
+
+                val created = graph.createJournalBlock(active.sessionId, day, id, "اولین بلاک").valueOrFail()
+                val outline = graph.workspaceJournal(active.sessionId, day).valueOrFail()!!
+                assertEquals(outline.page.id, created.pageId)
+                assertEquals(BlockSnapshot(id, "اولین بلاک", 0), created.block)
+                assertEquals(
+                    listOf(created.block),
+                    outline.blocks.map { BlockSnapshot(it.id, it.content, it.revision) },
+                )
+                assertEquals(created, graph.createJournalBlock(active.sessionId, day, id, "اولین بلاک").valueOrFail())
+                assertEquals(outline.blocks, graph.workspaceJournal(active.sessionId, day).valueOrFail()!!.blocks)
+
+                val existingDay = "2026-12-06"
+                val page = graph.ensureWorkspaceJournal(active.sessionId, existingDay).valueOrFail()
+                assertTrue(graph.workspaceJournal(active.sessionId, existingDay).valueOrFail()!!.blocks.isEmpty())
+                val existingId = UUID.randomUUID().toString()
+                val existing = graph.createJournalBlock(active.sessionId, existingDay, existingId, "بلاک دوم").valueOrFail()
+                assertEquals(page.id, existing.pageId)
+                assertEquals(
+                    listOf(existing.block),
+                    graph.workspaceJournal(active.sessionId, existingDay).valueOrFail()!!.blocks
+                        .map { BlockSnapshot(it.id, it.content, it.revision) },
+                )
+            } finally {
+                graph.close()
+            }
+        }
+    }
+
+    @Test
     fun journalTodoRecoveryPersistsIntentAndResumesEachInterruptedWindowExactlyOnce() = runBlocking {
         withFixture { fixture ->
             val graph = AndroidGraph(fixture)

@@ -274,9 +274,10 @@ internal fun JournalScreen(
                 // the refresh instead of waiting for the result-copy effect.
                 val outline = structure?.outline?.takeIf { structure !== lastStructure }
                     ?: (result as? GraphResult.Ok)?.value
-                val binding = if (refresh?.ready == true && outline != null)
-                    JournalOutlineEditor(model.journalEdits, session, day, outline.page.id) else null
+                val binding = if (refresh?.ready == true && (outline != null || result is GraphResult.Ok))
+                    JournalOutlineEditor(model.journalEdits, session, day, outline?.page?.id) else null
                 val blocks = outline?.blocks.orEmpty()
+                val emptyDay = refresh?.ready == true && result is GraphResult.Ok && blocks.isEmpty()
                 // Format once per revealed day, outside lazy row composition during a fling.
                 val localDate = remember(day) { LocalDate.parse(day) }
                 val parts = remember(localDate, today, calendar, locale, todayLabel, yesterdayLabel, tomorrowLabel) {
@@ -295,6 +296,7 @@ internal fun JournalScreen(
                 }
                 val section = outlineSection(blocks, onOpenPage, binding, structure, model, list, day, offset, selection, activity, handoff,
                     journalHeading = true,
+                    emptyDay = emptyDay,
                     filter = filter,
                     onOpenBlock = onOpenBlock,
                     aboveHeader = if (dayPosition == 0) ({
@@ -468,6 +470,9 @@ internal fun JournalScreen(
             onLoad = { revealHistory(jump = false) },
             onUserScroll = { deltaY -> if (anchorIsToday) toolsRevealed = deltaY > 0f },
             restrictToDayEnd = !settings.continuous,
+            snapToDays = !settings.continuous,
+            daySpans = sections.map { JournalDaySpan(it.offset, it.size) },
+            dayFits = { sections.map { it.fitsViewport() } },
         )
         val pastStart = dayEntries.indexOfFirst { (it?.page?.journalDate ?: anchor) < today.toString() }
             .takeIf { it >= 0 }?.let { sections[it].offset }
@@ -949,6 +954,7 @@ private class OutlineSelection {
 private class OutlineSection(
     val offset: Int,
     val size: Int,
+    val fitsViewport: () -> Boolean,
     val gestureTarget: ((key: Any, x: Float, width: Int) -> JournalGestureTarget?)?,
     val rows: LazyListScope.(Int) -> Unit,
     val selectionBar: @Composable BoxScope.() -> Unit,
@@ -1016,6 +1022,7 @@ private fun outlineSection(
     structure: JournalStructureResult?, model: NoteViewModel, list: LazyListState, sectionId: String,
     offset: Int, selectionState: OutlineSelection, activity: OutlineActivity, handoff: JournalInputHandoff,
     journalHeading: Boolean = false,
+    emptyDay: Boolean = false,
     filter: JournalFilter = JournalFilter(),
     aboveHeader: (@Composable () -> Unit)? = null,
     belowHeading: (@Composable () -> Unit)? = null,
@@ -1035,9 +1042,19 @@ private fun outlineSection(
     DisposableEffect(editor?.session, editor?.date) {
         onDispose { if (editor != null) editor.controller.leaveLine(editor.session, editor.date) }
     }
-    val readyBlock = remember(blocks) {
-        blocks.lastOrNull { it.parentId == null }
-            ?.takeIf { it.content.isEmpty() && it.taskStatus == null && blocks.none { block -> block.parentId == it.id } }
+    val pendingIds: Set<String> = if (editor == null) emptySet() else {
+        remember(editor.controller, editor.session, editor.date) {
+            editor.controller.pendingBlockIds(editor.session, editor.date)
+        }.collectAsStateWithLifecycle(emptySet()).value
+    }
+    val sectionBlocks = remember(blocks, pendingIds) {
+        val pending = pendingIds.filterTo(linkedSetOf()) { id -> blocks.none { it.id == id } }
+        if (pending.isEmpty()) blocks
+        else blocks + pending.map { WorkspaceBlock(it, null, "", 0, emptyList(), null, null) }
+    }
+    val readyBlock = remember(sectionBlocks) {
+        sectionBlocks.lastOrNull { it.parentId == null }
+            ?.takeIf { it.content.isEmpty() && it.taskStatus == null && sectionBlocks.none { block -> block.parentId == it.id } }
     }
     var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val selectedIds = if (selectionState.section == sectionId) selectionState.ids else emptySet()
@@ -1063,7 +1080,7 @@ private fun outlineSection(
     }
     val hasSelection = selectedIds.isNotEmpty()
     BackHandler(enabled = hasSelection) { select(emptySet()) }
-    val byId = remember(blocks) { blocks.associateBy { it.id } }
+    val byId = remember(sectionBlocks) { sectionBlocks.associateBy { it.id } }
     var pendingRemoval by remember(editor?.session, editor?.date) { mutableStateOf<RetiringOutlineRow?>(null) }
     fun releaseRemoval() {
         pendingRemoval?.pin?.release()
@@ -1099,8 +1116,8 @@ private fun outlineSection(
             if (collapsed.any(parents::contains)) collapsed = ArrayList(collapsed.filterNot(parents::contains))
         }
     }
-    val projection = remember(blocks, filter, focused, activity.target, handoff.owner) {
-        journalProject(blocks, filter, setOfNotNull(focused, activity.target, handoff.owner))
+    val projection = remember(sectionBlocks, filter, focused, activity.target, handoff.owner, pendingIds) {
+        journalProject(sectionBlocks, filter, setOfNotNull(focused, activity.target, handoff.owner) + pendingIds)
     }
     val shownBlocks = projection.blocks
     LaunchedEffect(projection, selectedIds, menuId) {
@@ -1111,10 +1128,10 @@ private fun outlineSection(
             if (selectionState.section == sectionId && visibleSelection != selectedIds) select(visibleSelection)
         }
     }
-    val rows = remember(blocks, shownBlocks, collapsed, ancestors) {
-        val siblings = blocks.groupBy { it.parentId }
+    val rows = remember(sectionBlocks, shownBlocks, collapsed, ancestors) {
+        val siblings = sectionBlocks.groupBy { it.parentId }
         val indexes = siblings.values.flatMap { group -> group.mapIndexed { index, block -> block.id to (index to group.lastIndex) } }.toMap()
-        val shownSiblings = if (shownBlocks === blocks) siblings else shownBlocks.groupBy { it.parentId }
+        val shownSiblings = if (shownBlocks === sectionBlocks) siblings else shownBlocks.groupBy { it.parentId }
         val stack = ArrayDeque<Pair<WorkspaceBlock, Int>>()
         shownSiblings[null].orEmpty().asReversed().forEach { stack.addLast(it to 0) }
         var rootCount = 0
@@ -1152,7 +1169,7 @@ private fun outlineSection(
     }
     var highlightedBlock by remember(sectionId) { mutableStateOf<OutlineHighlight?>(null) }
     var highlightToken by remember(sectionId) { mutableLongStateOf(0L) }
-    LaunchedEffect(highlightBlock, blocks) {
+    LaunchedEffect(highlightBlock, sectionBlocks) {
         val target = highlightBlock ?: return@LaunchedEffect
         if (target !in rowIndex) return@LaunchedEffect
         highlightToken += 1
@@ -1176,8 +1193,8 @@ private fun outlineSection(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
-    val selection = remember(blocks, selectedIds) {
-        if (hasSelection) journalIndentSelection(blocks, selectedIds) else JournalIndentSelection(emptyList(), false, false)
+    val selection = remember(sectionBlocks, selectedIds) {
+        if (hasSelection) journalIndentSelection(sectionBlocks, selectedIds) else JournalIndentSelection(emptyList(), false, false)
     }
     val structureBusy = activity.target != null
 
@@ -1200,7 +1217,7 @@ private fun outlineSection(
 
     fun validIndent(ids: Set<String>, increase: Boolean): JournalIndentSelection? {
         if (editor == null || structureBusy) return null
-        val move = if (ids == selectedIds) selection else journalIndentSelection(blocks, ids)
+        val move = if (ids == selectedIds) selection else journalIndentSelection(sectionBlocks, ids)
         return move.takeIf { if (increase) it.canIndent else it.canOutdent }
     }
 
@@ -1211,7 +1228,7 @@ private fun outlineSection(
         val visible = root?.let { id -> layout.visibleItemsInfo.firstOrNull { it.key == id } }
         val row = root?.let(rowIndex::get)
         val anchor = if (root != null && visible != null && row != null) {
-            PendingIndentAnchor(root, visible.offset - layout.viewportStartOffset + rowTopInset(row), byId[root]?.parentId, blocks)
+            PendingIndentAnchor(root, visible.offset - layout.viewportStartOffset + rowTopInset(row), byId[root]?.parentId, sectionBlocks)
         } else null
         pendingIndentAnchor = anchor
         active.controller.changeIndent(active.session, active.date, roots, increase) { saved ->
@@ -1226,13 +1243,13 @@ private fun outlineSection(
         changeIndentWithAnchor(move.roots, increase)
     }
 
-    LaunchedEffect(pendingIndentAnchor, blocks) {
+    LaunchedEffect(pendingIndentAnchor, sectionBlocks) {
         val anchor = pendingIndentAnchor ?: return@LaunchedEffect
         val changed = byId[anchor.rootId]
         if (changed == null || changed.parentId == anchor.previousParent) {
             // A failed save clears the anchor in its callback. A successful result that
             // did not reparent the root must not stay armed and capture a later edit.
-            if (blocks !== anchor.sourceBlocks) pendingIndentAnchor = null
+            if (sectionBlocks !== anchor.sourceBlocks) pendingIndentAnchor = null
             return@LaunchedEffect
         }
         val index = rowIndex[anchor.rootId] ?: run {
@@ -1294,14 +1311,14 @@ private fun outlineSection(
         }
     }
 
-    LaunchedEffect(keepFocusedAt, blocks, focused) {
+    LaunchedEffect(keepFocusedAt, sectionBlocks, focused) {
         val moved = keepFocusedAt ?: return@LaunchedEffect
         if (focused != moved.focusId) {
             keepFocusedAt = null
             reorder.releaseFocusPin()
             return@LaunchedEffect
         }
-        if (blocks.map { it.id } != moved.outline.blocks.map { it.id }) return@LaunchedEffect
+        if (sectionBlocks.map { it.id } != moved.outline.blocks.map { it.id }) return@LaunchedEffect
         val index = rowIndex[focused]?.plus(offset + prefixSize)
         // Keep the text field mounted through the LazyColumn's new placement.
         withFrameNanos { }
@@ -1426,6 +1443,7 @@ private fun outlineSection(
     }
 
     val showReadyLine = editor != null && (readyBlock == null || shownBlocks.none { it.id == readyBlock.id }) && !hasSelection
+    val dayFits = remember(sectionId) { mutableStateOf<Boolean?>(null) }
     val measuredHeights = remember(sectionId) { mutableStateMapOf<String, Int>() }
     val spacing = 0
     val minimumRow = with(density) { geometry.minHeight.roundToPx() }
@@ -1436,6 +1454,7 @@ private fun outlineSection(
     return OutlineSection(
         offset = offset,
         size = itemCount + if (journalHeading) 1 else 0,
+        fitsViewport = { dayFits.value == true },
         gestureTarget = if (editor == null) null else ::gestureTarget,
         rows = { viewport ->
             // Long outlines already clear the viewport. Keep their block rows fully lazy.
@@ -1446,8 +1465,10 @@ private fun outlineSection(
             if (aboveHeader != null) {
                 item("journal-tools:$sectionId", contentType = "tools") { Column(measured("tools")) { aboveHeader() } }
             }
-            if (journalHeading) stickyHeader("heading:$sectionId", contentType = "heading") { Box(measured("heading")) { header() } }
-            else item("heading:$sectionId", contentType = "heading") { header() }
+            if (journalHeading) stickyHeader("heading:$sectionId", contentType = "heading") {
+                SideEffect { if (!measure) dayFits.value = false }
+                Box(measured("heading")) { header() }
+            } else item("heading:$sectionId", contentType = "heading") { header() }
             if (belowHeading != null) item("details:$sectionId", contentType = "details") {
                 Column(
                     measured("details").padding(
@@ -1547,10 +1568,10 @@ private fun outlineSection(
                                         }
                                     },
                                     onIndent = { applyIndent(setOf(block.id), it) },
-                                    canChangeStructure = !structureBusy,
+                                    canChangeStructure = !structureBusy && edit?.newBlock != true,
                                     onMove = { applyReorder(it, keepFocus = block.id == focused) },
                                     moveOptions = {
-                                        val order = JournalSiblingOrder(blocks, setOf(block.id))
+                                        val order = JournalSiblingOrder(sectionBlocks, setOf(block.id))
                                         JournalMove.entries.associateWith(order::move)
                                     },
                                 )
@@ -1581,7 +1602,7 @@ private fun outlineSection(
                                     done = block.taskStatus == "done",
                                     canRemoveEmpty = fieldEdit.value.text.isEmpty() &&
                                         block.taskStatus == null && block.taskPriority == null &&
-                                        block.links.isEmpty() && blocks.none { it.parentId == block.id } && blocks.size > 1,
+                                        block.links.isEmpty() && sectionBlocks.none { it.parentId == block.id } && sectionBlocks.size > 1,
                                     retiringForRemoval = retiring?.row?.block?.id == block.id,
                                     suppressFocusExit = suppressFocusExit && focused == block.id,
                                     refocusTrigger = if (focused == block.id) refocusTick else 0,
@@ -1614,9 +1635,11 @@ private fun outlineSection(
                                         }
                                         .clickable(interactionSource = null, indication = null, onClickLabel = editLabel) {
                                             if (hasSelection) toggle()
-                                            else editor.pageId?.let {
+                                            else {
                                                 if (selectionState.ids.isNotEmpty()) select(emptySet())
-                                                editor.controller.begin(editor.session, it, editor.date, block)
+                                                editor.controller.begin(
+                                                    editor.session, editor.pageId.orEmpty(), editor.date, block,
+                                                )
                                             }
                                         }
                                 Column(Modifier.weight(1f).then(blockModifier), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1722,7 +1745,10 @@ private fun outlineSection(
                             top = if ((journalHeading || belowHeading == null) && rows.isEmpty()) listTop else 0.dp,
                             start = metrics.rowShift, end = metrics.rowShift,
                         ),
-                    ) { JournalReadyLine(editor!!, showLabel = !journalHeading) }
+                    ) {
+                        val firstBlock = journalHeading && emptyDay
+                        JournalReadyLine(editor!!, showLabel = !journalHeading || firstBlock, firstBlock = firstBlock)
+                    }
                 }
             }
             if (hasSelection) item("journal-selection-space:$sectionId", contentType = "selection-space") {
@@ -1731,16 +1757,18 @@ private fun outlineSection(
                 })
             }
             if (journalHeading) item("day-end:$sectionId", contentType = "day-end") {
+                val content = if (measure) {
+                    (if (aboveHeader != null) measuredHeights["tools"] ?: 0 else 0) +
+                        (measuredHeights["heading"] ?: 0) +
+                        (if (belowHeading != null) measuredHeights["details"] ?: 0 else 0) +
+                        (if (showReadyLine) measuredHeights["ready"] ?: minimumRow else 0) +
+                        (if (hasSelection) selectionHeight else 0) +
+                        displayRows.sumOf { measuredHeights[it.block.id] ?: minimumRow }
+                } else viewport
+                val fits = measure && content <= viewport
+                SideEffect { dayFits.value = fits }
                 Spacer(Modifier.fillMaxWidth().testTag("day-end:$sectionId").layout { _, constraints ->
                     // Read height changes only while measuring this footer, never during scrolling composition.
-                    val content = if (measure) {
-                        (if (aboveHeader != null) measuredHeights["tools"] ?: 0 else 0) +
-                            (measuredHeights["heading"] ?: 0) +
-                            (if (belowHeading != null) measuredHeights["details"] ?: 0 else 0) +
-                            (if (showReadyLine) measuredHeights["ready"] ?: minimumRow else 0) +
-                            (if (hasSelection) selectionHeight else 0) +
-                            displayRows.sumOf { measuredHeights[it.block.id] ?: minimumRow }
-                    } else viewport
                     val height = journalDayRemainder(viewport, content, itemCount, spacing)
                         .coerceAtLeast(32.dp.roundToPx())
                     layout(constraints.minWidth, height) {}
@@ -1752,8 +1780,8 @@ private fun outlineSection(
                 JournalSelectionBar(
                     selectedIds.size, !structureBusy && selection.canIndent, !structureBusy && selection.canOutdent,
                     onIndent = { applyIndent(selectedIds, it) },
-                    moves = remember(blocks, selectedIds, structureBusy) {
-                        val selectedOrder = JournalSiblingOrder(blocks, selectedIds)
+                    moves = remember(sectionBlocks, selectedIds, structureBusy) {
+                        val selectedOrder = JournalSiblingOrder(sectionBlocks, selectedIds)
                         JournalMove.entries.associateWith { if (structureBusy) null else selectedOrder.move(it) }
                     },
                     onMove = { applyReorder(it) },
@@ -1779,14 +1807,14 @@ private fun outlineSection(
         keyboardTools = {
             val activeBlock = focused?.let(byId::get)
             if (editor != null && activeBlock != null && !hasSelection) {
-                val move = remember(blocks, activeBlock.id) { journalIndentSelection(blocks, setOf(activeBlock.id)) }
+                val move = remember(sectionBlocks, activeBlock.id) { journalIndentSelection(sectionBlocks, setOf(activeBlock.id)) }
                 key(editor.session, activeBlock.id) {
                     val composing by remember(editor.controller, editor.session, activeBlock.id) {
                         editor.controller.rowState(editor.session, activeBlock.id)
                             .map { it?.edit?.value?.composition != null }.distinctUntilChanged()
                     }.collectAsStateWithLifecycle(false)
-                    val moves = remember(blocks, activeBlock.id) {
-                        val order = JournalSiblingOrder(blocks, setOf(activeBlock.id))
+                    val moves = remember(sectionBlocks, activeBlock.id) {
+                        val order = JournalSiblingOrder(sectionBlocks, setOf(activeBlock.id))
                         JournalMove.entries.associateWith(order::move)
                     }
                     JournalKeyboardTools(
@@ -1950,20 +1978,21 @@ private fun JournalSelectionBar(
 }
 
 @Composable
-private fun JournalReadyLine(editor: JournalOutlineEditor, showLabel: Boolean) {
+private fun JournalReadyLine(editor: JournalOutlineEditor, showLabel: Boolean, firstBlock: Boolean = false) {
     val line by remember(editor.controller, editor.session, editor.date) {
         editor.controller.lineState(editor.session, editor.date)
     }.collectAsStateWithLifecycle(null)
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
-    val label = stringResource(R.string.journal_capture)
+    val label = stringResource(if (firstBlock) R.string.journal_add_block else R.string.journal_capture)
     val color = palette.accent
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch)
                 .testTag("journal-write-area:${editor.date}").semantics { contentDescription = label }
-                .clickable(enabled = line == null || line?.problem != null, role = Role.Button) {
-                    editor.controller.startLine(editor.session, editor.date)
+                .clickable(enabled = firstBlock || line == null || line?.problem != null, role = Role.Button) {
+                    if (firstBlock) editor.controller.startFirstBlock(editor.session, editor.date)
+                    else editor.controller.startLine(editor.session, editor.date)
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -2043,7 +2072,7 @@ private fun JournalBlockMenu(
             val outdentLabel = stringResource(R.string.journal_outdent)
             val insertLabel = stringResource(R.string.journal_insert_after)
             val canChange = canChangeStructure && state?.structuring != true && state?.edit?.let {
-                it.saveProblem != null || it.recoveryProblem != null || it.discarding
+                it.newBlock || it.saveProblem != null || it.recoveryProblem != null || it.discarding
             } != true
             val perform: (JournalBlockAction) -> Unit = {
                 onExpanded(false)

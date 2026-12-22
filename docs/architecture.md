@@ -136,12 +136,14 @@ are in the [manual acceptance registry](manual-acceptance.md#android-v19).
   Day-by-day vs Continuous scroll and independent Related Pages, Tracked Time
   and habit-schedule/deadline visibility. Preferences must survive restart and
   graph switch with safe defaults. Both scroll modes share the same minimum
-  viewport-height day layout, with longer days growing naturally; Continuous
-  removes only the day-boundary restriction on loading earlier history.
-  Preserve sticky headings, scroll anchors, editing/keyboard and history
-  boundaries. One graph-scoped scroll mode is updated symmetrically
-  (Day-by-day ↔ Continuous). Preferences are Android presentation state, not
-  part of graph history or storage.
+  viewport-height day layout, with longer days growing naturally. Day-by-day
+  snaps to one adjacent day start per gesture in either direction (while tall
+  days scroll normally inside the day) and Continuous scrolls freely across
+  day boundaries; Continuous also removes only the day-boundary restriction on
+  loading earlier history. Preserve sticky headings, scroll anchors,
+  editing/keyboard and history boundaries. One graph-scoped scroll mode is
+  updated symmetrically and applied live (Day-by-day ↔ Continuous). Preferences
+  are Android presentation state, not part of graph history or storage.
 - **Habit schedule/deadline presentation (inside `AND-JOURNAL-05`):** core
   habits already define positive/negative kind, optional Fixed/After
   Completion schedule with anchor/interval/unit/IANA timezone, archived state

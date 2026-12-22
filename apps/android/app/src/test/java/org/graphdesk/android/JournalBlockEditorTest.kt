@@ -23,10 +23,13 @@ import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JournalBlockEditorTest {
+    private data class CreateCall(val date: String, val id: String, val content: String)
+
     private val session = SessionId("session")
     private val page = "journal"
     private val date = "2026-12-04"
@@ -798,7 +801,177 @@ class JournalBlockEditorTest {
         }
     }
 
+    @Test
+    fun blankFirstBlockIsNeverPersistedOnExit() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            val createdIds = mutableListOf<String>()
+            for (text in listOf("", "   \n")) {
+                editor.startFirstBlock(session, date)
+                val started = states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }
+                val id = checkNotNull(started.focus)
+                createdIds += id
+                assertEquals(setOf(id), editor.pendingBlockIds(session, date).first())
+                if (text.isNotEmpty()) editor.change(session, id, TextFieldValue(text))
+                assertTrue(repository.creates.isEmpty())
+                editor.exit(session)
+                states.first { it.focus == null && id !in it.edits }
+                assertTrue(editor.pendingBlockIds(session, date).first().isEmpty())
+            }
+            assertTrue(createdIds[0] != createdIds[1])
+            assertTrue(repository.creates.isEmpty())
+            assertTrue(repository.captures.isEmpty())
+            assertTrue(repository.saves.isEmpty())
+        }
+    }
+
+    @Test
+    fun firstNonblankBlockIsCreatedOnceAndReconciledByOutline() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.startFirstBlock(session, date)
+            val started = states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }
+            val id = checkNotNull(started.focus)
+            editor.change(session, id, TextFieldValue("سلام"))
+            val created = states.first { it.edits[id]?.newBlock == false && it.revision == 1L && it.working.isEmpty() }
+            assertEquals(CreateCall(date, id, "سلام"), repository.creates.single())
+            assertEquals(page, created.edits[id]?.page)
+            assertEquals("سلام", created.edits[id]?.base?.content)
+            assertTrue(created.edits[id]?.awaitingOutline == true)
+            assertEquals(setOf(id), editor.pendingBlockIds(session, date).first())
+            assertTrue(repository.captures.isEmpty())
+            assertTrue(repository.saves.isEmpty())
+
+            editor.observeOutline(session, page, listOf(WorkspaceBlock(id, null, "سلام", 0, emptyList(), null, null)))
+            val observed = states.first { it.edits[id]?.awaitingOutline == false }
+            assertEquals(id, observed.focus)
+            assertTrue(editor.pendingBlockIds(session, date).first().isEmpty())
+            editor.exit(session)
+            states.first { it.focus == null && id !in it.edits }
+            assertEquals(1, repository.creates.size)
+        }
+    }
+
+    @Test
+    fun pendingFirstBlockTextIsGraphChangeAndBlocksStructureActions() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 10)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.startFirstBlock(session, date)
+            val id = checkNotNull(states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }.focus)
+            assertFalse(editor.state.value?.blocksGraphChange ?: true)
+            editor.change(session, id, TextFieldValue("draft"))
+            assertTrue(editor.state.value?.blocksGraphChange ?: false)
+            editor.changeStructure(session, id, JournalBlockAction.INSERT_AFTER, date)
+            editor.reorderSiblings(session, date, listOf(id), null)
+            editor.undo(session)
+            yield()
+            assertNull(editor.state.value?.structureTarget)
+            assertTrue(repository.events.none { it == "structure" || it == "undo" || it == "redo" })
+            val created = states.first { it.revision == 1L && it.working.isEmpty() }
+            assertEquals(CreateCall(date, id, "draft"), repository.creates.single())
+            assertEquals(listOf("create:draft"), repository.events)
+            assertFalse(created.blocksGraphChange)
+        }
+    }
+
+    @Test
+    fun failedFirstBlockRetryReusesIdAndContent() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val pending = CompletableDeferred<GraphResult<CreatedJournalBlock>>()
+            repository.pendingCreate = pending
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.startFirstBlock(session, date)
+            val id = checkNotNull(states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }.focus)
+            editor.change(session, id, TextFieldValue("دوباره"))
+            repository.createStarted.await()
+            pending.complete(GraphResult.Failed(GraphProblem.Storage))
+            val failed = states.first { it.working.isEmpty() && it.edits[id]?.saveProblem == GraphProblem.Storage }
+            assertTrue(failed.edits[id]?.newBlock == true)
+            assertEquals(1, repository.creates.size)
+            repository.pendingCreate = null
+            editor.retry(session, id)
+            val saved = states.first { it.revision == 1L && it.working.isEmpty() }
+            assertEquals("دوباره", saved.edits[id]?.base?.content)
+            assertEquals(listOf(CreateCall(date, id, "دوباره"), CreateCall(date, id, "دوباره")), repository.creates)
+            assertTrue(repository.captures.isEmpty())
+            assertTrue(repository.saves.isEmpty())
+        }
+    }
+
+    @Test
+    fun discardedFailedFirstBlockAllowsAFreshIdWithoutCreatingBlankBlock() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val pending = CompletableDeferred<GraphResult<CreatedJournalBlock>>()
+            repository.pendingCreate = pending
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.startFirstBlock(session, date)
+            val id = checkNotNull(states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }.focus)
+            editor.change(session, id, TextFieldValue("خطا"))
+            repository.createStarted.await()
+            pending.complete(GraphResult.Failed(GraphProblem.Storage))
+            states.first { it.working.isEmpty() && it.edits[id]?.saveProblem == GraphProblem.Storage }
+            editor.discardEdit(session, id)
+            states.first { it.focus == null && id !in it.edits && it.working.isEmpty() }
+            assertTrue(editor.pendingBlockIds(session, date).first().isEmpty())
+            editor.startFirstBlock(session, date)
+            val next = checkNotNull(states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }.focus)
+            assertTrue(next != id)
+            assertEquals(setOf(next), editor.pendingBlockIds(session, date).first())
+            assertEquals(1, repository.creates.size)
+            editor.exit(session)
+            states.first { it.focus == null && next !in it.edits }
+            assertEquals(1, repository.creates.size)
+        }
+    }
+
+    @Test
+    fun newerTextTypedDuringFirstBlockCreateIsSavedAfterCreation() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val pending = CompletableDeferred<GraphResult<CreatedJournalBlock>>()
+            repository.pendingCreate = pending
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.startFirstBlock(session, date)
+            val id = checkNotNull(states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }.focus)
+            editor.change(session, id, TextFieldValue("first"))
+            repository.createStarted.await()
+            editor.change(session, id, TextFieldValue("newer"))
+            pending.complete(GraphResult.Ok(CreatedJournalBlock(page, BlockSnapshot(id, "first", 0))))
+            val finished = states.first { it.revision == 2L && it.working.isEmpty() }
+            assertEquals("newer", finished.edits[id]?.base?.content)
+            assertEquals(listOf(CreateCall(date, id, "first")), repository.creates)
+            assertEquals(listOf(SaveIntent(BlockSnapshot(id, "first", 0), "newer")), repository.saves)
+            assertTrue(repository.captures.any { it.content == "newer" })
+        }
+    }
+
     private class FakeRepository : JournalEditRepository {
+        val creates = mutableListOf<CreateCall>()
+        var pendingCreate: CompletableDeferred<GraphResult<CreatedJournalBlock>>? = null
+        val createStarted = CompletableDeferred<Unit>()
         val captures = mutableListOf<StoredJournalEdit>()
         val events = mutableListOf<String>()
         val saves = mutableListOf<SaveIntent>()
@@ -818,6 +991,15 @@ class JournalBlockEditorTest {
             if (!openLine) return GraphResult.Failed(GraphProblem.Storage)
             val newLine = WorkspaceBlock(id, null, "", 0, emptyList(), null, null)
             return GraphResult.Ok(JournalStructureResult(WorkspaceOutline(WorkspacePage("journal", date, date), listOf(newLine), false, false), id))
+        }
+
+        override suspend fun createJournalBlock(
+            session: SessionId, date: String, id: String, content: String,
+        ): GraphResult<CreatedJournalBlock> {
+            creates += CreateCall(date, id, content)
+            events += "create:$content"
+            createStarted.complete(Unit)
+            return pendingCreate?.await() ?: GraphResult.Ok(CreatedJournalBlock(page, BlockSnapshot(id, content, 0)))
         }
 
         override suspend fun changeJournalStructure(
