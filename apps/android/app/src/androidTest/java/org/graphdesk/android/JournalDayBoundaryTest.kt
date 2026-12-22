@@ -350,6 +350,7 @@ class JournalDayBoundaryTest {
         withJournal(entries, screenKey = reopen) { _, model, _ ->
             val graph = checkNotNull((model.state.value as NoteScreenState.Available).editor).note.graphId.value
             val scroll = compose.onNode(hasScrollToIndexAction())
+            fun position() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
             fun waitReady() {
                 compose.waitUntil(15_000) {
                     compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty() &&
