@@ -502,6 +502,17 @@ class JournalBlockEditorTest {
             assertEquals("typed", editor.state.value?.edits?.get(newId)?.value?.text)
             assertEquals("hello", editor.state.value?.edits?.get(existing.id)?.value?.text)
             assertTrue(repository.structureActions.isEmpty())
+
+            // Finish the destination edit without waiting for the debounce timer,
+            // which is as long as this test's entire timeout.
+            editor.flush(session)
+            val saved = states.first { it.revision == 2L && it.working.isEmpty() }
+            assertEquals(newId, saved.focus)
+            assertEquals(BlockSnapshot(newId, "typed", 1), saved.edits[newId]?.base)
+            assertEquals("hello", saved.edits[existing.id]?.value?.text)
+            assertEquals(listOf(SaveIntent(BlockSnapshot(newId, "", 0), "typed")), repository.saves)
+            assertEquals(listOf(SplitCall(date, existing.id, 5, 5)), repository.splits)
+            assertTrue(repository.structureActions.isEmpty())
         }
     }
 
