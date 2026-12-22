@@ -218,8 +218,12 @@ compilation reset needed.
 ## What is instrumented (measurement only)
 
 **Post-v17 decision gate (proposed, not measured).** Use v17 as control for
-future candidates. Keep damping constant. Compare immediate launch and warm
-scroll for short days, one very long Today and many revealed days separately.
+future candidates. At the time of this v18-era gate keep the damping constant;
+the post-v22 v23 preparation commit later removed that fixed damping in
+favour of full Day-by-day release-velocity consumption and untouched native
+Continuous momentum (see [roadmap](roadmap.md)). Compare immediate launch and
+warm scroll for short days, one very long Today and many revealed days
+separately.
 Use at least five matched pairs per fixture; compare median per-run jank
 fraction and p95 against actual refresh deadlines. Target ≥25% relative drop
 in early missed-frame fraction when reproducibly elevated, p95 within one
@@ -354,7 +358,9 @@ Use one fixed script for every trace:
    before and after resume; discard a warm run if the PID changes. A forced stop
    is process-cold even with warm filesystem caches. A resumed screen is not a
    new startup. Use identical gesture coordinates, distance and duration; log
-   time from finger-up to older content and distance traveled (v17 damping).
+   time from finger-up to older content and distance traveled (v17/v18-era
+   damping; the post-v22 v23 preparation commit supersedes the `0.62`
+   fraction as recorded in [roadmap](roadmap.md)).
 
 Separately test immediate Previous days, reversal before completion, then five
 successive reveals. Record stalls, lost requests, duplicates, skips or jumps.
@@ -363,9 +369,11 @@ launch runs. Compare Main/RenderThread work around the 135/210 ms animations.
 
 Record the first Today render, first successful scroll, first drawer open and
 first menu→Pages open (if included) with their timestamps in the report. When
-testing only `AND-JOURNAL-02` feel, keep the same trace and note the retained
-velocity fraction (`0.62`); device feel remains a human judgment, not a trace
-value.
+comparing v17/v18-era builds for `AND-JOURNAL-02` feel, keep the same trace and
+note the retained velocity fraction (`0.62`); the post-v22 v23 preparation
+commit removes that damping (Day-by-day consumes the full release velocity;
+Continuous keeps native momentum), so record source/build alongside any
+measurement. Device feel remains a human judgment, not a trace value.
 
 ## Perfetto and FrameTimeline capture
 

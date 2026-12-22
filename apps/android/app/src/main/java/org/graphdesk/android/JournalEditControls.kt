@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -61,7 +62,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.JournalTaskPriority
 import org.graphdesk.ffi.StoredJournalEdit
 
@@ -222,12 +222,13 @@ internal fun EditingJournalBlock(
     var everFocused by remember(id) { mutableStateOf(false) }
     var startedTyping by remember(id, active) { mutableStateOf(edit.value.text.isNotEmpty()) }
     var discard by remember(id) { mutableStateOf(false) }
-    val canStructure = active && !retiringForRemoval && state != null && !state.structuring && !state.inputLocked &&
-        !edit.conflict && !edit.discarding && !edit.newBlock &&
+    val canEnter = active && !retiringForRemoval && state != null && !state.structuring && !state.inputLocked &&
+        !edit.conflict && !edit.discarding && (!edit.newBlock || edit.value.text.isNotBlank()) &&
         edit.saveProblem == null && edit.recoveryProblem == null
-    val perform: (JournalBlockAction) -> Unit = {
-        if (canStructure) {
-            controller.changeStructure(session, id, it, onBeforeStart = onBeforeFocusTransfer)
+    val canStructure = canEnter && !edit.newBlock
+    fun enter() {
+        if (canEnter) {
+            controller.enterBlock(session, id, onBeforeStart = onBeforeFocusTransfer)
         }
     }
     fun removeEmpty() {
@@ -245,8 +246,9 @@ internal fun EditingJournalBlock(
     LaunchedEffect(id, active, refocusTrigger) {
         if (active) {
             val opening = handoff.owner == null || refocusTrigger != 0
-            focus.requestFocus()
-            if (opening && handoff.owner == id) keyboard?.show()
+            requestFocusSafely(focus) {
+                if (opening && handoff.owner == id) keyboard?.show()
+            }
         }
     }
     DisposableEffect(session, id, handoff) {
@@ -284,7 +286,7 @@ internal fun EditingJournalBlock(
             readOnly = (state?.inputLocked == true && !retiringForRemoval) || edit.conflict || edit.discarding,
             canRemoveEmpty = canRemoveEmpty && canStructure,
             onRemoveEmpty = ::removeEmpty,
-            onNext = { perform(JournalBlockAction.INSERT_AFTER) },
+            onNext = ::enter,
         )
         if (priority != null) JournalPriority(priority)
         if (state?.problem != null && edit.saveProblem == null && edit.recoveryProblem == null) {
@@ -311,6 +313,20 @@ internal fun EditingJournalBlock(
             controller.discardEdit(session, id)
         },
     )
+}
+
+private suspend fun requestFocusSafely(focus: FocusRequester, onFocused: () -> Unit) {
+    repeat(4) { attempt ->
+        try {
+            focus.requestFocus()
+            onFocused()
+            return
+        } catch (_: IllegalStateException) {
+            // A newly added row can be composed one frame before its focus target
+            // is attached; retry briefly instead of crashing the editor.
+            if (attempt < 3) withFrameNanos { }
+        }
+    }
 }
 
 @Composable

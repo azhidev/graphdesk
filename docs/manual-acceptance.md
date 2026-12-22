@@ -875,6 +875,87 @@ persisted blank block or unexpected duplicate.
 findings do not close `AND-026`–`AND-028` from signed v20; those remain scoped
 to signed v20 and are unchanged.
 
+### v23 preparation — Journal Enter fixes
+
+**Owner-reported post-v22 Journal Enter failures (recorded 2026-12-22).** After
+signed v22, the owner reported three Journal Enter issues. Device model,
+Android version, locale, keyboard, APK variant/hash actually installed and
+exact test date were not supplied; those fields remain unknown. These are
+owner-reported results, not agent-executed tests or acceptance of a verified
+build. They are tracked as `AND-JOURNAL-09` in the
+[roadmap](android/roadmap.md#and-journal-09--journal-enter-block-creation-split-and-insert-before-p1-local-implementation-validation-pending).
+
+| Area | Result | Observations |
+| --- | --- | --- |
+| Enter in first block of a newly opened empty Journal | Failed | Pressing Enter did not create and focus the next block. Persistence timing and any error state were not reported. |
+| Rapid Enter/block creation | Failed | Rapid Enter/block creation could crash, duplicate blocks or lose text. Exact crash log, device and reproduction sequence were not supplied. |
+| Enter at collapsed offset 0 of a non-empty block | Failed | Expected a new empty block before the original with focus in it; behavior was reported as not inserting before/incorrect. Hierarchy/metadata preservation and selection split were not separately reported. |
+
+**Prepared in local v23 commit (`versionCode` 23; not pushed; no verified v23
+build).** The fixes cover deferred first-block creation before applying Enter,
+synchronous Enter/structure guards and outline reconciliation for rapid input,
+native `InsertBefore` plus UTF-16 `split_journal_block`, and safe focus
+handoffs; see
+[`AND-JOURNAL-09`](android/roadmap.md#and-journal-09--journal-enter-block-creation-split-and-insert-before-p1-local-implementation-validation-pending).
+Rust core/FFI tests passed locally on 2026-12-22 (`graph-core` 146, `graph-ffi`
+47, including the new InsertBefore/split tests) and `git diff --check` passed.
+Android Kotlin/Compose/instrumentation tests were not compiled or executed
+locally (no JDK/Gradle/Android SDK/NDK or device); the existing Android
+internal-test CI workflow job `build` is required to compile, test, sign and
+validate v23 after approval, and no v23 APK has been built yet. The same v23
+preparation commit also contains separate post-v22 scroll/header stabilization
+changes (section below). The signed v22 `AND-029`/`AND-031` **Awaiting
+feedback** status and v21 failure history above are preserved unchanged and
+remain scoped to signed v22.
+
+**Not requested yet — no verified build.** The checks below are **Not run** and
+are not an active request until a build is compiled, signed and verified.
+*Safety:* disposable synthetic graphs only; stop on data loss, cross-graph
+leakage, a persisted blank block or unexpected duplicate.
+
+| ID / priority | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-032 / P1 empty-Journal first-block Enter | In a newly created disposable empty graph, open Journal and start the first block. Type text then press Enter; expect a next block to be created and focused while the first block keeps its text and persists once without duplicates. Repeat with blank/whitespace input then Enter; expect no persisted blank block and no crash. Verify English/LTR and Persian/RTL. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
+| AND-033 / P1 rapid Enter and data safety | In a disposable graph with a short known block, press Enter repeatedly in quick succession (including on the soft keyboard) and type unique short markers in successive blocks. Watch for crashes, duplicate blocks, skipped blocks or lost/reordered text; let autosave settle, close/reopen and confirm exact content/order. Exercise Undo/Redo and switch graphs to confirm isolation. Verify on LTR and RTL if available. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
+| AND-034 / P1 offset-0 insert-before | In a non-empty block with collapsed caret at the very start (offset 0), press Enter. Expect a new empty focused block immediately before the original; original text, indentation/children and any saved metadata remain unchanged, and typing in the new block saves correctly. Also verify Enter mid-text/end and with a selection still splits normally, and check LTR and RTL caret/focus placement. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
+
+`AND-030` remains **Not run** and is unrelated. No new request modifies the
+v22 `AND-029`/`AND-031` requests above.
+
+### v23 preparation — scroll and header stabilization
+
+**Scope (prepared in local v23 commit `versionCode` 23, recorded 2026-12-22,
+not built).** The commit also changes Journal scrolling and header reveal:
+Day-by-day consumes the full release velocity so each short day moves exactly
+one adjacent day per deliberate gesture without flings skipping days, tall days
+scroll naturally and advance only at boundaries; Continuous keeps free native
+fling without snaps or delayed corrective jumps; live Day-by-day ↔ Continuous
+switches take effect immediately while preserving the visible day/reading
+position; history appends and graph-scoped persistence remain intact.
+Calendar, Filter and Journal Settings start hidden for every anchor including
+past dates, stay hidden while browsing history, and reveal only after a
+separate downward pull that both starts and ends at position 0 (return
+gestures, continued drag or fling momentum ending at top stay hidden);
+scrolling away hides them; transitions occur at gesture boundaries without
+mid-gesture list geometry changes in either mode. Rust core/FFI tests passed
+locally on 2026-12-22 (`graph-core` 146, `graph-ffi` 47) and `git diff --check`
+passed; Android Kotlin/Compose/instrumentation tests were not compiled or
+executed locally (no JDK/Gradle/Android SDK/NDK or device), so the Android CI
+job identified above is required and no v23 APK exists yet; see
+[testing.md](testing.md#v23-preparation--post-v22-android-changes). The v22
+`AND-029`/`AND-031` request and v21 failure history above are preserved as
+history; this commit adds no active request.
+
+**Not requested yet — no verified build.** The checks below are **Not run** and
+are not an active request until a build is compiled, signed and verified.
+*Safety:* disposable synthetic graphs only; stop on data loss, cross-graph
+leakage or unexpected duplicate/skipped days.
+
+| ID / priority | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-035 / P1 two-gesture header reveal | On disposable graphs, open Journal in both Day-by-day and Continuous. Confirm Calendar, Filter and Journal Settings are hidden initially and while browsing history, including after choosing a past date via Calendar. Scroll away and return toward Today/top in one gesture (also try continued dragging and a fling whose momentum ends at top): position 0/Today is reached but all three controls stay hidden. Then perform a separate downward pull starting while already at position 0: all three controls reveal smoothly without mid-gesture content/list geometry jumps and each opens correctly. Scroll away and confirm they hide; repeat both directions and both modes. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
+| AND-036 / P1 Day-by-day/Continuous scroll stabilization | In a disposable graph with short days, a long day and older history, verify Day-by-day moves exactly one adjacent day per deliberate gesture in both directions; repeated fast swipes and reversals never skip days or fling back; the long day scrolls naturally and advances only at its boundary. Switch live Day-by-day ↔ Continuous both ways: each change takes effect immediately and preserves the visible day/reading position and drafts; Continuous scrolls freely with native momentum and no snap or delayed jump; appended history keeps text/order without duplicates or jumps. Repeat after close/reopen and A → B → A graph switch to confirm graph-scoped persistence. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
+
 ## M10.4 — Habits analytics
 
 | ID / priority | Scenario | Expected result | Status |

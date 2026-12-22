@@ -115,9 +115,15 @@ reference layouts above:
   history. They are outside toolbar customization. Compact now lives in the
   appearance/settings dialog, persists per graph, and restores synchronously on
   start and graph switch.
-- **Today header reveal.** Today's secondary header/tools start hidden and
-  reveal/shrink smoothly on upward scrolling toward Today; past-date anchors
-  keep tools visible. Today-first history prefetching and sticky dates remain.
+- **Two-gesture header reveal.** Calendar, Filter and Journal Settings remain
+  hidden while browsing history, including on past-date anchors and with
+  history prefetched. The first gesture returning to Today/top at position 0
+  only returns and must not reveal; continued drag or fling momentum ending at
+  top stays hidden. Only a separate downward pull that starts while already at
+  position 0 reveals all three controls, and scrolling away hides them.
+  Reveal/hide transitions happen at gesture boundaries without mid-gesture
+  list geometry changes, identically in Day-by-day and Continuous. Today-first
+  history prefetching and sticky dates remain.
 - **Pointer-anchored drag.** Drag previews retain the initial grab offset from
   the row's top-left, use viewport coordinates during edge auto-scroll, and
   avoid preview animation; selection, nesting, RTL, cancellation, and undo/redo
@@ -158,7 +164,9 @@ dependencies and acceptance criteria are authoritative in the
   Settings** — while preserving access to essential navigation, Today and
   Undo/Redo without a large permanent toolbar. Earlier empty Related Pages
   hiding, spacing and icon-button work is preserved; replace the old Today
-  header slot with Journal Settings and keep Today reachable.
+  header slot with Journal Settings and keep Today reachable. All three
+  controls start hidden for every anchor and follow the two-gesture reveal
+  contract above.
 - **Filter menu (P1, `AND-JOURNAL-04`):** Filter opens a display-only menu:
   Show all, Task blocks only, Open/incomplete tasks, and Show/Hide completed
   tasks, considering other task states. Preserve hierarchy/context, never
@@ -170,12 +178,18 @@ dependencies and acceptance criteria are authoritative in the
   menu with graph-scoped persistent preferences surviving restart/graph switch:
   - **Scroll mode:** **Day-by-day** and **Continuous** share the same minimum
     viewport-height day layout, with longer days growing naturally. Day-by-day
-    keeps the day-boundary restriction on loading earlier history; Continuous
-    removes only that restriction. Both preserve sticky date headings, editing,
-    scroll stability, scroll anchors/drafts on switch and smooth history
-    navigation. One graph-scoped scroll-mode choice updates symmetrically
-    (Day-by-day ↔ Continuous) and persists per graph across restart and graph
-    switches.
+    moves one adjacent day per deliberate gesture in either direction, consumes
+    the full release velocity so fast swipes cannot skip days, scrolls tall
+    days naturally and advances only at their boundaries; Continuous leaves
+    native fling momentum untouched with no snap or delayed corrective jump.
+    Day-by-day keeps the day-boundary restriction on loading earlier history
+    while Continuous removes only that restriction. Both preserve sticky date
+    headings, editing, scroll stability, scroll anchors/drafts on switch and
+    smooth history navigation; live mode switches take effect immediately and
+    preserve the visible day/reading position. One graph-scoped scroll-mode
+    choice updates symmetrically (Day-by-day ↔ Continuous) and persists per
+    graph across restart and graph switches. Header tools follow the same
+    two-gesture reveal contract in both modes.
   - **Independent visibility controls** for **Related Pages**, **Tracked
     Time**, and **Habit deadlines / habits scheduled for the displayed day**.
     Hidden sections stay secondary and leave no heading/container/spacing.

@@ -169,6 +169,11 @@ internal class AndroidGraph(
         changeJournalStructure(session.native(), date, id, action)
     }
 
+    override suspend fun splitJournalBlock(session: SessionId, date: String, id: String, start: Int, end: Int) = withLibrary {
+        if (start < 0 || end < start) throw GraphException.Invalid()
+        splitJournalBlock(session.native(), date, id, start.toUInt(), end.toUInt())
+    }
+
     override suspend fun reorderJournalSiblings(session: SessionId, date: String, ids: List<String>, before: String?) =
         withLibrary { reorderJournalSiblings(session.native(), date, ids, before) }
 

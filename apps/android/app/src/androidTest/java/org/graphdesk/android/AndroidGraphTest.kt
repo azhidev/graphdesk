@@ -20,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.graphdesk.ffi.GraphSession
+import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.TimeTrackingChange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,6 +131,56 @@ class AndroidGraphTest {
                     graph.workspaceJournal(active.sessionId, existingDay).valueOrFail()!!.blocks
                         .map { BlockSnapshot(it.id, it.content, it.revision) },
                 )
+            } finally {
+                graph.close()
+            }
+        }
+    }
+
+    @Test
+    fun journalSplitUsesUtf16OffsetsAndInsertBeforePreservesOriginalBlock() = runBlocking {
+        withFixture { fixture ->
+            val graph = AndroidGraph(fixture)
+            try {
+                val active = graph.createGraph(null, "Split and insert before").valueOrFail().activeOrFail()
+                val session = active.sessionId
+                val day = "2026-12-07"
+                val id = UUID.randomUUID().toString()
+                val text = "سلام😀دنیا"
+                graph.appendJournalBlock(session, day, id, text).valueOrFail()
+                val before = graph.workspaceJournal(session, day).valueOrFail()!!
+
+                for ((start, end) in listOf(-1 to 0, 5 to 4, 5 to 5, 0 to 999)) {
+                    assertEquals(
+                        GraphResult.Failed(GraphProblem.Invalid),
+                        graph.splitJournalBlock(session, day, id, start, end),
+                    )
+                    assertEquals(before, graph.workspaceJournal(session, day).valueOrFail())
+                }
+
+                val split = graph.splitJournalBlock(session, day, id, 6, 6).valueOrFail()
+                val suffixId = split.focusId
+                assertNotEquals(id, suffixId)
+                val roots = split.outline.blocks.filter { it.parentId == null }.map { it.id }
+                assertEquals(listOf(id, suffixId), roots)
+                assertEquals("سلام😀", split.outline.blocks.single { it.id == id }.content)
+                assertEquals("دنیا", split.outline.blocks.single { it.id == suffixId }.content)
+
+                val inserted = graph.changeJournalStructure(session, day, id, JournalBlockAction.INSERT_BEFORE).valueOrFail()
+                assertNotEquals(id, inserted.focusId)
+                val afterRoots = inserted.outline.blocks.filter { it.parentId == null }
+                assertEquals(listOf(inserted.focusId, id, suffixId), afterRoots.map { it.id })
+                assertEquals("", afterRoots.first().content)
+                assertEquals("سلام😀", afterRoots[1].content)
+                assertEquals("دنیا", afterRoots[2].content)
+
+                val rtlDay = "2026-12-08"
+                val rtlId = UUID.randomUUID().toString()
+                val rtl = "یادداشت امروز"
+                graph.appendJournalBlock(session, rtlDay, rtlId, rtl).valueOrFail()
+                val rtlSplit = graph.splitJournalBlock(session, rtlDay, rtlId, 8, 8).valueOrFail()
+                assertEquals("یادداشت ", rtlSplit.outline.blocks.single { it.id == rtlId }.content)
+                assertEquals("امروز", rtlSplit.outline.blocks.single { it.id == rtlSplit.focusId }.content)
             } finally {
                 graph.close()
             }

@@ -29,6 +29,7 @@ import org.junit.Test
 
 class JournalBlockEditorTest {
     private data class CreateCall(val date: String, val id: String, val content: String)
+    private data class SplitCall(val date: String, val id: String, val start: Int, val end: Int)
 
     private val session = SessionId("session")
     private val page = "journal"
@@ -219,6 +220,288 @@ class JournalBlockEditorTest {
             editor.change(session, id, TextFieldValue("سلام"))
             states.first { it.revision == 2L && it.working.isEmpty() }
             assertEquals(listOf(SaveIntent(BlockSnapshot(id, "", 0), "سلام")), repository.saves)
+        }
+    }
+
+    @Test
+    fun enterOnPendingFirstBlockCreatesItThenSplitsAndFocusesTheSuffixAtStart() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.startFirstBlock(session, date)
+            val id = checkNotNull(states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }.focus)
+            editor.change(session, id, TextFieldValue("hello world", TextRange(5)))
+            val newId = "suffix"
+            val response = JournalStructureResult(
+                WorkspaceOutline(
+                    WorkspacePage(page, date, date),
+                    listOf(
+                        WorkspaceBlock(id, null, "hello", 1, emptyList(), null, null),
+                        WorkspaceBlock(newId, null, " world", 0, emptyList(), null, null),
+                    ),
+                    true, false,
+                ),
+                newId,
+            )
+            repository.structureResponse = response
+            var beforeStart = 0
+            editor.enterBlock(session, id) { beforeStart++ }
+            val result = states.first { it.revision == 2L && it.structureTarget == null && it.enteringId == null }
+            assertEquals(1, beforeStart)
+            assertEquals(listOf(CreateCall(date, id, "hello world")), repository.creates)
+            assertEquals(listOf(SplitCall(date, id, 5, 5)), repository.splits)
+            assertEquals(newId, result.focus)
+            assertEquals(BlockSnapshot(id, "hello", 1), result.edits[id]?.base)
+            assertEquals("hello", result.edits[id]?.value?.text)
+            assertEquals(" world", result.edits[newId]?.value?.text)
+            assertEquals(TextRange.Zero, result.edits[newId]?.value?.selection)
+            assertFalse(result.locksInput(id))
+            assertFalse(result.locksInput(newId))
+            assertTrue(repository.captures.isEmpty())
+            assertTrue(repository.saves.isEmpty())
+            assertEquals(listOf("create:hello world", "split"), repository.events)
+        }
+    }
+
+    @Test
+    fun enterIgnoresBlankPendingFirstBlockAndEnterCreateFailureDoesNotSplit() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val pendingCreate = CompletableDeferred<GraphResult<CreatedJournalBlock>>()
+            repository.pendingCreate = pendingCreate
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.startFirstBlock(session, date)
+            val id = checkNotNull(states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }.focus)
+            var starts = 0
+            editor.enterBlock(session, id) { starts++ }
+            editor.change(session, id, TextFieldValue("   "))
+            editor.enterBlock(session, id) { starts++ }
+            yield()
+            assertEquals(0, starts)
+            assertTrue(repository.creates.isEmpty())
+            assertTrue(repository.splits.isEmpty())
+            assertTrue(repository.events.isEmpty())
+            assertNull(editor.state.value?.structureTarget)
+            assertNull(editor.state.value?.enteringId)
+            assertEquals(id, editor.state.value?.focus)
+
+            editor.change(session, id, TextFieldValue("text"))
+            editor.enterBlock(session, id) { starts++ }
+            repository.createStarted.await()
+            val pending = checkNotNull(editor.state.value)
+            assertTrue(pending.locksInput(id))
+            assertEquals(id, pending.enteringId)
+            editor.change(session, id, TextFieldValue("late"))
+            assertEquals("text", editor.state.value?.edits?.get(id)?.value?.text)
+            pendingCreate.complete(GraphResult.Failed(GraphProblem.Storage))
+            val failed = states.first {
+                it.enteringId == null && it.structureTarget == null && it.working.isEmpty() &&
+                    it.edits[id]?.saveProblem == GraphProblem.Storage
+            }
+            assertEquals(1, starts)
+            assertEquals(1, repository.creates.size)
+            assertTrue(repository.splits.isEmpty())
+            assertEquals(GraphProblem.Storage, failed.structureProblem?.second)
+            assertEquals("text", failed.edits[id]?.value?.text)
+            assertTrue(failed.edits[id]?.newBlock == true)
+            editor.enterBlock(session, id) { starts++ }
+            yield()
+            assertEquals(1, starts)
+            assertTrue(repository.splits.isEmpty())
+        }
+    }
+
+    @Test
+    fun enterAtCollapsedOffsetZeroInsertsEmptyBeforeInLtrAndRtl() = runBlocking {
+        withTimeout(5_000) {
+            for ((index, text) in listOf("hello", "یادداشت امروز").withIndex()) {
+                val repository = FakeRepository()
+                val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+                val states = editor.state.filterNotNull()
+                editor.enter(session)
+                states.first { it.ready }
+                val id = "block-$index"
+                val existing = block.copy(id = id, content = text)
+                val newId = "before-$index"
+                editor.begin(session, page, date, existing)
+                editor.change(session, id, TextFieldValue(text, TextRange.Zero))
+                repository.structureResponse = JournalStructureResult(
+                    WorkspaceOutline(
+                        WorkspacePage(page, date, date),
+                        listOf(WorkspaceBlock(newId, null, "", 0, emptyList(), null, null), existing),
+                        true, false,
+                    ),
+                    newId,
+                )
+                editor.enterBlock(session, id)
+                val result = states.first { it.revision == 1L && it.structureTarget == null && it.enteringId == null }
+                assertEquals(listOf(JournalBlockAction.INSERT_BEFORE), repository.structureActions)
+                assertTrue(repository.splits.isEmpty())
+                assertEquals(newId, result.focus)
+                assertEquals("", result.edits[newId]?.value?.text)
+                assertEquals(TextRange.Zero, result.edits[newId]?.value?.selection)
+                assertEquals(text, result.edits[id]?.base?.content)
+                assertEquals(text, result.edits[id]?.value?.text)
+                assertEquals(listOf("structure"), repository.events)
+            }
+        }
+    }
+
+    @Test
+    fun enterInEmptyBlockInsertsAfter() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            val empty = block.copy(id = "empty", content = "")
+            val newId = "after"
+            editor.begin(session, page, date, empty)
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(
+                    WorkspacePage(page, date, date),
+                    listOf(empty, WorkspaceBlock(newId, null, "", 0, emptyList(), null, null)),
+                    true, false,
+                ),
+                newId,
+            )
+            editor.enterBlock(session, empty.id)
+            val result = states.first { it.revision == 1L && it.structureTarget == null && it.enteringId == null }
+            assertEquals(listOf(JournalBlockAction.INSERT_AFTER), repository.structureActions)
+            assertTrue(repository.splits.isEmpty())
+            assertEquals(newId, result.focus)
+            assertEquals("", result.edits[newId]?.value?.text)
+            assertEquals(TextRange.Zero, result.edits[newId]?.value?.selection)
+            assertEquals(listOf("structure"), repository.events)
+        }
+    }
+
+    @Test
+    fun enterSelectionSplitReconcilesSurvivingCleanEditAndPreservesPendingSiblingSave() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val pendingSave = CompletableDeferred<GraphResult<BlockSnapshot>>()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            val original = block.copy(id = "original", content = "hello world")
+            val sibling = block.copy(id = "sibling", content = "Other")
+            editor.begin(session, page, date, original)
+            editor.begin(session, page, date, sibling)
+            repository.pendingSave = pendingSave
+            editor.change(session, sibling.id, TextFieldValue("Other changed"))
+            editor.begin(session, page, date, original)
+            repository.started.await()
+            editor.change(session, original.id, TextFieldValue("hello world", TextRange(2, 5)))
+
+            val suffixId = "suffix"
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(
+                    WorkspacePage(page, date, date),
+                    listOf(
+                        WorkspaceBlock(original.id, null, "he", 1, emptyList(), null, null),
+                        WorkspaceBlock(suffixId, null, " world", 0, emptyList(), null, null),
+                        sibling,
+                    ),
+                    true, false,
+                ),
+                suffixId,
+            )
+            editor.enterBlock(session, original.id)
+            val split = states.first { it.revision == 1L && it.structureTarget == null && it.enteringId == null }
+            assertEquals(listOf(SplitCall(date, original.id, 2, 5)), repository.splits)
+            assertEquals(suffixId, split.focus)
+            assertEquals(BlockSnapshot(original.id, "he", 1), split.edits[original.id]?.base)
+            assertEquals("he", split.edits[original.id]?.value?.text)
+            assertEquals(" world", split.edits[suffixId]?.value?.text)
+            assertEquals(TextRange.Zero, split.edits[suffixId]?.value?.selection)
+            assertEquals("Other changed", split.edits[sibling.id]?.value?.text)
+            assertEquals(BlockSnapshot(sibling.id, "Other", 0), split.edits[sibling.id]?.base)
+            assertTrue(sibling.id in split.working)
+
+            pendingSave.complete(GraphResult.Ok(BlockSnapshot(sibling.id, "Other changed", 1)))
+            val finished = states.first {
+                it.revision == 2L && it.working.isEmpty() && it.edits[sibling.id]?.awaitingOutline == true
+            }
+            assertEquals(BlockSnapshot(sibling.id, "Other changed", 1), finished.edits[sibling.id]?.base)
+            assertEquals("Other changed", finished.edits[sibling.id]?.value?.text)
+            assertEquals(suffixId, finished.focus)
+            assertEquals(listOf(SaveIntent(BlockSnapshot(sibling.id, "Other", 0), "Other changed")), repository.saves)
+        }
+    }
+
+    @Test
+    fun rapidEnterAndLateFieldCallbacksAreRejectedWithoutDuplicatesOrLostText() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val pending = CompletableDeferred<GraphResult<JournalStructureResult>>()
+            repository.pendingStructure = pending
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            val existing = block.copy(id = "source", content = "hello")
+            val field = Any()
+            editor.begin(session, page, date, existing)
+            editor.fieldFocused(session, existing.id, field)
+            var beforeStart = 0
+            editor.enterBlock(session, existing.id) { beforeStart++ }
+            repository.structureStarted.await()
+            val pendingState = checkNotNull(editor.state.value)
+            assertEquals(1, beforeStart)
+            assertTrue(pendingState.locksInput(existing.id))
+            assertEquals(existing.id, pendingState.enteringId)
+            assertEquals(existing.id, pendingState.structureTarget)
+
+            editor.enterBlock(session, existing.id) { beforeStart++ }
+            editor.changeStructure(session, existing.id, JournalBlockAction.INSERT_AFTER)
+            editor.changeFromField(session, existing.id, field, TextFieldValue("lost"))
+            editor.change(session, existing.id, TextFieldValue("lost"))
+            yield()
+            assertEquals(1, beforeStart)
+            assertEquals(1, repository.splits.size)
+            assertEquals("hello", editor.state.value?.edits?.get(existing.id)?.value?.text)
+
+            val newId = "next"
+            pending.complete(
+                GraphResult.Ok(
+                    JournalStructureResult(
+                        WorkspaceOutline(
+                            WorkspacePage(page, date, date),
+                            listOf(
+                                WorkspaceBlock(existing.id, null, "hello", 1, emptyList(), null, null),
+                                WorkspaceBlock(newId, null, "", 0, emptyList(), null, null),
+                            ),
+                            true, false,
+                        ),
+                        newId,
+                    ),
+                ),
+            )
+            val done = states.first { it.revision == 1L && it.structureTarget == null && it.enteringId == null }
+            assertEquals(listOf(SplitCall(date, existing.id, 5, 5)), repository.splits)
+            assertEquals(newId, done.focus)
+            assertEquals("hello", done.edits[existing.id]?.base?.content)
+            assertEquals("", done.edits[newId]?.value?.text)
+            assertEquals(TextRange.Zero, done.edits[newId]?.value?.selection)
+
+            editor.changeFromField(session, existing.id, field, TextFieldValue("stale"))
+            editor.change(session, newId, TextFieldValue("typed"))
+            assertEquals("typed", editor.state.value?.edits?.get(newId)?.value?.text)
+            editor.changeFromField(session, existing.id, field, TextFieldValue("stale"))
+            editor.fieldBlurred(session, existing.id, field)
+            assertEquals(newId, editor.state.value?.focus)
+            assertEquals("typed", editor.state.value?.edits?.get(newId)?.value?.text)
+            assertEquals("hello", editor.state.value?.edits?.get(existing.id)?.value?.text)
+            assertTrue(repository.structureActions.isEmpty())
         }
     }
 
@@ -983,6 +1266,8 @@ class JournalBlockEditorTest {
         var lastMove: JournalSiblingMove? = null
         val taskChanges = mutableListOf<Pair<String?, String?>>()
         val historyCalls = mutableListOf<String>()
+        val structureActions = mutableListOf<JournalBlockAction>()
+        val splits = mutableListOf<SplitCall>()
         var openLine = false
         val lineRequests = mutableListOf<String>()
 
@@ -1005,7 +1290,18 @@ class JournalBlockEditorTest {
         override suspend fun changeJournalStructure(
             session: SessionId, date: String, id: String, action: JournalBlockAction,
         ): GraphResult<JournalStructureResult> {
+            structureActions += action
             events += "structure"
+            structureStarted.complete(Unit)
+            pendingStructure?.let { return it.await() }
+            return structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
+        }
+
+        override suspend fun splitJournalBlock(
+            session: SessionId, date: String, id: String, start: Int, end: Int,
+        ): GraphResult<JournalStructureResult> {
+            splits += SplitCall(date, id, start, end)
+            events += "split"
             structureStarted.complete(Unit)
             pendingStructure?.let { return it.await() }
             return structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)

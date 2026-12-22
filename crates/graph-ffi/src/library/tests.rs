@@ -1168,6 +1168,133 @@ fn journal_empty_leaf_removal_undo_redo_and_related_pages_are_grouped() {
 }
 
 #[test]
+fn journal_split_uses_utf16_offsets_preserves_metadata_links_and_history() {
+    use crate::{JournalTaskPriority::*, JournalTaskState::*};
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Split".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let date = "2026-12-12";
+    let target = lib.create_workspace_page(session.clone(), "Split Target".into()).unwrap();
+    let text = "سلام😀دنیا [[Split Target]]";
+    let id = Uuid::new_v4().to_string();
+    lib.append_journal_block(session.clone(), date.into(), id.clone(), text.into(), false).unwrap();
+    lib.set_journal_task_state(session.clone(), date.into(), id.clone(), Done).unwrap();
+    lib.set_journal_task_priority(session.clone(), date.into(), id.clone(), Some(High)).unwrap();
+    let before = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(before.blocks.len(), 1);
+    assert_eq!(before.blocks[0].links.len(), 1);
+
+    for (start, end) in [(6u32, 4u32), (5, 5), (0, u32::MAX), (u32::MAX, u32::MAX)] {
+        assert!(matches!(
+            lib.split_journal_block(session.clone(), date.into(), id.clone(), start, end),
+            Err(GraphError::Invalid),
+        ));
+        assert_eq!(lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap(), before);
+    }
+
+    let split = lib.split_journal_block(session.clone(), date.into(), id.clone(), 6, 6).unwrap();
+    let new_id = split.focus_id.clone();
+    assert_ne!(new_id, id);
+    let roots: Vec<_> = split.outline.blocks.iter()
+        .filter(|b| b.parent_id.is_none()).map(|b| b.id.clone()).collect();
+    assert_eq!(roots, vec![id.clone(), new_id.clone()]);
+    let original = split.outline.blocks.iter().find(|b| b.id == id).unwrap();
+    let suffix = split.outline.blocks.iter().find(|b| b.id == new_id).unwrap();
+    assert_eq!(original.content, "سلام😀");
+    assert_eq!(original.task_status.as_deref(), Some("done"));
+    assert_eq!(original.task_priority, Some(High));
+    assert!(original.links.is_empty());
+    assert_eq!(suffix.content, "دنیا [[Split Target]]");
+    assert_eq!(suffix.task_status, None);
+    assert_eq!(suffix.task_priority, None);
+    assert_eq!(suffix.links.len(), 1);
+    assert_eq!(suffix.links[0].page_id, target.id);
+    assert_eq!((suffix.links[0].start_utf16, suffix.links[0].end_utf16), (5, 21));
+    assert!(split.outline.can_undo);
+
+    let undone = lib.undo_journal_change(session.clone(), date.into()).unwrap();
+    let restored = undone.outline.blocks.iter().find(|b| b.id == id).unwrap();
+    assert_eq!(restored.content, text);
+    assert_eq!(restored.task_status.as_deref(), Some("done"));
+    assert_eq!(restored.task_priority, Some(High));
+    assert_eq!(restored.links.len(), 1);
+    assert_eq!(restored.links[0].page_id, target.id);
+    assert_eq!(undone.outline.blocks.len(), 1);
+    assert!(undone.outline.can_redo);
+
+    let redone = lib.redo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(redone.focus_id, new_id);
+    assert_eq!(redone.outline.blocks.iter().find(|b| b.id == id).unwrap().content, "سلام😀");
+    assert_eq!(redone.outline.blocks.iter().find(|b| b.id == new_id).unwrap().content, "دنیا [[Split Target]]");
+
+    // Right-to-left text splits at exact UTF-16 offsets without reordering.
+    let rtl_date = "2026-12-13";
+    let rtl_id = Uuid::new_v4().to_string();
+    let rtl = "یادداشت امروز";
+    lib.append_journal_block(session.clone(), rtl_date.into(), rtl_id.clone(), rtl.into(), false).unwrap();
+    let rtl_split = lib.split_journal_block(session.clone(), rtl_date.into(), rtl_id.clone(), 8, 8).unwrap();
+    let rtl_original = rtl_split.outline.blocks.iter().find(|b| b.id == rtl_id).unwrap();
+    let rtl_suffix = rtl_split.outline.blocks.iter().find(|b| b.id == rtl_split.focus_id).unwrap();
+    assert_eq!(rtl_original.content, "یادداشت ");
+    assert_eq!(rtl_suffix.content, "امروز");
+}
+
+#[test]
+fn journal_insert_before_places_empty_sibling_before_original_at_root_and_nested() {
+    use crate::{JournalBlockAction::*, JournalTaskPriority::*, JournalTaskState::*};
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let session = lib.create_graph(None, "Insert before".into()).unwrap().active.unwrap().session_id;
+    let date = "2026-12-14";
+    let first = Uuid::new_v4().to_string();
+    let next = Uuid::new_v4().to_string();
+    lib.append_journal_block(session.clone(), date.into(), first.clone(), "first".into(), false).unwrap();
+    lib.append_journal_block(session.clone(), date.into(), next.clone(), "next".into(), false).unwrap();
+    lib.change_journal_indent(session.clone(), date.into(), vec![next.clone()], true).unwrap();
+    lib.set_journal_task_state(session.clone(), date.into(), first.clone(), Todo).unwrap();
+    lib.set_journal_task_priority(session.clone(), date.into(), first.clone(), Some(Medium)).unwrap();
+    let original_before = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap()
+        .blocks.into_iter().find(|b| b.id == first).unwrap();
+
+    assert!(matches!(
+        lib.change_journal_structure(session.clone(), date.into(), Uuid::new_v4().to_string(), InsertBefore),
+        Err(GraphError::NotFound),
+    ));
+
+    let nested = lib.change_journal_structure(session.clone(), date.into(), next.clone(), InsertBefore).unwrap();
+    let nested_new = nested.focus_id.clone();
+    assert_ne!(nested_new, next);
+    let children: Vec<_> = nested.outline.blocks.iter()
+        .filter(|b| b.parent_id.as_deref() == Some(first.as_str()))
+        .map(|b| b.id.clone()).collect();
+    assert_eq!(children, vec![nested_new.clone(), next.clone()]);
+    let inserted = nested.outline.blocks.iter().find(|b| b.id == nested_new).unwrap();
+    assert_eq!(inserted.content, "");
+    assert_eq!(inserted.parent_id.as_deref(), Some(first.as_str()));
+    assert_eq!(inserted.task_status, None);
+    assert_eq!(inserted.task_priority, None);
+    let original = nested.outline.blocks.iter().find(|b| b.id == first).unwrap();
+    assert_eq!(original.content, original_before.content);
+    assert_eq!(original.task_status, original_before.task_status);
+    assert_eq!(original.task_priority, original_before.task_priority);
+
+    let root = lib.change_journal_structure(session.clone(), date.into(), first.clone(), InsertBefore).unwrap();
+    assert_ne!(root.focus_id, first);
+    let roots: Vec<_> = root.outline.blocks.iter()
+        .filter(|b| b.parent_id.is_none()).map(|b| b.id.clone()).collect();
+    assert_eq!(roots, vec![root.focus_id.clone(), first.clone()]);
+    assert_eq!(root.outline.blocks.iter().find(|b| b.id == root.focus_id).unwrap().content, "");
+
+    let undone = lib.undo_journal_change(session.clone(), date.into()).unwrap();
+    assert!(undone.outline.blocks.iter().all(|b| b.id != root.focus_id));
+    let redone = lib.redo_journal_change(session.clone(), date.into()).unwrap();
+    let redone_roots: Vec<_> = redone.outline.blocks.iter()
+        .filter(|b| b.parent_id.is_none()).map(|b| b.id.clone()).collect();
+    assert_eq!(redone_roots, vec![root.focus_id.clone(), first]);
+}
+
+#[test]
 fn journal_task_assignment_and_priority_persist_and_clear_without_changing_text() {
     use crate::{JournalTaskPriority::*, JournalTaskState::*};
     let dir = tempfile::tempdir().unwrap();

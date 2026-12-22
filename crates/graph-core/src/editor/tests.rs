@@ -589,6 +589,65 @@ fn nested_split_keeps_existing_child_groups_and_history_identity() -> Result<()>
 }
 
 #[test]
+fn insert_before_creates_empty_sibling_and_preserves_original() -> Result<()> {
+    let (mut e, page, first) = setup("first")?;
+    let next = e.graph_mut().create_block(page, None, "next")?.id;
+    let child = e.graph_mut().create_block(page, Some(first), "child")?.id;
+    e.graph_mut().set_task_status(first, Some(TaskStatus::Doing))?;
+    e.graph_mut().set_block_property(first, "meta", &serde_json::json!({"v": 1}))?;
+    e.graph_mut().add_reference(first, page)?;
+    let before = snapshot(&e.graph.conn, page)?;
+    assert!(matches!(e.apply(page, EditAction::InsertBefore { id: Uuid::new_v4() }, None), Err(Error::NotFound)));
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    assert_eq!(e.history_state(page), (false, false));
+
+    let result = e.apply(page, EditAction::InsertBefore { id: first }, None)?;
+    let inserted = result.focus_id.expect("new focus");
+    assert_ne!(inserted, first);
+    assert_eq!(ids(&e, page, None)?, vec![inserted, first, next]);
+    assert!(ids(&e, page, Some(inserted))?.is_empty());
+    assert_eq!(ids(&e, page, Some(first))?, vec![child]);
+    let after = snapshot(&e.graph.conn, page)?;
+    assert_eq!(after[&inserted].block.content, "");
+    assert!(after[&inserted].block.task_status.is_none());
+    assert!(after[&inserted].properties.is_empty());
+    assert!(after[&inserted].references.is_empty());
+    assert_eq!(after[&first].block.content, before[&first].block.content);
+    assert_eq!(after[&first].block.task_status, before[&first].block.task_status);
+    assert_eq!(after[&first].properties, before[&first].properties);
+    assert_eq!(after[&first].references, before[&first].references);
+    assert_eq!(after[&first].inline, before[&first].inline);
+    assert_eq!(after[&first].updated_at, before[&first].updated_at);
+    assert_eq!(after[&child], before[&child]);
+    assert_eq!(e.graph().backlinks(page)?, vec![first]);
+
+    let undone = e.history(page, false)?;
+    assert_eq!(undone.removed, vec![inserted]);
+    assert_eq!(undone.focus_id, Some(first));
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    let redone = e.history(page, true)?;
+    assert_eq!(redone.focus_id, Some(inserted));
+    assert_eq!(snapshot(&e.graph.conn, page)?, after);
+
+    let parent = e.graph_mut().create_block(page, None, "parent")?.id;
+    let nested_first = e.graph_mut().create_block(page, Some(parent), "nested first")?.id;
+    let nested_next = e.graph_mut().create_block(page, Some(parent), "nested next")?.id;
+    let nested_before = snapshot(&e.graph.conn, page)?;
+    let nested = e.apply(page, EditAction::InsertBefore { id: nested_next }, None)?.focus_id.unwrap();
+    assert_eq!(ids(&e, page, Some(parent))?, vec![nested_first, nested, nested_next]);
+    assert_eq!(ids(&e, page, None)?, vec![inserted, first, next, parent]);
+    let nested_after = snapshot(&e.graph.conn, page)?;
+    assert_eq!(nested_after[&nested].block.content, "");
+    assert_eq!(nested_after[&nested].block.parent_id, Some(parent));
+    assert_eq!(nested_after[&nested_next].block.content, "nested next");
+    e.history(page, false)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, nested_before);
+    e.history(page, true)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, nested_after);
+    Ok(())
+}
+
+#[test]
 fn append_to_empty_page_undo_redo_preserves_uuid_and_timestamps() -> Result<()> {
     let mut graph = Graph::in_memory()?;
     let page = graph.create_page("Empty")?.id;

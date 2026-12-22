@@ -1,7 +1,9 @@
 package org.graphdesk.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JournalDaySnapTest {
@@ -10,6 +12,32 @@ class JournalDaySnapTest {
         JournalDaySpan(12, 12),
         JournalDaySpan(24, 12),
     )
+
+    @Test
+    fun dayStartRequiresFirstSpanItemAndZeroOffset() {
+        val span = JournalDaySpan(12, 12)
+        assertTrue(journalAtDayStart(span, 12, 0))
+        assertFalse(journalAtDayStart(span, 13, 0))
+        assertFalse(journalAtDayStart(span, 12, 4))
+        assertFalse(journalAtDayStart(null, 0, 0))
+    }
+
+    @Test
+    fun homeRequiresTopPositionAndNoBackwardScroll() {
+        assertTrue(journalAtHome(0, 0, false))
+        assertFalse(journalAtHome(1, 0, false))
+        assertFalse(journalAtHome(0, 1, false))
+        assertFalse(journalAtHome(0, 0, true))
+    }
+
+    @Test
+    fun headerRevealRequiresTopStartAndTopEndWithDownwardPull() {
+        assertTrue(journalHeaderShouldReveal(startedAtTop = true, endedAtTop = true, downwardDelta = 24f))
+        assertFalse(journalHeaderShouldReveal(startedAtTop = false, endedAtTop = true, downwardDelta = 120f))
+        assertFalse(journalHeaderShouldReveal(startedAtTop = true, endedAtTop = false, downwardDelta = 120f))
+        assertFalse(journalHeaderShouldReveal(startedAtTop = true, endedAtTop = true, downwardDelta = 0f))
+        assertFalse(journalHeaderShouldReveal(startedAtTop = true, endedAtTop = true, downwardDelta = -24f))
+    }
 
     @Test
     fun dayIndexFindsContainingSpanAndClampsFooter() {

@@ -187,7 +187,7 @@ internal fun JournalScreen(
     key(session, date, navigation) {
         val anchor = date.toString()
         val anchorIsToday = date == today
-        var toolsRevealed by rememberSaveable(anchor) { mutableStateOf(!anchorIsToday) }
+        var toolsRevealed by rememberSaveable(anchor) { mutableStateOf(false) }
         val list = rememberLazyListState()
         val coroutineScope = rememberCoroutineScope()
         val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
@@ -468,7 +468,7 @@ internal fun JournalScreen(
             { historyState.value },
             onRetreat = { if (!jumpToHistory) historyState.value = historyState.value.retreat() },
             onLoad = { revealHistory(jump = false) },
-            onUserScroll = { deltaY -> if (anchorIsToday) toolsRevealed = deltaY > 0f },
+            onHeaderReveal = { revealed -> toolsRevealed = revealed },
             restrictToDayEnd = !settings.continuous,
             snapToDays = !settings.continuous,
             daySpans = sections.map { JournalDaySpan(it.offset, it.size) },
@@ -482,7 +482,7 @@ internal fun JournalScreen(
                 available = anchorReady && selection.ids.isEmpty() && activity.focus == null && activity.target == null,
                 onToday = {
                     if (anchorIsToday) {
-                        toolsRevealed = true
+                        toolsRevealed = false
                         coroutineScope.launch { list.scrollToItem(0) }
                     } else {
                         selectedDate = null
@@ -1463,7 +1463,9 @@ private fun outlineSection(
                 if (measuredHeights[key] != it.height) measuredHeights[key] = it.height
             } else Modifier
             if (aboveHeader != null) {
-                item("journal-tools:$sectionId", contentType = "tools") { Column(measured("tools")) { aboveHeader() } }
+                item("journal-tools:$sectionId", contentType = "tools") {
+                    Column(Modifier.heightIn(min = 1.dp).then(measured("tools"))) { aboveHeader() }
+                }
             }
             if (journalHeading) stickyHeader("heading:$sectionId", contentType = "heading") {
                 SideEffect { if (!measure) dayFits.value = false }

@@ -340,9 +340,30 @@ impl GraphLibrary {
                 JournalBlockAction::MoveUp => graph_core::EditAction::Reorder { id, direction: -1 },
                 JournalBlockAction::MoveDown => graph_core::EditAction::Reorder { id, direction: 1 },
                 JournalBlockAction::InsertAfter => graph_core::EditAction::InsertAfter { id },
+                JournalBlockAction::InsertBefore => graph_core::EditAction::InsertBefore { id },
                 JournalBlockAction::RemoveEmpty => graph_core::EditAction::RemoveEmpty { id },
             };
             let receipt = open.editor.apply(page.id, action, None)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(&open.editor, page)?,
+                focus_id: receipt.focus_id.unwrap_or(id).to_string(),
+            })
+        }))
+    }
+
+    /// Split a block at UTF-16 offsets. The original keeps the prefix and
+    /// existing children/metadata; the focused sibling receives the suffix.
+    pub fn split_journal_block(
+        &self, session: SessionId, date: String, block_id: String, start: u32, end: u32,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let id = parse_id(&block_id)?;
+            let page = open.edit_page(&date)?;
+            let receipt = open.editor.apply(page.id, graph_core::EditAction::Split {
+                id,
+                start: start as usize,
+                end: end as usize,
+            }, None)?;
             Ok(JournalStructureResult {
                 outline: workspace::outline(&open.editor, page)?,
                 focus_id: receipt.focus_id.unwrap_or(id).to_string(),

@@ -13,17 +13,11 @@ class JournalHistoryTest {
     private fun outline(date: String) = WorkspaceOutline(WorkspacePage(date, date, date), emptyList(), false, false)
 
     @Test
-    fun journalFlingRetainsControlledFractionAndConsumesTheRest() {
+    fun dayByDayConsumesFullFlingWhileContinuousKeepsNativeMomentum() {
         val available = Velocity(1000f, -600f)
-        val retained = journalFlingVelocity(available)
-        val consumed = journalFlingConsumed(available)
-        assertEquals(620f, retained.x, 0.001f)
-        assertEquals(-372f, retained.y, 0.001f)
-        assertEquals(380f, consumed.x, 0.001f)
-        assertEquals(-228f, consumed.y, 0.001f)
-        assertEquals(available.x, retained.x + consumed.x, 0.001f)
-        assertEquals(available.y, retained.y + consumed.y, 0.001f)
-        assertEquals(Velocity.Zero, journalFlingConsumed(Velocity.Zero))
+        assertEquals(available, journalPreFlingConsumed(available, snapToDays = true))
+        assertEquals(Velocity.Zero, journalPreFlingConsumed(available, snapToDays = false))
+        assertEquals(Velocity.Zero, journalPreFlingConsumed(Velocity.Zero, snapToDays = true))
     }
 
     @Test

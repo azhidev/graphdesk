@@ -6,6 +6,75 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### v23 preparation — post-v22 Android changes
+
+Local commit prepared from the post-v22 `feature/android-native` working tree
+for signed Profile v23 (`versionCode` 23; `applicationId`
+`org.graphdesk.android`, signing configuration, schema and data model
+unchanged). The commit has not been pushed or built, and no signed v23 APK
+exists yet.
+
+The changes implement `AND-JOURNAL-09` for three owner-reported Journal Enter
+bugs: pending first-block Enter creates/focuses the next block after settling
+deferred creation, rapid Enter/structure input is guarded against overlap and
+reconciled against the returned outline, and Enter at collapsed offset 0
+inserts an empty block before the original (new core `InsertBefore`,
+`JournalBlockAction.InsertBefore` and UTF-16 `split_journal_block`).
+
+The same commit separately contains post-v22 Journal scroll/header
+stabilization (`AND-JOURNAL-05`/`AND-029` and `AND-JOURNAL-01`/`AND-035`–`AND-036`):
+`JournalHistoryScroll.kt` removes the v18 fixed `0.62` damping, consumes full
+release velocity in Day-by-day (`journalPreFlingConsumed`) so fast swipes only
+move one adjacent day, leaves Continuous native momentum with no snaps or
+delayed jumps, cancels stale snap requests on new gestures/live mode
+switches/history waits, snapshots each gesture in `onPreFling` and calls
+`onHeaderReveal` only at `onPostFling` using
+`journalHeaderShouldReveal`/`journalAtHome`/`journalAtDayStart`. Header tools
+start hidden for every anchor, including past dates, stay hidden while
+browsing history and after a returning gesture or continued drag/fling ending
+at top; only a separate pull-down starting at position 0 reveals all three,
+and scrolling away hides them. `WorkspaceContent.kt` wires `onHeaderReveal`,
+keeps the anchor tools item at least `1.dp` and stops Today+ from
+force-revealing. Updated/added regressions include JVM
+`JournalDaySnapTest`/`JournalHistoryTest` helper coverage and Compose
+`JournalHistoryScrollTest`/`JournalDayBoundaryTest` cases for fast repeated and
+reversed swipes, a fast partial drag inside a tall day, live mode switching
+with position retention and reopen, history appends, two-gesture header reveal
+in both modes, hide-on-away and continued drag/fling momentum ending at top;
+the old damping test was replaced deliberately. `versionCode` was bumped from
+22 to 23 in this v23 preparation commit; no APK was built from it.
+
+Local validation actually run on 2026-12-22:
+
+- Rust toolchain 1.99.1 at `~/.cargo/bin` (not on the default `PATH`) ran
+  `PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`:
+  `graph-core` **146 passed, 0 failed**; `graph-ffi` **47 passed, 0 failed**.
+  This includes the new `InsertBefore` and UTF-16 split tests
+  (`editor::tests::insert_before_creates_empty_sibling_and_preserves_original`,
+  `library::tests::journal_insert_before_places_empty_sibling_before_original_at_root_and_nested`,
+  `library::tests::journal_split_uses_utf16_offsets_preserves_metadata_links_and_history`).
+- `git diff --check` passed (no output); source/diff review and naive
+  delimiter balance checks were performed.
+
+This guest has no JDK/Gradle, Android SDK/NDK, `cargo-ndk` or device, so
+Android Kotlin/Compose compilation, JVM unit tests, instrumentation compilation
+and device behavior were **not compiled or executed here**. Passing Rust
+core/FFI tests does not prove Android compilation or behavior. The existing CI
+workflow needed to compile and validate the Android side after owner approval
+is `.github/workflows/android-test-build.yml` (workflow **Android internal test
+build**, job `build`, triggered by `workflow_dispatch` or push to
+`feature/android-native`). It runs `./gradlew --no-daemon --console=plain
+:app:testDebugUnitTest :app:assembleDebug :app:assembleProfile
+:app:assembleDebugAndroidTest`, then signs and validates Debug and Profile APKs
+for application ID, matching `versionCode`, pinned signer certificate and zip
+alignment. It compiles instrumentation tests but does not execute them and does
+not run Rust core/FFI tests. Manual checks `AND-032`–`AND-034` and
+`AND-035`–`AND-036` remain **Not run** in
+[manual-acceptance.md](manual-acceptance.md#v23-preparation--journal-enter-fixes)
+and [its scroll/header section](manual-acceptance.md#v23-preparation--scroll-and-header-stabilization);
+signed v22's `AND-029`/`AND-031` **Awaiting feedback** status and the v22
+evidence below are unchanged history. No v23 build or acceptance is claimed.
+
 ### Android v22
 
 **2026-12-22, source `9f867b5a1799ba5848f7a05654affd88b51a4604` (`versionCode` 22):**

@@ -143,6 +143,68 @@ requested and **Awaiting feedback** in the
 old signed-v20/v21 results must not be treated as validating v22, and
 `AND-030` remains Not run.
 
+**Post-v22 owner-reported Journal Enter bugs (recorded 2026-12-22):** After
+signed v22, the owner reported three Journal Enter failures: (1) pressing Enter
+in the first block of a newly opened empty Journal did not create/focus the next
+block; (2) rapid Enter/block creation crashed, duplicated blocks or lost text;
+and (3) pressing Enter with a collapsed cursor at offset 0 of a non-empty block
+did not insert a new empty block before the original. Device model, Android
+version, APK variant/hash, locale, keyboard and exact test date were not
+supplied and remain unknown. These are tracked as `AND-JOURNAL-09` with manual
+checks `AND-032`–`AND-034` in the
+[manual registry](../manual-acceptance.md#v23-preparation--journal-enter-fixes),
+not run pending a verified build. The same local v23 preparation commit also
+contains post-v22 Journal scroll/header stabilization (below); signed v22
+behavior and its **Awaiting feedback** requests, including `AND-029`/`AND-031`,
+and v21 failure history are preserved unchanged.
+
+**Post-v22 Journal scroll and header stabilization (prepared in local v23
+commit, recorded 2026-12-22):** The post-v22 changes address the scroll/header
+contract: each short day moves exactly one adjacent day per deliberate gesture
+in Day-by-day without fast swipes flinging through days; tall days scroll
+naturally and advance only at appropriate boundaries; Continuous keeps free
+native fling with no snaps, delayed corrective jumps or mode-switch drift; live
+mode switches preserve the visible day/reading position. Calendar, Filter and
+Journal Settings start hidden for every anchor including past dates and stay
+hidden while browsing history. The first gesture returning to Today/top at
+position 0 only returns and must not reveal; only a separate downward pull
+starting while already at position 0 reveals all three. Continued drag or
+fling momentum ending at top stays hidden, scrolling away hides them, and both
+modes behave identically with reveal/hide transitions at gesture boundaries
+only. `JournalHistoryScroll.kt` removes the v18 fixed `0.62` velocity damping
+(`JOURNAL_FLING_VELOCITY_FRACTION`/`journalFlingVelocity`/`journalFlingConsumed`),
+consumes full release velocity in Day-by-day (`journalPreFlingConsumed`),
+leaves Continuous native momentum, snapshots each gesture in `onPreFling` and
+decides `onHeaderReveal` in `onPostFling` via
+`journalHeaderShouldReveal`/`journalAtHome`/`journalAtDayStart` using
+visible-item state. `WorkspaceContent.kt` initializes `toolsRevealed` false for
+all anchors, wires `onHeaderReveal`, keeps the anchor tools item at least
+`1.dp` and prevents Today+ or return gestures from force-revealing. Updated
+JVM tests (`JournalDaySnapTest`, `JournalHistoryTest`) and Compose tests
+(`JournalHistoryScrollTest`, `JournalDayBoundaryTest`) cover fast repeated and
+reversed swipes, tall days, mode switching/position retention, history append
+behavior, two-gesture header reveal in both modes, hide-on-away and
+continued-drag/fling momentum ending at top.
+
+**v23 preparation (local commit, 2026-12-22):** The combined Enter and
+scroll/header changes are committed locally on `feature/android-native` with
+`versionCode` bumped from 22 to 23, keeping application ID
+`org.graphdesk.android`, signing configuration, schema and data model
+unchanged. The commit has not been pushed; no CI run or v23 APK exists yet.
+Rust host validation ran `cargo test --locked --offline -p graph-core -p
+graph-ffi --lib --tests -j 2` with Rust 1.99.1: `graph-core` 146 passed, 0
+failed; `graph-ffi` 47 passed, 0 failed. `git diff --check` passed. Android
+Kotlin/Compose compilation and JVM/instrumentation tests were not executed
+locally (no JDK/Gradle/Android SDK/NDK in this guest); after owner approval the
+existing `.github/workflows/android-test-build.yml` **Android internal test
+build** job `build` must compile/run the JVM suite, compile instrumentation,
+sign Debug/Profile and validate package, versionCode, signer and alignment.
+See [automated evidence](../testing.md#v23-preparation--post-v22-android-changes).
+`AND-029`/`AND-031` remain **Awaiting feedback** only for signed v22,
+`AND-032`–`AND-034` remain **Not run**, and manual checks
+`AND-035`/`AND-036` are **Not run** in the
+[manual registry](../manual-acceptance.md#v23-preparation--scroll-and-header-stabilization).
+
 ### Working-tree architecture decisions
 
 - AND-HIST-01: retain the active Editor and at most two inactive Editors in
@@ -279,7 +341,7 @@ or device acceptance is implied. See the task rows,
 | 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; trace config/device-host control and CI-built profile APK present; device traces pending |
 | 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; historical baseline and device required |
 | 9 | AND-DESIGN-01 | P2 | Shared semantic design system | Shared theme in source; audit pending |
-| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Calendar, Filter and Journal Settings wired in source and v21 CI-compiled; Today via Calendar and Undo/Redo remain reachable in source; phone validation pending |
+| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Calendar, Filter and Journal Settings wired in source and v21 CI-compiled; v23 preparation commit changes header reveal to hidden-until-separate-pull-down at top in both modes/all anchors (Rust core/FFI tests passed; Android tests/build pending CI); phone validation pending |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
 | 12 | AND-PAGES-01 | P2 | Pages visual and navigation redesign | Implemented in source; validation pending |
 | 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved; Today+ tap-to-today and long-press Todo capture implemented in signed v21 and CI-compiled; device acceptance pending (`AND-030` Not run) |
@@ -287,7 +349,7 @@ or device acceptance is implied. See the task rows,
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
 | 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | Open: v18 immediate cold scroll partial; installed variant and matched device traces pending |
-| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Implemented in source and compiled by v18 CI; device feel and measurement pending |
+| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Historical v18 `0.62` damping CI-compiled; superseded in prepared v23 commit (`versionCode` 23, unbuilt) by full Day-by-day pre-fling consumption and native Continuous momentum; Rust tests passed, Android build pending CI; device feel and measurement pending |
 | 19 | AND-EDIT-03 | P1 | Selection toolbar direct block movement actions | Implemented in source; validation pending |
 | 20 | AND-APPEAR-01 | P1 | Graph-scoped language and theme preferences | Implemented in source; validation pending |
 | 21 | AND-GESTURE-01 | P1 | Direction-aware task swipe convention (v17) | Implemented in source; validation pending |
@@ -297,12 +359,13 @@ or device acceptance is implied. See the task rows,
 | 25 | AND-JOURNAL-03 | P1 | Journal alignment and visual boundaries | Shared Journal insets implemented locally; visual validation pending |
 | 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
 | 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Menu wired in source and CI-compiled in v21; phone validation pending (`AND-027`) |
-| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | Implemented and CI-compiled in v21 and v22; v21 owner-reported `AND-029` persistence passed but live switching and sustained Day-by-day failed; v22 day-snap/live-mode fix CI-compiled and packaged with regressions; phone retest `AND-029` **Awaiting feedback**; graph isolation and other subchecks pending |
+| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | v22 day-snap/live-mode fix CI-compiled and packaged; prepared v23 commit adds one-day-per-gesture/full Day-by-day fling consumption, native Continuous momentum, gesture-boundary reveal and expanded regressions (Rust tests passed; Android build/tests pending CI); v22 retest `AND-029` **Awaiting feedback**; `AND-035`/`AND-036` **Not run**; graph isolation and other subchecks pending |
 | 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented in signed v20; browser captures available; owner visual acceptance pending |
 | 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented and CI-compiled in v21; device validation pending |
 | 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented and CI-compiled in v21; visual validation pending |
 | 32 | AND-PLACEHOLDER-01 | P1 | Empty writing placeholder policy | Implemented and CI-compiled in v21; device validation pending |
 | 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented and CI-compiled in v22: visible localized Add block with deferred first-block creation; controller/Compose/native regressions compiled; phone retest `AND-031` **Awaiting feedback** |
+| 34 | AND-JOURNAL-09 | P1 | Journal Enter block creation, split and insert-before | Implemented in prepared v23 commit with regression tests; Rust core/FFI tests passed, Android build/tests pending CI; validation pending device (`AND-032`–`AND-034` **Not run**); same commit also contains scroll/header stabilization (`AND-JOURNAL-05`, `AND-035`/`AND-036` **Not run**) |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -918,6 +981,12 @@ safely from existing data.
   Journal Settings — with localized accessibility names, 48 dp touch targets,
   clear active/filter state, correct RTL mirroring and no scroll jank; no large
   permanent toolbar is introduced.
+- All three controls remain hidden while browsing history, including on
+  past-date anchors, and only appear in Day-by-day or Continuous after a
+  deliberate separate downward pull that both starts and ends at position 0.
+  A gesture returning to Today/top at position 0 only returns, continued drag
+  or fling momentum ending at top stays hidden, scrolling away hides them, and
+  reveal/hide transitions do not change content geometry mid-gesture.
 - Calendar opens day selection with a reachable Today action; Filter opens the
   functional display-only filter menu (`AND-JOURNAL-04`); Journal Settings
   opens the compact settings menu (`AND-JOURNAL-05`) and its choices are wired
@@ -1275,7 +1344,12 @@ Add a pure helper/constant test so the retained fraction is explicit.
 
 **Validation status:** Implemented in source and compiled by v18 CI; **device
 feel and before/after measurement pending**. No claim that scrolling is
-validated natively.
+validated natively. **Superseded by the prepared v23 commit (`versionCode`
+23, unbuilt, recorded 2026-12-22):** the fixed `0.62` fling-velocity fraction
+was removed in favour of full release-velocity consumption in Day-by-day
+(`journalPreFlingConsumed`) and untouched native momentum in Continuous; see
+`AND-JOURNAL-05` below and the v23 stabilization record above. The v18 history
+is preserved; no phone validation exists for either revision.
 
 ### AND-EDIT-03 — Selection toolbar direct block movement actions (P1)
 
@@ -1791,6 +1865,37 @@ phone retest, now **Awaiting feedback** in the
 [v22 manual registry](../manual-acceptance.md#android-v22--journal-day-snapping-and-empty-day-start);
 the v21 failure evidence above is preserved.
 
+**v23 scroll/header stabilization (prepared in local v23 commit, recorded
+2026-12-22):** `JournalHistoryScroll.kt` now consumes the full available
+release velocity in Day-by-day so fast swipes cannot fling through multiple
+days, leaves Continuous native fling momentum untouched, and resolves
+Day-by-day day starts from `firstVisibleItemIndex`/offset checks rather than
+the first laid-out item (avoiding pinned-heading ambiguity). Snap requests are
+cleared/cancelled on a new gesture, live mode switch or matching request
+completion (`try/finally`), preventing delayed jumps after switching modes.
+Header tools now start hidden for every anchor, including past dates, and
+`onHeaderReveal` is decided only at the post-fling gesture boundary via
+`journalHeaderShouldReveal(startedAtTop, endedAtTop, downwardDelta)` captured
+in `onPreFling`, so a return gesture or continued drag/fling ending at top
+stays hidden while a separate pull-down starting at position 0 reveals all
+three controls in both modes; `journalAtDayStart`/`journalAtHome`/tools minimum
+height avoid sticky-heading and zero-height-row edge cases. `WorkspaceContent`
+wires the callback and stops Today+ from force-revealing tools. Expanded pure
+JVM tests (`JournalDaySnapTest`, `JournalHistoryTest`) and Compose tests
+(`JournalHistoryScrollTest`, `JournalDayBoundaryTest`) cover fast repeated/
+reversed paging, tall-day fast scrolling, both-mode live switching/position
+retention/reopen, history appends, two-gesture header reveal, hide-on-away and
+continued-drag/fling ending at top. Rust core/FFI tests passed locally on
+2026-12-22 (`graph-core` 146, `graph-ffi` 47) and `git diff --check` passed,
+but Android Kotlin/Compose/instrumentation tests were not compiled or executed
+in this guest (no JDK/Gradle/Android SDK/NDK) and no v23 APK was built; after
+owner approval the existing `.github/workflows/android-test-build.yml` job
+`build` must compile, test, sign and validate the v23 build. The signed v22
+`AND-029` **Awaiting feedback** request and v21 failure history remain scoped to
+their builds and unchanged; manual checks `AND-035`/`AND-036` are **Not run**
+pending a verified build
+([manual registry](../manual-acceptance.md#v23-preparation--scroll-and-header-stabilization)).
+
 **Dependencies:** Existing lazy feed and graph-scoped preference pattern from
 `AND-APPEAR-01`. Header integration, alignment, history and scroll/editing
 regression checks are not mutual implementation blockers. The habit section
@@ -2161,6 +2266,131 @@ after open/close; English/Persian RTL, large text and TalkBack semantics;
 instrumentation on a provisioned host; phone check via `AND-031` starting from
 a newly created empty graph/Journal through saving and reopening the first
 block. Static inspection and CI compilation do not establish acceptance.
+
+### AND-JOURNAL-09 — Journal Enter block creation, split and insert-before (P1, local implementation; validation pending)
+
+**Problem (owner-reported after signed v22):** Three Journal Enter failures were
+reported: (1) pressing Enter while editing the first block of a newly opened
+empty Journal did not create and focus the next block; (2) rapid Enter/block
+creation caused crashes, duplicate blocks or lost text; and (3) pressing Enter
+with a collapsed cursor at offset 0 of a non-empty block did not insert a new
+empty block before the original. Device model, Android version, APK
+variant/hash, locale, keyboard and exact test date were not supplied and remain
+unknown. The scroll-mode issue (`AND-JOURNAL-05`/`AND-029`) is separate and is
+not part of this task.
+
+**Expected behavior:** Enter creates/focuses the next block in every supported
+Journal context: on a pending first block of an empty Journal, Enter settles
+first-block creation (persisting only nonblank text) before splitting/creating
+the next block; rapid Enter/block creation never crashes, duplicates blocks or
+loses text; and Enter on a non-empty block with a collapsed selection at offset
+0 inserts a new empty block immediately before the original with focus in the
+new block, preserving the original's text, hierarchy, children and metadata.
+Normal middle/end split and selection split behavior, LTR/RTL caret placement
+and English/Persian directionality must remain intact.
+
+**Implementation (prepared in local v23 commit):**
+
+- `crates/graph-core/src/editor.rs`: added `EditAction::InsertBefore { id }`,
+  inserting an empty sibling immediately before the original with the same
+  parent and returning focus to it; original content, children, references and
+  timestamps are preserved; undo/redo supported through the existing history.
+- `crates/graph-ffi/src/workspace.rs` and `library.rs`: added
+  `JournalBlockAction::InsertBefore` and exported `split_journal_block(
+  session, date, block_id, start, end)` using UTF-16 offsets for
+  `EditAction::Split`, returning the outline and focus ID.
+- `apps/android/.../AndroidGraph.kt`: added
+  `JournalEditRepository.splitJournalBlock`, rejecting negative or reversed
+  offsets as `GraphException.Invalid` and calling the generated native split
+  with `UInt` offsets.
+- `apps/android/.../JournalBlockEditor.kt`: `enterBlock` reads live edit value
+  and selection; blank pending first block is a no-op; non-empty collapsed
+  offset 0 requests `INSERT_BEFORE`; empty text requests `INSERT_AFTER`;
+  otherwise calls native UTF-16 split; Enter uses `focusAtStart` so split
+  suffix/new block caret starts at zero. First-block creation is allowed only
+  for nonblank Enter, waits for the working save to settle, and rejects failures
+  before structure. Added `enteringId` synchronous guard preventing overlapping
+  Enter/structure, cleared on success/failure; `applyStructure` reconciles
+  surviving clean page edits from the returned outline, preserves dirty/pending/
+  discarded/composition/new-block edits, avoids unsafe focus lookup and clears
+  stale field ownership.
+- `apps/android/.../JournalEditControls.kt`: separate `canEnter` (allows a
+  nonblank pending new block) from `canStructure`; Enter calls the controller;
+  safe focus request retried on frame with bounded attempts and
+  `IllegalStateException` handling.
+- `WorkspaceContent.kt` was unchanged for the Enter task beyond existing
+  handoff integration (the same v23 commit separately edits it for post-v22
+  scroll/header stabilization); the Enter changes add no schema or
+  application-ID change. The combined v23 preparation commit bumps
+  `versionCode` from 22 to 23 with application ID `org.graphdesk.android` and
+  signing configuration unchanged.
+
+**Tests added:** `crates/graph-core/src/editor/tests.rs`
+(`insert_before_creates_empty_sibling_and_preserves_original` incl. root/nested
+order, missing ID, metadata/children/references/timestamps, undo/redo);
+`crates/graph-ffi/src/library/tests.rs`
+(`journal_split_uses_utf16_offsets_preserves_metadata_links_and_history` incl.
+invalid offsets, UTF-16 split, inline link span, undo/redo, RTL; plus
+`journal_insert_before_places_empty_sibling_before_original_at_root_and_nested`);
+`apps/android/app/src/test/.../JournalBlockEditorTest.kt` (pending first-block
+create+split+caret, blank/whitespace no-op and create failure retaining
+problem, offset-0 `INSERT_BEFORE` LTR/RTL, empty `INSERT_AFTER`, selection
+split preserving pending sibling save, rapid Enter/late field callbacks
+rejected); `AndroidGraphTest.kt` (bridge UTF-16 split/insert-before/invalid
+offsets/RTL); `JournalDayBoundaryTest.kt` (empty-day first-block Enter creates/
+focuses next block in LTR and RTL; offset-0 insert-before in LTR and RTL).
+
+**Validation record (v23 preparation commit, 2026-12-22):** Rust host tests
+passed locally with Rust 1.99.1:
+`CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
+reported `graph-core` 146 passed, 0 failed and `graph-ffi` 47 passed, 0
+failed, including the new Enter/InsertBefore/UTF-16 split tests. `git
+diff --check` passed (no output) and source/diff review plus naive delimiter
+balance checks were performed. This guest has no local JDK/Gradle/Android
+SDK/NDK or device, so Android Kotlin/Compose compilation and JVM/instrumentation
+tests were not compiled or executed and no v23 APK was built. The Android CI
+workflow does not run Rust core/FFI tests; after owner approval the existing
+`.github/workflows/android-test-build.yml` job `build` must compile/run the JVM
+suite, compile instrumentation, sign Debug/Profile and validate package,
+versionCode and signer. Manual checks `AND-032`–`AND-034` remain **Not run**;
+no verified v23 build/retest request exists yet. The same v23 preparation
+commit additionally contains the separate post-v22 scroll/header stabilization
+changes in `JournalHistoryScroll.kt`, `WorkspaceContent.kt` and scroll/header
+tests (see `AND-JOURNAL-05` and `AND-035`/`AND-036` **Not run**); those do not
+alter this task's Enter scope. The v22 `AND-029`/`AND-031` **Awaiting
+feedback** status and v21 failure history are unchanged.
+
+**Dependencies:** `AND-JOURNAL-08` (deferred first-block creation),
+`AND-EDIT-02` (focus/keyboard continuity), `AND-HIST-01` (undo/redo).
+`AND-JOURNAL-05`/`AND-029` scroll-mode acceptance remains separate; the same
+v23 preparation commit separately carries its post-v22 scroll/header
+stabilization.
+
+**Files/components:** `crates/graph-core/src/editor.rs` and tests,
+`crates/graph-ffi/src/workspace.rs`, `library.rs` and tests,
+`apps/android/app/src/main/java/org/graphdesk/android/JournalBlockEditor.kt`,
+`JournalEditControls.kt`, `AndroidGraph.kt`, unit/androidTest/Compose tests.
+
+**Acceptance criteria:**
+
+- Enter in a pending first block of an empty Journal creates and focuses the
+  next block; blank input persists no block; creation failure leaves a
+  retryable problem and performs no split.
+- Rapid repeated Enter/structure actions never crash, duplicate blocks or lose
+  text, and stale callbacks are ignored.
+- Collapsed offset-0 Enter inserts an empty block before the original and
+  focuses it while preserving original text, hierarchy, children, metadata,
+  references and history; middle/end and selection splits still behave
+  normally in LTR and RTL.
+- No regression to scroll modes or unrelated screens; the Enter changes add no
+  schema change and the separate v23 release-preparation bump to `versionCode`
+  23 preserves application ID and signing configuration.
+
+**Required validation:** Rust core/FFI tests (passed locally 146+47 on
+2026-12-22), Android JVM and instrumentation tests, CI compilation/signing, and
+phone checks `AND-032`–`AND-034` on a verified build (LTR/RTL, soft keyboard,
+rapid Enter, data integrity). Static review and Rust tests do not establish
+Android acceptance.
 
 ## Deferred and out of scope
 

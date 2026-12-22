@@ -17,6 +17,7 @@ const MAX_BYTES: usize = 8 * 1024 * 1024;
 pub enum EditAction {
     Append,
     InsertAfter { id: Uuid },
+    InsertBefore { id: Uuid },
     Save { id: Uuid, expected: String, content: String },
     SaveText { id: Uuid, expected: String, revision: i64, content: String },
     Task { id: Uuid, expected: Option<crate::TaskStatus>, status: Option<crate::TaskStatus> },
@@ -602,7 +603,8 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
         EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } | EditAction::ReorderSiblings { .. }
         | EditAction::MoveSubtrees { .. } => unreachable!(),
         EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::SetTaskPriority { id, .. } | EditAction::Split { id, .. } | EditAction::Indent { id }
-        | EditAction::Outdent { id } | EditAction::InsertAfter { id } | EditAction::Reorder { id, .. } | EditAction::RemoveEmpty { id } | EditAction::Delete { id, .. } => *id,
+        | EditAction::Outdent { id } | EditAction::InsertAfter { id } | EditAction::InsertBefore { id }
+        | EditAction::Reorder { id, .. } | EditAction::RemoveEmpty { id } | EditAction::Delete { id, .. } => *id,
     };
     let original = block(records, id)?;
     let mut focus = id;
@@ -653,6 +655,12 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
             let index = ids.iter().position(|s| s == &id.to_string()).expect("original sibling");
             focus = insert(conn, page, original.parent_id, "")?;
             move_block(conn, focus, original.parent_id, index + 1)?;
+        }
+        EditAction::InsertBefore { .. } => {
+            let ids = siblings(conn, page, original.parent_id)?;
+            let index = ids.iter().position(|s| s == &id.to_string()).expect("original sibling");
+            focus = insert(conn, page, original.parent_id, "")?;
+            move_block(conn, focus, original.parent_id, index)?;
         }
         EditAction::Split { start, end, .. } => {
             if start > end { return Err(Error::Invalid("split range is reversed".into())); }

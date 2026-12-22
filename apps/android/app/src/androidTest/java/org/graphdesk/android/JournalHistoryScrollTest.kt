@@ -2,6 +2,7 @@ package org.graphdesk.android
 
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -67,26 +68,107 @@ class JournalHistoryScrollTest {
     }
 
     @Test
-    fun userScrollReportsDirectionForHeaderToolsReveal() {
-        val deltas = mutableListOf<Float>()
+    fun headerRevealRequiresSeparatePullDownAtTopAfterReturnGesture() {
+        val decisions = mutableListOf<Boolean>()
+        val list = LazyListState(firstVisibleItemIndex = 1)
         compose.setContent {
             MaterialTheme {
-                val list = rememberLazyListState()
                 LazyColumn(
                     Modifier.height(200.dp).testTag("journal").journalHistoryScroll(
-                        list, { JournalHistory("2026-12-10") }, {}, {}, onUserScroll = { deltas += it },
+                        list, { JournalHistory("2026-12-10") }, {}, {},
+                        onHeaderReveal = { decisions += it },
                     ),
                     state = list,
                 ) {
-                    items((0..12).toList()) { index -> Text("Row $index", Modifier.height(60.dp)) }
+                    items((0..20).toList()) { index -> Text("Row $index", Modifier.height(50.dp)) }
                 }
             }
         }
-        compose.onNodeWithTag("journal").performTouchInput { swipeUp(durationMillis = 130) }
-        compose.runOnIdle { assertTrue(deltas.any { it < 0f }) }
-        deltas.clear()
-        compose.onNodeWithTag("journal").performTouchInput { swipeDown(durationMillis = 130) }
-        compose.runOnIdle { assertTrue(deltas.any { it > 0f }) }
+        fun pullDown() {
+            compose.onNodeWithTag("journal").performTouchInput {
+                swipeDown(startY = height * 0.25f, endY = height * 0.75f, durationMillis = 180)
+            }
+            compose.waitForIdle()
+        }
+        // The first gesture travels back to top and keeps dragging past it in the same gesture.
+        pullDown()
+        compose.runOnIdle {
+            assertFalse(decisions.last())
+            assertFalse(list.canScrollBackward)
+        }
+        // Only a separate pull-down beginning while already at position 0 reveals the tools.
+        pullDown()
+        compose.runOnIdle { assertTrue(decisions.last()) }
+    }
+
+    @Test
+    fun headerHidesOnScrollAwayAndReturnGestureDoesNotRevealItAgain() {
+        val decisions = mutableListOf<Boolean>()
+        val list = LazyListState()
+        compose.setContent {
+            MaterialTheme {
+                LazyColumn(
+                    Modifier.height(200.dp).testTag("journal").journalHistoryScroll(
+                        list, { JournalHistory("2026-12-10") }, {}, {},
+                        onHeaderReveal = { decisions += it },
+                    ),
+                    state = list,
+                ) {
+                    items((0..20).toList()) { index -> Text("Row $index", Modifier.height(50.dp)) }
+                }
+            }
+        }
+        fun pullDown() {
+            compose.onNodeWithTag("journal").performTouchInput {
+                swipeDown(startY = height * 0.25f, endY = height * 0.75f, durationMillis = 180)
+            }
+            compose.waitForIdle()
+        }
+        pullDown()
+        compose.runOnIdle { assertTrue(decisions.last()) }
+        compose.onNodeWithTag("journal").performTouchInput {
+            swipeUp(startY = height * 0.60f, endY = height * 0.50f, durationMillis = 900)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(decisions.last())
+            assertTrue(list.canScrollBackward)
+        }
+        pullDown()
+        compose.runOnIdle {
+            assertFalse(decisions.last())
+            assertFalse(list.canScrollBackward)
+        }
+        pullDown()
+        compose.runOnIdle { assertTrue(decisions.last()) }
+    }
+
+    @Test
+    fun flingMomentumEndingAtTopStaysHidden() {
+        val decisions = mutableListOf<Boolean>()
+        val list = LazyListState(firstVisibleItemIndex = 1)
+        compose.setContent {
+            MaterialTheme {
+                LazyColumn(
+                    Modifier.height(200.dp).testTag("journal").journalHistoryScroll(
+                        list, { JournalHistory("2026-12-10") }, {}, {},
+                        onHeaderReveal = { decisions += it },
+                    ),
+                    state = list,
+                ) {
+                    items((0..20).toList()) { index -> Text("Row $index", Modifier.height(50.dp)) }
+                }
+            }
+        }
+        // 50 dp below the top: the drag stops short of the top and momentum carries it in.
+        compose.onNodeWithTag("journal").performTouchInput {
+            swipeDown(startY = height * 0.25f, endY = height * 0.45f, durationMillis = 20)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(list.canScrollBackward)
+            assertFalse(decisions.last())
+        }
     }
 
     @Test

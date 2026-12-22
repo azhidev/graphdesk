@@ -114,6 +114,7 @@ pub enum JournalBlockAction {
     MoveUp,
     MoveDown,
     InsertAfter,
+    InsertBefore,
     RemoveEmpty,
 }
 
