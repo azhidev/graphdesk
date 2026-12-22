@@ -119,11 +119,29 @@ either direction and sustained Day-by-day scrolling failed (`AND-029`), and a
 newly created empty Journal opened blank with no visible way to add a block
 (`AND-JOURNAL-08`, `AND-031`). Untested subchecks, including graph isolation,
 remain pending; `AND-030` remains Not run. Old signed-v20 device results must
-not be treated as validating v21. Working-tree fixes for the empty-Journal bug
-(`AND-JOURNAL-08`) and the Day-by-day/Continuous scroll behavior
-(`AND-JOURNAL-05`/`AND-029`) are implemented but have not been compiled, built
-into an APK, or device-verified here; `AND-031` and `AND-029` remain retest
-required on a verified build.
+not be treated as validating v21.
+
+**Signed v22 (recorded 2026-12-22):** Signed v22
+`9f867b5a1799ba5848f7a05654affd88b51a4604` (code 22) contains the
+empty-Journal deferred first-block fix (`AND-JOURNAL-08`/`AND-031`) and the
+Day-by-day/Continuous scroll-mode fix (`AND-JOURNAL-05`/`AND-029`). Internal CI
+run [`51024891700`](https://github.com/azhidev/graphdesk/actions/runs/51024891700)
+passed the JVM unit suite, debug/profile/instrumentation compilation and
+signing/alignment validation; instrumentation was compiled, not executed.
+Earlier v22 runs failed unit-test compilation at `5233dbf`
+(`JournalBlockEditorTest` nested fake repository fixture reference, fixed in
+`180a3e6`) and instrumentation compilation at `180a3e6` (missing `position()`
+helper in the new `JournalDayBoundaryTest` reopen case, restored in `9f867b5`);
+see [v22 build evidence](../testing.md#android-v22). The signed profile APK is
+`graphdesk-9f867b5-profile.apk` (SHA-256
+`1a251485d592ec98037743455533d29742762dd9202adb1301f5893f67aa22ad`, package
+`org.graphdesk.android`, versionCode 22, signer certificate SHA-256
+`6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea`, 16 KiB
+alignment validated). Phone retest of `AND-029` and `AND-031` on signed v22 is
+requested and **Awaiting feedback** in the
+[v22 manual registry](../manual-acceptance.md#android-v22--journal-day-snapping-and-empty-day-start);
+old signed-v20/v21 results must not be treated as validating v22, and
+`AND-030` remains Not run.
 
 ### Working-tree architecture decisions
 
@@ -279,12 +297,12 @@ or device acceptance is implied. See the task rows,
 | 25 | AND-JOURNAL-03 | P1 | Journal alignment and visual boundaries | Shared Journal insets implemented locally; visual validation pending |
 | 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
 | 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Menu wired in source and CI-compiled in v21; phone validation pending (`AND-027`) |
-| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | Implemented and CI-compiled in v21; owner-reported `AND-029` persistence passed, but live switching and sustained Day-by-day failed; working-tree day-snap/live-mode fix and regressions implemented, not compiled or device-verified (`AND-029` retest required); graph isolation and other subchecks pending |
+| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | Implemented and CI-compiled in v21 and v22; v21 owner-reported `AND-029` persistence passed but live switching and sustained Day-by-day failed; v22 day-snap/live-mode fix CI-compiled and packaged with regressions; phone retest `AND-029` **Awaiting feedback**; graph isolation and other subchecks pending |
 | 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented in signed v20; browser captures available; owner visual acceptance pending |
 | 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented and CI-compiled in v21; device validation pending |
 | 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented and CI-compiled in v21; visual validation pending |
 | 32 | AND-PLACEHOLDER-01 | P1 | Empty writing placeholder policy | Implemented and CI-compiled in v21; device validation pending |
-| 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented in working tree: visible localized Add block with deferred first-block creation; controller/Compose/native regressions added; local compilation and device retest pending (`AND-031`) |
+| 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented and CI-compiled in v22: visible localized Add block with deferred first-block creation; controller/Compose/native regressions compiled; phone retest `AND-031` **Awaiting feedback** |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -1741,7 +1759,7 @@ Rust Core/FFI tests do not cover this Android-only scroll/preferences behavior.
 `AND-JOURNAL-05` and `AND-029` remain open pending the scroll fix and device
 retest.
 
-**Working-tree scroll fix (recorded 2026-12-22, unverified):** In the v21
+**Scroll fix (recorded 2026-12-22; compiled and packaged in signed v22):** In the v21
 source `restrictToDayEnd` only gated day-end history loading, so Day-by-day did
 not snap and changing the setting did not change scrolling behavior.
 `JournalHistoryScroll.kt` now adds `JournalDaySpan`/`journalDayIndex` and a pure
@@ -1761,11 +1779,17 @@ headings, drafts, history prefetch and graph-scoped preferences. Added JVM
 `JournalDaySnapTest` for index/target rules and Compose regressions in
 `JournalDayBoundaryTest` for multiple already-loaded days, tall-day scrolling,
 Continuous free scrolling, live switching both ways with position preservation,
-and reopening. Only source review, `git diff --check`, strings XML parsing and
-delimiter checks were run locally: this guest has no local JDK/Gradle/Android
-SDK/Rust toolchain or device, so these Kotlin/Compose/native tests were not
-compiled or executed and no APK was built. `AND-JOURNAL-05`/`AND-029` remain
-open with device retest required; the v21 failure evidence above is preserved.
+and reopening. Before commit only source review, `git diff --check`, strings
+XML parsing and delimiter checks ran locally because this guest has no local
+JDK/Gradle/Android SDK/Rust toolchain or device. The code is now committed in
+signed v22 `9f867b5`; CI run
+[`51024891700`](https://github.com/azhidev/graphdesk/actions/runs/51024891700)
+passed the JVM unit suite, compiled the instrumentation APK, and signed and
+validated the Profile APK (instrumentation was not executed; phone behavior is
+unverified). `AND-JOURNAL-05`/`AND-029` remain open pending the requested v22
+phone retest, now **Awaiting feedback** in the
+[v22 manual registry](../manual-acceptance.md#android-v22--journal-day-snapping-and-empty-day-start);
+the v21 failure evidence above is preserved.
 
 **Dependencies:** Existing lazy feed and graph-scoped preference pattern from
 `AND-APPEAR-01`. Header integration, alignment, history and scroll/editing
@@ -2014,7 +2038,7 @@ immediate tap-to-edit and accessibility semantics; instrumentation/device
 checks with soft keyboard, physical keyboard, Persian IME, RTL and large text;
 verify no layout shift or performance regression.
 
-### AND-JOURNAL-08 — Empty Journal first-block affordance (P1, implemented in working tree; device retest pending)
+### AND-JOURNAL-08 — Empty Journal first-block affordance (P1, implemented in v22; device retest pending)
 
 **Problem:** On owner-reported Profile v21
 (`5a16319993b27b230e4ee6c71bc5b420c2df3c40`, code 21), a newly created empty
@@ -2042,9 +2066,9 @@ not regress normal empty-day tap-to-write or create duplicate blank blocks.
 **Status / implementation:** Recorded from owner-reported Profile v21 results
 (2026-12-21) as an open bug; manual acceptance case `AND-031` was added in the
 [manual registry](../manual-acceptance.md#android-v21--continuous-scroll-today-and-empty-journal).
-The fix is now **implemented in the working tree**, without Rust/FFI or schema
-changes: it uses the existing first-write flow and defers persistence until the
-first nonblank save.
+The fix is now **implemented and CI-compiled in signed v22** (`9f867b5`),
+without Rust/FFI or schema changes: it uses the existing first-write flow and
+defers persistence until the first nonblank save.
 
 - `WorkspaceContent.kt`: creates the Journal binding once a day's read returns
   `Ok` (including an uncreated day with `Ok(null)`), computes `emptyDay` only for
@@ -2084,14 +2108,20 @@ first nonblank save.
   enters the journal editing/recovery state and waits for readiness like the
   app.
 
-**Validation record (working tree, 2026-12-22):** Static review of the changed
-Kotlin/Compose/FFI call paths and `git diff --check` passed (no output); both
-`strings.xml` resources parsed as valid XML with no duplicate string names.
-This guest has no local JDK/Gradle/Android SDK/Rust toolchain or device, so the
-controller JVM tests, Compose tests and Android instrumentation test have
-**not** been compiled or executed here; no APK was built. `AND-031` remains
-**Retest required** on a verified build, and existing v21 owner-reported
-failures remain recorded as history.
+**Validation record (v22, 2026-12-22):** Before commit, static review of the
+changed Kotlin/Compose/FFI call paths and `git diff --check` passed (no output);
+both `strings.xml` resources parsed as valid XML with no duplicate string
+names. This guest has no local JDK/Gradle/Android SDK/Rust toolchain or device,
+so local compilation/execution and APK inspection were unavailable. Signed v22
+`9f867b5` was compiled, tested and packaged by CI run
+[`51024891700`](https://github.com/azhidev/graphdesk/actions/runs/51024891700):
+the JVM unit suite passed, debug/profile/instrumentation compilation succeeded,
+and the signed Profile APK was validated (`graphdesk-9f867b5-profile.apk`,
+SHA-256 `1a251485d592ec98037743455533d29742762dd9202adb1301f5893f67aa22ad`);
+instrumentation tests did not execute. `AND-031` remains open pending device
+retest, now **Awaiting feedback** in the
+[v22 manual registry](../manual-acceptance.md#android-v22--journal-day-snapping-and-empty-day-start);
+the v21 owner-reported failure remains recorded as history.
 
 **Dependencies:** `AND-PLACEHOLDER-01` (empty writing placeholder policy — keep
 this explicit Add control consistent with that policy), `AND-EDIT-02`

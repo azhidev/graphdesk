@@ -821,39 +821,59 @@ owner-reported results, not agent-executed tests or full-batch acceptance.
 | Area | Result | Observations |
 | --- | --- | --- |
 | `AND-029` scroll-mode persistence | Passed | The selected scroll mode persisted after closing and relaunching the app. |
-| `AND-029` live switching and Day-by-day | Failed (retest required) | On a fresh open the feed initially moved day by day; after the first transition, subsequent days scrolled continuously. Changing the setting in either direction had no noticeable effect. Persistence passing does not establish that the setting changes behavior; graph isolation and other subchecks were not reported and remain pending. A working-tree day-snap/live-mode fix is now implemented but is not compiled, built or device-verified, so this check is **retest required** on a new verified build. |
-| `AND-031` empty Journal first block | Failed | A newly created empty Journal first opened blank with no way to add a block. Expected visible/accessible Add button alongside an empty starter row (or equivalent inline affordance) that starts editing the first block for the displayed date; merely opening must not persist a blank block. Tracked as open bug `AND-JOURNAL-08`; a working-tree fix is now implemented but is not built or device-verified, so this check is **retest required** on a new verified build. |
+| `AND-029` live switching and Day-by-day | Failed (retest required) | On a fresh open the feed initially moved day by day; after the first transition, subsequent days scrolled continuously. Changing the setting in either direction had no noticeable effect. Persistence passing does not establish that the setting changes behavior; graph isolation and other subchecks were not reported and remain pending. The v21 failure history is preserved; the fix is now built as signed v22 and retest is requested below. |
+| `AND-031` empty Journal first block | Failed | A newly created empty Journal first opened blank with no way to add a block. Expected visible/accessible Add button alongside an empty starter row (or equivalent inline affordance) that starts editing the first block for the displayed date; merely opening must not persist a blank block. Tracked as open bug `AND-JOURNAL-08`; the v21 failure history is preserved, the fix is now built as signed v22, and retest is requested below. |
 | `AND-030` Today+ and Todo capture | Not reported | No v21 result supplied; remains **Not run** pending device validation. |
 
-**Working-tree fixes note (recorded 2026-12-22, unverified).**
-[`AND-JOURNAL-08`](android/roadmap.md#and-journal-08--empty-journal-first-block-affordance-p1-implemented-in-working-tree-device-retest-pending)
+**Post-v21 fixes note (recorded 2026-12-22, now built as v22).**
+[`AND-JOURNAL-08`](android/roadmap.md#and-journal-08--empty-journal-first-block-affordance-p1-implemented-in-v22-device-retest-pending)
 implements a visible localized Add block starter for loaded empty days and
 defers first-block persistence until nonblank text is saved. For `AND-029`,
 [`AND-JOURNAL-05`](android/roadmap.md#and-journal-05--compact-journal-settings-scroll-modes-and-section-visibility-p1)
-now wires live Day-by-day snapping and Continuous free scrolling in
+wires live Day-by-day snapping and Continuous free scrolling in
 `JournalHistoryScroll.kt`/`WorkspaceContent.kt`, with pure JVM snap-target
 tests and Compose regressions for loaded days, tall days, live switching,
-position preservation and reopen. Only source review, `git diff --check`,
-strings XML parsing and delimiter checks were run locally; the Android tests,
-compilation, APK build and phone check were not executed because this guest has
-no local toolchain or device. The Profile v21 failures above apply to signed v21
-`5a16319` (`AND-029` and `AND-JOURNAL-08`), are preserved as history, and are
-not overwritten by these unverified working-tree changes. `AND-029` and
-`AND-031` are **Retest required**; no new manual-test request is made until a
-verified build is available.
+position preservation and reopen. The original working-tree validation was
+local static review only (`git diff --check`, strings XML parsing, delimiter
+checks; no local toolchain or device). Those changes are committed in v22 and
+compiled, tested and signed by CI run
+[`51024891700`](https://github.com/azhidev/graphdesk/actions/runs/51024891700)
+at `9f867b5`; see [Android v22 build evidence](testing.md#android-v22). The
+Profile v21 failures above apply to signed v21 `5a16319` (`AND-029` and
+`AND-JOURNAL-08`), are preserved as history, and are not overwritten by the
+v22 build. `AND-029` and `AND-031` are requested for retest under v22 below.
 
 Use disposable graphs and stop on lost acknowledged text or cross-graph
 leakage. The v21 findings do not close `AND-026`–`AND-028` from signed v20;
 those remain scoped to signed v20 and are unchanged.
 
 Make no request beyond the checks below until the scroll-mode fix and
-empty-Journal fix are ready on a verified build.
+empty-Journal fix are ready on a verified build. Both fixes are now in signed
+v22 `9f867b5`; the v22 request below starts with `AND-029` and `AND-031`.
+
+### Android v22 — Journal day snapping and empty-day start
+
+**Requested — signed Profile v22, `9f867b5`, code 22.** Use the
+[verified Profile artifact](testing.md#android-v22)
+(`graphdesk-9f867b5-profile.apk`, SHA-256
+`1a251485d592ec98037743455533d29742762dd9202adb1301f5893f67aa22ad`, package
+`org.graphdesk.android`, signer certificate SHA-256
+`6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea`). Update
+in place from signed v21 on the authorized ARM64 phone with `adb install -r`
+(no uninstall or clear data); confirm existing graphs, Journal content and
+drafts survive the upgrade. Use disposable graphs for new checks and record
+variant/hash, phone model, Android version, keyboard and locale. *Safety:*
+disposable synthetic graphs only; stop on data loss, cross-graph leakage, a
+persisted blank block or unexpected duplicate.
 
 | Batch | Actions and expected results | Status |
 | --- | --- | --- |
-| AND-029 / Journal scroll mode round-trip | In a disposable graph, open Journal Settings and toggle Day-by-day ↔ Continuous in both directions. Verify the selected row follows each choice and that switching either way takes effect immediately without an app restart. **Day-by-day must consistently respect each day boundary across successive already-loaded days, not just during the first swipe or history loading**; **Continuous must scroll freely across day boundaries**. Both modes must keep the same minimum viewport-height day layout for short days while longer days grow naturally, and preserve reading position and drafts. Swipe from empty and populated Today into older days in each mode. Close/relaunch and switch A → B → A: each graph retains its own scroll mode, and changing B does not change A. | **Retest required** — failed on Profile v21 (persistence passed; live switching and sustained Day-by-day failed). Working-tree day-snap/live-mode fix implemented in `AND-JOURNAL-05` (2026-12-22) with JVM/Compose regressions but not compiled, built or device-verified locally; graph isolation and remaining subchecks still pending on a verified build |
-| AND-030 / Today+ gestures and Todo capture | From an older Journal day in English/LTR and Persian/RTL (including TalkBack if enabled), verify the **Today+** (`امروز+`) shortcut exposes distinct tap and long-press accessibility labels. Tap returns to today's Journal without opening capture or creating a today page. Long press opens a focused Quick Capture for a Todo in today's Journal while keeping the current reading position, preserves existing drafts, uses the draft/recovery path with persisted Todo intent and atomic append+Todo, saves exactly once, and shows the Todo receipt/View; after Return/View and reopen, the block has Todo status and the expected text. If a draft is recovered after interruption, confirm it keeps its original date, text, stable ID and Todo intent and retrying yields one Todo; changing a Todo to another task state before retry must report a conflict instead of overwriting it. | Not run — no owner result supplied for Profile v21; pending device |
-| AND-031 / Empty Journal first block | Start in a newly created disposable graph with an empty Journal. Open Journal and confirm an empty starter row with a visible, accessible Add button alongside it (or equivalent inline affordance). Confirm merely opening the empty Journal does not save a blank block. Activate Add/starter and confirm editing begins on the first block for the displayed date; type text, save, close/reopen and confirm exactly one saved block with the text and no blank block from initial open. Check English/Persian RTL, large text and TalkBack if enabled. *Safety:* disposable graph only; stop on a persisted blank block, lost text or unexpected duplicate. | **Retest required** — failed on Profile v21 (owner report: blank newly created empty Journal with no way to add a block). Working-tree fix implemented in `AND-JOURNAL-08` (2026-12-22) but not compiled, built or device-verified locally; retest after a verified build is available |
+| AND-029 / Journal scroll mode round-trip | In a disposable graph, open Journal Settings and toggle Day-by-day ↔ Continuous in both directions. Verify the selected row follows each choice and that switching either way takes effect immediately without an app restart. **Day-by-day must consistently respect each day boundary across successive already-loaded days, not just during the first swipe or history loading**; **Continuous must scroll freely across day boundaries**. Both modes must keep the same minimum viewport-height day layout for short days while longer days grow naturally, and preserve reading position and drafts. Swipe from empty and populated Today into older days in each mode. Close/relaunch and switch A → B → A: each graph retains its own scroll mode, and changing B does not change A. | Awaiting feedback — requested on signed Profile v22 `9f867b5` (code 22); v21 failure history above preserved |
+| AND-031 / Empty Journal first block | Start in a newly created disposable graph with an empty Journal. Open Journal and confirm an empty starter row with a visible, accessible Add button alongside it (or equivalent inline affordance). Confirm merely opening the empty Journal does not save a blank block. Activate Add/starter and confirm editing begins on the first block for the displayed date; type text, save, close/reopen and confirm exactly one saved block with the text and no blank block from initial open. Check English/Persian RTL, large text and TalkBack if enabled. *Safety:* disposable graph only; stop on a persisted blank block, lost text or unexpected duplicate. | Awaiting feedback — requested on signed Profile v22 `9f867b5` (code 22); v21 failure history above preserved |
+
+`AND-030` remains **Not run** and is not part of this requested batch. The v21
+findings do not close `AND-026`–`AND-028` from signed v20; those remain scoped
+to signed v20 and are unchanged.
 
 ## M10.4 — Habits analytics
 

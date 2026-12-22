@@ -6,26 +6,72 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
-### Post-v21 Android working tree
+### Android v22
 
-Uncommitted post-v21 source implements the empty-Journal deferred first-block
-affordance (`AND-JOURNAL-08`/`AND-031`) and the Day-by-day/Continuous
-scroll-mode fix (`AND-JOURNAL-05`/`AND-029`): loaded empty days expose the
-localized Add block starter without persisting a blank block, and Day-by-day now
-snaps one adjacent day per gesture in both directions while Continuous scrolls
-freely with the shared viewport-height day layout and live mode switching.
-Added/updated Kotlin checks cover deferred first-block editing/saving and
-GraphDesk native helpers in unit/androidTest, plus pure JVM snap-target tests
-(`JournalDaySnapTest`) and Compose regressions in `JournalDayBoundaryTest` for
-multiple already-loaded days, tall-day scrolling, Continuous free scrolling,
-live switching both ways with position preservation, and reopening. Local
-static validation only: `git diff --check`, English/Persian `strings.xml`
-parsing, source review and delimiter balance passed. No JDK, Gradle, Android
-SDK, Rust toolchain, `adb` or device is available in this guest, so these
-Kotlin/Compose/native tests were not compiled or executed and no APK was built;
-the signed v21 CI/build evidence above and in the roadmap remains the latest
-built artifact, and no new CI run was requested. `AND-029` and `AND-031` remain
-retest required on a verified build.
+**2026-12-22, source `9f867b5a1799ba5848f7a05654affd88b51a4604` (`versionCode` 22):**
+[Android internal test build run `51024891700`](https://github.com/azhidev/graphdesk/actions/runs/51024891700)
+(job `157533894119`) succeeded on Ubuntu 24.04 with JDK 17. The workflow ran the
+debug JVM unit suite, compiled debug/profile/instrumentation APKs, and signed
+and validated Debug and Profile at the same source SHA. Instrumentation tests
+compiled but did not execute in CI. The CI signing/validation step verified
+application ID `org.graphdesk.android`, equal numeric `versionCode` 22, the
+pinned existing test signer certificate SHA-256
+`6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea`, and
+`zipalign -c -P 16 4`; the checks notices report the Profile APK filename and
+APK hash below. The artifacts are private downloads (sign in to GitHub) and are
+retained for seven days, until 2026-12-29 UTC.
+
+| Signed variant | Artifact | APK | APK SHA-256 |
+| --- | --- | --- | --- |
+| Profile | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/51024891700/artifacts/17533311713), ID `17533311713`, `12796045` bytes, ZIP SHA-256 `cf760b1a2b89f0476b0bbf78204bba717189f6e7ace69da675965e5f46f67bc9` | `graphdesk-9f867b5-profile.apk` | `1a251485d592ec98037743455533d29742762dd9202adb1301f5893f67aa22ad` |
+| Debug | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/51024891700/artifacts/17533682025), ID `17533682025`, `15886731` bytes, ZIP SHA-256 `b6babb2dc4f4f2d69405a96fb8a317bd5394b7ae4ac5a72f9e15c1660dc5c2db` | `graphdesk-9f867b5-debug.apk` | `16c3c101989a283e3b59a54a821db6bc4e134ff1a923c764745bd5365f7794e4` |
+
+The APK SHA-256 values are from the CI signing notices, not the artifact ZIP
+hashes. This guest has no local Android signing/inspection toolchain or GitHub
+download credentials, so the signed APK was not independently rehashed or
+inspected here; the CI validation step success and notices are the packaging
+evidence. CI did not execute instrumentation, install the APK, perform an
+in-place upgrade or test a physical phone.
+
+**v22 failure/fix history:** [run `51015445193`](https://github.com/azhidev/graphdesk/actions/runs/51015445193)
+at `5233dbf` failed Android unit-test compilation because the nested
+`FakeRepository` in `JournalBlockEditorTest.kt` referenced the outer test
+instance's private `page` property; `180a3e6` (committed with the `azhidev`
+identity) fixed the fixture reference to `"journal"` without changing production
+code or assertions. [Run `51017507534`](https://github.com/azhidev/graphdesk/actions/runs/51017507534)
+at `180a3e6` then failed instrumentation compilation because the new reopen
+Compose test in `JournalDayBoundaryTest.kt` called a missing local `position()`
+helper; `9f867b5` restored that helper in the test only. Run `51024891700` at
+`9f867b5` passed.
+
+The v22 source implements the empty-Journal deferred first-block affordance
+(`AND-JOURNAL-08`/`AND-031`) and the Day-by-day/Continuous scroll-mode fix
+(`AND-JOURNAL-05`/`AND-029`): loaded empty days expose the localized Add block
+starter without persisting a blank block, and Day-by-day snaps one adjacent day
+per gesture in both directions while Continuous scrolls freely with the shared
+viewport-height day layout and live mode switching. Added/updated Kotlin checks
+cover deferred first-block editing/saving and GraphDesk native helpers in
+unit/androidTest, plus pure JVM snap-target tests (`JournalDaySnapTest`) and
+Compose regressions in `JournalDayBoundaryTest` for multiple already-loaded
+days, tall-day scrolling, Continuous free scrolling, live switching both ways
+with position preservation, and reopening. Phone acceptance of `AND-029` and
+`AND-031` is requested in the
+[v22 manual registry](manual-acceptance.md#android-v22--journal-day-snapping-and-empty-day-start)
+and remains pending.
+
+### Post-v21 Android working tree (historical, superseded by Android v22)
+
+The original uncommitted post-v21 working tree implemented the empty-Journal
+deferred first-block affordance (`AND-JOURNAL-08`/`AND-031`) and the
+Day-by-day/Continuous scroll-mode fix (`AND-JOURNAL-05`/`AND-029`) before the
+v22 build above. Local static validation only: `git diff --check`,
+English/Persian `strings.xml` parsing, source review and delimiter balance
+passed. No JDK, Gradle, Android SDK, Rust toolchain, `adb` or device was
+available in this guest, so these Kotlin/Compose/native tests were not compiled
+or executed and no APK was built at that time; the signed v21 CI/build evidence
+was then the latest built artifact. That working-tree work is now committed,
+CI-compiled and packaged as signed v22 `9f867b5` above. `AND-029` and `AND-031`
+remain pending phone retest on v22.
 
 ### Post-v20 Android working tree
 
