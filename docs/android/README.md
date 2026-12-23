@@ -20,12 +20,13 @@ the original single-graph baseline; the build instructions still apply. See
 [canonical acceptance registry](../manual-acceptance.md); remaining checks are
 tracked in the [Android roadmap](roadmap.md). The branch carries v23 source
 (`versionCode` 23; no signed v23 CI artifact is recorded) with the
-owner-reported v23 `AND-035` two-gesture header-reveal pass, plus a local v24
-commit (`versionCode` 24; not pushed; no v24 CI run or APK) that addresses
+owner-reported v23 `AND-035` two-gesture header-reveal pass, plus local v24
+commits (`versionCode` 24; not pushed; no v24 CI run or APK) that address
 sustained-scroll coverage (crash not reproduced), blank first-block Enter, IME
 continuity, animated Today+ return and first-swipe hide-only tools
-(`AND-037`–`AND-041` Not run). Android Kotlin/Compose/instrumentation execution
-and phone checks still require Full CI and a provisioned device; see
+(`AND-037`–`AND-041` Not run), alongside a separate local CI caching/Fast
+Profile commit. Android Kotlin/Compose/instrumentation execution and phone
+checks still require Full CI and a provisioned device; see
 [testing](../testing.md#v24-preparation--post-v23-journal-reliability-enter-ime-today-and-tools).
 
 The Android workspace opens today's **Journal**. Day-by-day and Continuous use
@@ -281,17 +282,29 @@ existing test certificate so they can be installed over previous test releases.
 
 The [internal Android test workflow](../../.github/workflows/android-test-build.yml)
 runs on pushes to `feature/android-native` or manually from **Actions → Android
-internal test build → Run workflow**. It runs debug unit tests, compiles the
-instrumentation APK (device execution is separate), builds the debug and
-non-debuggable profile APKs, signs both apps with the existing
-`ANDROID_TEST_KEYSTORE_B64` test certificate, verifies each certificate,
-application ID (`org.graphdesk.android`), `versionCode` and APK packaging, and
-uploads the signed debug APK (`graphdesk-<sha>-debug.apk`) as the
-`android-test-debug-apk` artifact and the signed profile APK
-(`graphdesk-<sha>-profile.apk`) as the `android-test-profile-apk` artifact,
-each retained for 7 days. The run summary includes the commit SHA, `versionCode`
-and both APK SHA-256 checksums. Download the APKs from the run's **Artifacts**
-section. Current v18 example: [run
+internal test build → Run workflow** where that workflow is registered on the
+repository default branch. **Dispatch availability risk:** `origin/main` at
+`a77f192` currently contains only `android-test-release.yml` and lacks
+`android-test-build.yml`, so GitHub Actions will not offer manual
+`mode=full|fast-profile` dispatch until a separately approved change adds the
+workflow to the default branch; do not alter `main` or workflow triggers as part
+of an unrelated change. Full CI is the default on push (or manual
+`mode=full`): it runs debug unit tests, compiles the instrumentation APK (device
+execution is separate), builds the debug and non-debuggable profile APKs, signs
+both apps with the existing `ANDROID_TEST_KEYSTORE_B64` test certificate,
+verifies each certificate, application ID (`org.graphdesk.android`),
+`versionCode` and APK packaging, and uploads the signed debug APK
+(`graphdesk-<sha>-debug.apk`) as the `android-test-debug-apk` artifact and the
+signed profile APK (`graphdesk-<sha>-profile.apk`) as the
+`android-test-profile-apk` artifact, each retained for 7 days. A manual
+`mode=fast-profile` dispatch runs only `:app:assembleProfile`, signs and
+validates only the Profile APK and uploads only `android-test-profile-apk`; it
+never runs both modes in one run. Both modes use pinned Gradle/Cargo caches and
+rebuild workspace Rust crates and generated bindings from the current checkout;
+see [workflow modes, caching and benchmark plan](../testing.md#android-internal-test-build-workflow-modes-and-caching)
+(the optimization is a separate local commit, not yet pushed or benchmarked). The run summary
+includes the mode, commit SHA, `versionCode` and APK SHA-256 checksums. Download
+the APKs from the run's **Artifacts** section. Current v18 example: [run
 `50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
 `f636c0e` passed the JVM suite and built/signed both code-18 APKs; checksums and
 limitations are in [Android v18 evidence](../testing.md#android-v18).

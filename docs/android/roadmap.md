@@ -391,7 +391,7 @@ or device acceptance is implied. See the task rows,
 | 1 | AND-EDIT-01 | P0 | Unified block geometry | Open: v18 manual acceptance failed; v19 measured-geometry regression and device retest required |
 | 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: v19 failed Backspace; direct block switching passed. Local v24 commit fixes unify transfer pinning across Backspace/Enter/split/insert-before and keep `readOnly` only for conflicts/discarding; Rust tests passed, Android/IME device validation pending (`AND-039`) |
 | 3 | AND-HIST-01 | P1 | Graph-specific independent undo/redo | Implemented in source; validation pending |
-| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v22 CI build/sign/alignment passed; v23 source on branch but no signed v23 CI artifact recorded; local v24 commit (`versionCode` 24) awaits approval/push and Full CI |
+| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v22 CI build/sign/alignment passed; v23 source on branch but no signed v23 CI artifact recorded; local CI caching/Fast Profile commit unbenchmarked; local v24 commit (`versionCode` 24) awaits approval/push and Full CI |
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
 | 6 | AND-TIME-01 | P1 | Time Tracking v1 remaining upgrade/device validation | Implemented; validation pending |
 | 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; trace config/device-host control and CI-built profile APK present; device traces pending |
@@ -756,6 +756,30 @@ certificate and alignment; checksums and limitations are in the
 [v18 evidence](../testing.md#android-v18). The workflow does not perform an
 actual installation, instrumentation run, in-place upgrade or preservation of
 graph data; those device checks remain open (`AND-022`).
+
+**Offline transaction/measurement (local CI commit on top of the v24 Journal
+commit, recorded 2026-12-23; not pushed, run or benchmarked):**
+the workflow retains Full CI as the default on push and adds a manual-only Fast
+Profile mode (`:app:assembleProfile` only with Profile signing/validation),
+pinned `gradle/actions/setup-gradle` Basic caching with Gradle build caching
+enabled, `actions/cache` Cargo registry/git, pinned `cargo-ndk`, ARM64 release
+and host UniFFI target caches keyed by toolchain/lockfile/config/NDK/target and
+Rust inputs, and forced workspace/native/binding cleanup after restore so stale
+artifacts are never reused. The existing v23 source and recorded validation
+status are unchanged; the v24 Journal commit bumps `versionCode` from 23 to 24
+without changing application ID or signing. The cold/warm benchmark plan
+against the ~9-minute v22
+baseline (target 3–5 minutes for warm Fast Profile, not a guarantee) is
+documented in
+[`testing.md`](../testing.md#android-internal-test-build-workflow-modes-and-caching);
+measured results are pending owner approval to push or dispatch the
+workflow. **Manual dispatch constraint:** `origin/main` at `a77f192` lacks
+`.github/workflows/android-test-build.yml` (only `android-test-release.yml` is
+present), so Actions cannot offer manual `mode=full|fast-profile` dispatch
+until a separately approved default-branch change adds the workflow; do not
+alter `main` or triggers here. **v24 status:** the local v24 commit has
+`versionCode` 24; it has not been pushed or built, and Full CI
+build/sign/validation are not yet performed.
 
 **Dependencies:** None in source; requires approved toolchain/device
 environment. Required by all device-validation tasks and visual/performance

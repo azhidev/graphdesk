@@ -2,6 +2,15 @@ name: Android internal test build
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'full runs unit tests and builds Debug/Profile/instrumentation; fast-profile builds only Profile'
+        required: true
+        default: full
+        type: choice
+        options:
+          - full
+          - fast-profile
   push:
     branches:
       - feature/android-native
@@ -21,10 +30,22 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    env:
+      # Push builds always keep Full CI; Fast Profile is manual-only.
+      BUILD_MODE: ${{ github.event.inputs.mode || 'full' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Validate build mode
+        run: |
+          case "$BUILD_MODE" in
+            full|fast-profile) ;;
+            *)
+              printf 'Unsupported build mode: %s\n' "$BUILD_MODE" >&2
+              exit 1
+              ;;
+          esac
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -33,11 +54,86 @@ jobs:
         with:
           packages: 'platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358'
           log-accepted-android-sdk-licenses: 'false'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Basic uses the official open-source GitHub Actions cache integration
+          # for Gradle User Home. Workspace build outputs are never cached here.
+          cache-provider: basic
+          cache-read-only: false
+          validate-wrappers: true
+      - name: Compute cache keys
+        id: keys
+        run: |
+          set -euo pipefail
+          file_hash() {
+            sha256sum "$@" | sha256sum | cut -d ' ' -f1
+          }
+          rust_toolchain=$(file_hash rust-toolchain.toml)
+          cargo_lock=$(file_hash Cargo.lock)
+          build_config=$(file_hash \
+            .cargo/config.toml \
+            Cargo.toml \
+            crates/graph-core/Cargo.toml \
+            crates/graph-ffi/Cargo.toml \
+            crates/graph-ffi/uniffi.toml \
+            apps/android/app/build.gradle.kts \
+            apps/android/gradle/libs.versions.toml)
+          rust_inputs=$(find crates -type f -print0 \
+            | LC_ALL=C sort -z \
+            | xargs -0 sha256sum \
+            | sha256sum \
+            | cut -d ' ' -f1)
+          {
+            printf 'rust_toolchain=%s\n' "$rust_toolchain"
+            printf 'cargo_lock=%s\n' "$cargo_lock"
+            printf 'build_config=%s\n' "$build_config"
+            printf 'rust_inputs=%s\n' "$rust_inputs"
+          } >> "$GITHUB_OUTPUT"
+      - name: Cache Cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-registry-rust-${{ steps.keys.outputs.rust_toolchain }}-lock-${{ steps.keys.outputs.cargo_lock }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cargo-registry-rust-${{ steps.keys.outputs.rust_toolchain }}-
+      - name: Cache pinned cargo-ndk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-ndk-4.1.2-ndk-28.2.13676358-rust-${{ steps.keys.outputs.rust_toolchain }}
+      - name: Cache ARM64 release Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/aarch64-linux-android/release
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-target-android-arm64-v8a-aarch64-linux-android-release-api-26-ndk-28.2.13676358-${{ steps.keys.outputs.cargo_lock }}-${{ steps.keys.outputs.rust_toolchain }}-${{ steps.keys.outputs.build_config }}-src-${{ steps.keys.outputs.rust_inputs }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cargo-target-android-arm64-v8a-aarch64-linux-android-release-api-26-ndk-28.2.13676358-${{ steps.keys.outputs.cargo_lock }}-${{ steps.keys.outputs.rust_toolchain }}-${{ steps.keys.outputs.build_config }}-
+      - name: Cache host UniFFI generator Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-target-host-x86_64-unknown-linux-gnu-bindgen-debug-dev-debug-0-ndk-28.2.13676358-${{ steps.keys.outputs.cargo_lock }}-${{ steps.keys.outputs.rust_toolchain }}-${{ steps.keys.outputs.build_config }}-src-${{ steps.keys.outputs.rust_inputs }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cargo-target-host-x86_64-unknown-linux-gnu-bindgen-debug-dev-debug-0-ndk-28.2.13676358-${{ steps.keys.outputs.cargo_lock }}-${{ steps.keys.outputs.rust_toolchain }}-${{ steps.keys.outputs.build_config }}-
       - name: Install Rust build tools
         run: |
+          set -eo pipefail
           rustup target add aarch64-linux-android
-          cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Run unit tests and compile debug, profile and instrumentation APKs
+          if [[ ! -x "$HOME/.cargo/bin/cargo-ndk" ]]; then
+            cargo install cargo-ndk --version 4.1.2 --locked
+          fi
+      - name: Discard cached workspace crates and generated bindings
+        run: |
+          set -euo pipefail
+          # Third-party Cargo dependencies are safe to reuse, but workspace
+          # crates and generated bindings must be rebuilt from this commit.
+          cargo clean -p graph-core -p graph-ffi
+          cargo clean --release --target aarch64-linux-android -p graph-core -p graph-ffi
+          rm -rf apps/android/app/build/generated/graphdesk
+      - name: Run selected Gradle build
         env:
           # Maven Central rate-limits cold builds from shared runner IPs.
           GRAPHDESK_ANDROID_CI_MAVEN_MIRROR: 'true'
@@ -45,7 +141,20 @@ jobs:
         run: |
           set -eo pipefail
           log="$RUNNER_TEMP/graphdesk-gradle.log"
-          if ! ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:assembleDebug :app:assembleProfile :app:assembleDebugAndroidTest 2>&1 | tee "$log"; then
+          case "$BUILD_MODE" in
+            full)
+              tasks=(:app:testDebugUnitTest :app:assembleDebug :app:assembleProfile :app:assembleDebugAndroidTest)
+              ;;
+            fast-profile)
+              tasks=(:app:assembleProfile)
+              ;;
+            *)
+              printf 'Unsupported build mode: %s\n' "$BUILD_MODE" >&2
+              exit 1
+              ;;
+          esac
+          printf 'Build mode: %s; Gradle tasks: %s\n' "$BUILD_MODE" "${tasks[*]}"
+          if ! ./gradlew --no-daemon --build-cache --console=plain "${tasks[@]}" 2>&1 | tee "$log"; then
             # Surface only compiler diagnostics and failed test names in the Checks UI.
             # This step has no signing material. Never annotate the signing log.
             awk '/^(e: |error(\[E[0-9]+\])?: |.*\.kt:[0-9]+:[0-9]+: error: |Execution failed for task |Android resource linking failed|.*\.xml:[0-9]+: error: | +[a-zA-Z0-9.]+(Error|Exception) at )|^[-._a-zA-Z0-9]+ > [a-zA-Z0-9_]+ FAILED$/ {
@@ -70,29 +179,49 @@ jobs:
           printf '%s' "$ANDROID_TEST_KEYSTORE_B64" | base64 --decode > "$keystore"
           unset ANDROID_TEST_KEYSTORE_B64
           tools="$ANDROID_HOME/build-tools/35.0.0"
-          apk="graphdesk-${SOURCE_COMMIT:0:7}-debug.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias androiddebugkey \
-            --ks-pass pass:android --key-pass pass:android --out "$apk" \
-            apps/android/app/build/outputs/apk/debug/app-debug.apk
-          signer=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           expected=6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea
-          if [[ "$signer" != "$expected" ]]; then
-            printf 'The signing certificate does not match the previous test APKs.\n' >&2
+          signing_args=(--ks "$keystore" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android)
+
+          sign_and_validate() {
+            local unsigned=$1
+            local output=$2
+            local label=$3
+            "$tools/apksigner" sign "${signing_args[@]}" --out "$output" "$unsigned"
+            local signer
+            signer=$("$tools/apksigner" verify --print-certs "$output" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            if [[ "$signer" != "$expected" ]]; then
+              printf 'The %s signing certificate does not match the previous test APKs.\n' "$label" >&2
+              exit 1
+            fi
+            "$tools/zipalign" -c -P 16 4 "$output"
+            local badging package version_code
+            badging=$("$tools/aapt2" dump badging "$output")
+            package=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging" | head -n 1)
+            version_code=$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<< "$badging" | head -n 1)
+            if [[ "$package" != "org.graphdesk.android" ]]; then
+              printf 'Unexpected %s application ID: %s\n' "$label" "$package" >&2
+              exit 1
+            fi
+            if [[ ! "$version_code" =~ ^[0-9]+$ ]]; then
+              printf 'Could not read a numeric versionCode from the %s APK.\n' "$label" >&2
+              exit 1
+            fi
+            validated_package=$package
+            validated_version_code=$version_code
+          }
+
+          debug_apk="graphdesk-${SOURCE_COMMIT:0:7}-debug.apk"
+          profile_apk="graphdesk-${SOURCE_COMMIT:0:7}-profile.apk"
+          if [[ "$BUILD_MODE" == "full" ]]; then
+            sign_and_validate apps/android/app/build/outputs/apk/debug/app-debug.apk "$debug_apk" debug
+            debug_package=$validated_package
+            debug_version_code=$validated_version_code
+            debug_checksum=$(sha256sum "$debug_apk" | cut -d ' ' -f1)
+          elif [[ "$BUILD_MODE" != "fast-profile" ]]; then
+            printf 'Unsupported build mode: %s\n' "$BUILD_MODE" >&2
             exit 1
           fi
-          "$tools/zipalign" -c -P 16 4 "$apk"
-          badging=$("$tools/aapt2" dump badging "$apk")
-          package=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging" | head -n 1)
-          version_code=$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<< "$badging" | head -n 1)
-          if [[ "$package" != "org.graphdesk.android" ]]; then
-            printf 'Unexpected application ID: %s\n' "$package" >&2
-            exit 1
-          fi
-          if [[ ! "$version_code" =~ ^[0-9]+$ ]]; then
-            printf 'Could not read a numeric versionCode from the APK.\n' >&2
-            exit 1
-          fi
-          checksum=$(sha256sum "$apk" | cut -d ' ' -f1)
           profile_unsigned=apps/android/app/build/outputs/apk/profile/app-profile-unsigned.apk
           if [[ ! -f "$profile_unsigned" ]]; then
             profile_unsigned=$(find apps/android/app/build/outputs/apk/profile -maxdepth 1 -type f -name '*.apk' | head -n 1 || true)
@@ -101,31 +230,20 @@ jobs:
             printf 'Profile APK was not built.\n' >&2
             exit 1
           fi
-          profile_apk="graphdesk-${SOURCE_COMMIT:0:7}-profile.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias androiddebugkey \
-            --ks-pass pass:android --key-pass pass:android --out "$profile_apk" "$profile_unsigned"
-          profile_signer=$("$tools/apksigner" verify --print-certs "$profile_apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-          if [[ "$profile_signer" != "$expected" ]]; then
-            printf 'The profile signing certificate does not match the previous test APKs.\n' >&2
-            exit 1
-          fi
-          "$tools/zipalign" -c -P 16 4 "$profile_apk"
-          profile_badging=$("$tools/aapt2" dump badging "$profile_apk")
-          profile_package=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$profile_badging" | head -n 1)
-          profile_version_code=$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<< "$profile_badging" | head -n 1)
-          if [[ "$profile_package" != "org.graphdesk.android" ]]; then
-            printf 'Unexpected profile application ID: %s\n' "$profile_package" >&2
-            exit 1
-          fi
-          if [[ "$profile_version_code" != "$version_code" ]]; then
-            printf 'Profile versionCode %s differs from debug %s.\n' "$profile_version_code" "$version_code" >&2
+          sign_and_validate "$profile_unsigned" "$profile_apk" profile
+          profile_package=$validated_package
+          profile_version_code=$validated_version_code
+          if [[ "$BUILD_MODE" == "full" && "$profile_version_code" != "$debug_version_code" ]]; then
+            printf 'Profile versionCode %s differs from debug %s.\n' "$profile_version_code" "$debug_version_code" >&2
             exit 1
           fi
           profile_checksum=$(sha256sum "$profile_apk" | cut -d ' ' -f1)
-          printf 'file=%s\n' "$apk" >> "$GITHUB_OUTPUT"
-          printf 'package=%s\n' "$package" >> "$GITHUB_OUTPUT"
-          printf 'version_code=%s\n' "$version_code" >> "$GITHUB_OUTPUT"
-          printf 'checksum=%s\n' "$checksum" >> "$GITHUB_OUTPUT"
+          if [[ "$BUILD_MODE" == "full" ]]; then
+            printf 'file=%s\n' "$debug_apk" >> "$GITHUB_OUTPUT"
+            printf 'checksum=%s\n' "$debug_checksum" >> "$GITHUB_OUTPUT"
+          fi
+          printf 'package=%s\n' "$profile_package" >> "$GITHUB_OUTPUT"
+          printf 'version_code=%s\n' "$profile_version_code" >> "$GITHUB_OUTPUT"
           printf 'profile_file=%s\n' "$profile_apk" >> "$GITHUB_OUTPUT"
           printf 'profile_checksum=%s\n' "$profile_checksum" >> "$GITHUB_OUTPUT"
       - name: Write the workflow summary
@@ -140,20 +258,26 @@ jobs:
         run: |
           {
             printf '### Android internal test build\n\n'
+            printf -- '- Build mode: `%s`\n' "$BUILD_MODE"
             printf -- '- Commit: `%s`\n' "$SOURCE_COMMIT"
             printf -- '- Application ID: `%s`\n' "$PACKAGE"
             printf -- '- versionCode: `%s`\n' "$VERSION_CODE"
-            printf -- '- Signed debug APK: `%s`\n' "$APK_FILE"
-            printf -- '- Debug APK SHA-256: `%s`\n' "$CHECKSUM"
+            if [[ "$BUILD_MODE" == "full" ]]; then
+              printf -- '- Signed debug APK: `%s`\n' "$APK_FILE"
+              printf -- '- Debug APK SHA-256: `%s`\n' "$CHECKSUM"
+              printf -- '- Debug artifact: `android-test-debug-apk` (retained 7 days)\n'
+            fi
             printf -- '- Signed profile APK (non-debuggable, profileable): `%s`\n' "$PROFILE_FILE"
             printf -- '- Profile APK SHA-256: `%s`\n' "$PROFILE_CHECKSUM"
-            printf -- '- Debug artifact: `android-test-debug-apk` (retained 7 days)\n'
             printf -- '- Profile artifact: `android-test-profile-apk` (retained 7 days)\n'
           } >> "$GITHUB_STEP_SUMMARY"
           # Expose the APK digest in Checks too; the artifact API hashes the ZIP.
-          printf '::notice title=Signed debug APK::%s versionCode=%s SHA-256=%s\n' "$APK_FILE" "$VERSION_CODE" "$CHECKSUM"
+          if [[ "$BUILD_MODE" == "full" ]]; then
+            printf '::notice title=Signed debug APK::%s versionCode=%s SHA-256=%s\n' "$APK_FILE" "$VERSION_CODE" "$CHECKSUM"
+          fi
           printf '::notice title=Signed profile APK::%s versionCode=%s SHA-256=%s\n' "$PROFILE_FILE" "$VERSION_CODE" "$PROFILE_CHECKSUM"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: env.BUILD_MODE == 'full'
         with:
           name: android-test-debug-apk
           path: ${{ steps.apk.outputs.file }}

@@ -8,11 +8,13 @@ are historical execution evidence, not a competing current-status queue.
 
 ### v24 preparation — post-v23 Journal reliability, Enter, IME, Today+ and tools
 
-**2026-12-23, local commit on `feature/android-native` on top of v23 branch
+**2026-12-23, local commits on `feature/android-native` on top of v23 branch
 commit `badd7d7` (v23 preparation `db19943` plus test-only commits `5af02de`
-and `badd7d7`).** `versionCode` was bumped once from 23 to 24 in this commit;
-it has not been pushed and no v24 CI run, signed artifact or APK exists yet.
-The local commit addresses five post-v23 reports:
+and `badd7d7`).** `versionCode` was bumped once from 23 to 24 in the Journal
+commit; neither commit has been pushed and no v24 CI run, signed artifact or
+APK exists yet. The local commit set combines two separate change sets: the
+Journal application fixes below and the CI workflow optimization in the next
+section.
 
 The application change set addresses five post-v23 reports:
 
@@ -66,6 +68,116 @@ claimed for Android beyond earlier v22 CI evidence. `AND-029`/`AND-031` remain
 **Awaiting feedback** for signed v22, and the v23 checks `AND-032`–`AND-034`/
 `AND-036` remain **Not run**; only the owner-reported v23 `AND-035` pass is
 recorded in [manual-acceptance.md](manual-acceptance.md#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools).
+
+### Android internal test build workflow modes and caching
+
+**2026-12-23, local commit on top of the v24 Journal commit (itself on
+`badd7d7`; v23 preparation `db19943` plus test-only follow-ups `5af02de` and
+`badd7d7`).** This workflow change affects only CI build time and selects one
+mode per run; it does not change application behavior, package identity
+(`org.graphdesk.android`), versioning, signing, or the tagged release workflow.
+It has **not been pushed, executed in CI, or benchmarked yet**, and the v23/v24
+Journal commits and their recorded validation status above are unchanged. It
+is a separate local commit from the v24 application fix commit.
+
+**Manual dispatch availability risk (investigated 2026-12-23):** workflow
+`workflow_dispatch` only appears on the repository default branch. At the
+current `origin/main` `a77f192fc995db8ad58cf9764c1ea8c1cf098cb0`,
+`.github/workflows/android-test-build.yml` is absent (only
+`android-test-release.yml` exists), so manual `mode=full|fast-profile` dispatch
+cannot be selected from the Actions UI until a separately approved change adds
+the workflow to the default branch. Do not alter `main`, workflow triggers or
+protected branches as part of this task. Push to `feature/android-native`
+continues to run Full CI from the feature branch workflow.
+
+**Build modes** ([workflow](../.github/workflows/android-test-build.yml)):
+
+| Mode | Trigger | Gradle tasks | Signing, validation and artifacts |
+| --- | --- | --- | --- |
+| **Full CI** (default) | Push to `feature/android-native`; manual dispatch with `mode=full` (the default) | `:app:testDebugUnitTest :app:assembleDebug :app:assembleProfile :app:assembleDebugAndroidTest` | Signs and validates Debug and Profile APKs, uploads both private `android-test-debug-apk` and `android-test-profile-apk` artifacts for 7 days, and reports both SHA-256 values. |
+| **Fast Profile** | Manual `workflow_dispatch` with `mode=fast-profile` only | `:app:assembleProfile` | Signs and validates only the Profile APK, uploads `android-test-profile-apk` for 7 days, and reports its SHA-256. JVM tests, Debug build and instrumentation compilation are skipped. |
+
+The job validates `mode` and chooses exactly one task list, so both modes never
+run in one run. Push events have no input and always resolve to Full CI. Both
+modes retain the existing test-certificate pin
+(`6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea`), application
+ID check, numeric `versionCode` check (Profile must equal Debug in Full CI),
+`zipalign -c -P 16 4`, private artifact names and filenames
+`graphdesk-<7-char-sha>-debug.apk` / `graphdesk-<7-char-sha>-profile.apk`.
+Instrumentation tests still compile only in Full CI and never execute in CI;
+Rust core/FFI tests are still not part of this workflow.
+
+**Cache strategy:**
+
+- Gradle: `gradle/actions/setup-gradle` is pinned to v6.5.0
+  (`e8fca55a592a1b6a1217db26eec54c8faaf5aceb`) with `cache-provider: basic`,
+  `cache-read-only: false` and `validate-wrappers: true`. It restores Gradle
+  User Home (`~/.gradle/caches` and `~/.gradle/wrapper`) using the action's key
+  derived from Gradle build files. `apps/android/gradle.properties` enables
+  `org.gradle.caching=true` and the Gradle step also passes `--build-cache`.
+  The workspace `build/` directory is not archived by the cache step; Gradle's
+  own local build cache may retain content-addressed task outputs.
+- Rust/Cargo: `actions/cache` is pinned to v6.1.0
+  (`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`) for four separate paths:
+  `~/.cargo/registry` + `~/.cargo/git` (key includes Rust toolchain and
+  `Cargo.lock` hashes, with a toolchain-scoped restore prefix for lockfile
+  changes); `~/.cargo/bin/cargo-ndk` (key includes `cargo-ndk` 4.1.2, NDK
+  `28.2.13676358`, OS/arch and toolchain); `target/aarch64-linux-android/release`
+  (key includes OS/arch, ARM64 target triple/profile, API 26, NDK
+  `28.2.13676358`, `Cargo.lock`, Rust toolchain, build configuration and Rust
+  input hashes); and `target/debug` for the host UniFFI generator (key includes
+  host triple, bindgen debug profile, NDK, lockfile, toolchain, build
+  configuration and Rust input hashes). Build configuration hashes cover
+  `rust-toolchain.toml`, `Cargo.lock`, `.cargo/config.toml`, `Cargo.toml`,
+  workspace `Cargo.toml`s, `crates/graph-ffi/uniffi.toml`,
+  `apps/android/app/build.gradle.kts` and
+  `apps/android/gradle/libs.versions.toml`; Rust inputs hash every file under
+  `crates/` (including SQL migrations). Target restore-key prefixes omit only
+  the source hash so third-party dependencies can be reused across source
+  changes.
+- Stale-artifact protection: after restoring caches and before Gradle runs, the
+  workflow always runs `cargo clean -p graph-core -p graph-ffi` (host debug),
+  `cargo clean --release --target aarch64-linux-android -p graph-core -p graph-ffi`
+  (cached ARM64 release) and `rm -rf apps/android/app/build/generated/graphdesk`.
+  Workspace-native libraries, copied JNI outputs and generated Kotlin bindings
+  are therefore rebuilt from the current checkout; only
+  lockfile/toolchain/config-keyed third-party dependencies are reused. The host
+  generator is rebuilt from current inputs whenever its cached workspace
+  artifacts are cleaned.
+- Secrets: no signing secret, keystore or signed APK is placed in a cache. The
+  keystore exists only in a `0600` `RUNNER_TEMP` file created after Gradle and
+  is removed by an `EXIT` trap; the base64 secret is unset immediately after
+  decoding. Signing happens outside Gradle and outside the cached paths.
+
+**Cold/warm benchmark plan (not yet executed):** the v22 successful build
+([run `51024891700`](https://github.com/azhidev/graphdesk/actions/runs/51024891700))
+provides the approximately 9-minute baseline, with roughly 99 seconds reported
+for the Android Rust library, 75 seconds for the UniFFI generator and repeated
+Gradle downloads on a cold runner. After approval, benchmark the committed
+workflow without changing app code:
+
+1. **Cold Fast Profile:** dispatch `mode=fast-profile` when no matching caches
+   exist for that commit/key lineage (or after removing the workflow's caches),
+   recording run URL/SHA, GitHub run duration, cache restore/save hit or miss
+   from the log, Gradle step duration, Rust/UniFFI time if visible, and signed
+   Profile validation/hash.
+2. **Warm Fast Profile:** immediately dispatch `mode=fast-profile` again on the
+   same commit and inputs, recording the same fields and confirming cache hits
+   and Profile validation. Repeat at least once to account for runner variance;
+   report measured durations, not guarantees. The target is 3–5 minutes for
+   warm Fast Profile, but it is an expectation until measured.
+3. **Regression check:** run default Full CI cold/warm on the same commit to
+   confirm JVM tests, Debug/Profile builds, instrumentation compilation,
+   signing validation and both artifacts still pass (or confirm Full CI remains
+   green on the next push) and to compare its time against the ~9-minute
+   baseline.
+
+Record cache hit/miss evidence and actual durations in this file after runs.
+Do not equate cache hits, workflow success or signed APK hashes with phone
+acceptance. Remaining risks are GitHub cache size/eviction (10 GB repository
+limit; each source revision can create new target cache entries), any Gradle
+file change invalidating the Basic provider's exact key, runner variability,
+and the fact that workspace crates still recompile on every run by design.
 
 ### v23 preparation — post-v22 Android changes
 
@@ -133,11 +245,16 @@ core/FFI tests does not prove Android compilation or behavior. The existing CI
 workflow needed to compile and validate the Android side after owner approval
 is `.github/workflows/android-test-build.yml` (workflow **Android internal test
 build**, job `build`, triggered by `workflow_dispatch` or push to
-`feature/android-native`). It runs `./gradlew --no-daemon --console=plain
-:app:testDebugUnitTest :app:assembleDebug :app:assembleProfile
-:app:assembleDebugAndroidTest`, then signs and validates Debug and Profile APKs
-for application ID, matching `versionCode`, pinned signer certificate and zip
-alignment. It compiles instrumentation tests but does not execute them and does
+`feature/android-native`). Its default Full CI mode runs `./gradlew --no-daemon
+--build-cache --console=plain :app:testDebugUnitTest :app:assembleDebug
+:app:assembleProfile :app:assembleDebugAndroidTest`, then signs and validates
+Debug and Profile APKs for application ID, matching `versionCode`, pinned
+signer certificate and zip alignment. A manual `mode=fast-profile` dispatch runs
+only `:app:assembleProfile` and validates Profile. The workflow optimization
+(build modes, Gradle/Cargo caching, cleanup and benchmark plan) is in the
+separate local CI commit and not yet run; see
+[Android internal test build workflow modes and caching](#android-internal-test-build-workflow-modes-and-caching).
+It compiles instrumentation tests but does not execute them and does
 not run Rust core/FFI tests. Manual checks `AND-032`–`AND-034` and
 `AND-036` remain **Not run**, while the owner subsequently reported `AND-035`
 passed on v23 (metadata unknown; recorded in
