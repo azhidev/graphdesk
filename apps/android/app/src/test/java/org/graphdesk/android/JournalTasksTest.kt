@@ -3,7 +3,9 @@ package org.graphdesk.android
 import org.graphdesk.ffi.JournalTaskState
 import org.graphdesk.ffi.WorkspaceBlock
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JournalTasksTest {
@@ -84,5 +86,35 @@ class JournalTasksTest {
         assertEquals("done", JournalTaskState.DONE.swipedStatus(null))
         assertEquals("done", JournalTaskState.DONE.swipedStatus("todo"))
         assertEquals("done", JournalTaskState.DONE.swipedStatus("done"))
+    }
+
+    @Test
+    fun indentSwipeIsActionableOnlyWhenTheCurrentSelectionCanMoveThatWay() {
+        val indent = JournalSwipe(right = true, stage = JournalSwipeStage.Indent)
+        assertTrue(journalSwipeActionable(indent, rtl = false, canMoveIndent = { it }, canAssignTask = false, currentTask = null))
+        assertFalse(journalSwipeActionable(indent, rtl = true, canMoveIndent = { it }, canAssignTask = false, currentTask = null))
+        assertFalse(journalSwipeActionable(indent, rtl = false, canMoveIndent = { false }, canAssignTask = true, currentTask = "todo"))
+        assertFalse(journalSwipeActionable(indent.copy(stage = JournalSwipeStage.Reveal), rtl = false, canMoveIndent = { it }, canAssignTask = true, currentTask = null))
+        assertFalse(journalSwipeActionable(null, rtl = false, canMoveIndent = { it }, canAssignTask = true, currentTask = null))
+    }
+
+    @Test
+    fun taskSwipeIsActionableOnlyWhenArmedAndChangingStoredState() {
+        val done = JournalSwipe(right = false, stage = JournalSwipeStage.TaskArmed)
+        assertFalse(journalSwipeActionable(done.copy(stage = JournalSwipeStage.TaskPreview), rtl = false, canMoveIndent = { false }, canAssignTask = true, currentTask = "todo"))
+        assertTrue(journalSwipeActionable(done, rtl = false, canMoveIndent = { false }, canAssignTask = true, currentTask = "todo"))
+        assertFalse(journalSwipeActionable(done, rtl = false, canMoveIndent = { false }, canAssignTask = true, currentTask = "done"))
+        assertFalse(journalSwipeActionable(done, rtl = false, canMoveIndent = { false }, canAssignTask = false, currentTask = "todo"))
+        val todo = JournalSwipe(right = true, stage = JournalSwipeStage.TaskArmed)
+        assertTrue(journalSwipeActionable(todo, rtl = false, canMoveIndent = { false }, canAssignTask = true, currentTask = "done"))
+    }
+
+    @Test
+    fun swipeHapticFiresOnceWhenActionableAndRearmsAfterRetraction() {
+        assertFalse(journalSwipeHaptic(armed = false, actionable = false))
+        assertTrue(journalSwipeHaptic(armed = false, actionable = true))
+        assertFalse(journalSwipeHaptic(armed = true, actionable = true))
+        assertFalse(journalSwipeHaptic(armed = true, actionable = false))
+        assertTrue(journalSwipeHaptic(armed = false, actionable = true))
     }
 }

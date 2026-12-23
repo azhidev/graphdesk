@@ -6,15 +6,54 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Batch 1 Android UI/interaction polish — working tree on e123c16
+
+**2026-12-23, local working-tree changes on `feature/android-native` on top of
+`e123c16` (`versionCode` remains 24; not pushed at time of recording; no new CI
+run or APK).** Source changes implement `AND-SELECT-02` (remove drag
+drop-target row fill, keep selection/drop-line and reorder), `AND-GESTURE-02`
+(actionable-only swipe haptics), `AND-PAGES-03` (Related Pages newest-first
+using existing stored timestamps/date; no schema change) and
+`AND-JOURNAL-10` (keyboard toolbar date/customization/action icons and compact
+action-option controls). Pending screenshot follow-ups (`AND-JOURNAL-11`
+tall-day scroll, `AND-EDIT-04` empty TODO Backspace, `AND-NAV-05` Sync) and the
+deferred sustained-scroll crash investigation (`AND-JOURNAL-02`/`AND-037`, not
+reproduced) are unchanged.
+
+**Local validation actually run on 2026-12-23 (Rust 1.99.1 at `~/.cargo/bin`):**
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
+passed: `graph-core` **147 passed, 0 failed** (up from 146; adds
+`page_timestamps_expose_stored_second_resolution_columns`) and `graph-ffi`
+**51 passed, 0 failed** (up from 48; adds Related Pages ordering unit and
+integration tests). `git diff --check` passed (no output). Added/updated Kotlin
+JVM tests (`JournalTasksTest` actionable swipe and once-per-transition haptic
+rearm; `JournalToolbarSettingsTest` every shortcut has a unique action icon)
+were **not compiled or executed here**. This guest still has no JDK/Gradle,
+Android SDK/NDK, emulator or device, so Android Kotlin/Compose compilation, JVM
+unit tests, instrumentation compilation/execution and manual checks were not
+run. The earlier v24 Full CI run `51383413273` validates `e123c16` only, not
+these working-tree changes. Manual checks `AND-042`–`AND-045` remain **Not
+run** in the
+[manual registry](manual-acceptance.md#post-v24-preparation--batch-1-journal-uiinteraction-polish).
+
 ### v24 preparation — post-v23 Journal reliability, Enter, IME, Today+ and tools
 
-**2026-12-23, local commits on `feature/android-native` on top of v23 branch
-commit `badd7d7` (v23 preparation `db19943` plus test-only commits `5af02de`
-and `badd7d7`).** `versionCode` was bumped once from 23 to 24 in the Journal
-commit; neither commit has been pushed and no v24 CI run, signed artifact or
-APK exists yet. The local commit set combines two separate change sets: the
-Journal application fixes below and the CI workflow optimization in the next
-section.
+**2026-12-23, `feature/android-native` on top of v23 branch commit
+`badd7d7` (v23 preparation `db19943` plus test-only commits `5af02de` and
+`badd7d7`).** `versionCode` was bumped once from 23 to 24 in Journal commit
+`02a2517`, followed by the CI caching/Fast Profile workflow commit `b3627d1`.
+Pushing those commits triggered Full CI
+[run `51336854515`](https://github.com/azhidev/graphdesk/actions/runs/51336854515),
+which failed compiling `JournalHistoryScroll.kt:198` (`headerShown.value()` on
+the state-wrapped lambda). Fix `e1d9a7c` calls `headerShown()`; its pushed Full
+CI [run `51381021966`](https://github.com/azhidev/graphdesk/actions/runs/51381021966)
+then failed compiling `JournalDayBoundaryTest.kt:362-363` because the inferred
+`Int` swipe duration was passed to `durationMillis: Long`. Type-only follow-up
+`e123c16` uses `35L`/`240L` without changing assertions or test behavior.
+Full CI [run `51383413273`](https://github.com/azhidev/graphdesk/actions/runs/51383413273)
+at `e123c1682224207b7d06cda06de242d8a332fb8a` **succeeded** and produced the
+signed Profile v24 APK recorded below. The commit set combines the Journal
+application fixes below and the CI workflow optimization in the next section.
 
 The application change set addresses five post-v23 reports:
 
@@ -55,6 +94,37 @@ The application change set addresses five post-v23 reports:
    owner-confirmed two-gesture reveal (`AND-035`) remains separate and scoped to
    v23.
 
+**Android CI actually run on 2026-12-23 ([run
+`51383413273`](https://github.com/azhidev/graphdesk/actions/runs/51383413273),
+Full CI, source `e123c16`):** the workflow completed **success** at
+16:41:51 UTC after starting at 16:35:20 UTC (workflow duration 6m31s; job
+`build` `158758827754` ran 16:35:23–16:41:50 UTC, 6m27s). The Gradle step ran
+16:36:36–16:41:27 UTC (4m51s): 123 actionable tasks, 85 executed and 38 from
+cache. `:app:testDebugUnitTest` passed (`--console=plain` did not print a
+per-test count), Debug/Profile/instrumentation Kotlin compiled, `:app:assembleDebug`,
+`:app:assembleProfile` and `:app:assembleDebugAndroidTest` succeeded, and
+instrumentation compiled but was not executed. The signing/validation step
+passed `apksigner verify`, the pinned certificate check, `zipalign -c -P 16 4`,
+and `aapt2` package/`versionCode` checks. No error annotations were reported;
+non-blocking compiler warnings were `JournalBlockEditor.kt:934`,
+`WorkspaceContent.kt:1765` (always-true conditions) and
+`JournalRemovalFocusTest.kt:343` (deprecated `SOFT_INPUT_ADJUST_RESIZE`).
+
+| Signed variant | Artifact | APK | APK SHA-256 |
+| --- | --- | --- | --- |
+| Profile | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/51383413273/artifacts/17684746215), ID `17684746215`, `12812429` bytes, ZIP SHA-256 `40b6c7c01c82e03ab64c558860d92e6a3440189f6acc3df4222f45ba2efe472f` | `graphdesk-e123c16-profile.apk`, `12812257` bytes | `cf79cee35de15e89bcef639e8bae185b87d65a0000e2e3e15c0d5ebfd85579d1` |
+| Debug | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/51383413273/artifacts/17683073834), ID `17683073834`, `15886731` bytes, ZIP SHA-256 `7acd042546d8cf0c4546171071e252c985a95452d69858c403a4a867fd87a14f` | `graphdesk-e123c16-debug.apk`, `15886563` bytes | `c3ed6571374b1a99bd387b712c71e52660a93e262b99ad0ac8334e06c227abfe` |
+
+Both private artifacts were downloaded for this record. The Profile ZIP expands
+to `graphdesk-e123c16-profile.apk`; its binary manifest reports package
+`org.graphdesk.android` and `versionCode` 24, its APK Signature Scheme v2/v3
+blocks carry certificate DER SHA-256
+`6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea` (the same
+pin as v22/v23), `unzip -tq` passed, and stored entries passed the 4-byte
+(non-`.so`) / 16 KiB (`.so`) alignment check. Artifacts are retained for seven
+days (until 2026-12-30 UTC). This is automated packaging evidence, not device
+or manual acceptance.
+
 **Local validation actually run on 2026-12-23:** Rust 1.99.1 at
 `~/.cargo/bin` ran
 `PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`:
@@ -62,23 +132,25 @@ The application change set addresses five post-v23 reports:
 including `blank_journal_entry_materializes_empty_block_then_inserts_one_focused_sibling`.
 `git diff --check` passed. This guest still has no JDK/Gradle, Android SDK/NDK,
 emulator or device, so Kotlin/Compose compilation, JVM unit tests,
-instrumentation compilation/execution and phone checks were **not run here**.
-Full CI is required after approval of the push; no test result is
-claimed for Android beyond earlier v22 CI evidence. `AND-029`/`AND-031` remain
-**Awaiting feedback** for signed v22, and the v23 checks `AND-032`–`AND-034`/
-`AND-036` remain **Not run**; only the owner-reported v23 `AND-035` pass is
-recorded in [manual-acceptance.md](manual-acceptance.md#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools).
+instrumentation compilation/execution and phone checks were **not run here**
+(the compile/JVM/packaging checks above ran in CI, not on this guest).
+`AND-029`/`AND-031` remain **Awaiting feedback** for signed v22; the v23 checks
+`AND-032`–`AND-034`/`AND-036` remain **Not run**; only the owner-reported v23
+`AND-035` pass and no v24 manual checks are recorded in
+[manual-acceptance.md](manual-acceptance.md#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools).
 
 ### Android internal test build workflow modes and caching
 
-**2026-12-23, local commit on top of the v24 Journal commit (itself on
+**2026-12-23, commit `b3627d1` on top of the v24 Journal commit (itself on
 `badd7d7`; v23 preparation `db19943` plus test-only follow-ups `5af02de` and
 `badd7d7`).** This workflow change affects only CI build time and selects one
 mode per run; it does not change application behavior, package identity
 (`org.graphdesk.android`), versioning, signing, or the tagged release workflow.
-It has **not been pushed, executed in CI, or benchmarked yet**, and the v23/v24
-Journal commits and their recorded validation status above are unchanged. It
-is a separate local commit from the v24 application fix commit.
+It was pushed and exercised by Full CI run `51383413273` above; its cache
+behaviour and duration are recorded below. Fast Profile remains manual-only and
+unbenchmarked because it cannot be dispatched from the current default branch.
+The v23/v24 Journal commits and their recorded validation status above are
+unchanged. It is a separate commit from the v24 application fix commit.
 
 **Manual dispatch availability risk (investigated 2026-12-23):** workflow
 `workflow_dispatch` only appears on the repository default branch. At the
@@ -149,7 +221,23 @@ Rust core/FFI tests are still not part of this workflow.
   is removed by an `EXIT` trap; the base64 secret is unset immediately after
   decoding. Signing happens outside Gradle and outside the cached paths.
 
-**Cold/warm benchmark plan (not yet executed):** the v22 successful build
+**Observed Full CI cache evidence (2026-12-23, run `51383413273` at
+`e123c16`):** the run took 6m31s end-to-end (job 6m27s; Gradle 4m51s).
+`gradle/actions/setup-gradle` restored its Basic Gradle User Home entry on an
+exact key match (`setup-java-Linux-x64-gradle-b1010849c28bf2bd8733cf76475a6f490d852dd48ee430ed27adf24190b23299`,
+550,040,940 bytes / ~525 MB) and skipped saving because the entry already
+existed. All four `actions/cache` Cargo entries missed on restore (Cargo
+registry/git, pinned `cargo-ndk`, ARM64 release artifacts, and host UniFFI
+generator artifacts) and were saved by the post-job steps; workspace crates and
+generated bindings were still cleaned before Gradle rebuilt them. Gradle
+reported 123 actionable tasks: 85 executed, 38 from cache (including
+`compileDebugNavigationResources`, `compileProfileNavigationResources`,
+`compileDebugAndroidTestNavigationResources` and several resource/manifest
+tasks). This is a single cold-Cargo run, not a benchmark guarantee; Fast
+Profile cold/warm runs remain unmeasured.
+
+**Cold/warm benchmark plan (partially executed — Full CI cold-Cargo evidence
+above; Fast Profile/warm runs pending):** the v22 successful build
 ([run `51024891700`](https://github.com/azhidev/graphdesk/actions/runs/51024891700))
 provides the approximately 9-minute baseline, with roughly 99 seconds reported
 for the Android Rust library, 75 seconds for the UniFFI generator and repeated
@@ -251,8 +339,8 @@ build**, job `build`, triggered by `workflow_dispatch` or push to
 Debug and Profile APKs for application ID, matching `versionCode`, pinned
 signer certificate and zip alignment. A manual `mode=fast-profile` dispatch runs
 only `:app:assembleProfile` and validates Profile. The workflow optimization
-(build modes, Gradle/Cargo caching, cleanup and benchmark plan) is in the
-separate local CI commit and not yet run; see
+(build modes, Gradle/Cargo caching, cleanup and benchmark plan) was pushed in
+`b3627d1` and exercised by the v24 Full CI run recorded above; see
 [Android internal test build workflow modes and caching](#android-internal-test-build-workflow-modes-and-caching).
 It compiles instrumentation tests but does not execute them and does
 not run Rust core/FFI tests. Manual checks `AND-032`–`AND-034` and
@@ -261,8 +349,9 @@ passed on v23 (metadata unknown; recorded in
 [manual-acceptance.md](manual-acceptance.md#v23-preparation--scroll-and-header-stabilization));
 see the v24 preparation note above for the revised blank-Enter expectation
 (`AND-038`) and new v24 checks. Signed v22's `AND-029`/`AND-031` **Awaiting
-feedback** status and the v22 evidence below are unchanged history. No verified
-v23 or v24 build artifact is recorded, and no v24 acceptance is claimed.
+feedback** status and the v22 evidence below are unchanged history. No signed
+v23 build artifact is recorded; signed v24 Profile/Debug artifacts are recorded
+in the v24 section above, and no v24 manual acceptance is claimed.
 
 ### Android v22
 

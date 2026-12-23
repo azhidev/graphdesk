@@ -3,18 +3,20 @@ package org.graphdesk.android
 import android.content.Context
 import java.time.LocalDate
 
-internal enum class JournalShortcut(val label: Int, private val dayOffset: Long? = null, val move: JournalMove? = null) {
-    Indent(R.string.journal_indent),
-    Outdent(R.string.journal_outdent),
-    MoveUp(R.string.journal_move_up, move = JournalMove.Up),
-    MoveDown(R.string.journal_move_down, move = JournalMove.Down),
-    MoveFirst(R.string.journal_move_first, move = JournalMove.First),
-    MoveBottom(R.string.journal_move_bottom, move = JournalMove.Bottom),
-    Todo(R.string.journal_task_todo),
-    Page(R.string.journal_link_page),
-    Today(R.string.journal_today, 0),
-    Yesterday(R.string.journal_yesterday, -1),
-    Tomorrow(R.string.journal_tomorrow, 1);
+internal enum class JournalShortcut(
+    val label: Int, val icon: Int, private val dayOffset: Long? = null, val move: JournalMove? = null,
+) {
+    Indent(R.string.journal_indent, R.drawable.journal_indent),
+    Outdent(R.string.journal_outdent, R.drawable.journal_outdent),
+    MoveUp(R.string.journal_move_up, R.drawable.journal_up, move = JournalMove.Up),
+    MoveDown(R.string.journal_move_down, R.drawable.journal_down, move = JournalMove.Down),
+    MoveFirst(R.string.journal_move_first, R.drawable.journal_first, move = JournalMove.First),
+    MoveBottom(R.string.journal_move_bottom, R.drawable.journal_last, move = JournalMove.Bottom),
+    Todo(R.string.journal_task_todo, R.drawable.journal_task),
+    Page(R.string.journal_link_page, R.drawable.workspace_pages),
+    Today(R.string.journal_today, R.drawable.journal_today, 0),
+    Yesterday(R.string.journal_yesterday, R.drawable.journal_yesterday, -1),
+    Tomorrow(R.string.journal_tomorrow, R.drawable.journal_tomorrow, 1);
 
     fun dateFrom(today: LocalDate): LocalDate? = dayOffset?.let(today::plusDays)
 }

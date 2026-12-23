@@ -357,7 +357,7 @@ internal fun JournalKeyboardTools(
                             JournalShortcut.Today, JournalShortcut.Yesterday, JournalShortcut.Tomorrow -> {
                                 JournalToolButton(
                                     onClick = { linkJournal(shortcut) },
-                                    icon = if (shortcut == JournalShortcut.Today) R.drawable.journal_calendar else null,
+                                    icon = shortcut.icon,
                                     label = stringResource(shortcut.label),
                                     enabled = canUseTools,
                                     height = 44.dp,

@@ -215,9 +215,18 @@ v23; it does not validate v24, `AND-036`, `AND-032`–`AND-034` or any other
 check, which remain separate. The earlier Not-run status and all v22/v21
 evidence are preserved.
 
-**v24 preparation (local v24 commit on `feature/android-native` on top of
+**v24 preparation and CI fixes (pushed on `feature/android-native` on top of
 `badd7d7`, recorded 2026-12-23):** Five post-v23 Journal issues are addressed
-and `versionCode` is bumped once from 23 to 24 (not pushed; no v24 CI run/APK):
+and `versionCode` is bumped once from 23 to 24. Commits `02a2517`, `b3627d1`,
+CI fix `e1d9a7c` (`JournalHistoryScroll.kt` `headerShown()` call) and type-only
+test fix `e123c16` (`Long` swipe durations) were pushed. Full CI
+[run `51383413273`](https://github.com/azhidev/graphdesk/actions/runs/51383413273)
+at `e123c16` **succeeded**: JVM tests passed, instrumentation compiled, and
+signed Debug/Profile v24 APKs were validated (`graphdesk-e123c16-profile.apk`
+SHA-256 `cf79cee35de15e89bcef639e8bae185b87d65a0000e2e3e15c0d5ebfd85579d1`,
+`org.graphdesk.android`, `versionCode` 24, pinned certificate); see
+[evidence](../testing.md#v24-preparation--post-v23-journal-reliability-enter-ime-today-and-tools).
+Manual v24 checks remain **Not run**:
 1. **Sustained-scroll crash:** no device crash trace/log/reproduction/build was
    supplied and source review found no confirmed crash site, so the crash is
    explicitly recorded as **not reproduced**, not as a proven fix. Added
@@ -254,12 +263,57 @@ and `versionCode` is bumped once from 23 to 24 (not pushed; no v24 CI run/APK):
 Rust host tests rerun on 2026-12-23 with Rust 1.99.1:
 `PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
 → `graph-core` **146 passed, 0 failed**, `graph-ffi` **48 passed, 0 failed**;
-`git diff --check` passed. Android Kotlin/Compose compilation, JVM/instrumentation
-execution and device checks remain unrun here (no JDK/Gradle/Android SDK/NDK/
-device); Full CI after approval of the push is required. `AND-029`/`AND-031`
-remain **Awaiting feedback** only for signed v22;
-`AND-037`–`AND-041` are **Not run** in the
+`git diff --check` passed. This guest has no JDK/Gradle/Android SDK/NDK/device;
+Full CI run `51383413273` supplied the Android JVM/compile/packaging and signing
+validation above (instrumentation compiled, not executed). `AND-029`/`AND-031`
+remain **Awaiting feedback** only for signed v22; v23 `AND-032`–`AND-034`/
+`AND-036` and v24 `AND-037`–`AND-041` remain **Not run** in the
 [v24 manual registry](../manual-acceptance.md#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools).
+
+**Batch 1 UI/interaction polish (local working-tree changes on top of
+`e123c16`, recorded 2026-12-23; `versionCode` remains 24; not pushed; no new CI
+run or APK):** Four approved Batch 1 polish items are implemented in source
+without changing data or signing configuration:
+
+- `AND-SELECT-02`: removed the colored destination-row fill while dragging
+  (`drawRoundRect(palette.dropRow...)` in `WorkspaceContent.kt` and the unused
+  `dropRow` palette tokens); the dragged selection highlight and
+  `JournalDragOverlay` insertion/drop-line indicator remain, and reorder logic is
+  unchanged.
+- `AND-GESTURE-02`: added subtle `TextHandleMove` haptic feedback once when an
+  indent/outdent or TODO/Done swipe becomes actionable; it does not repeat per
+  frame, trigger on ordinary scrolling/cancellation, or fire for a swipe that
+  cannot change the selection/task; it re-arms after retraction or a
+  non-actionable transition, preserving RTL and existing thresholds.
+- `AND-PAGES-03`: Related Pages now order ordinary pages before journals,
+  ordinary pages newest stored `updated_at` then `created_at` first (existing
+  second-resolution columns, no schema change), journals by canonical date
+  newest first, with case-insensitive title and ID deterministic fallback;
+  missing date/timestamp metadata falls back without invention. Grouping,
+  deduplication, lazy reads and navigation remain.
+- `AND-JOURNAL-10`: polished keyboard toolbar icons and action-option controls:
+  distinct Today/Yesterday/Tomorrow artwork (new `journal_yesterday.xml`),
+  `journal_keyboard` customization control, compact custom 48 dp toggleable
+  checkbox retaining Checkbox semantics, real row action/drag icons and
+  single-line ellipsized labels; configured ordering/visibility, themes and RTL
+  behavior remain.
+
+Other screenshot-review items remain pending and were not implemented:
+`AND-JOURNAL-11` tall-day scroll validation, `AND-EDIT-04` empty TODO
+Backspace, and `AND-NAV-05` Sync. The deferred sustained-scroll crash
+investigation stays under existing `AND-JOURNAL-02`/`AND-037` (crash not
+reproduced; no trace supplied).
+
+Rust host tests rerun on 2026-12-23 with Rust 1.99.1:
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
+→ `graph-core` **147 passed, 0 failed**, `graph-ffi` **51 passed, 0 failed**;
+`git diff --check` passed. Added JVM tests in `JournalTasksTest` and
+`JournalToolbarSettingsTest` were not compiled or executed here: this guest has
+no JDK/Gradle/Android SDK/NDK/emulator/device, and the prior Full CI run
+`51383413273` validates `e123c16` only. These changes have no verified build or
+manual acceptance; see
+[testing evidence](../testing.md#batch-1-android-uiinteraction-polish--working-tree-on-e123c16)
+and the [manual registry](../manual-acceptance.md#post-v24-preparation--batch-1-journal-uiinteraction-polish).
 
 ### Working-tree architecture decisions
 
@@ -389,23 +443,23 @@ or device acceptance is implied. See the task rows,
 | Order | ID | Priority | Task | Current status |
 | --- | --- | --- | --- | --- |
 | 1 | AND-EDIT-01 | P0 | Unified block geometry | Open: v18 manual acceptance failed; v19 measured-geometry regression and device retest required |
-| 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: v19 failed Backspace; direct block switching passed. Local v24 commit fixes unify transfer pinning across Backspace/Enter/split/insert-before and keep `readOnly` only for conflicts/discarding; Rust tests passed, Android/IME device validation pending (`AND-039`) |
+| 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: v19 failed Backspace; direct block switching passed. v24 commit unifies transfer pinning across Backspace/Enter/split/insert-before and keeps `readOnly` only for conflicts/discarding; Rust tests passed and Full CI run `51383413273` compiled Android/JVM tests and signed Profile APK; Android/IME device validation pending (`AND-039`) |
 | 3 | AND-HIST-01 | P1 | Graph-specific independent undo/redo | Implemented in source; validation pending |
-| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v22 CI build/sign/alignment passed; v23 source on branch but no signed v23 CI artifact recorded; local CI caching/Fast Profile commit unbenchmarked; local v24 commit (`versionCode` 24) awaits approval/push and Full CI |
+| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v22 CI build/sign/alignment passed; v23 source on branch but no signed v23 CI artifact recorded; CI caching/Fast Profile workflow pushed and Full CI run `51383413273` passed (cold-Cargo cache misses then saves, Gradle cache hit; Fast Profile unbenchmarked); signed v24 Profile APK (`versionCode` 24) built/validated, manual device validation pending |
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
 | 6 | AND-TIME-01 | P1 | Time Tracking v1 remaining upgrade/device validation | Implemented; validation pending |
 | 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; trace config/device-host control and CI-built profile APK present; device traces pending |
 | 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; historical baseline and device required |
 | 9 | AND-DESIGN-01 | P2 | Shared semantic design system | Shared theme in source; audit pending |
-| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Calendar, Filter and Journal Settings wired in source; v23 owner reported two-gesture header reveal (`AND-035`) passed (metadata unknown); local v24 commit adds first-swipe hide-only (`AND-041`), Rust tests passed, Android build/device validation pending |
+| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Calendar, Filter and Journal Settings wired in source; v23 owner reported two-gesture header reveal (`AND-035`) passed (metadata unknown); v24 commit adds first-swipe hide-only (`AND-041`), Rust tests passed and Full CI run `51383413273` built/validated signed v24 Profile APK; Android/device validation pending |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
 | 12 | AND-PAGES-01 | P2 | Pages visual and navigation redesign | Implemented in source; validation pending |
-| 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved; Today+ tap-to-today and long-press Todo capture implemented in signed v21 and CI-compiled; local v24 commit makes Today+ return animated/cancellable with tools hidden; `AND-030` remains Not run, `AND-040` v24 check pending |
+| 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved; Today+ tap-to-today and long-press Todo capture implemented in signed v21; v24 commit makes Today+ return animated/cancellable with tools hidden and Full CI run `51383413273` built/validated signed v24 Profile APK; `AND-030` remains Not run, `AND-040` v24 device check pending |
 | 14 | AND-PAGES-02 | P2 | Capture-to-retrieval and ordinary-page editing | Implemented in source; validation pending |
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
 | 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | Open: v18 immediate cold scroll partial; installed variant and matched device traces pending |
-| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Historical v18 `0.62` damping CI-compiled; v23 source replaces it with full Day-by-day pre-fling consumption and native Continuous momentum (Rust tests passed; no signed v23 CI artifact recorded); local v24 commit adds sustained-scroll regressions both modes and reports crash non-reproduction; device feel/measurement pending (`AND-037`) |
+| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Historical v18 `0.62` damping CI-compiled; v23 source replaces it with full Day-by-day pre-fling consumption and native Continuous momentum (Rust tests passed; no signed v23 CI artifact recorded); v24 commit adds sustained-scroll regressions both modes and reports crash non-reproduction, with signed v24 Profile APK built/validated by Full CI run `51383413273`; device feel/measurement pending (`AND-037`) |
 | 19 | AND-EDIT-03 | P1 | Selection toolbar direct block movement actions | Implemented in source; validation pending |
 | 20 | AND-APPEAR-01 | P1 | Graph-scoped language and theme preferences | Implemented in source; validation pending |
 | 21 | AND-GESTURE-01 | P1 | Direction-aware task swipe convention (v17) | Implemented in source; validation pending |
@@ -415,13 +469,20 @@ or device acceptance is implied. See the task rows,
 | 25 | AND-JOURNAL-03 | P1 | Journal alignment and visual boundaries | Shared Journal insets implemented locally; visual validation pending |
 | 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
 | 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Menu wired in source and CI-compiled in v21; phone validation pending (`AND-027`) |
-| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | v22 day-snap/live-mode fix CI-compiled; v23 source adds one-day-per-gesture/full Day-by-day fling consumption, native Continuous momentum and gesture-boundary reveal (Rust tests passed; no signed v23 CI artifact recorded; owner-reported `AND-035` passed on v23, `AND-036` Not run); local v24 commit adds animated Today+ (`AND-040`), first-swipe tools hide-only (`AND-041`) and sustained-scroll regressions (`AND-037`, crash not reproduced); v22 `AND-029` **Awaiting feedback**; graph isolation and other subchecks pending |
+| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | v22 day-snap/live-mode fix CI-compiled; v23 source adds one-day-per-gesture/full Day-by-day fling consumption, native Continuous momentum and gesture-boundary reveal (Rust tests passed; no signed v23 CI artifact recorded; owner-reported `AND-035` passed on v23, `AND-036` Not run); v24 commit adds animated Today+ (`AND-040`), first-swipe tools hide-only (`AND-041`) and sustained-scroll regressions (`AND-037`, crash not reproduced), with signed v24 Profile APK built/validated by Full CI run `51383413273`; v22 `AND-029` **Awaiting feedback**; graph isolation and other subchecks pending |
 | 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented in signed v20; browser captures available; owner visual acceptance pending |
 | 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented and CI-compiled in v21; device validation pending |
 | 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented and CI-compiled in v21; visual validation pending |
 | 32 | AND-PLACEHOLDER-01 | P1 | Empty writing placeholder policy | Implemented and CI-compiled in v21; device validation pending |
-| 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented and CI-compiled in v22: visible localized Add block with deferred first-block creation; controller/Compose/native regressions compiled; phone retest `AND-031` **Awaiting feedback**; local v24 commit explicitly materializes/retains the empty first block + one focused sibling on blank Enter (`AND-JOURNAL-09`/`AND-038`), while opening still persists none |
-| 34 | AND-JOURNAL-09 | P1 | Journal Enter block creation, split and insert-before | v23 source on branch (`AND-032`–`AND-034` Not run); local v24 commit adds blank-first-block materialization/retain + one focused sibling (`AND-038`), transfer pinning/IME continuity (`AND-039`), retry/duplicate guards and Rust/JVM/Compose regressions; Rust tests passed (core 146, FFI 48), Android tests/build pending approval and Full CI; no v23/v24 APK |
+| 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented and CI-compiled in v22: visible localized Add block with deferred first-block creation; controller/Compose/native regressions compiled; phone retest `AND-031` **Awaiting feedback**; v24 commit explicitly materializes/retains the empty first block + one focused sibling on blank Enter (`AND-JOURNAL-09`/`AND-038`), while opening still persists none; signed v24 Profile APK built/validated in Full CI run `51383413273`, manual check pending |
+| 34 | AND-JOURNAL-09 | P1 | Journal Enter block creation, split and insert-before | v23 source on branch (`AND-032`–`AND-034` Not run); v24 commit adds blank-first-block materialization/retain + one focused sibling (`AND-038`), transfer pinning/IME continuity (`AND-039`), retry/duplicate guards and Rust/JVM/Compose regressions; Rust tests passed (core 146, FFI 48), and Full CI run `51383413273` passed Android JVM/tests, compiled instrumentation and built/validated signed Debug/Profile v24 APKs (`graphdesk-e123c16-profile.apk`); no signed v23 APK; manual v24 checks pending |
+| 35 | AND-SELECT-02 | P1 | Remove drag drop-target row highlight | Implemented in working tree on `e123c16` (removed destination row fill and unused `dropRow` tokens; selection highlight, drop-line overlay and reorder unchanged); Android compilation/device validation pending (`AND-042` Not run) |
+| 36 | AND-GESTURE-02 | P1 | Actionable swipe haptic feedback | Implemented in working tree on `e123c16` (once-per-actionable transition haptic for indent/outdent and TODO/Done swipe, RTL/thresholds preserved); JVM tests added but not compiled/run locally; device validation pending (`AND-043` Not run) |
+| 37 | AND-PAGES-03 | P1 | Newest-first Related Pages ordering | Implemented in working tree on `e123c16` (ordinary pages newest stored timestamps, journals newest canonical date, deterministic fallback, no schema change); Rust core 147/FFI 51 passed locally; Android/manual validation pending (`AND-044` Not run) |
+| 38 | AND-JOURNAL-10 | P1 | Keyboard toolbar icons and action-option polish | Implemented in working tree on `e123c16` (date/customization/action icons, compact 48 dp toggleable options, ellipsized labels); JVM tests added but not compiled/run locally; device validation pending (`AND-045` Not run) |
+| 39 | AND-JOURNAL-11 | P2 | Tall-day scroll screenshot follow-up | Pending screenshot review; not started |
+| 40 | AND-EDIT-04 | P1 | Empty TODO Backspace follow-up | Pending screenshot review; not started |
+| 41 | AND-NAV-05 | P2 | Sync screenshot follow-up | Pending screenshot review; not started; existing deferred scope records no sync implementation without a new decision |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -650,8 +711,8 @@ split, offset-0 insert-before and blank first-block Enter in addition to the
 existing Backspace checks, covering LTR/Persian RTL and rapid input.
 `JournalBlockEditorTest.kt` adds duplicate-callback/stale-input coverage.
 Rust host tests passed (`graph-core` 146, `graph-ffi` 48) and `git diff
---check` passed; Android compilation/JVM/instrumentation execution and device
-checks (`AND-039`) remain pending approval and Full CI.
+--check` passed; Full CI run `51383413273` subsequently passed the Android JVM
+suite and compiled instrumentation; device checks (`AND-039`) remain **Not run**.
 
 **Dependencies:** `AND-EDIT-01`; `AND-BUILD-01` for device validation; graph
 lifecycle/session ownership.
@@ -757,29 +818,32 @@ certificate and alignment; checksums and limitations are in the
 actual installation, instrumentation run, in-place upgrade or preservation of
 graph data; those device checks remain open (`AND-022`).
 
-**Offline transaction/measurement (local CI commit on top of the v24 Journal
-commit, recorded 2026-12-23; not pushed, run or benchmarked):**
+**Offline transaction/measurement (CI commit `b3627d1` on top of the v24
+Journal commit, pushed and exercised 2026-12-23):**
 the workflow retains Full CI as the default on push and adds a manual-only Fast
 Profile mode (`:app:assembleProfile` only with Profile signing/validation),
 pinned `gradle/actions/setup-gradle` Basic caching with Gradle build caching
 enabled, `actions/cache` Cargo registry/git, pinned `cargo-ndk`, ARM64 release
 and host UniFFI target caches keyed by toolchain/lockfile/config/NDK/target and
 Rust inputs, and forced workspace/native/binding cleanup after restore so stale
-artifacts are never reused. The existing v23 source and recorded validation
-status are unchanged; the v24 Journal commit bumps `versionCode` from 23 to 24
-without changing application ID or signing. The cold/warm benchmark plan
-against the ~9-minute v22
-baseline (target 3–5 minutes for warm Fast Profile, not a guarantee) is
-documented in
-[`testing.md`](../testing.md#android-internal-test-build-workflow-modes-and-caching);
-measured results are pending owner approval to push or dispatch the
-workflow. **Manual dispatch constraint:** `origin/main` at `a77f192` lacks
+artifacts are never reused. The v24 Journal commits bump `versionCode` from 23
+to 24 without changing application ID or signing. Full CI
+[run `51383413273`](https://github.com/azhidev/graphdesk/actions/runs/51383413273)
+at `e123c16` passed. Observed cold-Cargo cache evidence: Gradle User Home
+restored on an exact cache hit (~525 MB), all four Cargo caches missed and were
+saved after the job, Gradle reported 123 tasks (85 executed, 38 from cache) in
+4m51s, and the workflow took 6m31s. Fast Profile cold/warm and repeated warm
+Full CI benchmarks against the ~9-minute v22 baseline (target 3–5 minutes for
+warm Fast Profile, not a guarantee) remain unmeasured; plan and evidence are in
+[`testing.md`](../testing.md#android-internal-test-build-workflow-modes-and-caching).
+**Manual dispatch constraint:** `origin/main` at `a77f192` lacks
 `.github/workflows/android-test-build.yml` (only `android-test-release.yml` is
 present), so Actions cannot offer manual `mode=full|fast-profile` dispatch
 until a separately approved default-branch change adds the workflow; do not
-alter `main` or triggers here. **v24 status:** the local v24 commit has
-`versionCode` 24; it has not been pushed or built, and Full CI
-build/sign/validation are not yet performed.
+alter `main` or triggers here. **v24 status:** commits `e1d9a7c`/`e123c16`
+fixed the two CI compilation failures (Journal `headerShown()` call and `Long`
+test swipe durations); signed Profile/Debug v24 APKs were built and validated
+by Full CI, while manual device checks remain pending.
 
 **Dependencies:** None in source; requires approved toolchain/device
 environment. Required by all device-validation tasks and visual/performance
@@ -1027,12 +1091,13 @@ filter/settings behavior.
 
 **v23 owner feedback / v24 adjustment (recorded 2026-12-23):** Owner reported
 `AND-035` two-gesture header reveal passed on v23 (unknown source/APK hash/
-device/locale/date), scoped only to that check. The local v24 commit adds
+device/locale/date), scoped only to that check. The v24 commit adds
 first-swipe hide-only behavior when tools are visible at Today
 position 0 (full gesture/fling consumed, tools hidden at gesture boundary,
 next separate swipe navigates) and animated/cancellable Today+ return with
-tools hidden; see `AND-JOURNAL-05` and `AND-CAPTURE-01`. `AND-041`/`AND-040`
-remain Not run until a verified build.
+tools hidden; signed v24 Profile APK passed Full CI run `51383413273`. See
+`AND-JOURNAL-05` and `AND-CAPTURE-01`; `AND-041`/`AND-040` remain Not run on
+device.
 
 **Dependencies:** `AND-DESIGN-01`; Related Pages data/API in
 `WorkspaceRelatedPages.kt`/FFI (add a bounded read only if needed, with tests);
@@ -1246,8 +1311,9 @@ changing the anchor/position, and disposal cancels it. Long-press Todo capture
 behavior is unchanged. `JournalDayBoundaryTest` adds a Compose regression for
 Today+ returning to position 0 with tools hidden while preserving the
 long-press Todo fixture. Rust host tests passed (`graph-core` 146, `graph-ffi`
-48) and `git diff --check` passed; Android execution and device validation for
-`AND-040` remain pending approval, Full CI and a device.
+48) and `git diff --check` passed; Full CI run `51383413273` passed the Android
+JVM suite and built/validated signed v24 APKs; device validation for `AND-040`
+remains **Not run**.
 
 **Dependencies:** `AND-NAV-01`, `AND-DESIGN-01`, `AND-EDIT-01`; approved hybrid placement.
 
@@ -2031,7 +2097,7 @@ pending a verified build
 2026-12-23):** The owner reported **`AND-035` passed on v23** (source/APK hash,
 device, locale and date not supplied; unknown), confirming the two-gesture
 reveal contract; it is scoped only to that check on v23. `AND-036` and all other
-v23 checks remain **Not run**. In the local v24 commit:
+v23 checks remain **Not run**. In the v24 commits:
 
 - **Today+ return:** a short tap cancels any previous return job, hides tools,
   and animates Today's Journal to position 0 (`animateScrollToItem(0)`),
@@ -2053,9 +2119,10 @@ v23 checks remain **Not run**. In the local v24 commit:
 `JournalHistoryScrollTest` and `JournalDayBoundaryTest` cover the hide-only
 gesture, next-swipe navigation and Today+ return in both modes. Local Rust tests
 on 2026-12-23 passed (`graph-core` 146, `graph-ffi` 48) and `git diff --check`
-passed; Android compilation/JVM/instrumentation execution and phone checks
-(`AND-037`/`AND-040`/`AND-041`) remain pending approval, Full CI and a
-verified v24 build.
+passed; Full CI run `51383413273` at `e123c16` then passed the Android JVM suite,
+compiled instrumentation and built/validated signed v24 Profile/Debug APKs
+(after fixing `headerShown()` and `Long` swipe durations in `e1d9a7c`/`e123c16`).
+Phone checks (`AND-037`/`AND-040`/`AND-041`) remain **Not run**.
 
 **Dependencies:** Existing lazy feed and graph-scoped preference pattern from
 `AND-APPEAR-01`. Header integration, alignment, history and scroll/editing
@@ -2403,9 +2470,10 @@ leaving an untouched empty Journal still persists nothing and whitespace-only
 Enter remains a no-op. Duplicate callbacks are rejected, start failure retains
 a retryable problem without inserting, and insert failure keeps the materialized
 block plus a retryable problem. Rust/JVM/Compose regressions were added and
-local Rust tests passed (`graph-core` 146, `graph-ffi` 48); Android build/tests
-and device `AND-038` remain pending approval and Full CI. The v22 Add
-affordance/history above is preserved.
+local Rust tests passed (`graph-core` 146, `graph-ffi` 48); Full CI run
+`51383413273` passed the Android JVM suite, compiled instrumentation and
+built/validated signed v24 APKs; device `AND-038` remains **Not run**. The v22
+Add affordance/history above is preserved.
 
 **Dependencies:** `AND-PLACEHOLDER-01` (empty writing placeholder policy — keep
 this explicit Add control consistent with that policy), `AND-EDIT-02`
@@ -2582,16 +2650,19 @@ tests (see `AND-JOURNAL-05` and `AND-035`/`AND-036` **Not run**); those do not
 alter this task's Enter scope. The v22 `AND-029`/`AND-031` **Awaiting
 feedback** status and v21 failure history are unchanged.
 
-**v24 validation record (local commit, recorded 2026-12-23):** Rust host tests
+**v24 validation record (pushed v24 commits and CI fixes, recorded
+2026-12-23):** Rust host tests
 were rerun after the v24 Enter/IME/documentation changes with Rust 1.99.1:
 `PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
 reported `graph-core` **146 passed, 0 failed** and `graph-ffi` **48 passed, 0
 failed** (including the new blank-Enter materialization/sibling test); `git
 diff --check` passed. This guest still has no JDK/Gradle/Android SDK/NDK or
-device, so Android Kotlin/Compose compilation, JVM/instrumentation execution and
-phone checks were not run; no v23/v24 APK exists. `AND-038` and `AND-039`
-remain **Not run** pending approval and a verified v24 build. The owner's
-v23 `AND-035` pass is separate and does not validate these Enter/IME changes.
+device, so local Android checks were unavailable; Full CI run `51383413273` at
+`e123c16` passed the Android JVM suite, compiled instrumentation and
+built/validated signed v24 Profile/Debug APKs (fixes `e1d9a7c`/`e123c16` follow
+`02a2517`/`b3627d1`). `AND-038` and `AND-039` remain **Not run** on device. The
+owner's v23 `AND-035` pass is separate and does not validate these Enter/IME
+changes.
 
 **Dependencies:** `AND-JOURNAL-08` (deferred first-block creation),
 `AND-EDIT-02` (focus/keyboard continuity), `AND-HIST-01` (undo/redo).
@@ -2630,6 +2701,123 @@ JVM and instrumentation tests, CI compilation/signing, and phone checks
 `AND-032`–`AND-034` plus v24 `AND-038`/`AND-039` on a verified build (LTR/RTL,
 soft keyboard, rapid Enter, data integrity). Static review and Rust tests do
 not establish Android acceptance.
+
+### AND-SELECT-02 — Remove drag drop-target row highlight (P1, implemented in working tree; validation pending)
+
+**Problem:** while dragging selected blocks, the destination row drew a colored
+`dropRow` fill behind the target, competing with selection and the drop line.
+
+**Implementation (working tree on `e123c16`, recorded 2026-12-23):** removed
+`drawRoundRect(palette.dropRow, ...)` from the row in `WorkspaceContent.kt` and
+removed the now-unused `dropRow` token from `JournalColors`/`journalColors` and
+the unused `CornerRadius` import. The `lifting` selection alpha, dragged
+selection highlight and `JournalDragOverlay` insertion/drop-line remain
+unchanged; reorder targeting, auto-scroll, nesting and undo are unchanged. No
+data/schema change.
+
+**Status:** implemented in source; Android compilation, JVM/instrumentation and
+manual checks (`AND-042`) are pending. `AND-SELECT-01` selection-only fill
+behavior is retained.
+
+**Files:** `WorkspaceContent.kt`, `JournalDesign.kt` (and unchanged
+`JournalDragOverlay.kt`).
+
+**Required validation:** compile Android debug/instrumentation; drag selected
+root/nested blocks across rows and depths in LTR/RTL and light/dark, confirming
+no destination row fill while selection highlight, drop line, insertion order
+and reorder remain correct.
+
+### AND-GESTURE-02 — Actionable swipe haptic feedback (P1, implemented in working tree; validation pending)
+
+**Expected behavior:** a subtle `HapticFeedbackType.TextHandleMove` fires once
+when an indent/outdent or TODO/Done horizontal swipe becomes actionable: indent
+when the current selection can move that way, task when armed and the mapped
+TODO/Done status changes the stored task value. No vibration repeats per frame,
+fires on ordinary scrolling/cancellation, or fires for a swipe that cannot
+change state; it re-arms after retraction or a non-actionable transition. RTL
+mapping and existing reveal/indent/preview/arm thresholds are preserved.
+
+**Implementation:** `JournalOutlineGestures.kt` adds `journalSwipeActionable`
+and `journalSwipeHaptic`, tracks per-gesture `hapticArmed`, and invokes
+`LocalHapticFeedback` only on actionable transitions; `WorkspaceContent.kt`
+supplies `swipeActionable` from `validIndent`, commit guard and
+`canAssignTask`/stored task status. `JournalTasksTest.kt` adds JVM coverage for
+indent/task actionability and once-per-transition rearm.
+
+**Status:** implemented in source; Rust tests are unrelated; JVM tests were not
+compiled/run locally and device haptic/IME validation (`AND-043`) is pending.
+
+**Required validation:** compile/run Android JVM tests (`JournalTasksTest`),
+instrumentation/device checks for indent/outdent, TODO/Done, invalid/no-op
+swipes, RTL, scroll/cancel and threshold boundaries.
+
+### AND-PAGES-03 — Newest-first Related Pages ordering (P1, implemented in working tree; validation pending)
+
+**Expected behavior:** Related Pages keeps ordinary pages before journal days,
+sorts ordinary pages by newest stored write time (`updated_at`, then
+`created_at`, second resolution), sorts journal days by canonical
+`journal_date` newest first, and uses deterministic case-insensitive title then
+ID fallback when metadata is equal or missing. Missing date/timestamp metadata
+falls back without inventing values. Grouping, deduplication, omitted
+self-links, lazy body loading, source block ordering and navigation/highlight
+remain unchanged. No schema migration or `Page` payload change.
+
+**Implementation:** `graph-core` adds `PageTimestamps` and
+`Graph::page_timestamps()` reading existing `pages.created_at`/`updated_at`
+columns; `graph-ffi` `related_pages` sorts with the new helper; core and FFI
+tests cover stored timestamps, journal date order, missing metadata fallback
+and title/ID fallback. Existing `WorkspaceRelatedPages.kt` consumes the
+returned list unchanged.
+
+**Status:** Rust automated tests passed locally (`graph-core` 147,
+`graph-ffi` 51); Android compilation, JVM/instrumentation and device checks
+(`AND-044`) are pending. This records a limitation: timestamps are limited to
+the existing second-resolution columns and missing metadata is not inferred.
+
+**Required validation:** Rust core/FFI tests, Android JVM/compile and device
+Related Pages checks for ordinary/journal ordering, missing metadata, RTL and
+navigation.
+
+### AND-JOURNAL-10 — Keyboard toolbar icons and compact action-option controls (P1, implemented in working tree; validation pending)
+
+**Implementation:** `JournalShortcut` now carries a per-action icon used by the
+date shortcuts and other actions; added `journal_yesterday.xml` (sunset variant
+of Tomorrow); the toolbar customization trigger uses `journal_keyboard`;
+action rows use compact custom 48 dp toggleable Checkbox controls, a real row
+action icon, 18 dp `journal_up`/`journal_down` controls, `journal_drag`, and
+single-line ellipsized labels. Existing configured ordering/visibility, localized
+labels, themes, RTL and accessible touch targets are preserved; no functional
+redesign. `JournalToolbarSettingsTest` checks every shortcut has a unique
+non-zero icon.
+
+**Status:** implemented in source; JVM test added but not compiled/run locally;
+Android compilation, instrumentation and manual checks (`AND-045`) are pending.
+
+**Required validation:** compile/run `JournalToolbarSettingsTest` and
+`JournalToolbarAndroidTest`; device checks for icons, compact action options,
+reordering/hide/show, RTL, Persian, dark/light and TalkBack.
+
+### AND-JOURNAL-11 — Tall-day scroll screenshot follow-up (P2, pending)
+
+Pending screenshot-review item; not implemented in Batch 1. Validate sustained
+in-day scrolling on a tall day in both Day-by-day and Continuous, preserving
+day boundaries, no skipped days and existing scroll regressions.
+
+### AND-EDIT-04 — Empty TODO Backspace follow-up (P1, pending)
+
+Pending screenshot-review item; not implemented in Batch 1. Investigate and
+validate Backspace behavior on an empty TODO block without regressing
+`AND-EDIT-02`/`AND-039` focus and IME continuity.
+
+### AND-NAV-05 — Sync screenshot follow-up (P2, pending)
+
+Pending screenshot-review item; not implemented in Batch 1. No sync
+implementation is added; existing deferred scope requires a new decision before
+sync work.
+
+*Deferred crash investigation:* the sustained-scroll crash remains recorded as
+**not reproduced / no trace supplied** under existing `AND-JOURNAL-02` and
+`AND-037`; Batch 1 does not claim a crash fix.
 
 ## Deferred and out of scope
 

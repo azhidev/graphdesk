@@ -1231,6 +1231,32 @@ fn journal_empty_leaf_removal_undo_redo_and_related_pages_are_grouped() {
 }
 
 #[test]
+fn related_pages_sort_ordinary_before_newest_journals() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let session = lib.create_graph(None, "Related order".into()).unwrap().active.unwrap().session_id;
+    let target = lib.create_workspace_page(session.clone(), "Order Target".into()).unwrap();
+    let ordinary = lib.create_workspace_page(session.clone(), "Alpha Note".into()).unwrap();
+    let ordinary_block = Uuid::new_v4().to_string();
+    let scope = format!("page:{}", ordinary.id);
+    let started = lib.start_journal_line(session.clone(), scope.clone(), ordinary_block.clone()).unwrap();
+    let base = &started.outline.blocks[0];
+    let saved = lib.save_journal_edit(session.clone(), scope, crate::BlockSnapshot {
+        id: crate::BlockId { value: ordinary_block }, content: base.content.clone(), revision: base.revision,
+    }, "[[order target]]".into()).unwrap();
+    assert_eq!(saved.content, "[[order target]]");
+    for date in ["2026-12-10", "2026-12-12"] {
+        lib.append_journal_block(session.clone(), date.into(), Uuid::new_v4().to_string(), "[[order target]]".into(), false).unwrap();
+    }
+    let related = lib.workspace_related_pages(session.clone(), target.id.clone()).unwrap();
+    assert_eq!(related.iter().map(|row| row.page.title.as_str()).collect::<Vec<_>>(),
+        vec!["Alpha Note", "2026-12-12", "2026-12-10"]);
+    assert_eq!(related[0].page.journal_date, None);
+    assert_eq!(related[1].page.journal_date.as_deref(), Some("2026-12-12"));
+    assert_eq!(related[2].page.journal_date.as_deref(), Some("2026-12-10"));
+}
+
+#[test]
 fn journal_split_uses_utf16_offsets_preserves_metadata_links_and_history() {
     use crate::{JournalTaskPriority::*, JournalTaskState::*};
     let dir = tempfile::tempdir().unwrap();

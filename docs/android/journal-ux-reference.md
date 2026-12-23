@@ -98,17 +98,30 @@ reference layouts above:
   Todo and physical left marks Done. Only nesting mirrors. Applying Todo to a regular
   block sets `todo`; applying Todo to a `todo` or `done` block clears task
   membership. Applying Done still sets `done`. The swipe badge reports
-  clear-task/clear-todo actions when the target clears membership.
+  clear-task/clear-todo actions when the target clears membership. A subtle
+  haptic fires once when an indent/outdent or TODO/Done swipe becomes
+  actionable (a valid selection move or an armed status change) and re-arms
+  after retraction or a non-actionable transition; it does not repeat per frame
+  or fire on ordinary scrolling/cancellation, and RTL mapping and thresholds are
+  unchanged.
 - **Related pages.** Journal days and regular pages show a compact expandable
   backlinks section. It reads grouped incoming links only on expansion,
   deduplicates blocks, omits self-links, sorts ordinary pages before journal
-  pages, and opens the target page or block with a temporary highlight.
+  pages, orders ordinary pages by newest stored update/creation timestamp
+  (existing second-resolution columns, no schema change) and journal pages by
+  canonical date newest first, with deterministic title/ID fallback when
+  metadata is equal or missing, and opens the target page or block with a
+  temporary highlight.
 - **Page shortcut and toolbar.** The keyboard action bar scrolls horizontally
   with edge overflow chevrons, preserves tap targets and order in RTL, and
-  leaves page-wide swipes alone. Its distinct Page shortcut opens a searchable
-  page panel that links an existing page or creates a non-duplicate title and
-  inserts `[[title]]`; resolved references use a distinct tag-colored,
-  underlined style.
+  leaves page-wide swipes alone. Date shortcuts (Today, Yesterday, Tomorrow)
+  have distinct icons, the customization trigger uses a keyboard icon, and
+  action-option rows use a compact 48 dp accessible toggle, action/move-up/
+  move-down/drag icons and a single-line ellipsized label while preserving
+  configured order/visibility, themes and RTL. Its distinct Page shortcut opens
+  a searchable page panel that links an existing page or creates a non-duplicate
+  title and inserts `[[title]]`; resolved references use a distinct
+  tag-colored, underlined style.
 - **Permanent history and compact setting.** Header Undo/Redo controls are
   always reachable when the journal or page editor is showing, including with
   the keyboard closed, with disabled states driven by the existing outline
@@ -126,8 +139,10 @@ reference layouts above:
   history prefetching and sticky dates remain.
 - **Pointer-anchored drag.** Drag previews retain the initial grab offset from
   the row's top-left, use viewport coordinates during edge auto-scroll, and
-  avoid preview animation; selection, nesting, RTL, cancellation, and undo/redo
-  behavior is preserved.
+  avoid preview animation; selection, nesting, RTL, cancellation, undo/redo
+  behavior and the drag overlay's insertion/drop-line indicator are preserved.
+  The destination row no longer draws a colored highlight fill; only the
+  dragged selection highlight and drop line indicate placement.
 - **Typography.** Bundled Vazirmatn Regular/Medium/SemiBold/Bold and OFL are
   used for Persian UI and for user content containing Persian/Arabic script in
   any graph/UI language; Latin text keeps platform typography and mixed text

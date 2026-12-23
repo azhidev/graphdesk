@@ -1,6 +1,7 @@
 use crate::{GraphError, Result};
-use graph_core::{inline_title_tokens, Editor, Graph, Page, TaskStatus, TaskPriority};
+use graph_core::{inline_title_tokens, Editor, Graph, Page, PageTimestamps, TaskStatus, TaskPriority};
 use std::collections::HashMap;
+use std::cmp::Ordering;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct WorkspaceBlockHit {
@@ -182,10 +183,14 @@ pub(super) fn outline(editor: &Editor, page: Page) -> Result<WorkspaceOutline> {
 }
 
 /// Group incoming links by their source page. Self-links are omitted and
-/// ordinary pages sort before journal days for compact disclosure.
+/// ordinary pages sort before journal days for compact disclosure. Ordinary
+/// pages use newest stored write timestamps first; journal days use canonical
+/// date order newest first. Missing timestamps fall back to title/id instead of
+/// inventing metadata.
 pub(super) fn related_pages(graph: &Graph, page_id: uuid::Uuid) -> Result<Vec<WorkspaceRelatedPage>> {
     let target = graph.pages()?.into_iter().find(|page| page.id == page_id).ok_or(GraphError::NotFound)?;
     let pages: HashMap<uuid::Uuid, Page> = graph.pages()?.into_iter().map(|page| (page.id, page)).collect();
+    let timestamps = graph.page_timestamps()?;
     let mut sources: std::collections::HashMap<uuid::Uuid, Vec<WorkspaceRelatedBlock>> = HashMap::new();
     for block in graph.incoming_links(target.id)? {
         if block.page_id == target.id { continue; }
@@ -197,16 +202,34 @@ pub(super) fn related_pages(graph: &Graph, page_id: uuid::Uuid) -> Result<Vec<Wo
     let mut related: Vec<_> = sources.into_iter().filter_map(|(id, mut blocks)| {
         blocks.sort_by(|a, b| a.id.cmp(&b.id));
         blocks.dedup_by(|a, b| a.id == b.id);
-        pages.get(&id).cloned().map(|page| {
-            let is_journal = page.journal_date.is_some();
-            (is_journal, page.title.to_lowercase(), page, blocks)
-        })
+        pages.get(&id).cloned().map(|page| (page, blocks))
     }).collect();
-    related.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.id.cmp(&b.2.id)));
-    Ok(related.into_iter().map(|(_, _, page, blocks)| WorkspaceRelatedPage {
+    related.sort_by(|(a, _), (b, _)| related_page_order(
+        a, timestamps.get(&a.id), b, timestamps.get(&b.id),
+    ));
+    Ok(related.into_iter().map(|(page, blocks)| WorkspaceRelatedPage {
         page: page.into(),
         blocks,
     }).collect())
+}
+
+fn related_page_order(
+    a: &Page, a_timestamps: Option<&PageTimestamps>,
+    b: &Page, b_timestamps: Option<&PageTimestamps>,
+) -> Ordering {
+    let group = a.journal_date.is_some().cmp(&b.journal_date.is_some());
+    if group != Ordering::Equal { return group; }
+    let recency = match (a.journal_date.as_deref(), b.journal_date.as_deref()) {
+        (Some(a_date), Some(b_date)) => b_date.cmp(a_date),
+        _ => b_timestamps.map(timestamp_key).cmp(&a_timestamps.map(timestamp_key)),
+    };
+    recency
+        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        .then_with(|| a.id.cmp(&b.id))
+}
+
+fn timestamp_key(timestamps: &PageTimestamps) -> (i64, i64) {
+    (timestamps.updated_at, timestamps.created_at)
 }
 
 pub(super) fn set_task_status(
@@ -229,4 +252,46 @@ pub(super) fn parse_task_status(value: Option<&str>) -> Result<Option<TaskStatus
         Some("cancelled") => Some(TaskStatus::Cancelled),
         Some(_) => return Err(GraphError::Invalid),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    fn page(title: &str, journal_date: Option<&str>) -> Page {
+        Page { id: Uuid::new_v4(), title: title.into(), journal_date: journal_date.map(Into::into) }
+    }
+
+    fn ts(created_at: i64, updated_at: i64) -> PageTimestamps {
+        PageTimestamps { created_at, updated_at }
+    }
+
+    #[test]
+    fn related_page_order_uses_journal_dates_and_newest_ordinary_timestamps() {
+        let old_journal = page("2026-12-10", Some("2026-12-10"));
+        let new_journal = page("2026-12-12", Some("2026-12-12"));
+        let ordinary = page("Note", None);
+        assert_eq!(related_page_order(&ordinary, None, &new_journal, None), Ordering::Less);
+        assert_eq!(related_page_order(&new_journal, None, &old_journal, None), Ordering::Less);
+
+        let older = ts(100, 100);
+        let newer = ts(100, 200);
+        assert_eq!(related_page_order(&ordinary, Some(&older), &ordinary, Some(&newer)), Ordering::Greater);
+        let earlier_created = ts(50, 200);
+        let later_created = ts(80, 200);
+        assert_eq!(related_page_order(&ordinary, Some(&earlier_created), &ordinary, Some(&later_created)), Ordering::Greater);
+        assert_eq!(related_page_order(&ordinary, None, &ordinary, Some(&older)), Ordering::Greater);
+        assert_eq!(related_page_order(&ordinary, Some(&older), &ordinary, None), Ordering::Less);
+    }
+
+    #[test]
+    fn related_page_order_falls_back_to_title_then_id_without_timestamps() {
+        let alpha = page("alpha", None);
+        let beta = page("Beta", None);
+        assert_eq!(related_page_order(&alpha, None, &beta, None), Ordering::Less);
+        let left = page("same", None);
+        let right = page("same", None);
+        assert_eq!(related_page_order(&left, None, &right, None), left.id.cmp(&right.id));
+    }
 }

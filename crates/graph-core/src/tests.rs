@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn page_timestamps_expose_stored_second_resolution_columns() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let first = g.create_page("First")?;
+    let journal = g.create_journal("2026-12-12")?;
+    g.conn.execute("UPDATE pages SET created_at=100, updated_at=300 WHERE id=?1", [first.id.to_string()])?;
+    g.conn.execute("UPDATE pages SET created_at=200, updated_at=250 WHERE id=?1", [journal.id.to_string()])?;
+    let stamps = g.page_timestamps()?;
+    assert_eq!(stamps.len(), 2);
+    assert_eq!(stamps.get(&first.id), Some(&PageTimestamps { created_at: 100, updated_at: 300 }));
+    assert_eq!(stamps.get(&journal.id), Some(&PageTimestamps { created_at: 200, updated_at: 250 }));
+    g.conn.execute_batch("PRAGMA query_only=ON")?;
+    assert_eq!(g.page_timestamps()?.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn journal_lookup_is_read_only_and_preserves_renamed_identity() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("journals.sqlite3");

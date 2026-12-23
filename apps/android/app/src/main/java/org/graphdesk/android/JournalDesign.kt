@@ -104,7 +104,6 @@ internal data class JournalColors(
     val toastBackground: Color,
     val toastText: Color,
     val toastUndo: Color,
-    val dropRow: Color,
 )
 
 /** Exact light palette from the prototype plus a production dark mapping. */
@@ -157,7 +156,6 @@ internal fun journalColors(dark: Boolean): JournalColors = if (dark) JournalColo
     toastBackground = Color(0xFF203C36),
     toastText = Color(0xFFFFFFFF),
     toastUndo = Color(0xFFA5F1D5),
-    dropRow = Color(0xFF2D4D3A),
 ) else JournalColors(
     dark = false,
     pageBackground = Color(0xFFFDFEFC),
@@ -207,7 +205,6 @@ internal fun journalColors(dark: Boolean): JournalColors = if (dark) JournalColo
     toastBackground = Color(0xFF203C36),
     toastText = Color(0xFFFFFFFF),
     toastUndo = Color(0xFFA5F1D5),
-    dropRow = Color(0xFFE2F6EC),
 )
 
 internal val LocalJournalColors = staticCompositionLocalOf { journalColors(false) }

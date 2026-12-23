@@ -20,14 +20,25 @@ the original single-graph baseline; the build instructions still apply. See
 [canonical acceptance registry](../manual-acceptance.md); remaining checks are
 tracked in the [Android roadmap](roadmap.md). The branch carries v23 source
 (`versionCode` 23; no signed v23 CI artifact is recorded) with the
-owner-reported v23 `AND-035` two-gesture header-reveal pass, plus local v24
-commits (`versionCode` 24; not pushed; no v24 CI run or APK) that address
-sustained-scroll coverage (crash not reproduced), blank first-block Enter, IME
-continuity, animated Today+ return and first-swipe hide-only tools
-(`AND-037`–`AND-041` Not run), alongside a separate local CI caching/Fast
-Profile commit. Android Kotlin/Compose/instrumentation execution and phone
-checks still require Full CI and a provisioned device; see
+owner-reported v23 `AND-035` two-gesture header-reveal pass, plus pushed v24
+changes (`versionCode` 24; commits `02a2517`/`b3627d1` plus CI fixes `e1d9a7c`/
+`e123c16`) that address sustained-scroll coverage (crash not reproduced), blank
+first-block Enter, IME continuity, animated Today+ return and first-swipe
+hide-only tools (`AND-037`–`AND-041` Not run), alongside the CI caching/Fast
+Profile workflow commit. Full CI
+[run `51383413273`](https://github.com/azhidev/graphdesk/actions/runs/51383413273)
+at `e123c16` passed the JVM suite, compiled instrumentation and built/validated
+the signed Profile v24 APK (`graphdesk-e123c16-profile.apk`); manual phone
+checks still require a provisioned device. See
 [testing](../testing.md#v24-preparation--post-v23-journal-reliability-enter-ime-today-and-tools).
+Local working-tree Batch 1 polish on top of `e123c16` (`versionCode` remains
+24; not pushed; no new CI run/APK) removes the drag drop-target row fill, adds
+actionable-only swipe haptics, sorts Related Pages newest-first, and polishes
+keyboard toolbar icons/action options (`AND-SELECT-02`, `AND-GESTURE-02`,
+`AND-PAGES-03`, `AND-JOURNAL-10`; Rust tests passed locally, Android/manual
+validation pending). Other screenshot follow-ups (`AND-JOURNAL-11` tall-day
+scroll, `AND-EDIT-04` empty TODO Backspace, `AND-NAV-05` Sync, and the deferred
+`AND-JOURNAL-02`/`AND-037` crash investigation) remain pending.
 
 The Android workspace opens today's **Journal**. Day-by-day and Continuous use
 the same minimum viewport-height day layout, with longer days growing
@@ -52,7 +63,7 @@ typing pause or when leaving the block, including on earlier journal pages.
 Enter on a physical keyboard adds the next block; on a blank pending first block
 of an empty Journal, Enter materializes that empty block and inserts exactly one
 focused empty sibling, while merely opening persists nothing and whitespace-only
-input remains a no-op (local v24 commit). Shift+Enter inserts a line break.
+input remains a no-op (v24 commit). Shift+Enter inserts a line break.
 Backspace or Delete in an empty leaf block removes it and focuses the
 previous sibling, next sibling, or parent; the last remaining block and blocks
 with children, task status, priority, links, or inline metadata are kept, and
@@ -61,12 +72,18 @@ reveal the indent action. Swipe farther until the icon is highlighted to apply
 one level on release. A long right swipe in LTR (left in RTL) toggles
 Todo membership (clearing existing tasks, including Done); the opposite long
 swipe marks Done. Drag toward the text to indent and toward the margin to outdent; the
-directions follow the interface language.
+directions follow the interface language. A subtle haptic fires once when an
+indent/outdent or TODO/Done swipe becomes actionable and re-arms after
+retraction or a non-actionable transition; it does not repeat per frame or fire
+on scrolling/cancellation, and RTL mapping/thresholds are unchanged.
 Hold and drag vertically to select a range, with scrolling at the screen
 edges. Use the selection bar or swipe a selected block to move the group.
 Up, Down, First and Last are in **Move** on narrow or large-text layouts.
 Only explicitly selected blocks use the selection fill; search navigation
-uses a temporary outline. The drag preview keeps the initial
+uses a temporary outline. During block drag, the destination row does not get
+a colored fill: the dragged selection highlight and the drag overlay's
+insertion/drop line indicate placement, without changing reorder behavior. The
+drag preview keeps the initial
 pointer-to-block grab offset and pointer coordinates, including during edge
 auto-scroll, without a preview animation.
 
@@ -74,7 +91,12 @@ When a block is being edited, start swipes on its highlighted bullet or in the
 indentation gutter. The text area keeps its native cursor and selection gestures. The toolbar above the keyboard offers horizontally sliding indentation,
 Todo status, a page link picker, and links to today's, yesterday's, and
 tomorrow's journals, with overflow chevrons in both directions and mirrored
-gestures in RTL. It does not change pages with a global horizontal swipe. The
+gestures in RTL. It does not change pages with a global horizontal swipe. Today,
+Yesterday and Tomorrow show distinct icons, and the toolbar customization
+button uses a keyboard icon; each action row shows its action icon, a compact
+48 dp accessible toggle, move up/down controls, a drag handle and a single-line
+ellipsized label. Customization keeps configured order/visibility, themes and
+RTL behavior. The
 Page shortcut is a labelled, outlined action that opens a searchable page list;
 typing a new title offers page creation after normalized duplicate checks, and
 selected or created pages are inserted as `[[title]]` at the cursor or
@@ -86,8 +108,12 @@ identities.
 Journal days and regular pages show a compact **Related pages** section built
 from stored incoming links and backlinks only when external sources exist.
 It loads source content only when expanded, groups
-and deduplicates linked blocks by source page, sorts linked pages for stable
-reading order, and opens either the linked page or its highlighted block.
+and deduplicates linked blocks by source page, and opens either the linked page
+or its highlighted block. Ordinary pages sort before journal days; ordinary
+pages sort newest stored `updated_at` then `created_at` first (existing
+second-resolution columns, no schema change), while journal days sort by
+canonical date newest first. Equal or missing metadata falls back to
+case-insensitive title then ID without inventing timestamps.
 
 Permanent Undo and Redo buttons sit in the app header for the journal and page
 editor even when the keyboard is closed; they are disabled when history is
@@ -105,7 +131,7 @@ hidden; the three icons open Calendar, Filter and Journal Settings
 (`AND-035`, owner-reported passed on v23). When tools are visible at Today
 position 0, the first separate swipe toward history hides all three controls
 only and consumes that gesture/fling; the next separate swipe navigates
-(`AND-041`, local v24 commit). Today remains in the calendar
+(`AND-041`, v24 commit). Today remains in the calendar
 picker. History prepares silently after layout; see the [phone comparison
 procedure](performance.md) before upgrading v16.
 
@@ -114,7 +140,7 @@ earlier day, the end-aligned **Today+** shortcut (`امروز+` in Persian) has 
 separate actions: **tap** returns to today's Journal position 0 with header
 tools hidden, switching away from a non-Today anchor after reaching the top;
 a new touch or swipe cancels the return animation without creating a page
-(`AND-040`, local v24 commit), while **long press** opens a focused Quick
+(`AND-040`, v24 commit), while **long press** opens a focused Quick
 Capture for a Todo in today's Journal and leaves the current reading position
 intact. Both actions expose
 localized accessibility labels. Check the date and Todo label above the
@@ -301,13 +327,20 @@ signed profile APK (`graphdesk-<sha>-profile.apk`) as the
 validates only the Profile APK and uploads only `android-test-profile-apk`; it
 never runs both modes in one run. Both modes use pinned Gradle/Cargo caches and
 rebuild workspace Rust crates and generated bindings from the current checkout;
-see [workflow modes, caching and benchmark plan](../testing.md#android-internal-test-build-workflow-modes-and-caching)
-(the optimization is a separate local commit, not yet pushed or benchmarked). The run summary
+see [workflow modes, caching and observed CI evidence](../testing.md#android-internal-test-build-workflow-modes-and-caching).
+The optimization was pushed in `b3627d1` and exercised by Full CI run
+`51383413273`; its cold-Cargo cache misses/saves and Gradle hit are recorded
+there, while Fast Profile cold/warm runs remain unbenchmarked because manual
+dispatch is unavailable from the current default branch. The run summary
 includes the mode, commit SHA, `versionCode` and APK SHA-256 checksums. Download
-the APKs from the run's **Artifacts** section. Current v18 example: [run
-`50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
-`f636c0e` passed the JVM suite and built/signed both code-18 APKs; checksums and
-limitations are in [Android v18 evidence](../testing.md#android-v18).
+the APKs from the run's **Artifacts** section. Current v24 evidence:
+[run `51383413273`](https://github.com/azhidev/graphdesk/actions/runs/51383413273)
+at `e123c16` passed the JVM suite, compiled instrumentation and signed/validated
+code-24 Debug/Profile APKs; checksums and limitations are in
+[v24 evidence](../testing.md#v24-preparation--post-v23-journal-reliability-enter-ime-today-and-tools).
+The v18 example remains
+[run `50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155)
+at `f636c0e` in [Android v18 evidence](../testing.md#android-v18).
 
 The profile variant is non-debuggable and profileable for
 [performance comparison](performance.md); it uses the same application ID,

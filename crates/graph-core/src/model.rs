@@ -8,6 +8,14 @@ pub struct Page {
     pub journal_date: Option<String>,
 }
 
+/// Existing `pages` row write timestamps in Unix seconds. Kept separate from
+/// [Page] so page payloads and storage schemas remain unchanged.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub struct PageTimestamps {
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Block {
     pub id: Uuid,

@@ -1,6 +1,7 @@
 package org.graphdesk.android
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
@@ -9,10 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,8 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -39,10 +45,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -60,7 +68,7 @@ internal fun JournalToolbarCustomizationButton(settings: JournalToolbarSettings,
     Box(Modifier.onGloballyPositioned { anchorTop = it.positionInWindow().y }) {
         IconButton(onClick = { expanded = !expanded }) {
             Icon(
-                painterResource(R.drawable.workspace_settings), stringResource(R.string.journal_customize_toolbar),
+                painterResource(R.drawable.journal_keyboard), stringResource(R.string.journal_customize_toolbar),
                 tint = palette.toolsText,
             )
         }
@@ -179,23 +187,71 @@ private fun JournalToolbarCustomization(
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = shortcut !in settings.hidden,
-                            onCheckedChange = { onChange(settings.setVisible(shortcut, it)) }, enabled = source == null,
-                            modifier = Modifier.semantics { contentDescription = label })
-                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = palette.bodyText)
+                        JournalShortcutCheckbox(
+                            checked = shortcut !in settings.hidden,
+                            enabled = source == null,
+                            label = label,
+                        ) { onChange(settings.setVisible(shortcut, it)) }
+                        Icon(
+                            painterResource(shortcut.icon), null,
+                            Modifier.padding(start = 2.dp).size(18.dp), tint = palette.bodyText,
+                        )
+                        Text(
+                            label, Modifier.weight(1f).padding(start = 6.dp, end = 2.dp),
+                            style = MaterialTheme.typography.bodyMedium, color = palette.bodyText,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                         IconButton(onClick = { onChange(settings.moveTo(shortcut, index - 1)) },
                             enabled = index > 0 && source == null) {
-                            Icon(painterResource(R.drawable.outline_up),
-                                stringResource(R.string.journal_shortcut_move_up, label), tint = palette.navIdleText)
+                            Icon(painterResource(R.drawable.journal_up),
+                                stringResource(R.string.journal_shortcut_move_up, label),
+                                Modifier.size(18.dp), tint = palette.navIdleText)
                         }
                         IconButton(onClick = { onChange(settings.moveTo(shortcut, index + 1)) },
                             enabled = index < settings.order.lastIndex && source == null) {
-                            Icon(painterResource(R.drawable.outline_down),
-                                stringResource(R.string.journal_shortcut_move_down, label), tint = palette.navIdleText)
+                            Icon(painterResource(R.drawable.journal_down),
+                                stringResource(R.string.journal_shortcut_move_down, label),
+                                Modifier.size(18.dp), tint = palette.navIdleText)
                         }
-                        Text("≡", Modifier.padding(end = 8.dp).clearAndSetSemantics {}, color = palette.navIdleText)
+                        Box(Modifier.padding(end = 8.dp).size(18.dp).clearAndSetSemantics {}) {
+                            Icon(painterResource(R.drawable.journal_drag), null,
+                                Modifier.size(18.dp), tint = palette.navIdleText)
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JournalShortcutCheckbox(
+    checked: Boolean,
+    enabled: Boolean,
+    label: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val palette = LocalJournalColors.current
+    val shape = RoundedCornerShape(3.dp)
+    Box(
+        Modifier.size(48.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(18.dp)
+                .alpha(if (enabled) 1f else 0.38f)
+                .clip(shape)
+                .background(if (checked) palette.accent else Color.Transparent)
+                .border(1.5.dp, if (checked) palette.accent else palette.inputBorder, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Icon(
+                    painterResource(R.drawable.journal_ok), null,
+                    Modifier.size(13.dp), tint = palette.onPrimaryButton,
+                )
             }
         }
     }

@@ -73,6 +73,30 @@ internal class JournalSwipeTracker(
     }
 }
 
+/**
+ * An indent stage is actionable when the current selection can move that way; a task stage is
+ * actionable only once armed and only when it changes the block's stored task state.
+ */
+internal fun journalSwipeActionable(
+    swipe: JournalSwipe?,
+    rtl: Boolean,
+    canMoveIndent: (Boolean) -> Boolean,
+    canAssignTask: Boolean,
+    currentTask: String?,
+): Boolean {
+    val current = swipe ?: return false
+    return when (current.stage) {
+        JournalSwipeStage.Indent -> canMoveIndent(current.increasesIndent(rtl))
+        JournalSwipeStage.TaskArmed -> {
+            val task = current.taskState(rtl) ?: return false
+            canAssignTask && task.swipedStatus(currentTask) != currentTask
+        }
+        JournalSwipeStage.Reveal, JournalSwipeStage.TaskPreview -> false
+    }
+}
+
+internal fun journalSwipeHaptic(armed: Boolean, actionable: Boolean): Boolean = actionable && !armed
+
 private enum class JournalGesture { TapOrScroll, Horizontal, Held }
 
 internal data class JournalGestureActions(
@@ -83,6 +107,7 @@ internal data class JournalGestureActions(
     val onHorizontalEnd: (String, JournalSwipe?) -> Unit,
     val onDrag: (String, Offset) -> Unit,
     val onDragEnd: (Offset?) -> Unit,
+    val swipeActionable: (String, JournalSwipe?) -> Boolean = { _, _ -> false },
 )
 
 internal data class JournalGestureTarget(
@@ -170,6 +195,7 @@ internal fun Modifier.journalOutlineGestures(
             initialActions.onPressed(id)
             val swipeTracker = JournalSwipeTracker(revealDistance, indentDistance, previewDistance, armDistance)
             var swipe: JournalSwipe? = null
+            var hapticArmed = false
             var released: Offset? = null
             var dragged = false
             var stayedOnDot = hit.dot
@@ -183,6 +209,11 @@ internal fun Modifier.journalOutlineGestures(
                         if (next != swipe) {
                             swipe = next
                             actions.onHorizontal(id, next)
+                            val actionable = next != null && actions.swipeActionable(id, next)
+                            if (journalSwipeHaptic(hapticArmed, actionable)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            hapticArmed = actionable
                         }
                     } else if (hit.dot) {
                         stayedOnDot = stayedOnDot && !moved

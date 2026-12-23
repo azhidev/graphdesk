@@ -40,6 +40,13 @@ class JournalToolbarSettingsTest {
     }
 
     @Test
+    fun everyShortcutHasAnActionIcon() {
+        val icons = JournalShortcut.entries.map { it.icon }
+        assertTrue(icons.all { it != 0 })
+        assertEquals(JournalShortcut.entries.size, icons.toSet().size)
+    }
+
+    @Test
     fun dateShortcutsCrossGregorianAndJalaliCivilBoundaries() {
         for ((last, first) in listOf(
             "2024-02-29" to "2024-03-01",

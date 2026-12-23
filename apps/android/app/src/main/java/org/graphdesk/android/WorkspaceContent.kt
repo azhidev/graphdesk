@@ -73,7 +73,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LocalPinnableContainer
@@ -1404,6 +1403,18 @@ private fun outlineSection(
                 } else null
             }
         },
+        swipeActionable = { id, swipe ->
+            journalSwipeActionable(
+                swipe = swipe,
+                rtl = rtl,
+                canMoveIndent = { increase ->
+                    if (indentPreview?.committing == true) false
+                    else validIndent(if (id in selectedIds) selectedIds else setOf(id), increase) != null
+                },
+                canAssignTask = canAssignTask(id),
+                currentTask = byId[id]?.taskStatus,
+            )
+        },
         onHorizontalEnd = taskRelease@{ id, swipe ->
             swipeHint = null
             val task = swipe?.taskState(rtl)
@@ -1550,10 +1561,6 @@ private fun outlineSection(
                             background
                                 .then(if (lifting) Modifier.alpha(0.55f) else Modifier)
                                 .drawBehind {
-                                    // Read the current target in draw only, even when its last child is off screen.
-                                    if (reorder.drop?.targetId == block.id) {
-                                        drawRoundRect(palette.dropRow, cornerRadius = CornerRadius(8.dp.toPx()))
-                                    }
                                     fun x(distance: Float) = if (rtl) size.width - distance else distance
                                     val stroke = 1.dp.toPx()
                                     for (level in 0 until visualDepth) {

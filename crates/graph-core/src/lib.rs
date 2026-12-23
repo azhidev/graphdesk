@@ -16,7 +16,7 @@ pub use extensions::{ExtensionDocument, ExtensionState};
 pub mod recovery;
 pub use references::{inline_title_tokens, InlineReference};
 pub use editor::{Editor, EditAction, EditResult, DeletePreview, SubmittedNote, NoteState, SubtreePlacement};
-pub use model::{Block, Page, SearchHit, TaskFilter, TaskHit, TaskPriority, TaskStatus};
+pub use model::{Block, Page, PageTimestamps, SearchHit, TaskFilter, TaskHit, TaskPriority, TaskStatus};
 
 use std::{fs::OpenOptions, path::Path, time::Duration};
 use chrono::NaiveDate;
@@ -154,6 +154,20 @@ impl Graph {
             LEFT JOIN journals j ON j.page_id=p.id ORDER BY p.title_key,p.id")?;
         let rows = stmt.query_map([], read_page)?;
         rows.map(|r| decode_page(r?)).collect()
+    }
+
+    /// Existing second-resolution write timestamps keyed by page identity.
+    /// Reads no more metadata than the stored columns; callers must not invent
+    /// missing or finer-grained values.
+    pub fn page_timestamps(&self) -> Result<std::collections::HashMap<Uuid, PageTimestamps>> {
+        let mut stmt = self.conn.prepare("SELECT id,created_at,updated_at FROM pages")?;
+        let rows = stmt.query_map([], |r| Ok((
+            r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?,
+        )))?;
+        rows.map(|row| {
+            let (id, created_at, updated_at) = row?;
+            Ok((parse_id(&id)?, PageTimestamps { created_at, updated_at }))
+        }).collect()
     }
 
     pub fn delete_page(&mut self, id: Uuid) -> Result<()> {
