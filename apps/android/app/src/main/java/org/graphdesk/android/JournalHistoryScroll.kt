@@ -195,7 +195,7 @@ internal fun Modifier.journalHistoryScroll(
                     startGesture()
                 }
                 if (!hideOnly && source == NestedScrollSource.UserInput && available.y < 0f &&
-                    gestureActive && gestureAtTop && headerShown.value()) {
+                    gestureActive && gestureAtTop && headerShown()) {
                     // With the tools visible at position 0, the first swipe toward
                     // history only dismisses them. Consume the entire gesture so the
                     // reader must make a separate swipe to leave Today.
