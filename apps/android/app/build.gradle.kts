@@ -21,7 +21,7 @@ android {
         applicationId = "org.graphdesk.android"
         minSdk = graphMinSdk
         targetSdk = 35
-        versionCode = 23
+        versionCode = 24
         versionName = "0.1.0"
         ndk.abiFilters.add(graphAbi)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

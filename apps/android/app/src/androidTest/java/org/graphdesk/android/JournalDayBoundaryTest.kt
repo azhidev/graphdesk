@@ -80,6 +80,17 @@ class JournalDayBoundaryTest {
             // Tap returns to today without opening capture or creating a today page.
             shortcut.performClick()
             compose.waitUntil(10_000) { heading(today).isDisplayed() && !heading(yesterday).isDisplayed() }
+            compose.waitForIdle()
+            val returnedPosition = compose.onNode(hasScrollToIndexAction())
+                .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            assertTrue("Today+ must return to Today position 0, was $returnedPosition", returnedPosition <= 0.5f)
+            listOf(
+                R.string.journal_calendar,
+                R.string.journal_filters,
+                R.string.journal_settings,
+            ).forEach {
+                compose.onNodeWithContentDescription(label(it)).assertDoesNotExist()
+            }
             compose.onNode(hasSetTextAction()).assertDoesNotExist()
             assertNull(model.journal.state.value?.draft)
             assertTrue(model.journal.state.value?.loadedDrafts.isNullOrEmpty())
@@ -325,6 +336,52 @@ class JournalDayBoundaryTest {
             }
             compose.waitUntil(10_000) { !headingDisplayed(today.minusDays(1)) }
             assertTrue(dayIndex(today.minusDays(2)) >= 0)
+        }
+    }
+
+    @Test
+    fun sustainedScrollingAcrossShortAndTallDaysStaysStableInDayByDay() {
+        assertSustainedScrolling(continuous = false)
+    }
+
+    @Test
+    fun sustainedScrollingAcrossShortAndTallDaysStaysStableInContinuous() {
+        assertSustainedScrolling(continuous = true)
+    }
+
+    private fun assertSustainedScrolling(continuous: Boolean) {
+        val tall = today.minusDays(5)
+        val entries = (0L..6L).filter { it != 5L }.flatMap { offset ->
+            (1..3).map { today.minusDays(offset) to "day $offset note $it" }
+        } + (1..24).map { tall to "tall note $it" }
+        withJournal(entries, continuous = continuous) { _, _, _ ->
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            fun swipe(up: Boolean, fast: Boolean) {
+                scroll.performTouchInput {
+                    val duration = if (fast) 35 else 240
+                    if (up) swipeUp(startY = height * 0.72f, endY = height * 0.35f, durationMillis = duration)
+                    else swipeDown(startY = height * 0.35f, endY = height * 0.72f, durationMillis = duration)
+                }
+                compose.waitForIdle()
+            }
+            revealThrough(today.minusDays(6))
+            compose.waitForIdle()
+            repeat(18) { swipe(up = true, fast = it % 2 == 0) }
+            repeat(18) { swipe(up = false, fast = it % 2 == 0) }
+            compose.waitUntil(10_000) { dayIndex(today.minusDays(3)) >= 0 }
+            val present = (0L..6L).map { it to dayIndex(today.minusDays(it)) }
+                .filter { it.second >= 0 }
+                .sortedBy { it.first }
+            assertTrue("Expected several loaded day indices, got $present", present.size >= 3)
+            val indices = present.map { it.second }
+            assertEquals(indices.size, indices.distinct().size)
+            assertTrue(indices.zipWithNext().all { (newer, older) -> newer < older })
+            scroll.performScrollToIndex(0)
+            compose.waitForIdle()
+            compose.waitUntil(10_000) { heading(today).isDisplayed() }
+            val position = scroll.fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange].value()
+            assertTrue("Expected Today at top after scrollToIndex(0), was $position", position <= 0.5f)
         }
     }
 
@@ -957,6 +1014,26 @@ class JournalDayBoundaryTest {
     }
 
     @Test
+    fun emptyDayBlankFirstBlockEnterPersistsEmptyBlockAndFocusesOneSiblingInLtr() {
+        blankInitialBlockEnterCreatesSibling(
+            followUp = "Second note",
+            locale = Locale.US,
+            calendar = WorkspaceCalendar.Gregorian,
+            direction = LayoutDirection.Ltr,
+        )
+    }
+
+    @Test
+    fun emptyDayBlankFirstBlockEnterPersistsEmptyBlockAndFocusesOneSiblingInRtl() {
+        blankInitialBlockEnterCreatesSibling(
+            followUp = "یادداشت دوم",
+            locale = locale,
+            calendar = calendar,
+            direction = LayoutDirection.Rtl,
+        )
+    }
+
+    @Test
     fun enterAtOffsetZeroInsertsBeforeInLtr() {
         enterAtOffsetZeroInsertsBefore("Original note", Locale.US, WorkspaceCalendar.Gregorian, LayoutDirection.Ltr)
     }
@@ -1085,6 +1162,82 @@ class JournalDayBoundaryTest {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    private fun blankInitialBlockEnterCreatesSibling(
+        followUp: String,
+        locale: Locale,
+        calendar: WorkspaceCalendar,
+        direction: LayoutDirection,
+    ) {
+        val addLabel = label(R.string.journal_add_block, locale)
+        withJournal(
+            emptyList(),
+            locale = locale,
+            calendar = calendar,
+            direction = direction,
+            seed = { graph, session, _ ->
+                check(graph.ensureWorkspaceJournal(session, today.toString()) is GraphResult.Ok)
+            },
+        ) { _, model, session ->
+            fun blocks() =
+                (runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok).value!!.blocks
+
+            // Opening an existing empty Journal persists no block and never starts editing.
+            assertTrue(blocks().isEmpty())
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(blocks().isEmpty())
+            assertNull(model.journalEdits.state.value?.focus)
+
+            compose.onNodeWithContentDescription(addLabel).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
+            val firstId = checkNotNull(model.journalEdits.state.value?.focus)
+            assertEquals(
+                setOf(firstId),
+                runBlocking { model.journalEdits.pendingBlockIds(session, today.toString()).first() },
+            )
+            // Starting the empty editor is memory-only until Enter explicitly materializes it.
+            assertTrue(blocks().isEmpty())
+
+            compose.onNode(hasSetTextAction() and isFocused()).performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntil(15_000) {
+                val persisted = blocks()
+                val state = model.journalEdits.state.value
+                persisted.size == 2 && persisted.all { it.content.isEmpty() } &&
+                    persisted.first().id == firstId &&
+                    state?.let {
+                        it.focus != null && it.focus != firstId && it.focus == persisted.last().id &&
+                            it.enteringId == null && it.structureTarget == null
+                    } == true &&
+                    runBlocking {
+                        model.journalEdits.pendingBlockIds(session, today.toString()).first()
+                    }.isEmpty()
+            }
+            val persisted = blocks()
+            assertEquals(listOf("", ""), persisted.map { it.content })
+            assertEquals(firstId, persisted.first().id)
+            val secondId = persisted.last().id
+            assertTrue(secondId != firstId)
+            assertEquals(secondId, model.journalEdits.state.value?.focus)
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().size == 1
+            }
+            val nextField = compose.onNode(hasSetTextAction() and isFocused())
+            nextField.assertIsDisplayed()
+            compose.onNodeWithContentDescription(addLabel).assertDoesNotExist()
+            compose.onNodeWithText(addLabel).assertDoesNotExist()
+
+            nextField.performTextInput(followUp)
+            compose.waitUntil(15_000) { blocks().map { it.content } == listOf("", followUp) }
+            val edited = blocks()
+            assertEquals(listOf("", followUp), edited.map { it.content })
+            assertEquals(listOf(firstId, secondId), edited.map { it.id })
+        }
+    }
+
     @Test
     fun filterHiddenPopulatedDayDoesNotOfferTheEmptyDayAddBlock() {
         val older = today.minusDays(2)
@@ -1179,11 +1332,21 @@ class JournalDayBoundaryTest {
                 compose.onNodeWithContentDescription(label(it)).assertIsDisplayed()
             }
 
-            // Scrolling away from the top hides the controls again.
+            // With the tools visible at Today position 0, the first swipe toward
+            // history only hides all three tools and is fully consumed.
             scroll.performTouchInput {
                 swipeUp(startY = height * 0.80f, endY = height * 0.20f, durationMillis = 120)
             }
             compose.waitUntil(10_000) { !toolsPresent() }
+            compose.waitForIdle()
+            assertToolsHidden()
+            assertTrue(position() <= 0.5f)
+
+            // A separate swipe is required to navigate into history.
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.80f, endY = height * 0.20f, durationMillis = 120)
+            }
+            compose.waitUntil(10_000) { position() > 0f }
             compose.waitForIdle()
             assertToolsHidden()
             assertTrue(position() > 0f)
@@ -1204,7 +1367,7 @@ class JournalDayBoundaryTest {
 
     private fun revealThrough(day: LocalDate) {
         val feed = compose.onNode(hasScrollToIndexAction())
-        repeat(20) {
+        repeat(32) {
             if (dayIndex(day) >= 0) return
             feed.performTouchInput { swipeUp(durationMillis = 150) }
         }

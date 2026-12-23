@@ -133,6 +133,8 @@ internal fun Modifier.journalHistoryScroll(
     onRetreat: () -> Unit,
     onLoad: () -> Unit,
     onHeaderReveal: (Boolean) -> Unit = {},
+    headerVisible: () -> Boolean = { false },
+    onUserScrollStart: () -> Unit = {},
     restrictToDayEnd: Boolean = true,
     snapToDays: Boolean = false,
     daySpans: List<JournalDaySpan> = emptyList(),
@@ -142,6 +144,8 @@ internal fun Modifier.journalHistoryScroll(
     val retreat by rememberUpdatedState(onRetreat)
     val load by rememberUpdatedState(onLoad)
     val headerReveal by rememberUpdatedState(onHeaderReveal)
+    val headerShown by rememberUpdatedState(headerVisible)
+    val userScrollStart by rememberUpdatedState(onUserScrollStart)
     val restrictBoundary by rememberUpdatedState(restrictToDayEnd)
     val snapEnabled = rememberUpdatedState(snapToDays)
     val spansState = rememberUpdatedState(daySpans)
@@ -157,6 +161,7 @@ internal fun Modifier.journalHistoryScroll(
             private var gestureStartItem = 0
             private var gestureStartAtDayStart = false
             private var gestureAtTop = false
+            private var hideOnly = false
             private var pendingGesture: JournalGestureEnd? = null
 
             private fun atHome(): Boolean = journalAtHome(
@@ -168,6 +173,7 @@ internal fun Modifier.journalHistoryScroll(
             private fun startGesture() {
                 gestureActive = true
                 gestureScrollY = 0f
+                hideOnly = false
                 val item = list.firstVisibleItemIndex
                 val spans = spansState.value
                 gestureStartItem = item
@@ -181,16 +187,26 @@ internal fun Modifier.journalHistoryScroll(
                 // A new drag always supersedes any pending day settle.
                 pendingGesture = null
                 requestState.value = null
+                userScrollStart()
             }
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && available.y != 0f && !gestureActive) {
                     startGesture()
                 }
+                if (!hideOnly && source == NestedScrollSource.UserInput && available.y < 0f &&
+                    gestureActive && gestureAtTop && headerShown.value()) {
+                    // With the tools visible at position 0, the first swipe toward
+                    // history only dismisses them. Consume the entire gesture so the
+                    // reader must make a separate swipe to leave Today.
+                    hideOnly = true
+                }
+                if (hideOnly) return available
                 return Offset.Zero
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (hideOnly) return Offset.Zero
                 val deltaY = consumed.y + available.y
                 if (source == NestedScrollSource.UserInput && deltaY != 0f) {
                     if (!gestureActive) startGesture()
@@ -222,6 +238,18 @@ internal fun Modifier.journalHistoryScroll(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                val hide = hideOnly
+                hideOnly = false
+                if (hide) {
+                    // Change header geometry only at the gesture boundary; the
+                    // whole drag and release velocity were consumed.
+                    headerReveal(false)
+                    pendingGesture = null
+                    gestureActive = false
+                    gestureScrollY = 0f
+                    towardHistory = false
+                    return available
+                }
                 pendingGesture = if (gestureActive) {
                     JournalGestureEnd(
                         startAtTop = gestureAtTop,
@@ -236,6 +264,7 @@ internal fun Modifier.journalHistoryScroll(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                hideOnly = false
                 towardHistory = false
                 val gesture = pendingGesture ?: return Velocity.Zero
                 pendingGesture = null

@@ -206,7 +206,7 @@ internal fun EditingJournalBlock(
     priority: JournalTaskPriority? = null,
     done: Boolean = false,
     canRemoveEmpty: Boolean = false,
-    retiringForRemoval: Boolean = false,
+    transferOutgoing: Boolean = false,
     suppressFocusExit: Boolean = false,
     refocusTrigger: Int = 0,
     onBeforeFocusTransfer: () -> Unit = {},
@@ -222,8 +222,9 @@ internal fun EditingJournalBlock(
     var everFocused by remember(id) { mutableStateOf(false) }
     var startedTyping by remember(id, active) { mutableStateOf(edit.value.text.isNotEmpty()) }
     var discard by remember(id) { mutableStateOf(false) }
-    val canEnter = active && !retiringForRemoval && state != null && !state.structuring && !state.inputLocked &&
-        !edit.conflict && !edit.discarding && (!edit.newBlock || edit.value.text.isNotBlank()) &&
+    val canEnter = active && !transferOutgoing && state != null && !state.structuring && !state.inputLocked &&
+        !edit.conflict && !edit.discarding &&
+        (!edit.newBlock || edit.value.text.isEmpty() || edit.value.text.isNotBlank()) &&
         edit.saveProblem == null && edit.recoveryProblem == null
     val canStructure = canEnter && !edit.newBlock
     fun enter() {
@@ -277,13 +278,13 @@ internal fun EditingJournalBlock(
                 }
             },
             label = stringResource(if (readyLine) R.string.journal_capture else R.string.journal_edit_block),
-            placeholder = active && handoff.owner == id && !startedTyping && !retiringForRemoval,
+            placeholder = active && handoff.owner == id && !startedTyping && !transferOutgoing,
             placeholderText = stringResource(R.string.journal_write_note),
             done = done || completed,
             // readOnly would stop Compose's native input session before the
-            // replacement can focus. The controller still locks pending removal
-            // writes and drops callbacks for the deleted edit after acknowledgement.
-            readOnly = (state?.inputLocked == true && !retiringForRemoval) || edit.conflict || edit.discarding,
+            // replacement can focus. The controller still locks pending transfer
+            // writes and drops callbacks for retired edits after acknowledgement.
+            readOnly = edit.conflict || edit.discarding,
             canRemoveEmpty = canRemoveEmpty && canStructure,
             onRemoveEmpty = ::removeEmpty,
             onNext = ::enter,

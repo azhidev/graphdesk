@@ -16,10 +16,14 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
@@ -39,6 +43,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.WorkspacePage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -52,23 +57,296 @@ class JournalRemovalFocusTest {
     @Test fun journalBackspaceKeepsTheImeVisible() = checkRemoval(journal = true)
     @Test fun ordinaryPageBackspaceKeepsTheImeVisible() = checkRemoval(journal = false)
 
+    @Test
+    fun journalEnterSplitAndInsertBeforeKeepTheImeVisible() {
+        val marker = "سلام GraphDesk"
+        val continued = "ادامه"
+        val before = "پیگیری"
+        val harness = newImeHarness(journal = true) { model, session, page ->
+            val editor = model.journalEdits
+            val states = editor.state.filterNotNull()
+            withContext(Dispatchers.Main) { editor.startLine(session, page.editScope) }
+            val first = checkNotNull(states.first { it.focus != null }.focus)
+            withContext(Dispatchers.Main) {
+                editor.change(session, first, TextFieldValue(marker))
+                editor.exit(session)
+            }
+            states.first { it.focus == null && it.working.isEmpty() && it.edits[first]?.base?.content == marker }
+            first
+        }
+        try {
+            val firstId = harness.prepared
+            val date = checkNotNull(harness.page.journalDate)
+            fun blocks() = (runBlocking { harness.model.workspaceJournal(harness.session, date) } as GraphResult.Ok)
+                .value!!.blocks
+            fun persisted() = blocks().map { it.content }
+
+            setImeContent(harness)
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText(marker)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(marker).performClick()
+            compose.waitUntil(5_000) { harness.imeHeight.get() > 0 }
+            settleIme()
+            compose.runOnIdle { harness.minimum.set(harness.imeHeight.get()) }
+            compose.waitUntil(5_000) { harness.model.journalEdits.state.value?.focus == firstId }
+            compose.runOnIdle {
+                harness.model.journalEdits.change(
+                    harness.session, firstId, TextFieldValue(marker, TextRange(marker.length)),
+                )
+            }
+            compose.waitForIdle()
+
+            val focusedField = compose.onNode(hasSetTextAction() and isFocused())
+            focusedField.assertExists()
+            focusedField.performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntil(10_000) {
+                val persistedBlocks = blocks()
+                val state = harness.model.journalEdits.state.value
+                persistedBlocks.map { it.content } == listOf(marker, "") &&
+                    persistedBlocks.first().id == firstId &&
+                    state?.let {
+                        it.focus == persistedBlocks.last().id &&
+                            it.enteringId == null && it.structureTarget == null
+                    } == true
+            }
+            val split = blocks()
+            val secondId = checkNotNull(harness.model.journalEdits.state.value?.focus)
+            assertEquals(listOf(marker, ""), split.map { it.content })
+            assertEquals(listOf(firstId, secondId), split.map { it.id })
+
+            compose.waitUntil(5_000) {
+                val focused = compose.onAllNodes(hasSetTextAction() and isFocused())
+                focused.fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(marker))
+                        .fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performTextInput(continued)
+            compose.waitUntil(10_000) { persisted() == listOf(marker, continued) }
+
+            compose.onNodeWithText(marker).performClick()
+            compose.waitUntil(5_000) {
+                harness.model.journalEdits.state.value?.focus == firstId &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(marker))
+                        .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.runOnIdle {
+                harness.model.journalEdits.change(harness.session, firstId, TextFieldValue(marker, TextRange.Zero))
+            }
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction() and isFocused() and hasText(marker))
+                .performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntil(10_000) {
+                val persistedBlocks = blocks()
+                val state = harness.model.journalEdits.state.value
+                persistedBlocks.map { it.content } == listOf("", marker, continued) &&
+                    persistedBlocks[1].id == firstId && persistedBlocks[2].id == secondId &&
+                    state?.let {
+                        it.focus == persistedBlocks.first().id &&
+                            it.focus != firstId && it.focus != secondId &&
+                            it.enteringId == null && it.structureTarget == null
+                    } == true
+            }
+            val afterInsert = blocks()
+            val insertedId = afterInsert.first().id
+            assertEquals(listOf("", marker, continued), afterInsert.map { it.content })
+            assertEquals(listOf(insertedId, firstId, secondId), afterInsert.map { it.id })
+            assertEquals(insertedId, harness.model.journalEdits.state.value?.focus)
+
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(marker))
+                        .fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(continued))
+                        .fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performTextInput(before)
+            compose.waitUntil(10_000) { persisted() == listOf(before, marker, continued) }
+            val finalBlocks = blocks()
+            assertEquals(listOf(before, marker, continued), finalBlocks.map { it.content })
+            assertEquals(listOf(insertedId, firstId, secondId), finalBlocks.map { it.id })
+
+            settleIme()
+            assertTrue(
+                "IME dipped during Enter split or insert-before handoff " +
+                    "(min=${harness.minimum.get()}, current=${harness.imeHeight.get()})",
+                harness.minimum.get() > harness.imeHeight.get() / 2 && harness.imeHeight.get() > 0,
+            )
+        } finally {
+            disposeHarness(harness)
+        }
+    }
+
+    @Test
+    fun journalBlankFirstBlockEnterKeepsTheImeVisible() {
+        val followUp = "Second note"
+        val harness = newImeHarness(journal = true) { _, _, _ -> }
+        try {
+            val date = checkNotNull(harness.page.journalDate)
+            fun blocks() = (runBlocking { harness.model.workspaceJournal(harness.session, date) } as GraphResult.Ok)
+                .value!!.blocks
+            fun persisted() = blocks().map { it.content }
+
+            setImeContent(harness)
+            val addLabel = compose.activity.getString(R.string.journal_add_block)
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(persisted().isEmpty())
+            compose.onNodeWithContentDescription(addLabel).performClick()
+            compose.waitUntil(5_000) {
+                harness.model.journalEdits.state.value?.focus != null &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
+            val firstId = checkNotNull(harness.model.journalEdits.state.value?.focus)
+            assertEquals(
+                setOf(firstId),
+                runBlocking { harness.model.journalEdits.pendingBlockIds(harness.session, date).first() },
+            )
+            assertTrue(persisted().isEmpty())
+            compose.waitUntil(5_000) { harness.imeHeight.get() > 0 }
+            settleIme()
+            compose.runOnIdle { harness.minimum.set(harness.imeHeight.get()) }
+
+            val focusedField = compose.onNode(hasSetTextAction() and isFocused())
+            focusedField.assertExists()
+            focusedField.performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntil(10_000) {
+                val persistedBlocks = blocks()
+                val state = harness.model.journalEdits.state.value
+                persistedBlocks.map { it.content } == listOf("", "") &&
+                    persistedBlocks.first().id == firstId &&
+                    state?.let {
+                        it.focus == persistedBlocks.last().id && it.focus != firstId &&
+                            it.enteringId == null && it.structureTarget == null
+                    } == true &&
+                    runBlocking {
+                        harness.model.journalEdits.pendingBlockIds(harness.session, date).first()
+                    }.isEmpty()
+            }
+            val materialized = blocks()
+            assertEquals(listOf("", ""), materialized.map { it.content })
+            assertEquals(firstId, materialized.first().id)
+            val secondId = materialized.last().id
+            assertTrue(secondId != firstId)
+            assertEquals(secondId, harness.model.journalEdits.state.value?.focus)
+
+            compose.waitUntil(5_000) {
+                harness.model.journalEdits.state.value?.focus == secondId &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().size == 1
+            }
+            val nextField = compose.onNode(hasSetTextAction() and isFocused())
+            nextField.assertExists()
+            nextField.performTextInput(followUp)
+            compose.waitUntil(10_000) { persisted() == listOf("", followUp) }
+            val edited = blocks()
+            assertEquals(listOf("", followUp), edited.map { it.content })
+            assertEquals(listOf(firstId, secondId), edited.map { it.id })
+            assertTrue(runBlocking {
+                harness.model.journalEdits.pendingBlockIds(harness.session, date).first()
+            }.isEmpty())
+
+            settleIme()
+            assertTrue(
+                "IME dipped during blank first-block Enter handoff " +
+                    "(min=${harness.minimum.get()}, current=${harness.imeHeight.get()})",
+                harness.minimum.get() > harness.imeHeight.get() / 2 && harness.imeHeight.get() > 0,
+            )
+        } finally {
+            disposeHarness(harness)
+        }
+    }
+
     // Requires an enabled software IME (no hardware-only device configuration).
     // Inject the key separately from the real IME inset/animation observation.
     private fun checkRemoval(journal: Boolean) {
-        val directory = Files.createTempDirectory(compose.activity.noBackupFilesDir.toPath(), "removal-ime-").toFile()
+        val marker = "سلام GraphDesk"
+        val harness = newImeHarness(journal = journal) { model, session, page ->
+            val editor = model.journalEdits
+            val states = editor.state.filterNotNull()
+            withContext(Dispatchers.Main) { editor.startLine(session, page.editScope) }
+            val first = checkNotNull(states.first { it.focus != null }.focus)
+            withContext(Dispatchers.Main) {
+                editor.change(session, first, TextFieldValue(marker))
+                editor.changeStructure(session, first, JournalBlockAction.INSERT_AFTER)
+            }
+            val result = checkNotNull(states.first { it.focus != null && it.focus != first }.structureResult)
+            withContext(Dispatchers.Main) { editor.exit(session) }
+            result
+        }
+        try {
+            val inserted = harness.prepared
+            val source = inserted.outline.blocks.single { it.id == inserted.focusId }
+            val neighbor = inserted.outline.blocks.single { it.content == marker }
+            setImeContent(harness)
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText(marker)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(marker).performClick()
+            compose.waitUntil(5_000) { harness.imeHeight.get() > 0 }
+            settleIme()
+            val focusedField = compose.onNode(hasSetTextAction() and isFocused())
+            focusedField.assertExists()
+            // Exercise the same logical-to-native direct handoff used by a row tap.
+            compose.runOnIdle {
+                harness.minimum.set(harness.imeHeight.get())
+                harness.model.journalEdits.begin(harness.session, harness.page.id, harness.page.editScope, source)
+            }
+            focusedField.performKeyInput { pressKey(Key.Backspace) }
+            compose.waitUntil(5_000) {
+                harness.model.journalEdits.state.value?.structureResult?.outline?.blocks?.none { it.id == source.id } == true
+            }
+            compose.onNode(hasSetTextAction() and isFocused() and hasText(marker)).assertExists()
+            settleIme()
+            assertTrue(
+                "IME dipped during direct switch or Backspace handoff (min=${harness.minimum.get()})",
+                harness.minimum.get() > harness.imeHeight.get() / 2 && harness.imeHeight.get() > 0,
+            )
+            assertTrue(harness.model.journalEdits.state.value?.focus == neighbor.id)
+        } finally {
+            disposeHarness(harness)
+        }
+    }
+
+    private class ImeHarness<T>(
+        val journal: Boolean,
+        val application: Application,
+        val directory: File,
+        val store: ViewModelStore,
+        val model: NoteViewModel,
+        val note: NoteEditor,
+        val session: SessionId,
+        val page: WorkspacePage,
+        val imeHeight: AtomicInteger,
+        val minimum: AtomicInteger,
+        val prepared: T,
+    )
+
+    private data class ImeSetup<T>(
+        val note: NoteEditor,
+        val session: SessionId,
+        val page: WorkspacePage,
+        val prepared: T,
+    )
+
+    private fun <T> newImeHarness(
+        journal: Boolean,
+        prepare: suspend (NoteViewModel, SessionId, WorkspacePage) -> T,
+    ): ImeHarness<T> {
+        val directory = Files.createTempDirectory(compose.activity.noBackupFilesDir.toPath(), "ime-").toFile()
         val application = object : Application() {
             override fun getNoBackupFilesDir(): File = directory
         }
         val store = ViewModelStore()
+        val imeHeight = AtomicInteger()
+        val minimum = AtomicInteger(Int.MAX_VALUE)
         try {
             lateinit var model: NoteViewModel
             compose.runOnUiThread {
                 WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false)
                 compose.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-                model = ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory(application))[NoteViewModel::class.java]
+                model = ViewModelProvider(
+                    store,
+                    ViewModelProvider.AndroidViewModelFactory(application),
+                )[NoteViewModel::class.java]
             }
-            val marker = "سلام GraphDesk"
-            val (note, page, inserted) = runBlocking {
+            val setup = runBlocking {
                 withTimeout(15_000) {
                     model.state.filterIsInstance<NoteScreenState.Available>().first()
                     withContext(Dispatchers.Main) { model.createGraph("IME fixture") }
@@ -76,7 +354,7 @@ class JournalRemovalFocusTest {
                         .first { it.editor != null && !it.changingGraph }.editor)
                     val session = note.key.sessionId
                     val created = if (journal) model.ensureWorkspaceJournal(session, LocalDate.now().toString())
-                        else model.createWorkspacePage(session, "Ordinary page")
+                    else model.createWorkspacePage(session, "Ordinary page")
                     val page: WorkspacePage = when (created) {
                         is GraphResult.Ok -> created.value
                         is GraphResult.Failed -> error("Could not create fixture page: ${created.problem}")
@@ -85,73 +363,58 @@ class JournalRemovalFocusTest {
                     val states = editor.state.filterNotNull()
                     withContext(Dispatchers.Main) { editor.enter(session) }
                     states.first { it.ready }
-                    withContext(Dispatchers.Main) { editor.startLine(session, page.editScope) }
-                    val first = checkNotNull(states.first { it.focus != null }.focus)
-                    withContext(Dispatchers.Main) {
-                        editor.change(session, first, TextFieldValue(marker))
-                        editor.changeStructure(session, first, JournalBlockAction.INSERT_AFTER)
-                    }
-                    val result = checkNotNull(states.first { it.focus != null && it.focus != first }.structureResult)
-                    withContext(Dispatchers.Main) { editor.exit(session) }
-                    Triple(note, page, result)
+                    val prepared = prepare(model, session, page)
+                    ImeSetup(note, session, page, prepared)
                 }
             }
-            val session = note.key.sessionId
-            val source = inserted.outline.blocks.single { it.id == inserted.focusId }
-            val neighbor = inserted.outline.blocks.single { it.content == marker }
-            val imeHeight = AtomicInteger()
-            val minimum = AtomicInteger(Int.MAX_VALUE)
-            compose.setContent {
-                val ime = WindowInsets.ime
-                val density = LocalDensity.current
-                LaunchedEffect(ime, density) {
-                    snapshotFlow { ime.getBottom(density) }.collect { height ->
-                        imeHeight.set(height)
-                        minimum.updateAndGet { minOf(it, height) }
-                    }
-                }
-                MaterialTheme {
-                    if (journal) JournalScreen(note, model, onOpenPage = {})
-                    else WorkspacePageScreen(session, page.id, model, onOpenPage = {}, onBack = {})
-                }
-            }
-            fun settleIme() {
-                val settleAt = SystemClock.uptimeMillis() + 500
-                compose.waitUntil(2_000) { SystemClock.uptimeMillis() >= settleAt }
-            }
-            compose.waitUntil(5_000) { compose.onAllNodes(hasText(marker)).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText(marker).performClick()
-            compose.waitUntil(5_000) { imeHeight.get() > 0 }
-            settleIme()
-            val focusedField = compose.onNode(hasSetTextAction() and isFocused())
-            focusedField.assertExists()
-            // Exercise the same logical-to-native direct handoff used by a row tap.
-            compose.runOnIdle {
-                minimum.set(imeHeight.get())
-                model.journalEdits.begin(session, page.id, page.editScope, source)
-            }
-            focusedField.performKeyInput { pressKey(Key.Backspace) }
-            compose.waitUntil(5_000) {
-                model.journalEdits.state.value?.structureResult?.outline?.blocks?.none { it.id == source.id } == true
-            }
-            compose.onNode(hasSetTextAction() and isFocused() and hasText(marker)).assertExists()
-            settleIme()
-            assertTrue("IME dipped during direct switch or Backspace handoff (min=${minimum.get()})",
-                minimum.get() > imeHeight.get() / 2 && imeHeight.get() > 0)
-            assertTrue(model.journalEdits.state.value?.focus == neighbor.id)
-        } finally {
-            compose.runOnUiThread { store.clear() }
-            val probe = AndroidGraph(application)
-            runBlocking {
-                try {
-                    withTimeout(5_000) {
-                        while (probe.state() == GraphResult.Failed(GraphProblem.InUse)) delay(10)
-                    }
-                } finally {
-                    probe.close()
-                }
-            }
-            directory.deleteRecursively()
+            return ImeHarness(
+                journal, application, directory, store, model, setup.note, setup.session, setup.page,
+                imeHeight, minimum, setup.prepared,
+            )
+        } catch (t: Throwable) {
+            cleanupIme(application, directory, store)
+            throw t
         }
+    }
+
+    private fun <T> setImeContent(harness: ImeHarness<T>) {
+        compose.setContent {
+            val ime = WindowInsets.ime
+            val density = LocalDensity.current
+            LaunchedEffect(ime, density) {
+                snapshotFlow { ime.getBottom(density) }.collect { height ->
+                    harness.imeHeight.set(height)
+                    harness.minimum.updateAndGet { minOf(it, height) }
+                }
+            }
+            MaterialTheme {
+                if (harness.journal) JournalScreen(harness.note, harness.model, onOpenPage = {})
+                else WorkspacePageScreen(harness.session, harness.page.id, harness.model, onOpenPage = {}, onBack = {})
+            }
+        }
+    }
+
+    private fun settleIme() {
+        val settleAt = SystemClock.uptimeMillis() + 500
+        compose.waitUntil(2_000) { SystemClock.uptimeMillis() >= settleAt }
+    }
+
+    private fun <T> disposeHarness(harness: ImeHarness<T>) {
+        cleanupIme(harness.application, harness.directory, harness.store)
+    }
+
+    private fun cleanupIme(application: Application, directory: File, store: ViewModelStore) {
+        compose.runOnUiThread { store.clear() }
+        val probe = AndroidGraph(application)
+        runBlocking {
+            try {
+                withTimeout(5_000) {
+                    while (probe.state() == GraphResult.Failed(GraphProblem.InUse)) delay(10)
+                }
+            } finally {
+                probe.close()
+            }
+        }
+        directory.deleteRecursively()
     }
 }

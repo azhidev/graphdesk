@@ -589,6 +589,69 @@ fn ready_journal_line_is_idempotent_and_saves_in_place_across_reopen() {
 }
 
 #[test]
+fn blank_journal_entry_materializes_empty_block_then_inserts_one_focused_sibling() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Blank entry".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let date = "2026-12-15";
+    assert!(lib.workspace_journal(session.clone(), date.into()).unwrap().is_none());
+
+    let id = Uuid::new_v4().to_string();
+    let start = || lib.start_journal_line(session.clone(), date.into(), id.clone());
+    let opened = start().unwrap();
+    assert_eq!(opened.focus_id, id);
+    assert_eq!(opened.outline.blocks.len(), 1);
+    let original = &opened.outline.blocks[0];
+    assert_eq!(original.id, id);
+    assert_eq!(original.content, "");
+    assert_eq!(original.revision, 0);
+    assert_eq!(original.parent_id, None);
+    assert_eq!(opened.outline.page.journal_date.as_deref(), Some(date));
+    assert!(opened.outline.can_undo);
+    assert!(!opened.outline.can_redo);
+    assert_eq!(start().unwrap(), opened);
+
+    let inserted = lib.change_journal_structure(
+        session.clone(), date.into(), id.clone(), JournalBlockAction::InsertAfter,
+    ).unwrap();
+    let sibling = inserted.focus_id.clone();
+    assert_ne!(sibling, id);
+    let ids = |outline: &WorkspaceOutline| outline.blocks.iter()
+        .filter(|block| block.parent_id.is_none()).map(|block| block.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&inserted.outline), [id.clone(), sibling.clone()]);
+    assert_eq!(inserted.outline.blocks.len(), 2);
+    let persisted = inserted.outline.blocks.iter().find(|block| block.id == id).unwrap();
+    assert_eq!(persisted.content, "");
+    assert_eq!(persisted.revision, 0);
+    let empty = inserted.outline.blocks.iter().find(|block| block.id == sibling).unwrap();
+    assert_eq!(empty.content, "");
+    assert_eq!(empty.task_status, None);
+    assert_eq!(empty.task_priority, None);
+    assert_eq!(empty.links, []);
+    assert!(inserted.outline.can_undo);
+    assert!(!inserted.outline.can_redo);
+    // A retried start with the stable ID returns the same empty block without adding one.
+    assert_eq!(start().unwrap().outline.blocks.len(), 2);
+
+    let undo_insert = lib.undo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(ids(&undo_insert.outline), [id.clone()]);
+    assert_eq!(undo_insert.focus_id, id);
+    assert!(undo_insert.outline.can_undo);
+    assert!(undo_insert.outline.can_redo);
+    let undo_create = lib.undo_journal_change(session.clone(), date.into()).unwrap();
+    assert!(undo_create.outline.blocks.is_empty());
+    assert!(undo_create.outline.can_redo);
+    let redo_create = lib.redo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(ids(&redo_create.outline), [id.clone()]);
+    assert_eq!(redo_create.focus_id, id);
+    let redo_insert = lib.redo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(ids(&redo_insert.outline), [id, sibling.clone()]);
+    assert_eq!(redo_insert.focus_id, sibling);
+    assert!(!redo_insert.outline.can_redo);
+}
+
+#[test]
 fn journal_history_batches_skip_missing_days_and_support_editing_an_older_page() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

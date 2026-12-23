@@ -6,7 +6,77 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### v24 preparation — post-v23 Journal reliability, Enter, IME, Today+ and tools
+
+**2026-12-23, local commit on `feature/android-native` on top of v23 branch
+commit `badd7d7` (v23 preparation `db19943` plus test-only commits `5af02de`
+and `badd7d7`).** `versionCode` was bumped once from 23 to 24 in this commit;
+it has not been pushed and no v24 CI run, signed artifact or APK exists yet.
+The local commit addresses five post-v23 reports:
+
+The application change set addresses five post-v23 reports:
+
+1. **Sustained-scroll crash (no reproduction):** no device crash trace, tombstone,
+   logcat, reproduction sequence, build hash or environment was available, and
+   source review found no confirmed crash site. This is recorded as
+   **non-reproduction**, not as a proven fix. Regression coverage in
+   `JournalDayBoundaryTest` now scrolls across short days 0..6, a tall day with
+   24 notes, preloaded history, 18 alternating fast/slow swipes up and 18 down
+   in both Day-by-day and Continuous, checking unique/increasing day order and
+   return to Today at the top.
+2. **Blank empty-Journal Enter:** explicit Enter in the memory-only empty first
+   block now calls `startJournalLine` with the stable pending ID, persists that
+   empty current block, inserts exactly one empty sibling after it with
+   `INSERT_AFTER`, focuses the sibling at the start, and clears pending state.
+   Merely opening the Journal still persists no block; whitespace-only input
+   still does not structure/save. Duplicate Enter is guarded by
+   `structureTarget`/`enteringId`; start failure restores retryable focus/problem
+   without splitting; insert failure publishes the materialized block plus a
+   retryable problem. Existing IDs, hierarchy, date scope, undo/redo, recovery,
+   split and insert-before behavior are covered by Rust/JVM/Compose regressions.
+3. **IME continuity:** `JournalInputHandoff` transfer pinning now covers empty
+   removal, Enter split, insert-before, and direct switches; outgoing fields
+   remain mounted until native focus transfers; `readOnly` is limited to
+   conflict/discarding so Compose does not tear down its input session during a
+   handoff while the controller still rejects locked/stale writes. Backspace
+   handoff, Persian RTL and rapid-input protection are retained.
+4. **Animated Today+ return:** a short Today+ tap cancels any previous return
+   job, hides tools, and animates the Journal list to position 0 (switching a
+   non-Today anchor after reaching the top); a new user gesture cancels the job
+   without changing anchor/position. Long-press Quick Capture Todo behavior is
+   unchanged.
+5. **First-swipe tools hide-only:** with tools visible at Today position 0, the
+   first separate gesture toward history latches a hide-only path that consumes
+   the full pre-scroll and pre-fling velocity, preserves list position, and
+   hides all three tools at the gesture boundary (pre-fling) to avoid
+   mid-gesture geometry changes; the next separate gesture navigates. The v23
+   owner-confirmed two-gesture reveal (`AND-035`) remains separate and scoped to
+   v23.
+
+**Local validation actually run on 2026-12-23:** Rust 1.99.1 at
+`~/.cargo/bin` ran
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`:
+`graph-core` **146 passed, 0 failed**; `graph-ffi` **48 passed, 0 failed**,
+including `blank_journal_entry_materializes_empty_block_then_inserts_one_focused_sibling`.
+`git diff --check` passed. This guest still has no JDK/Gradle, Android SDK/NDK,
+emulator or device, so Kotlin/Compose compilation, JVM unit tests,
+instrumentation compilation/execution and phone checks were **not run here**.
+Full CI is required after approval of the push; no test result is
+claimed for Android beyond earlier v22 CI evidence. `AND-029`/`AND-031` remain
+**Awaiting feedback** for signed v22, and the v23 checks `AND-032`–`AND-034`/
+`AND-036` remain **Not run**; only the owner-reported v23 `AND-035` pass is
+recorded in [manual-acceptance.md](manual-acceptance.md#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools).
+
 ### v23 preparation — post-v22 Android changes
+
+**Reconciliation (2026-12-23):** the v23 preparation source is now on
+`feature/android-native` at `db19943` with test-only follow-ups `5af02de` and
+`badd7d7`. Earlier notes below describing a local unpushed preparation are
+preserved as historical records of that preparation step. No signed v23 CI
+artifact is recorded in this repository; the owner subsequently reported only
+`AND-035` passed on a v23 build whose source/APK hash/device environment were
+not supplied (`AND-032`–`AND-034`/`AND-036` remain Not run). See the
+[v24 preparation note](manual-acceptance.md#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools).
 
 Local commit prepared from the post-v22 `feature/android-native` working tree
 for signed Profile v23 (`versionCode` 23; `applicationId`
@@ -69,11 +139,13 @@ build**, job `build`, triggered by `workflow_dispatch` or push to
 for application ID, matching `versionCode`, pinned signer certificate and zip
 alignment. It compiles instrumentation tests but does not execute them and does
 not run Rust core/FFI tests. Manual checks `AND-032`–`AND-034` and
-`AND-035`–`AND-036` remain **Not run** in
-[manual-acceptance.md](manual-acceptance.md#v23-preparation--journal-enter-fixes)
-and [its scroll/header section](manual-acceptance.md#v23-preparation--scroll-and-header-stabilization);
-signed v22's `AND-029`/`AND-031` **Awaiting feedback** status and the v22
-evidence below are unchanged history. No v23 build or acceptance is claimed.
+`AND-036` remain **Not run**, while the owner subsequently reported `AND-035`
+passed on v23 (metadata unknown; recorded in
+[manual-acceptance.md](manual-acceptance.md#v23-preparation--scroll-and-header-stabilization));
+see the v24 preparation note above for the revised blank-Enter expectation
+(`AND-038`) and new v24 checks. Signed v22's `AND-029`/`AND-031` **Awaiting
+feedback** status and the v22 evidence below are unchanged history. No verified
+v23 or v24 build artifact is recorded, and no v24 acceptance is claimed.
 
 ### Android v22
 

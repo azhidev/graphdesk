@@ -116,6 +116,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import java.time.LocalDate
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -190,6 +192,39 @@ internal fun JournalScreen(
         var toolsRevealed by rememberSaveable(anchor) { mutableStateOf(false) }
         val list = rememberLazyListState()
         val coroutineScope = rememberCoroutineScope()
+        var todayReturn by remember(list) { mutableStateOf<Job?>(null) }
+        fun cancelTodayReturn() {
+            todayReturn?.cancel()
+            todayReturn = null
+        }
+        DisposableEffect(list) { onDispose { cancelTodayReturn() } }
+        fun returnToToday() {
+            cancelTodayReturn()
+            toolsRevealed = false
+            if (anchorIsToday) {
+                todayReturn = coroutineScope.launch {
+                    try {
+                        list.animateScrollToItem(0)
+                    } catch (_: CancellationException) {
+                        // A new user gesture owns the list; leave the reader in control.
+                    }
+                }
+            } else if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 &&
+                !list.canScrollBackward) {
+                selectedDate = null
+                navigation++
+            } else {
+                todayReturn = coroutineScope.launch {
+                    try {
+                        list.animateScrollToItem(0)
+                    } catch (_: CancellationException) {
+                        return@launch
+                    }
+                    selectedDate = null
+                    navigation++
+                }
+            }
+        }
         val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
         // Refreshes (including autosave on Today) must not steal history from an older day.
         DisposableEffect(session, anchor, refresh?.ready) {
@@ -469,6 +504,8 @@ internal fun JournalScreen(
             onRetreat = { if (!jumpToHistory) historyState.value = historyState.value.retreat() },
             onLoad = { revealHistory(jump = false) },
             onHeaderReveal = { revealed -> toolsRevealed = revealed },
+            headerVisible = { toolsRevealed },
+            onUserScrollStart = { cancelTodayReturn() },
             restrictToDayEnd = !settings.continuous,
             snapToDays = !settings.continuous,
             daySpans = sections.map { JournalDaySpan(it.offset, it.size) },
@@ -480,15 +517,7 @@ internal fun JournalScreen(
             JournalTaskFeedback(session, model.journalEdits)
             JournalQuickCapture(editor, model, today, list, pastStart,
                 available = anchorReady && selection.ids.isEmpty() && activity.focus == null && activity.target == null,
-                onToday = {
-                    if (anchorIsToday) {
-                        toolsRevealed = false
-                        coroutineScope.launch { list.scrollToItem(0) }
-                    } else {
-                        selectedDate = null
-                        navigation++
-                    }
-                },
+                onToday = { returnToToday() },
                 onView = { target ->
                     selectedDate = target.takeUnless { it == today }?.toString()
                     navigation++
@@ -1081,18 +1110,22 @@ private fun outlineSection(
     val hasSelection = selectedIds.isNotEmpty()
     BackHandler(enabled = hasSelection) { select(emptySet()) }
     val byId = remember(sectionBlocks) { sectionBlocks.associateBy { it.id } }
-    var pendingRemoval by remember(editor?.session, editor?.date) { mutableStateOf<RetiringOutlineRow?>(null) }
-    fun releaseRemoval() {
-        pendingRemoval?.pin?.release()
-        pendingRemoval = null
+    var pendingTransfer by remember(editor?.session, editor?.date) { mutableStateOf<RetiringOutlineRow?>(null) }
+    fun releaseTransfer() {
+        pendingTransfer?.pin?.release()
+        pendingTransfer = null
     }
-    DisposableEffect(editor?.session, editor?.date) { onDispose { releaseRemoval() } }
+    DisposableEffect(editor?.session, editor?.date) { onDispose { releaseTransfer() } }
     // Keep a presentation-only copy under the same lazy key until native focus
     // leaves. Logical focus and the canonical outline can update independently.
-    val removal = pendingRemoval
-    val retiring = removal?.takeIf { handoff.owner == it.row.block.id && activity.focus != null }
-    LaunchedEffect(removal, retiring) {
-        if (removal != null && retiring == null && pendingRemoval === removal) releaseRemoval()
+    val transfer = pendingTransfer
+    val retiring = transfer?.takeIf { handoff.owner == it.row.block.id && activity.focus != null }
+    LaunchedEffect(transfer, retiring, activity.target, activity.focus, activity.problem) {
+        if (transfer != null && pendingTransfer === transfer && (
+            retiring == null ||
+                (activity.target == null && activity.focus == transfer.row.block.id &&
+                    activity.problem == transfer.row.block.id)
+            )) releaseTransfer()
     }
     val focused = activity.focus?.takeIf(byId::containsKey)
     val ancestors = remember(byId, focused, selectedIds, highlightBlock) {
@@ -1155,6 +1188,11 @@ private fun outlineSection(
         else rows.toMutableList().apply { add(retiredIndex, retiredRow.row) }
     }
     fun displayIndex(index: Int) = if (retiredIndex != null && index >= retiredIndex) index + 1 else index
+    fun pinTransfer(row: OutlineRow, index: Int, container: PinnableContainer?) {
+        if (handoff.owner != row.block.id) return
+        releaseTransfer()
+        pendingTransfer = RetiringOutlineRow(row, rowIndex[row.block.id] ?: index, container?.pin())
+    }
     // Programmatic moves must leave space for the pinned date. Never chase focus during a scroll.
     suspend fun revealFocused(index: Int) {
         val visible = list.layoutInfo.visibleItemsInfo
@@ -1605,21 +1643,23 @@ private fun outlineSection(
                                     canRemoveEmpty = fieldEdit.value.text.isEmpty() &&
                                         block.taskStatus == null && block.taskPriority == null &&
                                         block.links.isEmpty() && sectionBlocks.none { it.parentId == block.id } && sectionBlocks.size > 1,
-                                    retiringForRemoval = retiring?.row?.block?.id == block.id,
+                                    transferOutgoing = retiring?.row?.block?.id == block.id,
                                     suppressFocusExit = suppressFocusExit && focused == block.id,
                                     refocusTrigger = if (focused == block.id) refocusTick else 0,
-                                    onBeforeFocusTransfer = { suppressFocusExit = true },
+                                    onBeforeFocusTransfer = {
+                                        suppressFocusExit = true
+                                        pinTransfer(row, index, container)
+                                    },
                                     onRemoveStarted = {
                                         if (handoff.owner == block.id) {
-                                            releaseRemoval()
                                             suppressFocusExit = true
-                                            pendingRemoval = RetiringOutlineRow(row, index, container?.pin())
+                                            pinTransfer(row, index, container)
                                         }
                                     },
                                     onRemoveFailed = {
-                                        if (pendingRemoval?.row?.block?.id == block.id) {
+                                        if (pendingTransfer?.row?.block?.id == block.id) {
                                             suppressFocusExit = false
-                                            releaseRemoval()
+                                            releaseTransfer()
                                         }
                                     },
                                     onFocused = { if (focused == block.id) suppressFocusExit = false },

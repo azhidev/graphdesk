@@ -104,13 +104,15 @@ class JournalHistoryScrollTest {
     @Test
     fun headerHidesOnScrollAwayAndReturnGestureDoesNotRevealItAgain() {
         val decisions = mutableListOf<Boolean>()
+        var visible by mutableStateOf(false)
         val list = LazyListState()
         compose.setContent {
             MaterialTheme {
                 LazyColumn(
                     Modifier.height(200.dp).testTag("journal").journalHistoryScroll(
                         list, { JournalHistory("2026-12-10") }, {}, {},
-                        onHeaderReveal = { decisions += it },
+                        onHeaderReveal = { visible = it; decisions += it },
+                        headerVisible = { visible },
                     ),
                     state = list,
                 ) {
@@ -124,13 +126,31 @@ class JournalHistoryScrollTest {
             }
             compose.waitForIdle()
         }
-        pullDown()
-        compose.runOnIdle { assertTrue(decisions.last()) }
-        compose.onNodeWithTag("journal").performTouchInput {
-            swipeUp(startY = height * 0.60f, endY = height * 0.50f, durationMillis = 900)
+        fun swipeUp() {
+            compose.onNodeWithTag("journal").performTouchInput {
+                swipeUp(startY = height * 0.60f, endY = height * 0.50f, durationMillis = 900)
+            }
+            compose.waitForIdle()
         }
-        compose.waitForIdle()
+        pullDown()
         compose.runOnIdle {
+            assertTrue(visible)
+            assertTrue(decisions.last())
+        }
+        // With the tools visible at position 0, this swipe only dismisses them and
+        // is consumed; it does not scroll the feed.
+        swipeUp()
+        compose.runOnIdle {
+            assertFalse(visible)
+            assertFalse(decisions.last())
+            assertFalse(list.canScrollBackward)
+            assertEquals(0, list.firstVisibleItemIndex)
+            assertEquals(0, list.firstVisibleItemScrollOffset)
+        }
+        // A separate swipe moves away from the top and hides on scroll as well.
+        swipeUp()
+        compose.runOnIdle {
+            assertFalse(visible)
             assertFalse(decisions.last())
             assertTrue(list.canScrollBackward)
         }
@@ -140,7 +160,54 @@ class JournalHistoryScrollTest {
             assertFalse(list.canScrollBackward)
         }
         pullDown()
-        compose.runOnIdle { assertTrue(decisions.last()) }
+        compose.runOnIdle {
+            assertTrue(visible)
+            assertTrue(decisions.last())
+        }
+    }
+
+    @Test
+    fun visibleToolsConsumeTheFirstSwipeFlingTowardHistoryBeforeNavigating() {
+        val decisions = mutableListOf<Boolean>()
+        var visible by mutableStateOf(true)
+        var scrollStarts = 0
+        val list = LazyListState()
+        compose.setContent {
+            MaterialTheme {
+                LazyColumn(
+                    Modifier.height(200.dp).testTag("journal").journalHistoryScroll(
+                        list, { JournalHistory("2026-12-10") }, {}, {},
+                        onHeaderReveal = { visible = it; decisions += it },
+                        headerVisible = { visible },
+                        onUserScrollStart = { scrollStarts++ },
+                    ),
+                    state = list,
+                ) {
+                    items((0..20).toList()) { index -> Text("Row $index", Modifier.height(50.dp)) }
+                }
+            }
+        }
+        compose.onNodeWithTag("journal").performTouchInput {
+            swipeUp(startY = height * 0.9f, endY = height * 0.1f, durationMillis = 40)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(listOf(false), decisions)
+            assertEquals(1, scrollStarts)
+            assertFalse(visible)
+            assertEquals(0, list.firstVisibleItemIndex)
+            assertEquals(0, list.firstVisibleItemScrollOffset)
+            assertFalse(list.canScrollBackward)
+        }
+        compose.onNodeWithTag("journal").performTouchInput {
+            swipeUp(startY = height * 0.9f, endY = height * 0.1f, durationMillis = 40)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(2, scrollStarts)
+            assertTrue(list.canScrollBackward)
+            assertTrue(list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0)
+        }
     }
 
     @Test

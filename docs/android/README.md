@@ -15,16 +15,18 @@ lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
 the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
-**Post-v19 local source:** The Journal changes and remaining verification are
-tracked in the [Android roadmap](roadmap.md). The [signed v20 test APKs](../testing.md#android-v20)
-are ready for manual acceptance; device results are still pending.
-Local uncommitted source also fixes the v20 one-way Continuous scroll toggle
-and reworks **Today+**; those changes are not part of signed v20 and require a
-new verified build and the checks recorded in the [acceptance
-registry](../manual-acceptance.md#post-v20-local-source-uncommitted-no-apk).
-Host Rust tests pass for the recovery/Todo changes, while Android Kotlin tests
-and device checks remain unbuilt/unrun here. Current signed-build manual
-results are in the [acceptance registry](../manual-acceptance.md#android-v19).
+**Current implementation status (2026-12-23):** Signed v20/v21/v22
+[CI evidence](../testing.md) and owner-reported results are recorded in the
+[canonical acceptance registry](../manual-acceptance.md); remaining checks are
+tracked in the [Android roadmap](roadmap.md). The branch carries v23 source
+(`versionCode` 23; no signed v23 CI artifact is recorded) with the
+owner-reported v23 `AND-035` two-gesture header-reveal pass, plus a local v24
+commit (`versionCode` 24; not pushed; no v24 CI run or APK) that addresses
+sustained-scroll coverage (crash not reproduced), blank first-block Enter, IME
+continuity, animated Today+ return and first-swipe hide-only tools
+(`AND-037`–`AND-041` Not run). Android Kotlin/Compose/instrumentation execution
+and phone checks still require Full CI and a provisioned device; see
+[testing](../testing.md#v24-preparation--post-v23-journal-reliability-enter-ime-today-and-tools).
 
 The Android workspace opens today's **Journal**. Day-by-day and Continuous use
 the same minimum viewport-height day layout, with longer days growing
@@ -46,8 +48,11 @@ inside the row, with row minimum height owned by the row, so text and following
 rows keep their position when entering or leaving edit and when indenting;
 wrapping from reduced width remains natural. Edits save after a brief
 typing pause or when leaving the block, including on earlier journal pages.
-Enter on a physical keyboard adds the next block. Shift+Enter inserts a line
-break. Backspace or Delete in an empty leaf block removes it and focuses the
+Enter on a physical keyboard adds the next block; on a blank pending first block
+of an empty Journal, Enter materializes that empty block and inserts exactly one
+focused empty sibling, while merely opening persists nothing and whitespace-only
+input remains a no-op (local v24 commit). Shift+Enter inserts a line break.
+Backspace or Delete in an empty leaf block removes it and focuses the
 previous sibling, next sibling, or parent; the last remaining block and blocks
 with children, task status, priority, links, or inline metadata are kept, and
 the removal is undoable. Swipe horizontally on a resting block or its bullet to
@@ -91,17 +96,26 @@ Switching graphs retains at most two inactive histories in the current library;
 closing a graph or restarting does not replay its history. Compact
 layout is configured from the appearance settings dialog rather than the
 journal screen, is saved per graph, and is restored on startup and graph switch.
-Today's secondary journal header tools are hidden by default, reveal smoothly
-when scrolling upward toward Today, and remain visible for past-date anchors;
-the three icons open Calendar, Filter and Journal Settings. Today remains in
-the calendar picker. History prepares silently after layout;
-see the [phone comparison procedure](performance.md) before upgrading v16.
+The secondary journal header tools (Calendar, Filter and Journal Settings) are
+hidden initially and while browsing history, including past-date anchors. At the
+top (Today position 0), a separate downward pull starting and ending at the top
+reveals them, while a return gesture or fling ending at the top keeps them
+hidden; the three icons open Calendar, Filter and Journal Settings
+(`AND-035`, owner-reported passed on v23). When tools are visible at Today
+position 0, the first separate swipe toward history hides all three controls
+only and consumes that gesture/fling; the next separate swipe navigates
+(`AND-041`, local v24 commit). Today remains in the calendar
+picker. History prepares silently after layout; see the [phone comparison
+procedure](performance.md) before upgrading v16.
 
 **Today+ (Quick Capture):** write directly in Today as usual. While reading an
 earlier day, the end-aligned **Today+** shortcut (`امروز+` in Persian) has two
-separate actions: **tap** returns to today's Journal without creating a page,
-while **long press** opens a focused Quick Capture for a Todo in today's
-Journal and leaves the current reading position intact. Both actions expose
+separate actions: **tap** returns to today's Journal position 0 with header
+tools hidden, switching away from a non-Today anchor after reaching the top;
+a new touch or swipe cancels the return animation without creating a page
+(`AND-040`, local v24 commit), while **long press** opens a focused Quick
+Capture for a Todo in today's Journal and leaves the current reading position
+intact. Both actions expose
 localized accessibility labels. Check the date and Todo label above the
 editor, then choose Add. Closing keeps a recovery draft together with its
 note-vs-Todo intent; it does not save a journal block. Append+Todo is one

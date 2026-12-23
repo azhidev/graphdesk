@@ -247,7 +247,13 @@ internal class JournalBlockEditor(
         val edit = current.edits[id] ?: return
         if (edit.conflict || edit.discarding || edit.saveProblem != null || edit.recoveryProblem != null) return
         val text = edit.value.text
-        if (edit.newBlock && text.isBlank()) return
+        if (edit.newBlock) {
+            if (text.isEmpty()) {
+                enterBlankFirstBlock(session, id, edit, onBeforeStart)
+                return
+            }
+            if (text.isBlank()) return
+        }
         val selection = edit.value.selection
         val start = selection.min
         val end = selection.max
@@ -261,6 +267,75 @@ internal class JournalBlockEditor(
                 insertBefore -> repository.changeJournalStructure(session, edit.date, id, JournalBlockAction.INSERT_BEFORE)
                 insertAfter -> repository.changeJournalStructure(session, edit.date, id, JournalBlockAction.INSERT_AFTER)
                 else -> repository.splitJournalBlock(session, edit.date, id, start, end)
+            }
+        }
+    }
+
+    private fun enterBlankFirstBlock(
+        session: SessionId, id: String, edit: JournalBlockEdit, onBeforeStart: () -> Unit,
+    ) {
+        val current = current(session)?.takeIf {
+            it.focus == id && it.ready && it.structureTarget == null && it.enteringId == null
+        } ?: return
+        val latestEdit = current.edits[id] ?: return
+        if (!latestEdit.newBlock || latestEdit.value.text.isNotEmpty()) return
+        onBeforeStart()
+        mutableState.value = current.copy(
+            structureTarget = id, enteringId = id, removingId = null, structureProblem = null,
+            // Match runStructure: choose the date at gesture time, not after navigation.
+            historyDate = if (current.focus == null && current.historyDate?.startsWith("page:") == false &&
+                !edit.date.startsWith("page:")) edit.date else current.historyDate,
+        )
+        scope.launch {
+            when (val started = repository.startJournalLine(session, edit.date, id)) {
+                is GraphResult.Failed -> {
+                    val latest = current(session) ?: return@launch
+                    mutableState.value = latest.copy(
+                        structureTarget = null, enteringId = null, removingId = null,
+                        structureProblem = id to started.problem,
+                    )
+                }
+                is GraphResult.Ok -> {
+                    val block = started.value.outline.blocks.firstOrNull { it.id == id }
+                    if (block == null) {
+                        val latest = current(session) ?: return@launch
+                        mutableState.value = latest.copy(
+                            structureTarget = null, enteringId = null, removingId = null,
+                            structureProblem = id to GraphProblem.Internal,
+                        )
+                        return@launch
+                    }
+                    if (firstBlockIds[edit.date] == id) firstBlockIds.remove(edit.date)
+                    val inserted = repository.changeJournalStructure(
+                        session, edit.date, id, JournalBlockAction.INSERT_AFTER,
+                    )
+                    val latest = current(session) ?: return@launch
+                    fun materialized(state: JournalBlockEditState): JournalBlockEditState {
+                        val currentEdit = state.edits[id] ?: return state
+                        return state.copy(
+                            edits = state.edits + (id to currentEdit.copy(
+                                page = started.value.outline.page.id,
+                                base = BlockSnapshot(id, block.content, block.revision),
+                                newBlock = false, pending = null, saveRequested = false,
+                                saveProblem = null, awaitingOutline = true,
+                            )),
+                            history = state.history + (edit.date to JournalHistoryFlags(
+                                started.value.outline.canUndo, started.value.outline.canRedo,
+                            )),
+                        )
+                    }
+                    val seed = materialized(latest)
+                    val follow = latest.focus == id
+                    when (inserted) {
+                        is GraphResult.Ok -> applyStructure(
+                            seed, inserted.value, edit.date, follow, focusAtStart = true,
+                        )
+                        is GraphResult.Failed -> applyStructure(
+                            seed, started.value, edit.date, follow, focusAtStart = true,
+                            structureProblem = id to inserted.problem,
+                        )
+                    }
+                }
             }
         }
     }
@@ -544,7 +619,8 @@ internal class JournalBlockEditor(
     private fun applyStructure(
         latest: JournalBlockEditState, changed: JournalStructureResult, date: String, follow: Boolean,
         focusAtStart: Boolean = false,
-    ) {
+        structureProblem: Pair<String, GraphProblem>? = null,
+    ): JournalBlockEditState {
         val blocks = changed.outline.blocks
         val byId = blocks.associateBy { it.id }
         val targetId = changed.focusId.takeIf { it.isNotBlank() }?.takeIf(byId::containsKey)
@@ -592,21 +668,24 @@ internal class JournalBlockEditor(
         }
         val flags = JournalHistoryFlags(changed.outline.canUndo, changed.outline.canRedo)
         if (nextFocus != latest.focus) fieldOwner = null
-        mutableState.value = latest.copy(
+        val updated = latest.copy(
             focus = nextFocus,
             edits = edits,
             recovered = recovered,
             structureTarget = null,
             enteringId = null,
             removingId = null,
+            structureProblem = structureProblem ?: latest.structureProblem,
             structureResult = changed,
             revision = latest.revision + 1,
             history = latest.history + (date to flags),
             historyDate = if (follow) date else latest.historyDate,
         )
+        mutableState.value = updated
         if (follow && nextFocus != null && previous != null && previous != nextFocus) {
             finishInput(latest.session, previous)
         }
+        return updated
     }
 
     fun enter(session: SessionId) {

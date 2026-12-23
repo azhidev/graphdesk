@@ -891,8 +891,9 @@ build. They are tracked as `AND-JOURNAL-09` in the
 | Rapid Enter/block creation | Failed | Rapid Enter/block creation could crash, duplicate blocks or lose text. Exact crash log, device and reproduction sequence were not supplied. |
 | Enter at collapsed offset 0 of a non-empty block | Failed | Expected a new empty block before the original with focus in it; behavior was reported as not inserting before/incorrect. Hierarchy/metadata preservation and selection split were not separately reported. |
 
-**Prepared in local v23 commit (`versionCode` 23; not pushed; no verified v23
-build).** The fixes cover deferred first-block creation before applying Enter,
+**Prepared on v23 source (`versionCode` 23; `db19943` with test follow-ups
+`5af02de`/`badd7d7` on `feature/android-native`; no signed v23 CI artifact is
+recorded).** The fixes cover deferred first-block creation before applying Enter,
 synchronous Enter/structure guards and outline reconciliation for rapid input,
 native `InsertBefore` plus UTF-16 `split_journal_block`, and safe focus
 handoffs; see
@@ -915,7 +916,7 @@ leakage, a persisted blank block or unexpected duplicate.
 
 | ID / priority | Actions and expected results | Status |
 | --- | --- | --- |
-| AND-032 / P1 empty-Journal first-block Enter | In a newly created disposable empty graph, open Journal and start the first block. Type text then press Enter; expect a next block to be created and focused while the first block keeps its text and persists once without duplicates. Repeat with blank/whitespace input then Enter; expect no persisted blank block and no crash. Verify English/LTR and Persian/RTL. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
+| AND-032 / P1 empty-Journal first-block Enter | In a newly created disposable empty graph, open Journal and start the first block. Type text then press Enter; expect a next block to be created and focused while the first block keeps its text and persists once without duplicates. **For the revised v24 behavior (`AND-038`), repeat by pressing Enter on the blank initial block: the current empty block must materialize/remain and exactly one new empty focused sibling must be added with no duplicates; merely opening still persists nothing, and whitespace-only input still creates/structures nothing.** Verify English/LTR and Persian/RTL. *(Historical v23 expectation: blank/whitespace input + Enter persisted no blank block and did not crash; that expectation is superseded for the blank initial block by v24 `AND-038`.)* | Not run — v23 preparation (`versionCode` 23) not built/verified in recorded CI; v24 revised expectation awaiting build (`AND-038`); no v23/v24 APK |
 | AND-033 / P1 rapid Enter and data safety | In a disposable graph with a short known block, press Enter repeatedly in quick succession (including on the soft keyboard) and type unique short markers in successive blocks. Watch for crashes, duplicate blocks, skipped blocks or lost/reordered text; let autosave settle, close/reopen and confirm exact content/order. Exercise Undo/Redo and switch graphs to confirm isolation. Verify on LTR and RTL if available. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
 | AND-034 / P1 offset-0 insert-before | In a non-empty block with collapsed caret at the very start (offset 0), press Enter. Expect a new empty focused block immediately before the original; original text, indentation/children and any saved metadata remain unchanged, and typing in the new block saves correctly. Also verify Enter mid-text/end and with a selection still splits normally, and check LTR and RTL caret/focus placement. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
 
@@ -946,15 +947,68 @@ job identified above is required and no v23 APK exists yet; see
 `AND-029`/`AND-031` request and v21 failure history above are preserved as
 history; this commit adds no active request.
 
-**Not requested yet — no verified build.** The checks below are **Not run** and
-are not an active request until a build is compiled, signed and verified.
+**Owner-reported v23 result (recorded 2026-12-23):** On a v23 build (source
+commit, APK variant/hash, device model, Android version, keyboard, locale and
+test date were not supplied; remain unknown), the owner reported **`AND-035`
+passed** (two-gesture header reveal in Day-by-day and Continuous, controls
+hidden initially/while browsing, separate downward pull reveals, hide on scroll
+away). This is owner-reported, not agent-executed, and applies **only to
+`AND-035` on v23**; it does not validate v24 or any other check. `AND-036` and
+`AND-032`–`AND-034` remain **Not run**. The prior pre-feedback status of
+`AND-035` was Not run because no verified v23 artifact was recorded; that
+history is preserved here.
+
+**Not requested yet — no verified v23 build for remaining checks.** The checks
+below except the owner-reported `AND-035` result are **Not run** and are not an
+active request until a build is compiled, signed and verified.
 *Safety:* disposable synthetic graphs only; stop on data loss, cross-graph
 leakage or unexpected duplicate/skipped days.
 
 | ID / priority | Actions and expected results | Status |
 | --- | --- | --- |
-| AND-035 / P1 two-gesture header reveal | On disposable graphs, open Journal in both Day-by-day and Continuous. Confirm Calendar, Filter and Journal Settings are hidden initially and while browsing history, including after choosing a past date via Calendar. Scroll away and return toward Today/top in one gesture (also try continued dragging and a fling whose momentum ends at top): position 0/Today is reached but all three controls stay hidden. Then perform a separate downward pull starting while already at position 0: all three controls reveal smoothly without mid-gesture content/list geometry jumps and each opens correctly. Scroll away and confirm they hide; repeat both directions and both modes. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
-| AND-036 / P1 Day-by-day/Continuous scroll stabilization | In a disposable graph with short days, a long day and older history, verify Day-by-day moves exactly one adjacent day per deliberate gesture in both directions; repeated fast swipes and reversals never skip days or fling back; the long day scrolls naturally and advances only at its boundary. Switch live Day-by-day ↔ Continuous both ways: each change takes effect immediately and preserves the visible day/reading position and drafts; Continuous scrolls freely with native momentum and no snap or delayed jump; appended history keeps text/order without duplicates or jumps. Repeat after close/reopen and A → B → A graph switch to confirm graph-scoped persistence. | Not run — v23 preparation (`versionCode` 23) not built/verified; no v23 APK |
+| AND-035 / P1 two-gesture header reveal | On disposable graphs, open Journal in both Day-by-day and Continuous. Confirm Calendar, Filter and Journal Settings are hidden initially and while browsing history, including after choosing a past date via Calendar. Scroll away and return toward Today/top in one gesture (also try continued dragging and a fling whose momentum ends at top): position 0/Today is reached but all three controls stay hidden. Then perform a separate downward pull starting while already at position 0: all three controls reveal smoothly without mid-gesture content/list geometry jumps and each opens correctly. Scroll away and confirm they hide; repeat both directions and both modes. | Passed — owner-reported on v23 (source/APK hash/device/locale/date unknown); prior Not run status preserved above. v24 `AND-041` is a separate check |
+| AND-036 / P1 Day-by-day/Continuous scroll stabilization | In a disposable graph with short days, a long day and older history, verify Day-by-day moves exactly one adjacent day per deliberate gesture in both directions; repeated fast swipes and reversals never skip days or fling back; the long day scrolls naturally and advances only at its boundary. Switch live Day-by-day ↔ Continuous both ways: each change takes effect immediately and preserves the visible day/reading position and drafts; Continuous scrolls freely with native momentum and no snap or delayed jump; appended history keeps text/order without duplicates or jumps. Repeat after close/reopen and A → B → A graph switch to confirm graph-scoped persistence. | Not run — v23 preparation (`versionCode` 23) not built/verified in recorded CI; no v23 APK evidence; owner reported only `AND-035` |
+
+### v24 preparation — Journal scroll, blank Enter, IME, Today+ and first-swipe tools
+
+**Scope (local v24 commit on top of v23 branch commit `badd7d7`, recorded
+2026-12-23; `versionCode` bumped once from 23 to 24; not pushed; no v24
+build/APK/CI run).** Five owner-reported post-v23 issues are tracked
+separately from the owner-confirmed v23 `AND-035` pass and from the pending v22
+`AND-029`/`AND-031` request. No v24 artifact has been built or verified.
+
+| Issue | Result / scope | Observations |
+| --- | --- | --- |
+| Sustained-scroll crash | Not reproduced / no trace supplied | No device crash log, tombstone, reproduction sequence, build/hash or environment was supplied, and source review found no confirmed crash site. Added sustained-scroll regression coverage in both Day-by-day and Continuous; cannot record a crash fix without evidence. |
+| Blank empty-Journal Enter | Source fix in local v24 commit | Explicit Enter on the empty starter block materializes/retains that empty block and inserts exactly one focused empty sibling; opening persists no block; whitespace-only remains a no-op; failures remain retryable without duplicates. |
+| IME continuity across Enter/split/insert-before/switches | Source fix in local v24 commit | Transfer pinning and non-readOnly handoff keep the soft keyboard/input session active while controller locks reject stale/locked writes; Backspace, Persian RTL and rapid-input behavior retained. |
+| Animated Today+ return | Source fix in local v24 commit | Short Today+ tap animates today's Journal to position 0 with tools hidden; a new user gesture cancels the animation without anchor change; long-press Todo capture unchanged. |
+| First swipe with visible tools | Source fix in local v24 commit | At Today position 0 with tools visible, the first separate swipe toward history hides all three tools only, consumes the full gesture/fling and keeps position 0; the next separate swipe navigates. Hides at gesture end to avoid mid-gesture geometry jumps. Adds to, and does not replace, the v23 owner-confirmed `AND-035` pass. |
+
+Local Rust tests on 2026-12-23 passed (`graph-core` 146, `graph-ffi` 48) and
+`git diff --check` passed; Android Kotlin/Compose/instrumentation tests were
+not compiled or executed here (no JDK/Gradle/Android SDK/NDK/device). After
+approval of the push, Full CI must compile/run tests, compile instrumentation,
+sign/validate Profile/Debug APKs and produce the signed Profile artifact; no
+v24 APK exists yet.
+
+**Not requested yet — no verified v24 build.** The checks below are **Not run**
+and are not an active request until a v24 build is compiled, signed and
+verified. *Safety:* disposable synthetic graphs only; stop on data loss,
+cross-graph leakage, unexpected duplicate/skipped days, a persisted blank block
+or a keyboard dismissal.
+
+| ID / priority | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-037 / P0 sustained Journal scrolling stability and crash check | On a disposable graph with several short days, a long day with many notes and older history, scroll repeatedly both directions in Day-by-day and Continuous, including fast repeated/reversed swipes and prefetching older days. Watch for crashes, duplicate/skipped/out-of-order days, lost text or jank; return to Today/top. Confirm no crash and stable unique day order; record the installed build/hash and environment if a crash occurs. | Not run — local v24 commit not built/verified; no crash trace was available and the crash is not reproduced locally |
+| AND-038 / P1 blank empty-Journal Enter materialization | In a newly created empty graph open Journal; confirm no block is persisted merely by opening. Tap Add/start first block and press Enter while it is still blank. Expect the current empty block to be materialized/retained and exactly one new empty sibling to be inserted after it and focused, with no duplicate blocks; type in the sibling and confirm both blocks persist correctly. Verify whitespace-only Enter remains a no-op, repeat rapid Enter, Undo/Redo, close/reopen and LTR/Persian RTL. | Not run — local v24 commit (`versionCode` 24; no v24 APK) |
+| AND-039 / P1 IME continuity through Enter, split, insert-before and block switches | With a real software IME enabled on a disposable graph in Journal and an ordinary page, edit a block, press Enter to split, tap between blocks, press Enter at offset 0 to insert before, and trigger empty-block Backspace/removal. Expect the keyboard stays continuously visible (no dismiss/reopen), exactly one focused field, caret/selection and text preserved, stale callbacks rejected, no duplicates/lost text; check Persian RTL and rapid input. | Not run — local v24 commit (`versionCode` 24; no v24 APK) |
+| AND-040 / P1 animated Today+ return and gesture cancellation | From a scrolled reading position or older selected date, short-press Today+. Expect a smooth scroll to Today's Journal position 0 with Calendar/Filter/Settings hidden, no new page or capture, and no jump. Repeat and interrupt the animation with a new touch/swipe; expect the return to cancel safely and the reader to remain in control. Long-press Today+ must still open focused Todo Quick Capture for today without moving the reading position. Both modes. | Not run — local v24 commit (`versionCode` 24; no v24 APK) |
+| AND-041 / P1 first-swipe tools hide-only at Today position 0 | Reveal Calendar, Filter and Journal Settings with the v23 separate pull-down at Today position 0. Then make one separate swipe toward history: expect only all three tools to hide, the whole gesture/fling to be consumed and the list to remain at position 0; a second separate swipe must navigate/scroll into history. Repeat in Day-by-day and Continuous, including on a long day, scrolling away and back; confirm no mid-gesture layout jump and long-day scrolling remains normal. Keep v23 `AND-035` pass separate. | Not run — local v24 commit (`versionCode` 24; no v24 APK) |
+
+`AND-030` remains **Not run** and unrelated. The signed v22 `AND-029`/`AND-031`
+**Awaiting feedback** request, the v23 owner-reported `AND-035` pass, and all
+older evidence remain unchanged and scoped to their own builds.
 
 ## M10.4 — Habits analytics
 
