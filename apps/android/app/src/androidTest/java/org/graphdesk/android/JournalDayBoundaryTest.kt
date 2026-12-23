@@ -756,8 +756,8 @@ class JournalDayBoundaryTest {
 
     @Test
     fun rtlTaskSwipeCanRetractAndFilterCanRestoreTheCompletedRow() {
-        withJournal(listOf(today to "تسک آزمایشی", today to "یادداشت دیگر")) { height, _, _ ->
-            compose.runOnIdle { height.value = 500.dp }
+        withJournal(listOf(today to "تسک آزمایشی", today to "یادداشت دیگر")) { viewportHeight, _, _ ->
+            compose.runOnIdle { viewportHeight.value = 500.dp }
             val task = compose.onNodeWithText("تسک آزمایشی")
             compose.waitUntil(10_000) { task.isDisplayed() }
             val feed = compose.onNode(hasScrollToIndexAction())
@@ -966,6 +966,7 @@ class JournalDayBoundaryTest {
         enterAtOffsetZeroInsertsBefore("یادداشت اصلی", locale, calendar, LayoutDirection.Rtl)
     }
 
+    @OptIn(ExperimentalTestApi::class)
     private fun firstBlockEnterCreatesNextBlock(
         first: String,
         second: String,
@@ -1027,6 +1028,7 @@ class JournalDayBoundaryTest {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     private fun enterAtOffsetZeroInsertsBefore(
         text: String,
         locale: Locale,
