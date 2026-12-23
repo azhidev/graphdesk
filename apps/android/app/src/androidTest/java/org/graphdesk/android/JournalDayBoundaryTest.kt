@@ -358,7 +358,7 @@ class JournalDayBoundaryTest {
             val scroll = compose.onNode(hasScrollToIndexAction())
             fun swipe(up: Boolean, fast: Boolean) {
                 scroll.performTouchInput {
-                    val duration = if (fast) 35 else 240
+                    val duration = if (fast) 35L else 240L
                     if (up) swipeUp(startY = height * 0.72f, endY = height * 0.35f, durationMillis = duration)
                     else swipeDown(startY = height * 0.35f, endY = height * 0.72f, durationMillis = duration)
                 }
