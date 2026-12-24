@@ -1020,22 +1020,31 @@ older evidence remain unchanged and scoped to their own builds.
 
 ### Post-v24 preparation — Batch 1 Journal UI/interaction polish
 
-**Scope (local working-tree changes on `e123c16`, recorded 2026-12-23;
-`versionCode` remains 24, not built/signed/pushed; no new CI run or APK).**
+**Scope (committed as `c088a21` on `e123c16`, recorded 2026-12-24; earlier
+working-tree local validation recorded 2026-12-23; `versionCode` remains 24;
+commit local/not pushed; no Android compile/JVM/instrumentation/device validation
+and no new CI run or APK for `c088a21`).**
 Source changes implement `AND-SELECT-02` (remove drag drop-target row fill;
 keep selection highlight, drop-line overlay and reorder), `AND-GESTURE-02`
 (actionable-only swipe haptics), `AND-PAGES-03` (Related Pages newest-first from
 existing metadata without schema change) and `AND-JOURNAL-10` (keyboard toolbar
 icons and compact action-option controls); see the
-[roadmap](android/roadmap.md#and-select-02--remove-drag-drop-target-row-highlight-p1-implemented-in-working-tree-validation-pending).
-Rust host tests passed locally on 2026-12-23 (`graph-core` 147, `graph-ffi`
-51) and `git diff --check` passed. Android Kotlin/Compose compilation, JVM unit
-tests, instrumentation and device checks were not run on this guest; the prior
-v24 Full CI run `51383413273` validates `e123c16` only, not these changes. The
-pending screenshot follow-ups (`AND-JOURNAL-11` tall-day scroll, `AND-EDIT-04`
-empty TODO Backspace, `AND-NAV-05` Sync) and deferred crash investigation
-(`AND-JOURNAL-02`/`AND-037`, crash not reproduced) remain unimplemented or
-unresolved and separate.
+[roadmap](android/roadmap.md#and-select-02--remove-drag-drop-target-row-highlight-p1-implemented-in-c088a21-android-validation-pending).
+Rust host tests passed locally on 2026-12-23 (`graph-core` 147/147, `graph-ffi`
+51/51) and `git diff --check` passed. Android Kotlin/Compose compilation, JVM
+unit tests, instrumentation and device checks were **not run** on this guest;
+the prior v24 Full CI run `51383413273` validates `e123c16` only, not
+`c088a21`. Remaining follow-ups recorded in the roadmap are planned/not
+implemented (`AND-JOURNAL-11` tall-day scroll to bottom before transition
+including keyboard open, `AND-EDIT-04` empty TODO Backspace safe
+delete/focus/keyboard, `AND-EDIT-05` toolbar/undo-redo icon flicker,
+`AND-JOURNAL-08` usable-bullet follow-up, `AND-JOURNAL-02` Continuous speed
+reduction, `AND-GESTURE-03` writing-mode swipes, `AND-DESIGN-02`
+compact-control/Settings review, `AND-PAGES-04`–`AND-PAGES-07` Pages
+follow-ups). `AND-NAV-05` is reconciled into deferred `SYNC-01` (no
+merge/migration now), and the deferred crash investigation
+(`AND-JOURNAL-02`/`AND-037`, crash not reproduced) remains unresolved and is
+not investigated or marked fixed.
 
 **Not requested yet — no verified build containing these changes.** The checks
 below are **Not run** and are not an active request until a build is compiled,
@@ -1045,10 +1054,40 @@ blank block.
 
 | ID / priority | Actions and expected results | Status |
 | --- | --- | --- |
-| AND-042 / P1 drag drop-target row highlight removal | On a disposable graph with selectable root/nested blocks, hold and drag selected blocks across other rows and depths in LTR/RTL and light/dark. Expect no colored destination-row fill behind the target; dragged selection highlight remains, the drop-line/insertion indicator matches placement, and released block order/ancestry and undo/redo are correct. | Not run — no verified build with Batch 1 changes (v24 `e123c16` CI artifact predates them) |
-| AND-043 / P1 actionable swipe haptic feedback | On a device with haptics enabled, swipe to indent/outdent where valid and invalid, and long-swipe TODO/Done to a changing or unchanged status, in LTR and RTL. Expect one subtle haptic when a swipe becomes actionable, none on ordinary scroll/cancel or invalid/no-op swipes, no per-frame buzz, and proper re-arm after retracting/repeating. | Not run — no verified build with Batch 1 changes; JVM unit tests not compiled/run locally |
-| AND-044 / P1 Related Pages newest-first ordering | On disposable pages/journals with backlinks, verify ordinary pages sort before journals and by newest stored update/creation time (equal/missing metadata falls back deterministically), journals sort by canonical date newest first, and duplicate grouping, lazy loading and navigation/highlight still work in LTR/RTL. | Not run — Rust tests passed locally; no verified Android build with Batch 1 changes |
-| AND-045 / P1 keyboard toolbar icons and action-option polish | With the keyboard open on a focused block, check distinct Today/Yesterday/Tomorrow icons, keyboard-icon customization trigger and compact action-option rows (accessible 48 dp toggles, action/move icons, drag handle, ellipsized labels). Reorder/hide/show actions, reopen, check Persian RTL and light/dark themes, and confirm existing order/visibility and focused IME continuity. | Not run — no verified build with Batch 1 changes; JVM/instrumentation not run locally |
+| AND-042 / P1 drag drop-target row highlight removal | On a disposable graph with selectable root/nested blocks, hold and drag selected blocks across other rows and depths in LTR/RTL and light/dark. Expect no colored destination-row fill behind the target; dragged selection highlight remains, the drop-line/insertion indicator matches placement, and released block order/ancestry and undo/redo are correct. | Not run — no verified build with `c088a21` Batch 1 changes (local commit; v24 `e123c16` CI artifact predates them) |
+| AND-043 / P1 actionable swipe haptic feedback | On a device with haptics enabled, swipe to indent/outdent where valid and invalid, and long-swipe TODO/Done to a changing or unchanged status, in LTR and RTL. Expect one subtle haptic when a swipe becomes actionable, none on ordinary scroll/cancel or invalid/no-op swipes, no per-frame buzz, and proper re-arm after retracting/repeating. | Not run — no verified build with `c088a21` Batch 1 changes; JVM unit tests not compiled/run locally |
+| AND-044 / P1 Related Pages newest-first ordering | On disposable pages/journals with backlinks, verify ordinary pages sort before journals and by newest stored update/creation time (equal/missing metadata falls back deterministically), journals sort by canonical date newest first, and duplicate grouping, lazy loading and navigation/highlight still work in LTR/RTL. | Not run — Rust tests passed locally (147/51); no verified Android build with `c088a21` Batch 1 changes |
+| AND-045 / P1 keyboard toolbar icons and action-option polish | With the keyboard open on a focused block, check distinct Today/Yesterday/Tomorrow icons, keyboard-icon customization trigger and compact action-option rows (accessible 48 dp toggles, action/move icons, drag handle, ellipsized labels). Reorder/hide/show actions, reopen, check Persian RTL and light/dark themes, and confirm existing order/visibility and focused IME continuity. | Not run — no verified build with `c088a21` Batch 1 changes; JVM/instrumentation not run locally |
+
+### Owner checklist reconciliation — recorded 2026-12-24
+
+The owner checked off six items in a checklist: normal/Day-by-day mode
+switching, first-top-scroll header reveal, empty ordinary-block Backspace,
+completed-task filter, related blocks on pages, and refactoring. Exact source
+commit/build, APK variant/hash, device model, Android version, locale/keyboard
+and test date were not supplied and remain unknown. This is a dated **owner
+checklist observation only**; it is not agent-executed or device-verified here,
+not a requested manual batch, not formal `Passed`, and not blanket device
+acceptance. Existing historical passes, failures, pending/awaiting-feedback
+statuses and validation boundaries remain unchanged and authoritative.
+
+| Checklist item | Existing entry / scope | Status / boundary |
+| --- | --- | --- |
+| Normal / Day-by-day mode switching | `AND-JOURNAL-05` (`AND-029`, `AND-036`), `AND-JOURNAL-02` scroll behavior | Checklist observation with unknown build/environment/date. Preserves v21 live-switch failure, v22 `AND-029` **Awaiting feedback**, v23 `AND-036` **Not run**, v24 `AND-037` **Not run**; none is upgraded to Passed or closed. |
+| First-top-scroll header reveal | `AND-JOURNAL-01` / `AND-JOURNAL-05` (`AND-035`; `AND-041` separate) | Preserves the v23 owner-reported `AND-035` two-gesture pass as its own scoped result (metadata unknown); the new checklist has unknown build/scope and does not validate v24 `AND-041` or other scenarios. |
+| Empty ordinary-block Backspace | `AND-EDIT-02` (empty-block removal/focus/IME; `AND-009` context) and planned `AND-EDIT-04` (empty TODO) | Observation does not overwrite the v19 Backspace failure or prove v24 IME continuity (`AND-039` **Not run**); empty-TODO Backspace remains planned `AND-EDIT-04`. |
+| Completed-task filter | `AND-JOURNAL-04` (`AND-027`; menu integrated via `AND-JOURNAL-01`) | Observation with unknown build/environment/date; `AND-027` and hidden-parent/selection/draft/IME/device checks remain Not run/not closed. |
+| Related blocks on pages | `AND-PAGES-01` / `AND-PAGES-02` / `AND-PAGES-03`, manual `AND-011` | Does not upgrade `AND-011` **Not run**, validate newest-first ordering (`AND-044` **Not run**) or satisfy planned nested-child follow-up `AND-PAGES-04`. |
+| Refactoring | No standalone ID; shared implementation-maintenance work is scoped within active entries (`AND-EDIT-02`, `AND-PAGES-02`, `AND-JOURNAL-10`, etc.) | Checklist lacks scope/diff/build/acceptance evidence; no duplicate refactor task or architecture-complete claim is created. |
+
+No Batch 1 (`c088a21`) or v24 manual check is claimed by this checklist;
+`AND-042`–`AND-045` remain **Not run** above, `AND-037`–`AND-041` remain
+**Not run** in the [v24 registry](#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools),
+and `AND-029`/`AND-031` remain **Awaiting feedback** for signed v22. The
+roadmap's [owner checklist reconciliation](android/roadmap.md#owner-checklist-reconciliation-recorded-2026-12-24)
+maps the same six items to existing entries. `AND-NAV-05` is reconciled into
+deferred `SYNC-01` (no merge/migration now), and the delayed Journal scrolling
+crash remains unresolved/not reproduced under `AND-JOURNAL-02`/`AND-037`.
 
 ## M10.4 — Habits analytics
 

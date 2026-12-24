@@ -6,34 +6,42 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
-### Batch 1 Android UI/interaction polish — working tree on e123c16
+### Batch 1 Android UI/interaction polish — committed c088a21
 
-**2026-12-23, local working-tree changes on `feature/android-native` on top of
-`e123c16` (`versionCode` remains 24; not pushed at time of recording; no new CI
-run or APK).** Source changes implement `AND-SELECT-02` (remove drag
-drop-target row fill, keep selection/drop-line and reorder), `AND-GESTURE-02`
-(actionable-only swipe haptics), `AND-PAGES-03` (Related Pages newest-first
-using existing stored timestamps/date; no schema change) and
+**2026-12-23–24, `feature/android-native` on top of `e123c16`: local changes
+were verified in the working tree on 2026-12-23 and committed as `c088a21`
+(`feat(android): polish drag, swipe haptics, related pages and toolbar icons`;
+`versionCode` remains 24; commit local/not pushed at time of recording; no new
+CI run or APK for `c088a21`).** Source changes implement `AND-SELECT-02` (remove
+drag drop-target row fill, keep selection/drop-line and reorder),
+`AND-GESTURE-02` (actionable-only swipe haptics), `AND-PAGES-03` (Related Pages
+newest-first using existing stored timestamps/date; no schema change) and
 `AND-JOURNAL-10` (keyboard toolbar date/customization/action icons and compact
-action-option controls). Pending screenshot follow-ups (`AND-JOURNAL-11`
-tall-day scroll, `AND-EDIT-04` empty TODO Backspace, `AND-NAV-05` Sync) and the
-deferred sustained-scroll crash investigation (`AND-JOURNAL-02`/`AND-037`, not
-reproduced) are unchanged.
+action-option controls). Remaining follow-ups recorded separately as planned
+tasks (`AND-JOURNAL-11` tall-day scroll to bottom before transition including
+keyboard open, `AND-EDIT-04` empty TODO Backspace safe delete/focus/keyboard,
+`AND-EDIT-05` toolbar/undo-redo icon flicker, `AND-JOURNAL-08` usable-bullet
+follow-up, `AND-JOURNAL-02` Continuous speed reduction, `AND-GESTURE-03`
+writing-mode swipes, `AND-DESIGN-02` compact-control/Settings review and
+`AND-PAGES-04`–`AND-PAGES-07` Pages follow-ups) are not implemented in Batch 1.
+`AND-NAV-05` is reconciled into deferred `SYNC-01` (no merge/migration now),
+and the deferred sustained-scroll crash investigation (`AND-JOURNAL-02`/
+`AND-037`, not reproduced) remains unresolved.
 
 **Local validation actually run on 2026-12-23 (Rust 1.99.1 at `~/.cargo/bin`):**
 `PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
-passed: `graph-core` **147 passed, 0 failed** (up from 146; adds
+passed: `graph-core` **147 passed, 0 failed** (`147/147`; up from 146; adds
 `page_timestamps_expose_stored_second_resolution_columns`) and `graph-ffi`
-**51 passed, 0 failed** (up from 48; adds Related Pages ordering unit and
-integration tests). `git diff --check` passed (no output). Added/updated Kotlin
-JVM tests (`JournalTasksTest` actionable swipe and once-per-transition haptic
-rearm; `JournalToolbarSettingsTest` every shortcut has a unique action icon)
-were **not compiled or executed here**. This guest still has no JDK/Gradle,
-Android SDK/NDK, emulator or device, so Android Kotlin/Compose compilation, JVM
-unit tests, instrumentation compilation/execution and manual checks were not
-run. The earlier v24 Full CI run `51383413273` validates `e123c16` only, not
-these working-tree changes. Manual checks `AND-042`–`AND-045` remain **Not
-run** in the
+**51 passed, 0 failed** (`51/51`; up from 48; adds Related Pages ordering unit
+and integration tests). `git diff --check` passed (no output). Added/updated
+Kotlin JVM tests (`JournalTasksTest` actionable swipe and once-per-transition
+haptic rearm; `JournalToolbarSettingsTest` every shortcut has a unique action
+icon) were **not compiled or executed here**. This guest still has no
+JDK/Gradle, Android SDK/NDK, emulator or device, so Android Kotlin/Compose
+compilation, JVM unit tests, instrumentation compilation/execution and manual
+checks were **not run** for `c088a21`. The earlier v24 Full CI run
+`51383413273` validates `e123c16` only, not `c088a21`. Manual checks
+`AND-042`–`AND-045` remain **Not run** in the
 [manual registry](manual-acceptance.md#post-v24-preparation--batch-1-journal-uiinteraction-polish).
 
 ### v24 preparation — post-v23 Journal reliability, Enter, IME, Today+ and tools

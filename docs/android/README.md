@@ -15,7 +15,7 @@ lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
 the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
-**Current implementation status (2026-12-23):** Signed v20/v21/v22
+**Current implementation status (2026-12-24):** Signed v20/v21/v22
 [CI evidence](../testing.md) and owner-reported results are recorded in the
 [canonical acceptance registry](../manual-acceptance.md); remaining checks are
 tracked in the [Android roadmap](roadmap.md). The branch carries v23 source
@@ -31,14 +31,20 @@ at `e123c16` passed the JVM suite, compiled instrumentation and built/validated
 the signed Profile v24 APK (`graphdesk-e123c16-profile.apk`); manual phone
 checks still require a provisioned device. See
 [testing](../testing.md#v24-preparation--post-v23-journal-reliability-enter-ime-today-and-tools).
-Local working-tree Batch 1 polish on top of `e123c16` (`versionCode` remains
-24; not pushed; no new CI run/APK) removes the drag drop-target row fill, adds
-actionable-only swipe haptics, sorts Related Pages newest-first, and polishes
-keyboard toolbar icons/action options (`AND-SELECT-02`, `AND-GESTURE-02`,
-`AND-PAGES-03`, `AND-JOURNAL-10`; Rust tests passed locally, Android/manual
-validation pending). Other screenshot follow-ups (`AND-JOURNAL-11` tall-day
-scroll, `AND-EDIT-04` empty TODO Backspace, `AND-NAV-05` Sync, and the deferred
-`AND-JOURNAL-02`/`AND-037` crash investigation) remain pending.
+Local Batch 1 polish is committed as `c088a21` on `e123c16` (`versionCode`
+remains 24; commit local/not pushed; no new CI run/APK for `c088a21`): source
+removes the drag drop-target row fill, adds actionable-only swipe haptics,
+sorts Related Pages newest-first, and polishes keyboard toolbar icons/action
+options (`AND-SELECT-02`, `AND-GESTURE-02`, `AND-PAGES-03`, `AND-JOURNAL-10`;
+local Rust tests passed 147/51, `git diff --check` passed; Android
+compile/JVM/instrumentation/device validation not run, `AND-042`–`AND-045` Not
+run; v24 CI `51383413273` covers `e123c16` only). Remaining Journal/editor and
+Pages follow-ups (`AND-JOURNAL-11`, `AND-EDIT-04`, `AND-EDIT-05`,
+`AND-JOURNAL-08` usable bullet, `AND-JOURNAL-02` Continuous speed follow-up,
+`AND-GESTURE-03`, `AND-DESIGN-02`, `AND-PAGES-04`–`AND-PAGES-07`) are planned
+and not implemented; `SYNC-01` is deferred (no merge/migration now), and the
+delayed Journal scrolling crash investigation remains unresolved/not reproduced
+under `AND-JOURNAL-02`/`AND-037`.
 
 The Android workspace opens today's **Journal**. Day-by-day and Continuous use
 the same minimum viewport-height day layout, with longer days growing

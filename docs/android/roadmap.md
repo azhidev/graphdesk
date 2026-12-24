@@ -270,10 +270,12 @@ remain **Awaiting feedback** only for signed v22; v23 `AND-032`–`AND-034`/
 `AND-036` and v24 `AND-037`–`AND-041` remain **Not run** in the
 [v24 manual registry](../manual-acceptance.md#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools).
 
-**Batch 1 UI/interaction polish (local working-tree changes on top of
-`e123c16`, recorded 2026-12-23; `versionCode` remains 24; not pushed; no new CI
-run or APK):** Four approved Batch 1 polish items are implemented in source
-without changing data or signing configuration:
+**Batch 1 UI/interaction polish (committed as `c088a21` on `feature/android-native`
+on top of `e123c16`, recorded 2026-12-23–24; `versionCode` remains 24; commit
+local/not pushed; no new CI run or APK for `c088a21`):** Four approved Batch 1
+polish items are implemented and committed without changing data or signing
+configuration (the earlier 2026-12-23 working-tree record is preserved in
+`docs/testing.md` and `docs/manual-acceptance.md`):
 
 - `AND-SELECT-02`: removed the colored destination-row fill while dragging
   (`drawRoundRect(palette.dropRow...)` in `WorkspaceContent.kt` and the unused
@@ -298,21 +300,35 @@ without changing data or signing configuration:
   single-line ellipsized labels; configured ordering/visibility, themes and RTL
   behavior remain.
 
-Other screenshot-review items remain pending and were not implemented:
-`AND-JOURNAL-11` tall-day scroll validation, `AND-EDIT-04` empty TODO
-Backspace, and `AND-NAV-05` Sync. The deferred sustained-scroll crash
-investigation stays under existing `AND-JOURNAL-02`/`AND-037` (crash not
-reproduced; no trace supplied).
+Remaining screenshot-review and follow-up items are tracked as planned tasks and
+were not implemented in Batch 1: `AND-EDIT-04` (empty TODO Backspace safe
+delete/focus/keyboard), `AND-EDIT-05` (keyboard toolbar and undo/redo icon
+flicker on create/delete), `AND-JOURNAL-08` remaining usable-bullet follow-up,
+`AND-JOURNAL-11` (tall-day scroll reaches the bottom of the same day before
+transitioning, including with the keyboard open), `AND-JOURNAL-02` remaining
+follow-up (reduce normal Continuous scroll speed ~20% while retaining separate
+Day-by-day behavior), `AND-GESTURE-03` (indent/outdent and task swipes in
+writing mode), `AND-DESIGN-02` (compact-control/Settings polish review and
+ambiguity clarification), and `AND-PAGES-04`–`AND-PAGES-07` (nested child blocks
+under related source blocks, inline page-link/title appearance and insertion/
+selection shortcuts, slash-separated nested pages, safe page rename updating
+every reference). `AND-NAV-05` is reconciled into deferred `SYNC-01` (ID not
+reused). The deferred sustained-scroll crash investigation stays under existing
+`AND-JOURNAL-02`/`AND-037` (crash not reproduced; no trace supplied; not
+investigated or fixed here).
 
-Rust host tests rerun on 2026-12-23 with Rust 1.99.1:
+Rust host tests rerun on 2026-12-23 with Rust 1.99.1 and recorded against
+`c088a21`:
 `PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
-→ `graph-core` **147 passed, 0 failed**, `graph-ffi` **51 passed, 0 failed**;
-`git diff --check` passed. Added JVM tests in `JournalTasksTest` and
-`JournalToolbarSettingsTest` were not compiled or executed here: this guest has
-no JDK/Gradle/Android SDK/NDK/emulator/device, and the prior Full CI run
-`51383413273` validates `e123c16` only. These changes have no verified build or
-manual acceptance; see
-[testing evidence](../testing.md#batch-1-android-uiinteraction-polish--working-tree-on-e123c16)
+→ `graph-core` **147 passed, 0 failed** (147/147), `graph-ffi` **51 passed, 0
+failed** (51/51); `git diff --check` passed. Android Kotlin/Compose compilation,
+JVM unit tests, instrumentation and device validation were **not run** on this
+guest (no JDK/Gradle/Android SDK/NDK/emulator/device); added JVM tests in
+`JournalTasksTest` and `JournalToolbarSettingsTest` were not compiled or
+executed. Manual checks `AND-042`–`AND-045` remain **Not run**. The prior v24
+Full CI run `51383413273` covers `e123c16` only, not `c088a21`. These changes
+have no verified Android build or manual acceptance; see
+[testing evidence](../testing.md#batch-1-android-uiinteraction-polish--c088a21)
 and the [manual registry](../manual-acceptance.md#post-v24-preparation--batch-1-journal-uiinteraction-polish).
 
 ### Working-tree architecture decisions
@@ -459,7 +475,7 @@ or device acceptance is implied. See the task rows,
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
 | 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | Open: v18 immediate cold scroll partial; installed variant and matched device traces pending |
-| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Historical v18 `0.62` damping CI-compiled; v23 source replaces it with full Day-by-day pre-fling consumption and native Continuous momentum (Rust tests passed; no signed v23 CI artifact recorded); v24 commit adds sustained-scroll regressions both modes and reports crash non-reproduction, with signed v24 Profile APK built/validated by Full CI run `51383413273`; device feel/measurement pending (`AND-037`) |
+| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Historical v18 `0.62` damping CI-compiled; v23 source replaces it with full Day-by-day pre-fling consumption and native Continuous momentum (Rust tests passed; no signed v23 CI artifact recorded); v24 commit adds sustained-scroll regressions both modes and reports crash non-reproduction, with signed v24 Profile APK built/validated by Full CI run `51383413273`; device feel/measurement pending (`AND-037`); remaining follow-up (recorded 2026-12-24): reduce normal Continuous scroll speed ~20% while retaining separate Day-by-day behavior; crash investigation deferred/unresolved (not reproduced) |
 | 19 | AND-EDIT-03 | P1 | Selection toolbar direct block movement actions | Implemented in source; validation pending |
 | 20 | AND-APPEAR-01 | P1 | Graph-scoped language and theme preferences | Implemented in source; validation pending |
 | 21 | AND-GESTURE-01 | P1 | Direction-aware task swipe convention (v17) | Implemented in source; validation pending |
@@ -474,15 +490,22 @@ or device acceptance is implied. See the task rows,
 | 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented and CI-compiled in v21; device validation pending |
 | 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented and CI-compiled in v21; visual validation pending |
 | 32 | AND-PLACEHOLDER-01 | P1 | Empty writing placeholder policy | Implemented and CI-compiled in v21; device validation pending |
-| 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented and CI-compiled in v22: visible localized Add block with deferred first-block creation; controller/Compose/native regressions compiled; phone retest `AND-031` **Awaiting feedback**; v24 commit explicitly materializes/retains the empty first block + one focused sibling on blank Enter (`AND-JOURNAL-09`/`AND-038`), while opening still persists none; signed v24 Profile APK built/validated in Full CI run `51383413273`, manual check pending |
+| 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented and CI-compiled in v22: visible localized Add block with deferred first-block creation; controller/Compose/native regressions compiled; phone retest `AND-031` **Awaiting feedback**; v24 commit explicitly materializes/retains the empty first block + one focused sibling on blank Enter (`AND-JOURNAL-09`/`AND-038`), while opening still persists none; signed v24 Profile APK built/validated in Full CI run `51383413273`, manual check pending; remaining usable-bullet follow-up on empty day/first creation (recorded 2026-12-24) not implemented |
 | 34 | AND-JOURNAL-09 | P1 | Journal Enter block creation, split and insert-before | v23 source on branch (`AND-032`–`AND-034` Not run); v24 commit adds blank-first-block materialization/retain + one focused sibling (`AND-038`), transfer pinning/IME continuity (`AND-039`), retry/duplicate guards and Rust/JVM/Compose regressions; Rust tests passed (core 146, FFI 48), and Full CI run `51383413273` passed Android JVM/tests, compiled instrumentation and built/validated signed Debug/Profile v24 APKs (`graphdesk-e123c16-profile.apk`); no signed v23 APK; manual v24 checks pending |
-| 35 | AND-SELECT-02 | P1 | Remove drag drop-target row highlight | Implemented in working tree on `e123c16` (removed destination row fill and unused `dropRow` tokens; selection highlight, drop-line overlay and reorder unchanged); Android compilation/device validation pending (`AND-042` Not run) |
-| 36 | AND-GESTURE-02 | P1 | Actionable swipe haptic feedback | Implemented in working tree on `e123c16` (once-per-actionable transition haptic for indent/outdent and TODO/Done swipe, RTL/thresholds preserved); JVM tests added but not compiled/run locally; device validation pending (`AND-043` Not run) |
-| 37 | AND-PAGES-03 | P1 | Newest-first Related Pages ordering | Implemented in working tree on `e123c16` (ordinary pages newest stored timestamps, journals newest canonical date, deterministic fallback, no schema change); Rust core 147/FFI 51 passed locally; Android/manual validation pending (`AND-044` Not run) |
-| 38 | AND-JOURNAL-10 | P1 | Keyboard toolbar icons and action-option polish | Implemented in working tree on `e123c16` (date/customization/action icons, compact 48 dp toggleable options, ellipsized labels); JVM tests added but not compiled/run locally; device validation pending (`AND-045` Not run) |
-| 39 | AND-JOURNAL-11 | P2 | Tall-day scroll screenshot follow-up | Pending screenshot review; not started |
-| 40 | AND-EDIT-04 | P1 | Empty TODO Backspace follow-up | Pending screenshot review; not started |
-| 41 | AND-NAV-05 | P2 | Sync screenshot follow-up | Pending screenshot review; not started; existing deferred scope records no sync implementation without a new decision |
+| 35 | AND-SELECT-02 | P1 | Remove drag drop-target row highlight | Implemented and committed in `c088a21` (removed destination row fill and unused `dropRow` tokens; selection highlight, drop-line overlay and reorder unchanged); local Rust suite 147/51 and `git diff --check` passed for Batch 1, but Android compilation/JVM/instrumentation/device validation not run; `AND-042` Not run; prior v24 CI `51383413273` covers `e123c16` only |
+| 36 | AND-GESTURE-02 | P1 | Actionable swipe haptic feedback | Implemented and committed in `c088a21` (once-per-actionable transition haptic for indent/outdent and TODO/Done swipe, RTL/thresholds preserved); JVM test added but not compiled/run locally; `AND-043` Not run; prior v24 CI `51383413273` covers `e123c16` only |
+| 37 | AND-PAGES-03 | P1 | Newest-first Related Pages ordering | Implemented and committed in `c088a21` (ordinary pages newest stored timestamps, journals newest canonical date, deterministic fallback, no schema change); local Rust tests passed (`graph-core` 147/147, `graph-ffi` 51/51) and `git diff --check` passed; Android/manual validation pending (`AND-044` Not run); prior v24 CI `51383413273` covers `e123c16` only |
+| 38 | AND-JOURNAL-10 | P1 | Keyboard toolbar icons and action-option polish | Implemented and committed in `c088a21` (date/customization/action icons, compact 48 dp toggleable options, ellipsized labels); JVM test added but not compiled/run locally; `AND-045` Not run; prior v24 CI `51383413273` covers `e123c16` only |
+| 39 | AND-JOURNAL-11 | P2 | Tall-day scroll: reach bottom of same day before transition | Planned; not implemented in Batch 1. Tall-day scrolling must reach the bottom of the same day before transitioning, including with the keyboard open; no validation yet |
+| 40 | AND-EDIT-04 | P1 | Empty TODO Backspace safe delete/focus/keyboard | Planned; not implemented in Batch 1. Backspace on an empty TODO deletes it safely, retains focus and keeps the keyboard open; no validation yet |
+| 41 | SYNC-01 | P1 (deferred) | Reconcile desktop/Android migration 11 histories and shared Rust core for Sync | **Deferred by owner** (recorded 2026-12-24): preserve both substring search and time tracking and existing graph data; design shared Rust core before Sync implementation; no merge/migration now; reconciles `AND-NAV-05` placeholder (ID retained, not reused); no validation run |
+| 42 | AND-EDIT-05 | P2 | Keyboard toolbar and undo/redo icon flicker on block create/delete | Planned; not implemented in Batch 1; no validation yet |
+| 43 | AND-GESTURE-03 | P1 | Indent/outdent and task swipes in writing mode | Planned; not implemented in Batch 1; must preserve text editing/selection/IME; no validation yet |
+| 44 | AND-DESIGN-02 | P2 | Compact-control and Settings polish review | Planned; design review/ambiguity clarification required before implementation; no validation yet |
+| 45 | AND-PAGES-04 | P2 | Nested child blocks under linked/related source blocks | Planned; not implemented in Batch 1; no validation yet |
+| 46 | AND-PAGES-05 | P2 | Inline page-link/title appearance and page insertion/selection shortcuts | Planned; not implemented in Batch 1; no validation yet |
+| 47 | AND-PAGES-06 | P2 | Nested pages using slash-separated names | Planned; design/architecture details to clarify before implementation; no validation yet |
+| 48 | AND-PAGES-07 | P1 | Safe page rename updating every existing reference | Planned; not implemented in Batch 1; P1 data-integrity scope; no validation yet |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -1548,6 +1571,32 @@ passed (`graph-core` 146, `graph-ffi` 48) and `git diff --check` passed;
 Android compilation/execution and device validation (`AND-037`) remain pending
 approval, Full CI and a device.
 
+**Remaining follow-up (recorded 2026-12-24; not implemented):** Reduce normal
+**Continuous** scroll speed by approximately 20% relative to current behavior,
+while retaining separate **Day-by-day** behavior (one adjacent day per
+deliberate gesture, full Day-by-day release-velocity consumption, day-boundary
+restriction and tall-day in-day scrolling) unchanged. Scope is normal
+Continuous fling/momentum speed only; direct finger tracking, short swipes,
+overscroll/reveal thresholds, sticky headings, editing/IME, drag-and-drop,
+selection, history prefetch, live mode switching, RTL and accessibility must
+remain intact; avoid a dead-stop or snap-back feel. Priority: P0 (inherits this
+task). Status: planned follow-up; no implementation or measurement for this
+speed change has been made; existing v24 evidence does not validate it.
+Acceptance criteria for this follow-up: normal Continuous fling/momentum travel
+is reduced by approximately 20% versus the current build in a recorded
+before/after comparison (with device, build, variant and mode); Day-by-day
+behavior/one-day transitions are unchanged; direct tracking, short swipes,
+reveal thresholds, editing/IME, drag-and-drop, selection and accessibility have
+no regressions. Add a measurable before/after fling comparison and device
+checks for both modes; manual ID to be assigned when implemented.
+
+**Crash investigation deferred (recorded 2026-12-24):** The owner deferred
+investigation of the delayed Journal scrolling crash. It remains **unresolved**
+and recorded as **not reproduced / no trace supplied** under this task and
+`AND-037`; it is not investigated or fixed in the docs consolidation, is not
+marked fixed or closed, and must not be claimed fixed without a reproducible
+trace/build/environment and validated fix. No new crash task ID is created.
+
 ### AND-EDIT-03 — Selection toolbar direct block movement actions (P1)
 
 **Problem:** when one or more blocks are selected, moving them up, down, first
@@ -2475,6 +2524,21 @@ local Rust tests passed (`graph-core` 146, `graph-ffi` 48); Full CI run
 built/validated signed v24 APKs; device `AND-038` remains **Not run**. The v22
 Add affordance/history above is preserved.
 
+**Remaining usable-bullet follow-up (recorded 2026-12-24; not implemented in
+Batch 1):** On an empty day / first creation, show at least one **usable
+bullet** (a visible, immediately writable block row, not merely a blank
+tappable area or a label-only affordance). This extends the existing starter
+affordance/blank-Enter behavior without permitting persisted blank blocks:
+opening or viewing still persists nothing, and activation/typing uses existing
+deferred first-block creation semantics; explicit blank Enter keeps the v24
+materialize-plus-one-focused-sibling behavior (`AND-038`). Scope includes
+empty newly created days and existing zero-block dates in English/Persian/RTL,
+large text/TalkBack, 48 dp targets, both scroll modes and graph isolation; no
+duplicate blank rows or layout jump when the bullet converts to editing.
+Priority: P1 (inherited from `AND-JOURNAL-08`). Status:
+planned/pending; no implementation or new validation. Manual check ID to be
+assigned when implemented (`AND-031` remains scoped to the v22 Add retest).
+
 **Dependencies:** `AND-PLACEHOLDER-01` (empty writing placeholder policy — keep
 this explicit Add control consistent with that policy), `AND-EDIT-02`
 (focus/keyboard continuity), `AND-JOURNAL-05` (shared day layout),
@@ -2515,7 +2579,10 @@ editing without immediate persistence, saving one block, and no blank block
 after open/close; English/Persian RTL, large text and TalkBack semantics;
 instrumentation on a provisioned host; phone check via `AND-031` starting from
 a newly created empty graph/Journal through saving and reopening the first
-block. Static inspection and CI compilation do not establish acceptance.
+block. Also validate the usable-bullet follow-up: at least one immediately
+writable visible bullet/row on an empty day/first creation, no persisted blank
+block on open, no layout jump on focus, keyboard/IME continuity and both scroll
+modes. Static inspection and CI compilation do not establish acceptance.
 
 ### AND-JOURNAL-09 — Journal Enter block creation, split and insert-before (P1, local implementation; validation pending)
 
@@ -2702,12 +2769,13 @@ JVM and instrumentation tests, CI compilation/signing, and phone checks
 soft keyboard, rapid Enter, data integrity). Static review and Rust tests do
 not establish Android acceptance.
 
-### AND-SELECT-02 — Remove drag drop-target row highlight (P1, implemented in working tree; validation pending)
+### AND-SELECT-02 — Remove drag drop-target row highlight (P1, implemented in `c088a21`; Android validation pending)
 
 **Problem:** while dragging selected blocks, the destination row drew a colored
 `dropRow` fill behind the target, competing with selection and the drop line.
 
-**Implementation (working tree on `e123c16`, recorded 2026-12-23):** removed
+**Implementation (prepared in local working tree on `e123c16`, recorded
+2026-12-23; committed as `c088a21`, commit timestamp 2026-12-23 UTC):** removed
 `drawRoundRect(palette.dropRow, ...)` from the row in `WorkspaceContent.kt` and
 removed the now-unused `dropRow` token from `JournalColors`/`journalColors` and
 the unused `CornerRadius` import. The `lifting` selection alpha, dragged
@@ -2715,9 +2783,26 @@ selection highlight and `JournalDragOverlay` insertion/drop-line remain
 unchanged; reorder targeting, auto-scroll, nesting and undo are unchanged. No
 data/schema change.
 
-**Status:** implemented in source; Android compilation, JVM/instrumentation and
-manual checks (`AND-042`) are pending. `AND-SELECT-01` selection-only fill
-behavior is retained.
+**Status / evidence:** implemented and committed in `c088a21` (`versionCode`
+remains 24; commit local/not pushed). Batch 1 local Rust host tests passed
+(`graph-core` **147/147**, `graph-ffi` **51/51**; unrelated to this Kotlin-only
+change) and `git diff --check` passed. This is a Kotlin-only change; Android
+Kotlin/Compose compilation, JVM unit tests, instrumentation and device
+validation were **not run** on this guest, and `AND-042` remains **Not run**.
+Prior v24 Full CI run `51383413273` covers `e123c16` only, not `c088a21`.
+`AND-SELECT-01` selection-only fill behavior is retained.
+
+**Dependencies:** `AND-SELECT-01` (selection-only fill retained), existing
+drag/reorder targeting and `AND-DESIGN-01` color tokens; `AND-GESTURE-02`
+shares arithmetic but is not required for this visual fix. No data/schema
+dependency.
+
+**Acceptance criteria:**
+
+- Dragging selected root/nested blocks shows no colored destination-row fill
+  while the dragged selection highlight and insertion/drop line remain clear.
+- Reorder targeting, insertion order, auto-scroll, nesting and undo/redo are
+  unchanged; LTR/RTL, light/dark and accessibility remain usable.
 
 **Files:** `WorkspaceContent.kt`, `JournalDesign.kt` (and unchanged
 `JournalDragOverlay.kt`).
@@ -2727,7 +2812,7 @@ root/nested blocks across rows and depths in LTR/RTL and light/dark, confirming
 no destination row fill while selection highlight, drop line, insertion order
 and reorder remain correct.
 
-### AND-GESTURE-02 — Actionable swipe haptic feedback (P1, implemented in working tree; validation pending)
+### AND-GESTURE-02 — Actionable swipe haptic feedback (P1, implemented in `c088a21`; Android validation pending)
 
 **Expected behavior:** a subtle `HapticFeedbackType.TextHandleMove` fires once
 when an indent/outdent or TODO/Done horizontal swipe becomes actionable: indent
@@ -2744,14 +2829,34 @@ supplies `swipeActionable` from `validIndent`, commit guard and
 `canAssignTask`/stored task status. `JournalTasksTest.kt` adds JVM coverage for
 indent/task actionability and once-per-transition rearm.
 
-**Status:** implemented in source; Rust tests are unrelated; JVM tests were not
-compiled/run locally and device haptic/IME validation (`AND-043`) is pending.
+**Status / evidence:** implemented and committed in `c088a21` (`versionCode`
+remains 24; commit local/not pushed). Batch 1 local Rust host tests passed
+(`graph-core` **147/147**, `graph-ffi` **51/51**; unrelated to this Kotlin-only
+change) and `git diff --check` passed. Added JVM coverage in
+`JournalTasksTest.kt` was **not compiled or executed locally**; Android
+Kotlin/Compose compilation, JVM/instrumentation and device haptic/IME
+validation were not run on this guest, and `AND-043` remains **Not run**. Prior
+v24 Full CI run `51383413273` covers `e123c16` only, not `c088a21`.
+
+**Dependencies:** `AND-GESTURE-01` (LTR/RTL swipe direction convention),
+`AND-EDIT-02` (swipe arbitration/cancellation), existing reveal/indent/task
+thresholds in `JournalOutlineGestures.kt`/`JournalTasks`; no schema/data
+dependency.
+
+**Acceptance criteria:**
+
+- Exactly one subtle haptic fires when an indent/outdent or TODO/Done swipe
+  transitions to actionable; none fires per frame, on ordinary scroll/cancel,
+  or for invalid/no-op swipes; the gesture re-arms after retraction or a
+  non-actionable transition.
+- RTL mapping, previews/thresholds, task-status changes and block nesting are
+  unchanged; TalkBack/accessibility modes do not get surprise vibration.
 
 **Required validation:** compile/run Android JVM tests (`JournalTasksTest`),
 instrumentation/device checks for indent/outdent, TODO/Done, invalid/no-op
 swipes, RTL, scroll/cancel and threshold boundaries.
 
-### AND-PAGES-03 — Newest-first Related Pages ordering (P1, implemented in working tree; validation pending)
+### AND-PAGES-03 — Newest-first Related Pages ordering (P1, implemented in `c088a21`; Android validation pending)
 
 **Expected behavior:** Related Pages keeps ordinary pages before journal days,
 sorts ordinary pages by newest stored write time (`updated_at`, then
@@ -2769,16 +2874,35 @@ tests cover stored timestamps, journal date order, missing metadata fallback
 and title/ID fallback. Existing `WorkspaceRelatedPages.kt` consumes the
 returned list unchanged.
 
-**Status:** Rust automated tests passed locally (`graph-core` 147,
-`graph-ffi` 51); Android compilation, JVM/instrumentation and device checks
-(`AND-044`) are pending. This records a limitation: timestamps are limited to
-the existing second-resolution columns and missing metadata is not inferred.
+**Status / evidence:** implemented and committed in `c088a21` (`versionCode`
+remains 24; commit local/not pushed). Local Rust automated tests passed
+(`graph-core` **147/147**, `graph-ffi` **51/51**, including related-pages
+ordering coverage) and `git diff --check` passed on 2026-12-23/24. Android
+Kotlin/Compose compilation, JVM unit tests, instrumentation and device checks
+were **not run** on this guest, and `AND-044` remains **Not run**. Prior v24
+Full CI run `51383413273` covers `e123c16` only, not `c088a21`. This records a
+limitation: timestamps are limited to the existing second-resolution columns
+and missing metadata is not inferred.
+
+**Dependencies:** `AND-PAGES-01`/`AND-JOURNAL-01` (Related Pages presentation
+and grouping), existing `pages.created_at`/`updated_at` and `journal_date`
+metadata; `AND-SEARCH-01`/`AND-PAGES-02` are adjacent but not blockers. No
+schema migration or `Page` payload change.
+
+**Acceptance criteria:**
+
+- Ordinary pages precede journal days; ordinary pages sort newest stored write
+  time (`updated_at`, then `created_at`, second resolution) first; journal days
+  sort newest canonical `journal_date` first; equal/missing metadata falls back
+  deterministically by case-insensitive title then ID without inventing data.
+- Grouping, deduplication, omitted self-links, lazy body loading, source-order
+  preservation and navigation/highlight remain unchanged.
 
 **Required validation:** Rust core/FFI tests, Android JVM/compile and device
 Related Pages checks for ordinary/journal ordering, missing metadata, RTL and
 navigation.
 
-### AND-JOURNAL-10 — Keyboard toolbar icons and compact action-option controls (P1, implemented in working tree; validation pending)
+### AND-JOURNAL-10 — Keyboard toolbar icons and compact action-option controls (P1, implemented in `c088a21`; Android validation pending)
 
 **Implementation:** `JournalShortcut` now carries a per-action icon used by the
 date shortcuts and other actions; added `journal_yesterday.xml` (sunset variant
@@ -2790,40 +2914,596 @@ labels, themes, RTL and accessible touch targets are preserved; no functional
 redesign. `JournalToolbarSettingsTest` checks every shortcut has a unique
 non-zero icon.
 
-**Status:** implemented in source; JVM test added but not compiled/run locally;
-Android compilation, instrumentation and manual checks (`AND-045`) are pending.
+**Status / evidence:** implemented and committed in `c088a21` (`versionCode`
+remains 24; commit local/not pushed). Batch 1 local Rust host tests passed
+(`graph-core` **147/147**, `graph-ffi` **51/51**; unrelated to this
+Kotlin/resource-only change) and `git diff --check` passed. Added JVM test in
+`JournalToolbarSettingsTest.kt` was **not compiled or executed locally**;
+Android Kotlin/Compose compilation, JVM/instrumentation and device checks were
+not run on this guest, and `AND-045` remains **Not run**. Prior v24 Full CI run
+`51383413273` covers `e123c16` only, not `c088a21`. The remaining
+toolbar/undo-redo icon flicker on block creation/deletion is tracked separately
+as `AND-EDIT-05` (planned, not implemented in Batch 1).
+
+**Dependencies:** `AND-DESIGN-01` (tokens/icons), `AND-EDIT-02`
+(toolbar-visible focused editing/IME), existing toolbar customization
+preferences (`JournalToolbarPreferences`) and `AND-JOURNAL-04`/`AND-JOURNAL-05`
+action integration; no schema/data dependency.
+
+**Acceptance criteria:**
+
+- Today/Yesterday/Tomorrow and other action icons render distinctly, the
+  customization trigger is accessible, and action-option rows use compact
+  48 dp toggleable controls with real action/move/drag icons and single-line
+  ellipsized labels while preserving configured order/visibility.
+- Localized labels, Persian/RTL, dark/light themes, touch targets, accessibility
+  semantics and focused IME continuity remain intact without functional
+  redesign.
 
 **Required validation:** compile/run `JournalToolbarSettingsTest` and
 `JournalToolbarAndroidTest`; device checks for icons, compact action options,
 reordering/hide/show, RTL, Persian, dark/light and TalkBack.
 
-### AND-JOURNAL-11 — Tall-day scroll screenshot follow-up (P2, pending)
+### AND-JOURNAL-11 — Tall-day scroll must reach the bottom of the same day before transitioning (P2, planned; not implemented)
 
-Pending screenshot-review item; not implemented in Batch 1. Validate sustained
-in-day scrolling on a tall day in both Day-by-day and Continuous, preserving
-day boundaries, no skipped days and existing scroll regressions.
+**Problem / scope:** when scrolling a Journal day taller than the viewport, the
+feed can move to the next day before the reader reaches the bottom of the
+current day, including while the soft keyboard reduces the visible viewport.
+The reader must be able to scroll through every block of the current tall day
+to its true bottom before the day transition occurs.
 
-### AND-EDIT-04 — Empty TODO Backspace follow-up (P1, pending)
+**Expected behavior:** scrolling a tall day in Day-by-day or Continuous reaches
+the bottom of that same day before transitioning to the next older day; with
+the soft keyboard open, the resized viewport must not cause an early transition,
+skip remaining same-day content, or make the last block unreachable. Preserve
+sticky date headings, in-day scrolling, prefetch/history reveal, keyboard/IME
+and focus continuity, drafts, RTL and large text; no skipped, duplicated,
+reordered or out-of-order days; weeks/long history remain stable.
 
-Pending screenshot-review item; not implemented in Batch 1. Investigate and
-validate Backspace behavior on an empty TODO block without regressing
-`AND-EDIT-02`/`AND-039` focus and IME continuity.
+**Priority:** P2.
 
-### AND-NAV-05 — Sync screenshot follow-up (P2, pending)
+**Status / evidence:** planned; not implemented in Batch 1. No implementation
+or validation was run for this task; it is separate from the v24 sustained-
+scroll non-reproduction record (`AND-JOURNAL-02`/`AND-037`). Manual check ID to
+be assigned when implemented.
 
-Pending screenshot-review item; not implemented in Batch 1. No sync
-implementation is added; existing deferred scope requires a new decision before
-sync work.
+**Dependencies:** `AND-JOURNAL-05` (shared day layout, scroll modes, day
+boundaries), `AND-EDIT-02` (keyboard/IME/focus continuity), `AND-JOURNAL-02`
+(scroll speed/stability and deferred crash investigation; crash remains
+unresolved), `AND-PERF-01` only if measured jank is implicated. No schema/FFI
+change expected.
 
-*Deferred crash investigation:* the sustained-scroll crash remains recorded as
-**not reproduced / no trace supplied** under existing `AND-JOURNAL-02` and
-`AND-037`; Batch 1 does not claim a crash fix.
+**Files/components (expected):** `JournalHistoryScroll.kt`,
+`WorkspaceContent.kt`, `JournalDayBoundaryTest.kt`/scroll unit tests.
+
+**Acceptance criteria:**
+
+- With a tall day followed by older days, scrolling down shows all remaining
+  blocks of that day and reaches the last block/bottom before any transition
+  to the next day; repeated/reversed/rapid swipes and flings do not skip
+  content or days.
+- The same holds with the soft keyboard open (reduced viewport) and across
+  keyboard show/hide/resizing; no early transition, hidden last block, jump,
+  duplicate day or skipped day.
+- Day-by-day and Continuous both preserve sticky headings, prefetch/history
+  reveal, editing/focus/IME/drafts, RTL/large text, and existing day-boundary
+  semantics.
+
+**Required validation:** Compose/unit tests for tall-day viewport/bottom
+detection and boundary transitions with and without reduced keyboard viewport;
+instrumentation and physical-device checks on a tall day with real soft
+keyboard, LTR/Persian RTL, both modes, repeated/reversed gestures, and return
+to Today. Compilation alone is not acceptance.
+
+### AND-EDIT-04 — Empty TODO Backspace safe delete with focus and keyboard retention (P1, planned; not implemented)
+
+**Problem / scope:** Backspace on an empty TODO block needs to delete that task
+block safely while keeping focus in a deterministic adjacent block and keeping
+the keyboard open. The existing `AND-EDIT-02` v19 Backspace failure history and
+the empty ordinary-block removal path remain separate context; this task covers
+empty TODO blocks in the shared Journal/ordinary-page editor.
+
+**Expected behavior:** pressing Backspace with a collapsed caret in an empty
+TODO block deletes the block through the safe removal path, without leaving an
+empty task/status orphan, duplicate row, phantom block or loss of unsaved
+neighbours. Focus moves to the deterministic adjacent editable block; the soft
+keyboard/IME stays visible with no dismiss/reopen; caret/selection, Persian
+RTL, composition, drafts/recovery, structure/children/last-block guards and
+undo/redo continue to work. If deletion is blocked by an existing safety guard
+(children, last block, pending/conflict/edit handoff), it fails safely with
+focus/keyboard preserved and no unintended partial delete.
+
+**Priority:** P1.
+
+**Status / evidence:** planned; not implemented in Batch 1. No implementation
+or validation was run for this task. Existing v19 failure evidence and v24
+`AND-039` pending evidence are preserved; neither proves this task.
+
+**Dependencies:** `AND-EDIT-02` (empty-block removal, focus fallback, field
+handoff), `AND-HIST-01` (undo/redo), `AND-PLACEHOLDER-01` (empty-block policy),
+`AND-DRAFT-01` (draft/recovery safety). No schema change expected.
+
+**Files/components (expected):** `JournalBlockEditor.kt`,
+`JournalEditControls.kt`, `WorkspaceContent.kt`, removal/focus tests
+(`JournalRemovalFocusTest.kt`, `JournalBlockEditorTest.kt`, Compose
+`JournalDayBoundaryTest.kt`, `AndroidGraphTest.kt` if bridge changes).
+
+**Acceptance criteria:**
+
+- Backspace on an empty TODO block deletes that TODO block (not a neighbour)
+  through the existing safe path; redo/undo restores block content, task state,
+  hierarchy and focus correctly; no task orphan, ghost row or duplicate.
+- Focus lands on the deterministic adjacent block and the soft keyboard/IME
+  remains continuously open (no dismiss/reopen, no PT/field flap); caret,
+  selection, composition and rapid input are preserved.
+- Guarded cases (children, last block, pending save/conflict/discarding) behave
+  safely without partial deletion or lost drafts; non-TODO empty-block
+  Backspace, Enter/split and normal typing are unchanged.
+- Works on Journal and ordinary pages, English/Persian RTL, light/dark, large
+  text and graph isolation.
+
+**Required validation:** controller/JVM tests for empty TODO deletion, focus
+target, undo/redo, guard rejection and no duplicate; Compose/instrumentation
+tests and real-soft-IME device checks for keyboard continuity, RTL/Persian,
+rapid Backspace and graph isolation. Manual check ID to be assigned when
+implemented.
+
+### AND-EDIT-05 — Keyboard toolbar and undo/redo icon flicker on block create/delete (P2, planned; not implemented)
+
+**Problem / scope:** creating or deleting a block can visibly flicker the
+keyboard toolbar and/or the header undo/redo icons (icons disappearing then
+reappearing, jumping or transiently showing the wrong enabled/icon state) while
+structure/history state reconciles. This is a UI-stability follow-up to
+`AND-JOURNAL-10` and `AND-HIST-01`, not a change to their functional scope.
+
+**Expected behavior:** across block create/split/delete paths and subsequent
+undo/redo, the keyboard action row and undo/redo icons keep stable icon
+identity, order, placement and enabled state without flicker or layout shift;
+pending save/structure/history updates settle without a transient blank/wrong
+icon; existing toolbar customization, ordering/visibility,
+accessibility/48 dp, focus/IME continuity, save semantics and undo/redo
+correctness remain unchanged.
+
+**Priority:** P2.
+
+**Status / evidence:** planned; not implemented in Batch 1. Batch 1
+`AND-JOURNAL-10` implements icon/option controls only and does not claim this
+flicker fix; no validation was run for this task.
+
+**Dependencies:** `AND-JOURNAL-10` (toolbar icon/option controls), `AND-HIST-01`
+(undo/redo state), `AND-EDIT-02` (field handoff/focus/keyboard), block creation
+paths `AND-JOURNAL-08`/`AND-JOURNAL-09`, removal path `AND-EDIT-04`. No schema
+change expected.
+
+**Files/components (expected):** `JournalKeyboardTools.kt`,
+`JournalToolbarCustomization.kt`, `WorkspaceContent.kt`,
+`JournalEditControls.kt`, `JournalBlockEditor.kt` and `MainActivity.kt`
+(undo/redo enablement), plus Compose/JVM tests.
+
+**Acceptance criteria:**
+
+- Creating a block (Enter, blank first-block Enter, insert/split) and deleting
+  one (Backspace/removal) never flickers or shifts the keyboard toolbar icons
+  or header undo/redo icons in either Journal or ordinary-page editing.
+- Undo/redo after create/delete updates enabled state and icon presentation
+  without an intermediate missing/wrong icon or reorder; rapid repeated
+  actions/retries and failed/conflicted saves do not flap icons or move layout.
+- Toolbar order/visibility, compact 48 dp controls, localized labels,
+  accessibility semantics, focus/IME continuity, drafts and light/dark/RTL/
+  Persian/large-text behavior remain intact.
+
+**Required validation:** Compose/controller tests for stable icon state across
+create/delete/undo/redo and transient save/structure states;
+instrumentation/device checks on a real device with soft keyboard open, LTR and
+Persian RTL, light/dark, large text and TalkBack. Manual check ID to be
+assigned when implemented.
+
+### AND-GESTURE-03 — Enable indent/outdent and task swipes in writing mode without breaking text editing (P1, planned; not implemented)
+
+**Problem / scope:** while a block is actively in writing/editing mode
+(focused text field with keyboard open), indent/outdent and TODO/Done swipe
+gestures are unavailable because editing/selection takes gesture priority.
+Enable these swipes in writing mode without breaking text editing, caret
+movement, text selection, IME composition or scroll.
+
+**Expected behavior:** with a block focused for writing and no active
+selection/caret drag/text-selection context, intentional horizontal swipes use
+the existing direction-aware indent/outdent and task (TODO/Done) conventions
+(`AND-GESTURE-01`), thresholds and actionable swipe haptic (`AND-GESTURE-02`),
+including RTL mapping. The action applies to the edited block while preserving
+its text, caret/selection, focus, keyboard/IME visibility and drafts; undo/redo
+and retry/conflict paths remain safe. Text selection, long-press, caret drag,
+composition, vertical scrolling, back/edge navigation and ambiguous gestures
+cancel/route to editing without accidental mutation. Exact arbitration between
+text editing and these swipes (and any ambiguity) must be clarified during
+implementation/testing before shipping.
+
+**Priority:** P1.
+
+**Status / evidence:** planned; not implemented in Batch 1. No implementation
+or validation was run for this task. Existing `AND-GESTURE-01` direction
+mapping evidence does not cover writing-mode gesture arbitration; `AND-039`
+IME continuity remains pending and separate.
+
+**Dependencies:** `AND-EDIT-02` (editing/IME/focus handoff), `AND-GESTURE-01`
+(direction mapping), `AND-GESTURE-02` (actionable haptic and swipe
+thresholds/arming), `AND-EDIT-03`/`AND-HIST-01` for resulting block actions and
+undo, `AND-JOURNAL-09` for creation/focus interactions. No schema change
+expected.
+
+**Files/components (expected):** `JournalOutlineGestures.kt`,
+`JournalSwipeTracker`, `WorkspaceContent.kt`, `JournalBlockEditor.kt`/
+`JournalEditControls.kt` interaction routing and relevant Compose/JVM tests.
+
+**Acceptance criteria:**
+
+- While a block is in writing mode, intentional valid indent/outdent and
+  TODO/Done horizontal swipes perform the same actions, with the same LTR/RTL
+  direction mapping, thresholds, armed preview and once-per-actionable haptic
+  as in resting mode.
+- Writing is not corrupted: text, caret, selection, IME composition, focus,
+  keyboard visibility and drafts survive committed swipes; undo/redo and
+  failure/conflict paths remain correct; no accidental duplicate/moved block.
+- Text selection, caret handle drag, long-press, normal vertical scroll, swipe
+  cancellation, back/edge navigation and ordinary editing are never hijacked;
+  invalid/no-op swipes do not vibrate or mutate. Behaviour is usable in
+  English/Persian RTL, light/dark, large text and TalkBack/keyboard states.
+
+**Required validation:** JVM gesture-arbitration and controller tests for
+writing-mode valid/invalid swipes, direction/RTL and no-op/animation re-arm;
+Compose/instrumentation tests with a real soft keyboard and IME composition
+plus device checks for selection/caret/scroll arbitration, Persian RTL, both
+modes and undo/redo. Manual check ID to be assigned when implemented.
+
+### AND-DESIGN-02 — Remaining compact-control and Settings polish review (P2, planned; design clarification required)
+
+**Problem / scope:** after the compact header controls, Journal Settings,
+toolbar customization and shared design system work (`AND-DESIGN-01`,
+`AND-JOURNAL-01`, `AND-JOURNAL-05`, `AND-JOURNAL-10`, `AND-APPEAR-01`,
+`AND-NAV-01`), remaining compact-control and Settings polish items and
+ambiguous UI details remain to be reviewed before implementation. Do not
+speculate or ship UI changes before clarifying them.
+
+**Expected behavior:** produce a scoped inventory of remaining compact-control
+and Settings polish issues, with references/screenshots or concrete observed
+problems where available, and explicitly list ambiguous UI decisions (which
+controls, icon/label choice, grouping/order, menu structure, selected/enabled
+states, placement, scroll/layout interaction, E2E behavior, accessibility)
+for owner/design clarification. Record agreed acceptance criteria and
+dependencies before any implementation; reject/merge duplicates of existing
+tasks rather than creating overlapping work. Preserve approved compact-control
+constraints: 48 dp targets, RTL/Persian, large text/TalkBack, themes,
+graph-scoped preferences, no writing-space regression and no unrelated redesign.
+
+**Priority:** P2.
+
+**Status / evidence:** planned; review/clarification not started; no
+implementation or runtime validation performed. This is a documentation/design
+gate first, not a build task.
+
+**Dependencies:** `AND-DESIGN-01`, `AND-JOURNAL-01`, `AND-JOURNAL-05`,
+`AND-JOURNAL-10`, `AND-NAV-01`, `AND-APPEAR-01`; owner/design clarification and
+`AND-AUDIT-01` baseline where visual comparison is needed. No schema/FFI change
+expected for review.
+
+**Acceptance criteria:**
+
+- A dated review records the remaining compact-control/Settings polish items,
+  their evidence and priority, and maps each to an existing or new scoped task
+  without duplicates.
+- Ambiguous UI details are written as explicit questions with proposed options
+  and clarified/decided before implementation; unresolved items stay planned,
+  not implemented by assumption.
+- Any later implementation follows the shared semantic design system, preserves
+  48 dp/accessibility/RTL/Persian/large-text/themes, graph-scoped persistence,
+  keyboard/IME/scroll stability and existing scroll/filter/settings behavior.
+
+**Required validation:** documented design review and owner/design clarification
+recorded in project docs; no runtime tests apply until approved implementation
+items are specified (then add item-level tests/device checks). Do not claim
+acceptance from documentation alone.
+
+### AND-PAGES-04 — Show nested child blocks under linked/related source blocks (P2, planned; not implemented)
+
+**Problem / scope:** Related Pages entries show source blocks that link to the
+target page, but nested child blocks under those linked/related source blocks
+are not shown. Present child blocks hierarchically beneath their source block
+so related context is readable without flattening the source outline.
+
+**Expected behavior:** for related source blocks with children, display their
+nested child blocks under the source block in original order/depth as
+read-only previews; preserve existing grouping/deduplication, Related Pages
+visibility/lazy loading, omitted self-links, newest-first ordering
+(`AND-PAGES-03`), source block ordering, errors/retry and page/block opening
+with correct section expansion and highlight navigation. Hidden/filtered or
+unreferenced blocks must not leak; no schema/FFI payload change unless design
+review approves one; RTL/Persian, themes and large text remain readable.
+
+**Priority:** P2.
+
+**Status / evidence:** planned; not implemented in Batch 1. Owner checklist
+observation about "related blocks on pages" (2026-12-24) is recorded in the
+reconciliation section below and is not acceptance of this new nested-child
+scope. No validation run.
+
+**Dependencies:** `AND-PAGES-01` (Pages/Related Pages presentation),
+`AND-PAGES-02` (ordinary-page outline/context), `AND-PAGES-03` (newest-first
+ordering), `AND-JOURNAL-01` Related Pages section, `AND-DESIGN-01`. No
+migration expected; clarify any new read/API shape before adding it.
+
+**Acceptance criteria:**
+
+- Related Pages source blocks with nested children show those children under
+  the parent in correct hierarchy/order as read-only previews (collapsible/
+  lazy if needed), without duplicating blocks across groups or misindenting.
+- Clicking/navigating parent or child opens the correct source page/block and
+  highlights it after expansion/Back restoration; existing lazy load, error/
+  retry, deduplication, omitted self-links and grouping remain.
+- No unrelated/hidden/filtered content leaks; schema/API unchanged unless
+  reviewed; English/Persian RTL, dark/light, large text and TalkBack are usable
+  and scroll performance is preserved.
+
+**Required validation:** core/FFI tests if read shape changes; Compose/JVM
+tests for nested child projection, ordering, collapse/lazy load and navigation;
+instrumentation/device checks with nested backlinks, RTL/large text/TalkBack,
+relative links and graph switching. Manual check ID to be assigned when
+implemented.
+
+### AND-PAGES-05 — Inline page-link/title appearance and page insertion/selection shortcuts (P2, planned; not implemented)
+
+**Problem / scope:** inline page links/titles need clearer appearance, and
+inserting/selecting existing pages needs more convenient shortcuts while
+preserving the existing inline-link grammar and editor.
+
+**Expected behavior:** make inline page links and page titles visually clearer
+and more readable against body text (including resolved/unresolved or selected
+states as appropriate, without confusing link text with ordinary text), and
+make page insertion/selection more convenient through discoverable keyboard-
+toolbar/selection shortcuts (existing Page shortcut/searchable page list,
+keyboard access and any clarified additional shortcut), preserving `[[title]]`
+grammar, duplicate-title rejection, cursor/selection insertion, RTL overflow
+chevrons, accessibility labels, IME/focus continuity and existing sheet/menu
+behavior. Exact visual styling and shortcut choices should follow the shared
+design system and be clarified with `AND-DESIGN-02`/owner before implementation
+where ambiguous; no schema change.
+
+**Priority:** P2.
+
+**Status / evidence:** planned; not implemented in Batch 1. No validation run;
+existing `AND-011` manual check remains Not run and is not acceptance here.
+
+**Dependencies:** `AND-PAGES-01`, `AND-PAGES-03`, `AND-PAGES-04`, `AND-PAGES-06`
+(nested names affect display/selection), `AND-JOURNAL-10` (toolbar/action
+controls), `AND-EDIT-02` (IME/focus), `AND-DESIGN-01`, `AND-DESIGN-02` for
+clarified styling/shortcut details. No schema change expected.
+
+**Acceptance criteria:**
+
+- Inline page links/titles render clearly distinct, legible and consistent in
+  English/Persian/RTL, light/dark, large text and TalkBack, including inside
+  focused/editing and selected contexts; link targets/navigation and
+  unresolved-link behavior remain correct.
+- Page insertion/selection is convenient and discoverable from the keyboard
+  toolbar/editor (search/select existing page and create a valid new title),
+  inserts at the caret/selection without corrupting surrounding text or RTL
+  chevrons, rejects invalid/duplicate titles, and preserves focus/IME.
+- Toolbar customization/order/visibility, existing reference resolution/
+  backlinks, drafts/recovery and scroll layout remain intact; no alias/escaping
+  or other grammar expansion is added without separate scope approval.
+
+**Required validation:** JVM/Compose tests for link/title styling semantics,
+insertion/selection shortcut flows, cursor/RTL/duplicate rejection and IME/
+focus; instrumentation/device visual checks in light/dark, Persian RTL, large
+text and TalkBack. Manual check ID to be assigned when implemented; `AND-011`
+history remains separate.
+
+### AND-PAGES-06 — Nested pages using slash-separated names (P2, planned; design/architecture clarification required)
+
+**Problem / scope:** support nested pages expressed through slash-separated
+page names (for example `Parent/Child`), including display/selection,
+navigation and link resolution, without losing existing pages or breaking
+current references. Exact semantics (path normalization, hierarchy depth,
+parent existence/deletion, duplicate/case rules, leading/trailing/repeated
+slashes, RTL/bidi, existing titles containing `/`, interaction with
+`AND-PAGES-07` rename and whether any storage change is needed) must be
+specified and reviewed before implementation; no implicit schema migration.
+
+**Expected behavior:** slash-separated page names can be created, selected,
+linked and opened predictably, with nested hierarchy/path shown in relevant
+Pages/Related Pages selectors and navigation; existing page IDs, content,
+journal days, references/backlinks and draft recovery remain intact. Invalid
+or ambiguous path input is rejected with clear localized error/feedback.
+Ordering remains deterministic and compatible with `AND-PAGES-03`.
+
+**Priority:** P2.
+
+**Status / evidence:** planned; not implemented in Batch 1. No design/API/schema
+change has been approved or implemented; no validation run.
+
+**Dependencies:** `AND-PAGES-01`, `AND-PAGES-03`, `AND-PAGES-05` (selectors/
+shortcuts), `AND-PAGES-07` (safe rename must preserve nested paths/references),
+`AND-DESIGN-02` for any ambiguous UI, architecture review if identity/storage
+or reference syntax needs changing. Preserve existing core reference grammar
+unless explicitly reviewed.
+
+**Acceptance criteria:**
+
+- Slash-separated page names create/display/select/open correctly with the
+  documented hierarchy and deterministic ordering; invalid/ambiguous forms are
+  rejected without corrupting data; RTL/Persian and large text remain usable.
+- Existing pages/titles (including any containing `/`), journal days, IDs,
+  inline references/backlinks and drafts remain safe; link resolution and
+  renaming remain correct; no parent deletion silently loses descendants.
+- No schema migration or unsafe title-only proxy for identity; any storage/
+  identity work is reviewed first and covered by compatibility/upgrade tests.
+
+**Required validation:** design/architecture decision record before
+implementation; core/FFI tests for path parsing/normalization, collisions,
+resolution, rename/delete interactions and existing-data compatibility; JVM/
+Compose/instrumentation/device checks for selection/navigation, RTL/bidi,
+accessibility and graph isolation. Manual check ID to be assigned when
+implemented.
+
+### AND-PAGES-07 — Safe page rename updating every existing reference (P1, planned; not implemented)
+
+**Problem / scope:** renaming a page must be safe and must update every
+existing reference to it, rather than only changing the page row. Source
+inspection of `c088a21` (`crates/graph-core/src/lib.rs` `Graph::rename_page`
+and `references.rs`) shows `rename_page` updates `pages.title`/`title_key` and
+calls `references::resolve`, which only fills references with a NULL
+`target_page_id`; existing inline-reference labels/content and existing
+`[[...]]` tokens are not rewritten. A complete rename must define and implement
+reference updates atomically while protecting data and drafts.
+
+**Expected behavior:** rename a page title safely (including nested
+slash-named titles if `AND-PAGES-06` is approved) and update every existing
+reference to that page — inline `[[title]]` occurrences and structured page
+references/backlinks, preserving page/block identity and non-reference text —
+so no reference becomes dangling or silently resolves to another page. Reject
+duplicate/conflicting title keys before mutation; handle active drafts/unsubmitted
+edits/conflicts and undo/redo per a documented contract; perform the page
+update and reference rewrite atomically with rollback on failure. Preserve
+existing graph data, journal dates, link display/label semantics defined in the
+design, RTL/Persian, graph isolation and compatibility; skip/define behaviour
+for unresolved or ambiguous links explicitly. No untested client-side bulk
+rewrite.
+
+**Priority:** P1 (data integrity).
+
+**Status / evidence:** planned; not implemented in Batch 1. Source inspection
+only (c088a21) recorded above; no implementation or automated/device validation
+was run for rename/reference-update behavior. Existing rename behavior is not
+claimed safe for this requirement.
+
+**Dependencies:** core reference storage/grammar and `Graph::rename_page`,
+`AND-PAGES-02` (ordinary-page editing/history), `AND-PAGES-05` (inline link
+display/selection), `AND-PAGES-06` (nested names if approved), `AND-DRAFT-01`
+(draft recovery conflicts), `AND-HIST-01` (history/undo boundary contract).
+Architecture/design review required before changing schema/reference semantics;
+no migration now.
+
+**Files/components (expected):** `crates/graph-core/src/{lib.rs,references.rs}`
+and tests, `crates/graph-ffi` exposed operation/tests, Android rename entry
+surface if added, recovery/history integration and tests.
+
+**Acceptance criteria:**
+
+- Renaming updates the page title/key and every existing reference atomically
+  in the same transaction; no dangling, stale-target or mis-targeted links
+  remain, and non-reference text, page/block IDs, hierarchy, journal identity
+  and existing graph data are preserved.
+- Duplicate/conflicting titles and invalid names are rejected before mutation;
+  failure/cancellation leaves the old title and references unchanged; retries
+  are idempotent; active drafts/conflicts and undo/redo follow the documented
+  contract without text loss or cross-graph leakage.
+- Existing titles with `/` or special characters, case/normalization,
+  unresolved references, RTL/Persian text and backlink/related-pages views
+  behave according to the clarified contract; no unreviewed schema migration.
+
+**Required validation:** Rust core/FFI tests for atomic success, rollback,
+all-reference rewrite (inline plus structured refs), duplicate/invalid/reject,
+idempotency, nested names and unresolved refs; Android JVM/Compose tests for
+rename surface/drafts/history; instrumentation/device checks with RTL/Persian,
+backlinks/Related Pages and reopen/graph isolation. Manual check ID to be
+assigned when implemented.
+
+### SYNC-01 — Reconcile desktop and Android migration 11 histories and design shared Rust core for Sync (P1, Deferred by owner)
+
+**Scope (deferred):** Reconcile the desktop and Android migration 11 histories
+and preserve both **substring search** and **time tracking** along with all
+existing graph data. Design a shared Rust core before any Sync implementation.
+This item is deferred by explicit owner request (recorded 2026-12-24): do not
+merge histories, migrate databases, implement Sync or change schema/data now.
+Reconciles and supersedes the `AND-NAV-05` "Sync screenshot follow-up"
+placeholder; `AND-NAV-05` is retained as a historical ID and not reused.
+
+**Priority:** P1 (data integrity), currently deferred.
+
+**Status / evidence:** **Deferred by owner**; not started. No merge, migration,
+Sync implementation, data access/mutation or validation was performed in this
+documentation task. Existing deferred-scope decisions remain in force until a
+new explicit decision.
+
+**Dependencies:** explicit owner authorization/new decision; audit of desktop
+and Android migration 11 history/schema differences; approved shared Rust core
+architecture/design review; existing Time Tracking (`AND-TIME-01`) and
+saved-block search (`AND-SEARCH-01`) behavior; preservation of existing graph
+data and compatibility/upgrade boundaries. No implementation should start
+before the design decision.
+
+**Acceptance criteria (only when later authorized):**
+
+- A documented audit reconciles desktop and Android migration 11 histories and
+  identifies shared Rust core boundaries; shared core design is reviewed and
+  approved before Sync implementation starts.
+- Existing graph data is preserved through any reviewed migration/upgrade; both
+  substring search and time tracking behavior are retained (no regression or
+  schema loss), with deterministic duplicate/collision handling and no data
+  loss across platforms/versions.
+- Future implementation is atomic/idempotent, preserves graph isolation and
+  existing application IDs/identities, and includes compatibility/rollback and
+  test coverage across core/FFI/Android/desktop as applicable.
+- Until a new decision, no merge, migration, schema change or Sync feature is
+  implemented or claimed.
+
+**Required validation (later):** migration/history audit and design record
+first; then core/FFI/desktop/Android upgrade and preservation tests covering
+search/time tracking/existing data; no validation applies while deferred.
+
+### AND-NAV-05 — Sync screenshot follow-up (superseded/reconciled into SYNC-01; ID not reused)
+
+This historical placeholder is reconciled into **`SYNC-01`** (Deferred by owner,
+recorded 2026-12-24). Its scope — desktop/Android migration 11 history
+reconciliation, preserving substring search/time tracking/existing graph data,
+and shared Rust core design before Sync implementation — is recorded once under
+`SYNC-01`; no duplicate Sync task or implementation is created here. `AND-NAV-05`
+remains as a non-reused historical ID and must not be assigned to another task.
+
+## Owner checklist reconciliation (recorded 2026-12-24)
+
+The owner checked off six items in a checklist. Exact build/source commit, APK
+variant/hash, Android version, device model, locale/keyboard and test date were
+not supplied and remain unknown. These are **owner checklist observations
+only**, not agent-executed checks, not a new requested manual batch and not
+blanket device acceptance; no item below is upgraded to formal `Passed` or
+closed, and all existing historical pass/failure/pending evidence remains
+scoped to its own build and is preserved.
+
+| Owner checked-off item | Existing entry / scope | Reconciliation and evidence boundary |
+| --- | --- | --- |
+| Normal / Day-by-day mode switching | `AND-JOURNAL-05` (`AND-029`/`AND-036`; and `AND-JOURNAL-02` scroll behavior) | Checklist observation recorded with unknown build/locale/device/date. Preserves v21 live-switch failure, signed v22 `AND-029` **Awaiting feedback**, v23 `AND-036` **Not run** and v24 `AND-037` **Not run**; does not close or mark them Passed. |
+| First-top-scroll header reveal | `AND-JOURNAL-01` / `AND-JOURNAL-05` (`AND-035`; `AND-041` separately) | Preserves the v23 owner-reported `AND-035` two-gesture header-reveal pass (already scoped, metadata unknown) as its own result; the new checklist has unknown build/scope and does not validate v24 `AND-041` or any other check. |
+| Empty ordinary-block Backspace | `AND-EDIT-02` (empty-block removal/focus/IME; `AND-009` manual context) and planned `AND-EDIT-04` (empty TODO specifically) | Checklist observation does not overwrite the v19 Backspace failure or prove v24 IME continuity (`AND-039` **Not run**); empty-TODO Backspace remains planned `AND-EDIT-04`, not accepted. |
+| Completed-task filter | `AND-JOURNAL-04` (`AND-027`; menu built on `AND-JOURNAL-01`) | Checklist observation recorded with unknown build/device/date; `AND-027`/device visual/behavior checks, hidden-parent/selection/draft/IME edge cases and v21 history remain as recorded, not marked Passed or closed. |
+| Related blocks on pages | `AND-PAGES-01` / `AND-PAGES-02` / `AND-PAGES-03` and manual `AND-011` (Related Pages on Journal and ordinary pages) | Checklist observation does not upgrade `AND-011` (**Not run**), validate newest-first ordering (`AND-044` **Not run**), or satisfy new nested-child follow-up `AND-PAGES-04` (planned, not implemented). |
+| Refactoring | No standalone task ID; shared implementation-maintenance work is covered within active entries (`AND-EDIT-02`, `AND-PAGES-02`, `AND-JOURNAL-10`, etc.) | Checklist lacks scope/diff/acceptance/build evidence; no duplicate "refactoring" task or broad architecture-complete claim is created. Any concrete refactor must be scoped to the affected existing task before implementation/validation. |
+
+The owner checklist is not evidence for Batch 1 (`c088a21`) or v24 checks, and
+it does not replace the `AND-042`–`AND-045` **Not run** status or the historical
+records in the [manual acceptance registry](../manual-acceptance.md#owner-checklist-reconciliation--recorded-2026-12-24).
+
+*Deferred crash investigation (recorded 2026-12-24):* the delayed Journal
+scrolling crash remains **unresolved**, recorded as **not reproduced / no trace
+supplied** under existing `AND-JOURNAL-02` and `AND-037`; the owner deferred
+investigation. Batch 1 and this documentation task do not claim a crash fix or
+close the issue.
 
 ## Deferred and out of scope
 
-Without a new decision, defer: sync, import/export and automatic backups
-(separate from existing manual backup validation), Routines, third-party plugin
-execution/distribution, true Jalali recurrence, per-block time records and
-cross-page moves (see prototype gates G5/G7), and new schema migrations not
-required by an approved task. Time Tracking stays graph-local with no journal
-integration, reminders or reporting in v1.
+Without a new decision, defer: sync (`SYNC-01`, including desktop/Android
+migration 11 reconciliation and shared Rust core design; no merge or migration
+now), import/export and automatic backups (separate from existing manual backup
+validation), Routines, third-party plugin execution/distribution, true Jalali
+recurrence, per-block time records and cross-page moves (see prototype gates
+G5/G7), and new schema migrations not required by an approved task. Time
+Tracking stays graph-local with no journal integration, reminders or reporting
+in v1.
+
+- **`SYNC-01` (deferred by owner, 2026-12-24):** reconcile desktop and Android
+  migration 11 histories, preserve both substring search and time tracking and
+  existing graph data; design shared Rust core before Sync implementation. No
+  merge, migration, schema change or Sync implementation now. Reconciles
+  `AND-NAV-05` (historical ID, not reused).
+- **Delayed Journal scrolling crash (unresolved, deferred):** remains attached
+  to `AND-JOURNAL-02`/`AND-037` as **not reproduced / no trace supplied**; not
+  investigated or fixed now and must not be marked fixed or closed.
