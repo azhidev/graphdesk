@@ -38,13 +38,22 @@ sorts Related Pages newest-first, and polishes keyboard toolbar icons/action
 options (`AND-SELECT-02`, `AND-GESTURE-02`, `AND-PAGES-03`, `AND-JOURNAL-10`;
 local Rust tests passed 147/51, `git diff --check` passed; Android
 compile/JVM/instrumentation/device validation not run, `AND-042`–`AND-045` Not
-run; v24 CI `51383413273` covers `e123c16` only). Remaining Journal/editor and
-Pages follow-ups (`AND-JOURNAL-11`, `AND-EDIT-04`, `AND-EDIT-05`,
-`AND-JOURNAL-08` usable bullet, `AND-JOURNAL-02` Continuous speed follow-up,
-`AND-GESTURE-03`, `AND-DESIGN-02`, `AND-PAGES-04`–`AND-PAGES-07`) are planned
-and not implemented; `SYNC-01` is deferred (no merge/migration now), and the
-delayed Journal scrolling crash investigation remains unresolved/not reproduced
-under `AND-JOURNAL-02`/`AND-037`.
+run; v24 CI `51383413273` covers `e123c16` only). Local Batch 2A is committed on
+top of `a66947a` (`versionCode` remains 24; commit local/not pushed; no new CI
+run/APK): it implements `AND-EDIT-04` empty TODO Backspace (multi-block empty
+TODO removal, sole empty TODO in-place conversion keeping ID/focus/undo status),
+`AND-EDIT-05` toolbar/undo-redo stability (no keyboard-toolbar remount across
+block changes, committed-history enabled flags) and the `AND-JOURNAL-08`
+usable-bullet follow-up (synthetic empty first bullet row with deferred
+creation); local Rust tests passed 148/51 and `git diff --check` passed, but
+Android compile/JVM/instrumentation/device validation was not run and
+`AND-046`–`AND-048` remain Not run; prior v24 CI `51383413273` covers `e123c16`
+only. Remaining Journal/editor and Pages follow-ups (`AND-JOURNAL-11`,
+`AND-JOURNAL-02` Continuous speed follow-up, `AND-GESTURE-03`,
+`AND-DESIGN-02`, `AND-PAGES-04`–`AND-PAGES-07`) are planned and not
+implemented; `SYNC-01` is deferred (no merge/migration now), and the delayed
+Journal scrolling crash investigation remains unresolved/not reproduced under
+`AND-JOURNAL-02`/`AND-037`.
 
 The Android workspace opens today's **Journal**. Day-by-day and Continuous use
 the same minimum viewport-height day layout, with longer days growing
@@ -52,8 +61,11 @@ naturally; Continuous only removes the day-boundary scroll restriction.
 Journal Settings also controls Related Pages, Tracked Time and Scheduled
 Habits per graph. Scheduled Habits defaults off, shows a read-only preview for
 the displayed date, and opens the Habits workspace for the full habit list.
-A blank, accessibility-labelled writing row starts an entry without a visible prompt.
-Swipe upward toward history to open earlier journals, newest first.
+A blank, accessibility-labelled writing row starts an entry without a visible
+prompt. An empty Journal day shows an immediately visible normal-looking empty
+first bullet row; tapping it opens the keyboard and starts the deferred first
+block without persisting anything until meaningful input, while merely viewing
+or tapping persists no blank page/block. Swipe upward toward history to open earlier journals, newest first.
 The feed quietly prepares up to four older days with entries and reveals one at a time
 as you scroll to the end of each day. A tinted date heading separates days.
 The date stays at the top until the next day reaches it. Tap a date heading to open any date
@@ -71,9 +83,11 @@ of an empty Journal, Enter materializes that empty block and inserts exactly one
 focused empty sibling, while merely opening persists nothing and whitespace-only
 input remains a no-op (v24 commit). Shift+Enter inserts a line break.
 Backspace or Delete in an empty leaf block removes it and focuses the
-previous sibling, next sibling, or parent; the last remaining block and blocks
-with children, task status, priority, links, or inline metadata are kept, and
-the removal is undoable. Swipe horizontally on a resting block or its bullet to
+previous sibling, next sibling, or parent; an empty TODO among siblings is
+removed the same way, while a sole empty TODO is converted in place back to a
+plain empty bullet keeping its ID/focus and undoable task status, and the last
+remaining non-TODO block and blocks with children, Done/other task status,
+priority, links, or inline metadata are kept; removal is undoable. Swipe horizontally on a resting block or its bullet to
 reveal the indent action. Swipe farther until the icon is highlighted to apply
 one level on release. A long right swipe in LTR (left in RTL) toggles
 Todo membership (clearing existing tasks, including Done); the opposite long
@@ -94,7 +108,10 @@ pointer-to-block grab offset and pointer coordinates, including during edge
 auto-scroll, without a preview animation.
 
 When a block is being edited, start swipes on its highlighted bullet or in the
-indentation gutter. The text area keeps its native cursor and selection gestures. The toolbar above the keyboard offers horizontally sliding indentation,
+indentation gutter. The text area keeps its native cursor and selection gestures. The keyboard toolbar stays mounted with stable action order, placement and
+bounds across block create/delete, and the permanent header Undo/Redo buttons
+stay mounted and update only their enabled state from committed history. The
+toolbar above the keyboard offers horizontally sliding indentation,
 Todo status, a page link picker, and links to today's, yesterday's, and
 tomorrow's journals, with overflow chevrons in both directions and mirrored
 gestures in RTL. It does not change pages with a global horizontal swipe. Today,

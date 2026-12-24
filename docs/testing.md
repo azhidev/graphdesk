@@ -6,6 +6,53 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Batch 2A Android editor and empty-day polish — local commit on top of a66947a
+
+**2026-12-24, `feature/android-native` on top of `a66947a`: source and tests
+were implemented and committed together with this record as the local Batch 2A
+commit (`feat(android): complete Batch 2A TODO removal, toolbar stability and
+empty-day bullet`); `versionCode` remains 24; commit local/not pushed at time of
+recording; no new CI run or APK exists for Batch 2A.** Changes implement
+`AND-EDIT-04` (empty TODO Backspace safe removal/focus/keyboard: core allows an
+empty metadata-free TODO leaf, deletes it among siblings, and converts a sole
+empty TODO back to a plain empty bullet in place retaining block ID/focus/history;
+Android eligibility and sole-block transfer guards updated; undo restores task
+status/identity), `AND-EDIT-05` (manual check `AND-047`; removed
+keyboard-toolbar remount key,
+active-block fallback resolution, stable bounds/composition across
+Enter/Backspace, committed-history enabled flags for top Undo/Redo while keeping
+the controller busy guard, and `journal-keyboard-tools` test tag) and the
+`AND-JOURNAL-08` usable-bullet follow-up (synthetic normal-looking empty bullet
+row on an empty Journal day via `JournalReadyLine(firstBlock = true)`, tagged
+`journal-empty-day-bullet:<date>`, retaining `journal-write-area:<date>` and
+localized `journal_capture`; tap opens deferred `startFirstBlock`; no blank
+persistence until meaningful input; explicit blank Enter retains v24
+`AND-038` behavior; legacy non-first-block ready rows unchanged). Added/updated
+tests: `JournalBlockEditorTest.kt` (sole empty TODO in-place conversion keeping
+field ownership/history; history flags stable while structure action busy),
+`JournalDayBoundaryTest.kt` (RTL multi-block empty TODO Backspace/undo/redo, LTR
+sole-TODO in-place conversion/undo/redo/typing, updated empty-day firstBlock
+tests), `JournalRemovalFocusTest.kt` (soft-IME sole-TODO conversion, toolbar
+composition/bounds stability across Enter/Backspace), core
+`crates/graph-core/src/editor/tests.rs` and FFI
+`crates/graph-ffi/src/library/tests.rs`.
+
+**Local validation actually run on 2026-12-24 (Rust 1.99.1 at
+`~/.cargo/bin`):**
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
+passed: `graph-core` **148 passed, 0 failed** (`148/148`; up from 147; adds
+empty-TODO guard and reversible multi-block/sole-TODO coverage) and `graph-ffi`
+**51 passed, 0 failed** (`51/51`; extends Journal empty-leaf removal/undo/redo
+with TODO restore and sole-TODO conversion). `git diff --check` passed (no
+output). `cargo fmt --check` could not run on this guest because
+`cargo-fmt`/`rustfmt` is not installed for the 1.99.1 toolchain. Android
+Kotlin/Compose compilation, JVM unit tests, instrumentation
+compilation/execution and manual device checks were **not run** for Batch 2A:
+this guest has no JDK/Gradle, Android SDK/NDK, emulator or device. The prior
+v24 Full CI run `51383413273` validates `e123c16` only, not Batch 1 `c088a21`
+or Batch 2A. Manual checks `AND-046`–`AND-048` remain **Not run** in the
+[manual registry](manual-acceptance.md#post-v24-preparation--batch-2a-todo-removal-toolbar-stability-and-empty-day-bullet).
+
 ### Batch 1 Android UI/interaction polish — committed c088a21
 
 **2026-12-23–24, `feature/android-native` on top of `e123c16`: local changes
@@ -19,11 +66,12 @@ newest-first using existing stored timestamps/date; no schema change) and
 `AND-JOURNAL-10` (keyboard toolbar date/customization/action icons and compact
 action-option controls). Remaining follow-ups recorded separately as planned
 tasks (`AND-JOURNAL-11` tall-day scroll to bottom before transition including
-keyboard open, `AND-EDIT-04` empty TODO Backspace safe delete/focus/keyboard,
-`AND-EDIT-05` toolbar/undo-redo icon flicker, `AND-JOURNAL-08` usable-bullet
-follow-up, `AND-JOURNAL-02` Continuous speed reduction, `AND-GESTURE-03`
+keyboard open, `AND-JOURNAL-02` Continuous speed reduction, `AND-GESTURE-03`
 writing-mode swipes, `AND-DESIGN-02` compact-control/Settings review and
-`AND-PAGES-04`–`AND-PAGES-07` Pages follow-ups) are not implemented in Batch 1.
+`AND-PAGES-04`–`AND-PAGES-07` Pages follow-ups) were not implemented in Batch 1;
+`AND-EDIT-04`, `AND-EDIT-05` and the `AND-JOURNAL-08` usable-bullet follow-up
+were subsequently implemented locally in Batch 2A above (pending Android/manual
+validation).
 `AND-NAV-05` is reconciled into deferred `SYNC-01` (no merge/migration now),
 and the deferred sustained-scroll crash investigation (`AND-JOURNAL-02`/
 `AND-037`, not reproduced) remains unresolved.

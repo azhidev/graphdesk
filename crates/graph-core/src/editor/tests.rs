@@ -711,16 +711,32 @@ fn indent_outdent_reorder_subtree_and_history() -> Result<()> {
 
 #[test]
 fn remove_empty_is_safe_leaf_only_and_reversible() -> Result<()> {
-    for guard in ["last", "content", "whitespace", "child", "task", "property", "reference"] {
+    for guard in [
+        "last", "content", "whitespace", "child", "done", "property", "reference",
+        "todo-content", "todo-child", "todo-done", "todo-property",
+    ] {
         let (mut e, page, id) = setup("")?;
         if guard != "last" { e.graph_mut().create_block(page, None, "other")?; }
         match guard {
             "content" => e.graph_mut().update_block(id, "text")?,
             "whitespace" => e.graph_mut().update_block(id, " ")?,
             "child" => { e.graph_mut().create_block(page, Some(id), "child")?; }
-            "task" => e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?,
+            "done" => e.graph_mut().set_task_status(id, Some(TaskStatus::Done))?,
             "property" => e.graph_mut().set_block_property(id, "p", &serde_json::json!(null))?,
             "reference" => e.graph_mut().add_reference(id, page)?,
+            "todo-content" => {
+                e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?;
+                e.graph_mut().update_block(id, "text")?;
+            }
+            "todo-child" => {
+                e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?;
+                e.graph_mut().create_block(page, Some(id), "child")?;
+            }
+            "todo-done" => e.graph_mut().set_task_status(id, Some(TaskStatus::Done))?,
+            "todo-property" => {
+                e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?;
+                e.graph_mut().set_block_property(id, "p", &serde_json::json!(null))?;
+            }
             _ => {}
         }
         let before = snapshot(&e.graph.conn, page)?;
@@ -761,6 +777,66 @@ fn remove_empty_is_safe_leaf_only_and_reversible() -> Result<()> {
     assert_eq!(ids(&e, page, Some(parent))?, Vec::<Uuid>::new());
     for _ in 0..3 { e.history(page, false)?; }
     assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    Ok(())
+}
+
+#[test]
+fn remove_empty_todo_clears_sole_block_and_deletes_multi_block_reversibly() -> Result<()> {
+    // A sole empty metadata-free TODO stays an editable plain bullet with the
+    // same block ID and focus; undo/redo restore its task status in place.
+    let (mut e, page, id) = setup("")?;
+    e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?;
+    let before = snapshot(&e.graph.conn, page)?;
+    let result = e.apply(page, EditAction::RemoveEmpty { id }, None)?;
+    assert!(result.removed.is_empty());
+    assert_eq!(result.focus_id, Some(id));
+    assert_eq!(result.changed.len(), 1);
+    assert_eq!(result.changed[0].id, id);
+    assert_eq!(result.changed[0].task_status, None);
+    let after = snapshot(&e.graph.conn, page)?;
+    assert_eq!(ids(&e, page, None)?, vec![id]);
+    assert_eq!(after[&id].block.task_status, None);
+    assert_eq!(after[&id].block.content, "");
+    e.history(page, false)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    assert_eq!(snapshot(&e.graph.conn, page)?[&id].block.task_status.as_deref(), Some("todo"));
+    e.history(page, true)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, after);
+
+    // A sole empty TODO with metadata or children is never silently stripped.
+    for guard in ["property", "child"] {
+        let (mut e, page, id) = setup("")?;
+        e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?;
+        if guard == "property" {
+            e.graph_mut().set_block_property(id, "priority", &serde_json::json!("high"))?;
+        } else {
+            e.graph_mut().create_block(page, Some(id), "child")?;
+        }
+        let before = snapshot(&e.graph.conn, page)?;
+        assert!(matches!(e.apply(page, EditAction::RemoveEmpty { id }, None), Err(Error::Invalid(_))), "{guard}");
+        assert_eq!(snapshot(&e.graph.conn, page)?, before);
+        assert_eq!(e.history_state(page), (false, false));
+    }
+
+    // A multi-block empty TODO is deleted; undo restores its original ID and
+    // task status at the original position.
+    let (mut e, page, first) = setup("before")?;
+    let todo = e.graph_mut().create_block(page, None, "")?.id;
+    let third = e.graph_mut().create_block(page, None, "third")?.id;
+    e.graph_mut().set_task_status(todo, Some(TaskStatus::Todo))?;
+    let before = snapshot(&e.graph.conn, page)?;
+    let result = e.apply(page, EditAction::RemoveEmpty { id: todo }, None)?;
+    assert_eq!(result.removed, vec![todo]);
+    assert_eq!(result.focus_id, Some(first));
+    assert_eq!(ids(&e, page, None)?, vec![first, third]);
+    let after = snapshot(&e.graph.conn, page)?;
+    e.history(page, false)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    assert_eq!(snapshot(&e.graph.conn, page)?[&todo].block.task_status.as_deref(), Some("todo"));
+    assert_eq!(ids(&e, page, None)?, vec![first, todo, third]);
+    e.history(page, true)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, after);
+    assert_eq!(ids(&e, page, None)?, vec![first, third]);
     Ok(())
 }
 

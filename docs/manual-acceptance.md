@@ -826,7 +826,7 @@ owner-reported results, not agent-executed tests or full-batch acceptance.
 | `AND-030` Today+ and Todo capture | Not reported | No v21 result supplied; remains **Not run** pending device validation. |
 
 **Post-v21 fixes note (recorded 2026-12-22, now built as v22).**
-[`AND-JOURNAL-08`](android/roadmap.md#and-journal-08--empty-journal-first-block-affordance-p1-implemented-in-v22-device-retest-pending)
+[`AND-JOURNAL-08`](android/roadmap.md#and-journal-08--empty-journal-first-block-affordance-p1-implemented-in-v22-usable-bullet-follow-up-implemented-locally-in-batch-2a-device-validation-pending)
 implements a visible localized Add block starter for loaded empty days and
 defers first-block persistence until nonblank text is saved. For `AND-029`,
 [`AND-JOURNAL-05`](android/roadmap.md#and-journal-05--compact-journal-settings-scroll-modes-and-section-visibility-p1)
@@ -1034,15 +1034,16 @@ Rust host tests passed locally on 2026-12-23 (`graph-core` 147/147, `graph-ffi`
 51/51) and `git diff --check` passed. Android Kotlin/Compose compilation, JVM
 unit tests, instrumentation and device checks were **not run** on this guest;
 the prior v24 Full CI run `51383413273` validates `e123c16` only, not
-`c088a21`. Remaining follow-ups recorded in the roadmap are planned/not
-implemented (`AND-JOURNAL-11` tall-day scroll to bottom before transition
-including keyboard open, `AND-EDIT-04` empty TODO Backspace safe
-delete/focus/keyboard, `AND-EDIT-05` toolbar/undo-redo icon flicker,
-`AND-JOURNAL-08` usable-bullet follow-up, `AND-JOURNAL-02` Continuous speed
-reduction, `AND-GESTURE-03` writing-mode swipes, `AND-DESIGN-02`
-compact-control/Settings review, `AND-PAGES-04`–`AND-PAGES-07` Pages
-follow-ups). `AND-NAV-05` is reconciled into deferred `SYNC-01` (no
-merge/migration now), and the deferred crash investigation
+`c088a21`. Remaining follow-ups recorded in the roadmap that are still planned/not
+implemented are `AND-JOURNAL-11` (tall-day scroll to bottom before transition
+including keyboard open), `AND-JOURNAL-02` Continuous speed reduction,
+`AND-GESTURE-03` writing-mode swipes, `AND-DESIGN-02` compact-control/Settings
+review, and `AND-PAGES-04`–`AND-PAGES-07` Pages follow-ups; `AND-EDIT-04`
+(empty TODO Backspace safe delete/focus/keyboard), `AND-EDIT-05`
+toolbar/undo-redo icon flicker and the `AND-JOURNAL-08` usable-bullet
+follow-up were subsequently implemented locally in Batch 2A (pending
+Android/device validation). `AND-NAV-05` is reconciled into deferred
+`SYNC-01` (no merge/migration now), and the deferred crash investigation
 (`AND-JOURNAL-02`/`AND-037`, crash not reproduced) remains unresolved and is
 not investigated or marked fixed.
 
@@ -1058,6 +1059,48 @@ blank block.
 | AND-043 / P1 actionable swipe haptic feedback | On a device with haptics enabled, swipe to indent/outdent where valid and invalid, and long-swipe TODO/Done to a changing or unchanged status, in LTR and RTL. Expect one subtle haptic when a swipe becomes actionable, none on ordinary scroll/cancel or invalid/no-op swipes, no per-frame buzz, and proper re-arm after retracting/repeating. | Not run — no verified build with `c088a21` Batch 1 changes; JVM unit tests not compiled/run locally |
 | AND-044 / P1 Related Pages newest-first ordering | On disposable pages/journals with backlinks, verify ordinary pages sort before journals and by newest stored update/creation time (equal/missing metadata falls back deterministically), journals sort by canonical date newest first, and duplicate grouping, lazy loading and navigation/highlight still work in LTR/RTL. | Not run — Rust tests passed locally (147/51); no verified Android build with `c088a21` Batch 1 changes |
 | AND-045 / P1 keyboard toolbar icons and action-option polish | With the keyboard open on a focused block, check distinct Today/Yesterday/Tomorrow icons, keyboard-icon customization trigger and compact action-option rows (accessible 48 dp toggles, action/move icons, drag handle, ellipsized labels). Reorder/hide/show actions, reopen, check Persian RTL and light/dark themes, and confirm existing order/visibility and focused IME continuity. | Not run — no verified build with `c088a21` Batch 1 changes; JVM/instrumentation not run locally |
+
+### Post-v24 preparation — Batch 2A TODO removal, toolbar stability and empty-day bullet
+
+**Scope (local commit on top of `a66947a`, recorded 2026-12-24; `versionCode`
+remains 24; commit local/not pushed; no verified Android build and no new CI
+run or APK for Batch 2A).** Source changes implement `AND-EDIT-04` (empty TODO
+Backspace: shared core removes a multi-block empty metadata-free TODO leaf and
+converts a sole empty TODO back to a plain empty bullet in place retaining ID/
+focus/history with undo restoring task status; Android eligibility and sole-
+block transfer guards updated), `AND-EDIT-05` (keyboard toolbar no longer
+remounts across block changes, active-block fallback resolution, committed-
+history enabled flags for top Undo/Redo with busy guard retained, toolbar test
+tag) and the `AND-JOURNAL-08` usable-bullet follow-up (synthetic normal-looking
+empty bullet row on an empty Journal day; tap opens keyboard/deferred first
+block; no blank page/block persisted until meaningful input; legacy non-first-
+block ready rows unchanged); see the [roadmap](android/roadmap.md#and-edit-04--empty-todo-backspace-safe-delete-with-focus-and-keyboard-retention-p1-implemented-locally-in-batch-2a-androiddevice-validation-pending).
+Local Rust host tests passed on 2026-12-24 (`graph-core` 148/148, `graph-ffi`
+51/51) and `git diff --check` passed; `cargo fmt --check` could not run because
+`cargo-fmt`/`rustfmt` is not installed for the 1.99.1 toolchain here. Android
+Kotlin/Compose compilation, JVM unit tests, instrumentation and device checks
+were **not run** on this guest; the prior v24 Full CI run `51383413273`
+validates `e123c16` only, not `c088a21` or Batch 2A. Remaining roadmap
+follow-ups (`AND-JOURNAL-11`, `AND-JOURNAL-02` Continuous speed reduction,
+`AND-GESTURE-03`, `AND-DESIGN-02`, `AND-PAGES-04`–`AND-PAGES-07`) are still
+planned/not implemented. `AND-NAV-05` remains reconciled into deferred
+`SYNC-01`, and the deferred crash investigation (`AND-JOURNAL-02`/`AND-037`,
+crash not reproduced) remains unresolved.
+
+**Not requested yet — no verified build containing these changes.** The checks
+below are **Not run** and are not an active request until a build is compiled,
+signed and verified. *Safety:* disposable synthetic graphs only; stop on data
+loss, cross-graph leakage, unexpected duplicate/skipped blocks or a persisted
+blank page/block.
+
+| ID / priority | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-046 / P1 empty TODO Backspace safe delete/focus/keyboard | On a disposable graph in Journal and an ordinary page, create a TODO with siblings in LTR and Persian RTL, tap it, clear its text and press Backspace once. Expect only that empty TODO deleted without first clearing task status or touching neighbours; focus lands on a deterministic adjacent editable block, the soft keyboard/IME stays continuously visible with caret ready, and undo restores original block ID/task status (redo reapplies) with no duplicate/orphan/ghost row; repeat rapid Backspace/typing. Verify guarded cases (non-empty, Done/other status, children, priority/links/inline metadata, pending/conflict/handoff) are not silently deleted, and a sole empty TODO in a day/page converts in place to a plain empty bullet with same ID/focus and keyboard open; undo restores TODO status. | Not run — local Batch 2A Rust tests passed (`graph-core` 148/148, `graph-ffi` 51/51); no verified Android build or device/IME validation; v24 `e123c16` CI artifact predates Batch 2A |
+| AND-047 / P2 keyboard toolbar and undo/redo flicker | With the keyboard open while editing blocks in Journal and an ordinary page, create and delete blocks via Enter/Backspace, then trigger undo/redo. Expect the keyboard action row to stay mounted with
+stable icon identity/order/position/height and no flash, jump, disappearance or
+reappearance; top Undo/Redo buttons remain visible and only update enabled
+state on committed history; no keyboard/focus dismissal; toolbar customization, order/visibility, compact 48 dp controls, RTL/Persian, light/dark and large text remain intact. Also check rapid retries and failed/conflicted saves. | Not run — local Batch 2A Rust tests passed (`graph-core` 148/148, `graph-ffi` 51/51); no verified Android build; JVM/instrumentation not compiled/run |
+| AND-048 / P1 empty-day durable first bullet | On a newly created empty graph or zero-block Journal day, open/browse the empty day in LTR and Persian RTL. Expect an immediately visible normal-looking empty bullet row (not only a label or hidden tap area); tapping the bullet/text opens the keyboard and a focused editable first block. Merely opening, browsing, or tapping without meaningful input persists no page or blank block; first nonblank input persists once, and leaving without writing leaves no empty data; rapid/blank Enter retains the v24 materialize-plus-one-focused-sibling behavior without duplicates. Check drafts/recovery, navigation, both scroll modes, large text/TalkBack and 48 dp targets. | Not run — local Batch 2A tests updated/added and Rust tests passed (`graph-core` 148/148, `graph-ffi` 51/51); no verified Android build or device validation; v24 `e123c16` CI artifact predates Batch 2A |
 
 ### Owner checklist reconciliation — recorded 2026-12-24
 
@@ -1075,14 +1118,16 @@ statuses and validation boundaries remain unchanged and authoritative.
 | --- | --- | --- |
 | Normal / Day-by-day mode switching | `AND-JOURNAL-05` (`AND-029`, `AND-036`), `AND-JOURNAL-02` scroll behavior | Checklist observation with unknown build/environment/date. Preserves v21 live-switch failure, v22 `AND-029` **Awaiting feedback**, v23 `AND-036` **Not run**, v24 `AND-037` **Not run**; none is upgraded to Passed or closed. |
 | First-top-scroll header reveal | `AND-JOURNAL-01` / `AND-JOURNAL-05` (`AND-035`; `AND-041` separate) | Preserves the v23 owner-reported `AND-035` two-gesture pass as its own scoped result (metadata unknown); the new checklist has unknown build/scope and does not validate v24 `AND-041` or other scenarios. |
-| Empty ordinary-block Backspace | `AND-EDIT-02` (empty-block removal/focus/IME; `AND-009` context) and planned `AND-EDIT-04` (empty TODO) | Observation does not overwrite the v19 Backspace failure or prove v24 IME continuity (`AND-039` **Not run**); empty-TODO Backspace remains planned `AND-EDIT-04`. |
+| Empty ordinary-block Backspace | `AND-EDIT-02` (empty-block removal/focus/IME; `AND-009` context) and `AND-EDIT-04` (empty TODO; local Batch 2A implementation, pending validation) | Observation does not overwrite the v19 Backspace failure or prove v24 IME continuity (`AND-039` **Not run**); empty-TODO Backspace remains unaccepted (`AND-046` **Not run**) pending a verified build and device check. |
 | Completed-task filter | `AND-JOURNAL-04` (`AND-027`; menu integrated via `AND-JOURNAL-01`) | Observation with unknown build/environment/date; `AND-027` and hidden-parent/selection/draft/IME/device checks remain Not run/not closed. |
 | Related blocks on pages | `AND-PAGES-01` / `AND-PAGES-02` / `AND-PAGES-03`, manual `AND-011` | Does not upgrade `AND-011` **Not run**, validate newest-first ordering (`AND-044` **Not run**) or satisfy planned nested-child follow-up `AND-PAGES-04`. |
 | Refactoring | No standalone ID; shared implementation-maintenance work is scoped within active entries (`AND-EDIT-02`, `AND-PAGES-02`, `AND-JOURNAL-10`, etc.) | Checklist lacks scope/diff/build/acceptance evidence; no duplicate refactor task or architecture-complete claim is created. |
 
-No Batch 1 (`c088a21`) or v24 manual check is claimed by this checklist;
-`AND-042`–`AND-045` remain **Not run** above, `AND-037`–`AND-041` remain
-**Not run** in the [v24 registry](#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools),
+No Batch 1 (`c088a21`), Batch 2A, or v24 manual check is claimed by this
+checklist; `AND-042`–`AND-045` remain **Not run** above, `AND-046`–`AND-048`
+remain **Not run** in the
+[Batch 2A registry](#post-v24-preparation--batch-2a-todo-removal-toolbar-stability-and-empty-day-bullet),
+`AND-037`–`AND-041` remain **Not run** in the [v24 registry](#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools),
 and `AND-029`/`AND-031` remain **Awaiting feedback** for signed v22. The
 roadmap's [owner checklist reconciliation](android/roadmap.md#owner-checklist-reconciliation-recorded-2026-12-24)
 maps the same six items to existing entries. `AND-NAV-05` is reconciled into

@@ -879,6 +879,115 @@ class JournalBlockEditorTest {
     }
 
     @Test
+    fun soleEmptyTodoBackspaceConvertsInPlaceKeepingFieldOwnershipAndHistory() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            val todo = WorkspaceBlock("todo", null, "", 0, emptyList(), "todo", null)
+            val cleared = todo.copy(taskStatus = null)
+            val day = WorkspacePage(page, date, date)
+            val field = Any()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, todo)
+            editor.fieldFocused(session, todo.id, field)
+            var started = 0
+            val finished = CompletableDeferred<Boolean>()
+            repository.structureResponse = JournalStructureResult(WorkspaceOutline(day, listOf(cleared), true, false), todo.id)
+            editor.removeEmptyFromField(
+                session, todo.id, field,
+                onFinished = { finished.complete(it) }, onBeforeStart = { started++ },
+            )
+            assertTrue(finished.await())
+            assertEquals(1, started)
+            assertEquals(listOf(JournalBlockAction.REMOVE_EMPTY), repository.structureActions)
+            val converted = checkNotNull(editor.state.value)
+            assertEquals(todo.id, converted.focus)
+            assertEquals(null, converted.structureResult?.outline?.blocks?.single()?.taskStatus)
+            assertEquals("", converted.edits[todo.id]?.value?.text)
+            assertFalse(converted.locksInput(todo.id))
+
+            // The same native field keeps writing rights after the in-place conversion,
+            // so focus is not lost or re-created for the converted bullet.
+            editor.changeFromField(session, todo.id, field, TextFieldValue("next"))
+            assertEquals("next", editor.state.value?.edits?.get(todo.id)?.value?.text)
+        }
+
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            val todo = WorkspaceBlock("todo", null, "", 0, emptyList(), "todo", null)
+            val cleared = todo.copy(taskStatus = null)
+            val day = WorkspacePage(page, date, date)
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, todo)
+            repository.structureResponse = JournalStructureResult(WorkspaceOutline(day, listOf(cleared), true, false), todo.id)
+            editor.changeStructure(session, todo.id, JournalBlockAction.REMOVE_EMPTY)
+            val converted = states.first { it.revision == 1L && it.structureTarget == null }
+            assertEquals(todo.id, converted.focus)
+            assertEquals(null, converted.structureResult?.outline?.blocks?.single()?.taskStatus)
+
+            repository.structureResponse = JournalStructureResult(WorkspaceOutline(day, listOf(todo), false, true), todo.id)
+            editor.undo(session)
+            val restored = states.first { it.revision == 2L && it.structureTarget == null }
+            assertEquals(todo.id, restored.focus)
+            assertEquals("todo", restored.structureResult?.outline?.blocks?.single()?.taskStatus)
+            repository.structureResponse = JournalStructureResult(WorkspaceOutline(day, listOf(cleared), true, false), todo.id)
+            editor.redo(session)
+            val clearedAgain = states.first { it.revision == 3L && it.structureTarget == null }
+            assertEquals(todo.id, clearedAgain.focus)
+            assertEquals(null, clearedAgain.structureResult?.outline?.blocks?.single()?.taskStatus)
+            assertEquals(listOf("undo", "redo"), repository.historyCalls)
+        }
+    }
+
+    @Test
+    fun historyControlFlagsStayStableWhileAStructureActionIsBusy() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this)
+            val states = editor.state.filterNotNull()
+            val next = WorkspaceBlock("next", null, "", 0, emptyList(), null, null)
+            val day = WorkspacePage(page, date, date)
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.observeHistory(session, date, canUndo = true, canRedo = false)
+            val first = CompletableDeferred<GraphResult<JournalStructureResult>>()
+            repository.pendingStructure = first
+            editor.changeStructure(session, block.id, JournalBlockAction.INSERT_AFTER)
+            repository.structureStarted.await()
+            val busyUndo = checkNotNull(editor.state.value.historyControls())
+            assertTrue(busyUndo.busy)
+            assertTrue(busyUndo.canUndo)
+            assertFalse(busyUndo.canRedo)
+            first.complete(GraphResult.Ok(JournalStructureResult(
+                WorkspaceOutline(day, listOf(block, next), true, true), next.id,
+            )))
+            val undone = states.first { it.revision == 1L && it.structureTarget == null }
+            assertEquals(next.id, undone.focus)
+            assertTrue(undone.historyControls().canUndo)
+            assertTrue(undone.historyControls().canRedo)
+            assertFalse(undone.historyControls().busy)
+
+            val second = CompletableDeferred<GraphResult<JournalStructureResult>>()
+            repository.pendingStructure = second
+            editor.changeStructure(session, next.id, JournalBlockAction.INSERT_AFTER)
+            repository.structureStarted.await()
+            yield()
+            val busyRedo = checkNotNull(editor.state.value.historyControls())
+            assertTrue(busyRedo.busy)
+            assertTrue(busyRedo.canUndo)
+            assertTrue(busyRedo.canRedo)
+            second.complete(GraphResult.Failed(GraphProblem.Invalid))
+            states.first { it.revision == 1L && it.structureTarget == null && it.structureProblem != null }
+        }
+    }
+
+    @Test
     fun delayedBackspaceKeepsOnlyTheTrustedNeighborCaretAndDraftAcrossBothScopes() = runBlocking {
         withTimeout(5_000) {
             for (outlinePage in listOf(WorkspacePage(page, date, date), WorkspacePage("project", "Project", null))) {

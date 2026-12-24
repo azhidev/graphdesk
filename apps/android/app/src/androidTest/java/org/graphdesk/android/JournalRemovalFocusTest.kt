@@ -17,11 +17,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -186,12 +189,13 @@ class JournalRemovalFocusTest {
             fun persisted() = blocks().map { it.content }
 
             setImeContent(harness)
-            val addLabel = compose.activity.getString(R.string.journal_add_block)
+            val captureLabel = compose.activity.getString(R.string.journal_capture)
             compose.waitUntil(5_000) {
-                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithContentDescription(captureLabel).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("journal-write-area:$date").fetchSemanticsNodes().isNotEmpty()
             }
             assertTrue(persisted().isEmpty())
-            compose.onNodeWithContentDescription(addLabel).performClick()
+            compose.onNodeWithTag("journal-write-area:$date").assertExists().performClick()
             compose.waitUntil(5_000) {
                 harness.model.journalEdits.state.value?.focus != null &&
                     compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
@@ -250,6 +254,183 @@ class JournalRemovalFocusTest {
                     "(min=${harness.minimum.get()}, current=${harness.imeHeight.get()})",
                 harness.minimum.get() > harness.imeHeight.get() / 2 && harness.imeHeight.get() > 0,
             )
+        } finally {
+            disposeHarness(harness)
+        }
+    }
+
+    @Test
+    fun journalKeyboardToolbarKeepsCompositionAndBoundsAcrossEnterAndBackspace() {
+        val marker = "سلام GraphDesk"
+        val harness = newImeHarness(journal = true) { model, session, page ->
+            val editor = model.journalEdits
+            val states = editor.state.filterNotNull()
+            withContext(Dispatchers.Main) { editor.startLine(session, page.editScope) }
+            val first = checkNotNull(states.first { it.focus != null }.focus)
+            withContext(Dispatchers.Main) {
+                editor.change(session, first, TextFieldValue(marker))
+                editor.exit(session)
+            }
+            states.first { it.focus == null && it.working.isEmpty() && it.edits[first]?.base?.content == marker }
+            first
+        }
+        try {
+            val firstId = harness.prepared
+            val date = checkNotNull(harness.page.journalDate)
+            fun blocks() = (runBlocking { harness.model.workspaceJournal(harness.session, date) } as GraphResult.Ok)
+                .value!!.blocks
+            setImeContent(harness)
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText(marker)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(marker).performClick()
+            compose.waitUntil(5_000) {
+                harness.model.journalEdits.state.value?.focus == firstId &&
+                    harness.imeHeight.get() > 0 &&
+                    compose.onAllNodesWithTag("journal-keyboard-tools").fetchSemanticsNodes().isNotEmpty()
+            }
+            settleIme()
+            compose.runOnIdle { harness.minimum.set(harness.imeHeight.get()) }
+            val toolbar = compose.onNodeWithTag("journal-keyboard-tools")
+            val before = toolbar.fetchSemanticsNode()
+            val beforeBounds = before.boundsInRoot
+
+            compose.runOnIdle {
+                harness.model.journalEdits.change(
+                    harness.session, firstId, TextFieldValue(marker, TextRange(marker.length)),
+                )
+            }
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction() and isFocused()).performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntil(10_000) {
+                val persisted = blocks()
+                val state = harness.model.journalEdits.state.value
+                persisted.map { it.content } == listOf(marker, "") &&
+                    state?.let {
+                        it.focus == persisted.last().id && it.focus != firstId &&
+                            it.structureTarget == null && it.enteringId == null
+                    } == true &&
+                    compose.onAllNodesWithTag("journal-keyboard-tools").fetchSemanticsNodes().isNotEmpty()
+            }
+            val afterEnter = toolbar.fetchSemanticsNode()
+            assertEquals("Enter must not remount the keyboard toolbar", before.id, afterEnter.id)
+            assertTrue(
+                "Enter shifted the keyboard toolbar bounds",
+                kotlin.math.abs(afterEnter.boundsInRoot.top - beforeBounds.top) < 2f &&
+                    kotlin.math.abs(afterEnter.boundsInRoot.height - beforeBounds.height) < 2f,
+            )
+            val secondId = checkNotNull(harness.model.journalEdits.state.value?.focus)
+            assertTrue(secondId != firstId)
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().size == 1
+            }
+
+            compose.onNode(hasSetTextAction() and isFocused()).performKeyInput { pressKey(Key.Backspace) }
+            compose.waitUntil(10_000) {
+                val persisted = blocks()
+                val state = harness.model.journalEdits.state.value
+                persisted.map { it.id } == listOf(firstId) &&
+                    state?.let {
+                        it.focus == firstId && it.structureTarget == null && it.enteringId == null
+                    } == true &&
+                    compose.onAllNodesWithTag("journal-keyboard-tools").fetchSemanticsNodes().isNotEmpty()
+            }
+            val afterBackspace = toolbar.fetchSemanticsNode()
+            assertEquals("Backspace must not remount the keyboard toolbar", before.id, afterBackspace.id)
+            assertTrue(
+                "Backspace shifted the keyboard toolbar bounds",
+                kotlin.math.abs(afterBackspace.boundsInRoot.top - beforeBounds.top) < 2f &&
+                    kotlin.math.abs(afterBackspace.boundsInRoot.height - beforeBounds.height) < 2f,
+            )
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(marker))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            settleIme()
+            assertTrue(
+                "IME dipped during toolbar stability handoffs " +
+                    "(min=${harness.minimum.get()}, current=${harness.imeHeight.get()})",
+                harness.minimum.get() > harness.imeHeight.get() / 2 && harness.imeHeight.get() > 0,
+            )
+        } finally {
+            disposeHarness(harness)
+        }
+    }
+
+    @Test
+    fun journalSoleEmptyTodoBackspaceConvertsInPlaceAndKeepsFocusAndIme() {
+        val marker = "Solo task"
+        val harness = newImeHarness(journal = true) { model, session, page ->
+            val editor = model.journalEdits
+            val states = editor.state.filterNotNull()
+            val date = checkNotNull(page.journalDate)
+            withContext(Dispatchers.Main) { editor.startLine(session, date) }
+            val first = checkNotNull(states.first { it.focus != null }.focus)
+            val block = checkNotNull(
+                states.first { state ->
+                    state.structureTarget == null &&
+                        state.structureResult?.outline?.blocks?.any { it.id == first } == true
+                }.structureResult?.outline?.blocks?.first { it.id == first },
+            )
+            withContext(Dispatchers.Main) {
+                editor.change(session, first, TextFieldValue(marker))
+                editor.toggleTodo(session, date, block)
+            }
+            states.first { state ->
+                state.structureTarget == null && state.enteringId == null &&
+                    state.structureResult?.outline?.blocks?.singleOrNull()?.let {
+                        it.id == first && it.taskStatus == "todo" && it.content == marker
+                    } == true
+            }
+            withContext(Dispatchers.Main) { editor.exit(session) }
+            first
+        }
+        try {
+            val id = harness.prepared
+            val date = checkNotNull(harness.page.journalDate)
+            setImeContent(harness)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(marker).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(marker).performClick()
+            compose.waitUntil(10_000) {
+                val state = harness.model.journalEdits.state.value
+                state?.focus == id && state.edits[id]?.value?.text == marker &&
+                    harness.imeHeight.get() > 0 &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
+            settleIme()
+            compose.runOnIdle { harness.minimum.set(harness.imeHeight.get()) }
+            compose.onNode(hasSetTextAction() and isFocused()).performTextReplacement("")
+            compose.waitUntil(10_000) {
+                harness.model.journalEdits.state.value?.edits?.get(id)?.value?.text == ""
+            }
+            val focusedField = compose.onNode(hasSetTextAction() and isFocused())
+            focusedField.assertExists()
+            focusedField.performKeyInput { pressKey(Key.Backspace) }
+            compose.waitUntil(10_000) {
+                val outline = runBlocking { harness.model.workspaceJournal(harness.session, date) } as? GraphResult.Ok
+                val block = outline?.value?.blocks?.singleOrNull()
+                val state = harness.model.journalEdits.state.value
+                block?.let { it.id == id && it.content.isEmpty() && it.taskStatus == null } == true &&
+                    state?.let {
+                        it.focus == id && it.structureTarget == null && it.enteringId == null
+                    } == true
+            }
+            settleIme()
+            assertTrue(
+                "IME dipped during sole TODO Backspace in-place conversion " +
+                    "(min=${harness.minimum.get()}, current=${harness.imeHeight.get()})",
+                harness.minimum.get() > harness.imeHeight.get() / 2 && harness.imeHeight.get() > 0,
+            )
+            assertTrue(harness.model.journalEdits.state.value?.focus == id)
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().size == 1
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performTextInput("Next")
+            compose.waitUntil(10_000) {
+                val outline = runBlocking { harness.model.workspaceJournal(harness.session, date) } as? GraphResult.Ok
+                val block = outline?.value?.blocks?.singleOrNull()
+                block?.let { it.id == id && it.content == "Next" && it.taskStatus == null } == true
+            }
         } finally {
             disposeHarness(harness)
         }

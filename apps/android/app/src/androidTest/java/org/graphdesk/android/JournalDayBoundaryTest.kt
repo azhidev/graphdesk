@@ -885,9 +885,137 @@ class JournalDayBoundaryTest {
     }
 
     @Test
-    fun emptyUncreatedDayFromCalendarOffersAddBlockWithoutPersistingUntilTextIsSaved() {
+    fun emptyTodoBackspaceInRtlDeletesOnlyTheTodoFocusesTheNeighborAndUndoRestoresIt() {
+        val todoText = "تسک آزمایشی"
+        val neighborText = "یادداشت همسایه"
+        val todoId = UUID.randomUUID().toString()
+        val neighborId = UUID.randomUUID().toString()
+        withJournal(emptyList(), seed = { graph, session, _ ->
+            check(graph.appendJournalBlock(session, today.toString(), todoId, todoText, true) is GraphResult.Ok)
+            check(graph.appendJournalBlock(session, today.toString(), neighborId, neighborText, false) is GraphResult.Ok)
+        }) { _, model, session ->
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(todoText).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(todoText).performClick()
+            compose.waitUntil(10_000) {
+                val state = model.journalEdits.state.value
+                state?.focus == todoId && state.edits[todoId]?.value?.text == todoText &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performTextReplacement("")
+            compose.waitUntil(10_000) {
+                model.journalEdits.state.value?.edits?.get(todoId)?.value?.text == ""
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performKeyInput { pressKey(Key.Backspace) }
+            compose.waitUntil(15_000) {
+                val outline = runBlocking { model.workspaceJournal(session, today.toString()) } as? GraphResult.Ok
+                val state = model.journalEdits.state.value
+                outline?.value?.blocks?.map { it.id } == listOf(neighborId) &&
+                    state?.let {
+                        it.focus == neighborId && it.structureTarget == null && it.enteringId == null
+                    } == true
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(neighborText))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.runOnIdle { model.journalEdits.undo(session) }
+            compose.waitUntil(15_000) {
+                val outline = runBlocking { model.workspaceJournal(session, today.toString()) } as? GraphResult.Ok
+                val blocks = outline?.value?.blocks.orEmpty()
+                val state = model.journalEdits.state.value
+                blocks.map { it.id } == listOf(todoId, neighborId) &&
+                    blocks.first().taskStatus == "todo" &&
+                    state?.let { it.focus == todoId && it.structureTarget == null } == true
+            }
+            compose.runOnIdle { model.journalEdits.redo(session) }
+            compose.waitUntil(15_000) {
+                val outline = runBlocking { model.workspaceJournal(session, today.toString()) } as? GraphResult.Ok
+                val state = model.journalEdits.state.value
+                outline?.value?.blocks?.map { it.id } == listOf(neighborId) &&
+                    state?.let { it.focus == neighborId && it.structureTarget == null } == true
+            }
+        }
+    }
+
+    @Test
+    fun emptyTodoBackspaceInLtrOnTheOnlyBlockClearsStatusInPlaceAndUndoRestoresIt() {
+        val english = Locale.US
+        val todoText = "Solo task"
+        val todoId = UUID.randomUUID().toString()
+        withJournal(
+            emptyList(),
+            locale = english,
+            calendar = WorkspaceCalendar.Gregorian,
+            direction = LayoutDirection.Ltr,
+            seed = { graph, session, _ ->
+                check(graph.appendJournalBlock(session, today.toString(), todoId, todoText, true) is GraphResult.Ok)
+            },
+        ) { _, model, session ->
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(todoText).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(todoText).performClick()
+            compose.waitUntil(10_000) {
+                val state = model.journalEdits.state.value
+                state?.focus == todoId && state.edits[todoId]?.value?.text == todoText &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performTextReplacement("")
+            compose.waitUntil(10_000) {
+                model.journalEdits.state.value?.edits?.get(todoId)?.value?.text == ""
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performKeyInput { pressKey(Key.Backspace) }
+            compose.waitUntil(15_000) {
+                val outline = runBlocking { model.workspaceJournal(session, today.toString()) } as? GraphResult.Ok
+                val block = outline?.value?.blocks?.singleOrNull()
+                val state = model.journalEdits.state.value
+                block?.let { it.id == todoId && it.content.isEmpty() && it.taskStatus == null } == true &&
+                    state?.let {
+                        it.focus == todoId && it.structureTarget == null && it.enteringId == null
+                    } == true
+            }
+            compose.runOnIdle { model.journalEdits.undo(session) }
+            compose.waitUntil(15_000) {
+                val outline = runBlocking { model.workspaceJournal(session, today.toString()) } as? GraphResult.Ok
+                val block = outline?.value?.blocks?.singleOrNull()
+                val state = model.journalEdits.state.value
+                block?.let { it.id == todoId && it.content.isEmpty() && it.taskStatus == "todo" } == true &&
+                    state?.let {
+                        it.focus == todoId && it.structureTarget == null && it.enteringId == null
+                    } == true
+            }
+            compose.runOnIdle { model.journalEdits.redo(session) }
+            compose.waitUntil(15_000) {
+                val outline = runBlocking { model.workspaceJournal(session, today.toString()) } as? GraphResult.Ok
+                val block = outline?.value?.blocks?.singleOrNull()
+                val state = model.journalEdits.state.value
+                block?.let { it.id == todoId && it.content.isEmpty() && it.taskStatus == null } == true &&
+                    state?.let {
+                        it.focus == todoId && it.structureTarget == null && it.enteringId == null
+                    } == true
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performTextInput("Next note")
+            compose.waitUntil(15_000) {
+                val outline = runBlocking { model.workspaceJournal(session, today.toString()) } as? GraphResult.Ok
+                val block = outline?.value?.blocks?.singleOrNull()
+                block?.let { it.id == todoId && it.content == "Next note" && it.taskStatus == null } == true
+            }
+        }
+    }
+
+    @Test
+    fun emptyUncreatedDayFromCalendarShowsEmptyBulletWithoutPersistingUntilTextIsSaved() {
         val missing = today.minusDays(2)
         val addLabel = label(R.string.journal_add_block)
+        val captureLabel = label(R.string.journal_capture)
+        val writeArea = compose.onNodeWithTag("journal-write-area:$missing")
+        val bullet = compose.onNodeWithTag("journal-empty-day-bullet:$missing", useUnmergedTree = true)
         withJournal(emptyList()) { _, model, session ->
             heading(today).assertIsDisplayed()
             heading(today).performClick()
@@ -899,13 +1027,15 @@ class JournalDayBoundaryTest {
             heading(missing).assertIsDisplayed()
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("journal-write-area:$missing").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithContentDescription(addLabel).assertIsDisplayed().assertHasClickAction()
-            compose.onNodeWithText(addLabel).assertIsDisplayed()
+            writeArea.assertIsDisplayed().assertHasClickAction().assertContentDescriptionEquals(captureLabel)
+            bullet.assertExists()
+            compose.onNodeWithContentDescription(addLabel).assertDoesNotExist()
+            compose.onNodeWithText(addLabel).assertDoesNotExist()
             assertNull((runBlocking { model.workspaceJournal(session, missing.toString()) } as GraphResult.Ok).value)
 
-            compose.onNodeWithContentDescription(addLabel).performClick()
+            writeArea.performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasSetTextAction()).assertIsFocused()
             assertNull((runBlocking { model.workspaceJournal(session, missing.toString()) } as GraphResult.Ok).value)
@@ -918,17 +1048,18 @@ class JournalDayBoundaryTest {
             }
             compose.onNodeWithText(label(R.string.cancel)).performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag("journal-write-area:$missing").fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()
             }
-            compose.onNodeWithContentDescription(addLabel).assertIsDisplayed()
+            writeArea.assertIsDisplayed().assertContentDescriptionEquals(captureLabel)
+            bullet.assertExists()
             assertNull((runBlocking { model.workspaceJournal(session, missing.toString()) } as GraphResult.Ok).value)
             assertTrue(runBlocking {
                 model.journalEdits.pendingBlockIds(session, missing.toString()).first()
             }.isEmpty())
 
             // Saving the first nonblank text creates exactly one block for this date.
-            compose.onNodeWithContentDescription(addLabel).performClick()
+            writeArea.performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasSetTextAction()).performTextInput("یادداشت تازه")
             compose.waitUntil(15_000) {
@@ -943,13 +1074,17 @@ class JournalDayBoundaryTest {
             }
             compose.onNodeWithContentDescription(addLabel).assertDoesNotExist()
             compose.onNodeWithText(addLabel).assertDoesNotExist()
+            compose.onNodeWithTag("journal-empty-day-bullet:$missing", useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
     @Test
-    fun existingZeroBlockDayShowsAddBlockAndCreatesOneBlockOnlyAfterText() {
+    fun existingZeroBlockDayShowsEmptyBulletAndCreatesOneBlockOnlyAfterText() {
         val english = Locale.US
         val addLabel = label(R.string.journal_add_block, english)
+        val captureLabel = label(R.string.journal_capture, english)
+        val writeArea = compose.onNodeWithTag("journal-write-area:$today")
+        val bullet = compose.onNodeWithTag("journal-empty-day-bullet:$today", useUnmergedTree = true)
         withJournal(
             emptyList(),
             locale = english,
@@ -963,12 +1098,14 @@ class JournalDayBoundaryTest {
             assertTrue(existing.blocks.isEmpty())
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("journal-write-area:$today").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithContentDescription(addLabel).assertIsDisplayed().assertHasClickAction()
-            compose.onNodeWithText(addLabel).assertIsDisplayed()
+            writeArea.assertIsDisplayed().assertHasClickAction().assertContentDescriptionEquals(captureLabel)
+            bullet.assertExists()
+            compose.onNodeWithContentDescription(addLabel).assertDoesNotExist()
+            compose.onNodeWithText(addLabel).assertDoesNotExist()
 
-            compose.onNodeWithContentDescription(addLabel).performClick()
+            writeArea.performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasSetTextAction()).assertIsFocused()
             assertTrue(runBlocking {
@@ -988,6 +1125,7 @@ class JournalDayBoundaryTest {
             }
             compose.onNodeWithContentDescription(addLabel).assertDoesNotExist()
             compose.onNodeWithText(addLabel).assertDoesNotExist()
+            compose.onNodeWithTag("journal-empty-day-bullet:$today", useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
@@ -1051,7 +1189,8 @@ class JournalDayBoundaryTest {
         calendar: WorkspaceCalendar,
         direction: LayoutDirection,
     ) {
-        val addLabel = label(R.string.journal_add_block, locale)
+        val captureLabel = label(R.string.journal_capture, locale)
+        val writeTag = "journal-write-area:$today"
         withJournal(
             emptyList(),
             locale = locale,
@@ -1062,9 +1201,10 @@ class JournalDayBoundaryTest {
             },
         ) { _, model, session ->
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag(writeTag).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithContentDescription(addLabel).performClick()
+            compose.onNodeWithTag("journal-empty-day-bullet:$today", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag(writeTag).assertContentDescriptionEquals(captureLabel).performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
             }
@@ -1170,6 +1310,8 @@ class JournalDayBoundaryTest {
         direction: LayoutDirection,
     ) {
         val addLabel = label(R.string.journal_add_block, locale)
+        val captureLabel = label(R.string.journal_capture, locale)
+        val writeTag = "journal-write-area:$today"
         withJournal(
             emptyList(),
             locale = locale,
@@ -1185,12 +1327,13 @@ class JournalDayBoundaryTest {
             // Opening an existing empty Journal persists no block and never starts editing.
             assertTrue(blocks().isEmpty())
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithContentDescription(addLabel).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag(writeTag).fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithTag("journal-empty-day-bullet:$today", useUnmergedTree = true).assertExists()
             assertTrue(blocks().isEmpty())
             assertNull(model.journalEdits.state.value?.focus)
 
-            compose.onNodeWithContentDescription(addLabel).performClick()
+            compose.onNodeWithTag(writeTag).assertContentDescriptionEquals(captureLabel).performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
             }
@@ -1229,6 +1372,7 @@ class JournalDayBoundaryTest {
             nextField.assertIsDisplayed()
             compose.onNodeWithContentDescription(addLabel).assertDoesNotExist()
             compose.onNodeWithText(addLabel).assertDoesNotExist()
+            compose.onNodeWithTag("journal-empty-day-bullet:$today", useUnmergedTree = true).assertDoesNotExist()
 
             nextField.performTextInput(followUp)
             compose.waitUntil(15_000) { blocks().map { it.content } == listOf("", followUp) }
@@ -1274,6 +1418,8 @@ class JournalDayBoundaryTest {
             }
             compose.onNodeWithContentDescription(label(R.string.journal_add_block)).assertDoesNotExist()
             compose.onNodeWithText(label(R.string.journal_add_block)).assertDoesNotExist()
+            compose.onNodeWithTag("journal-empty-day-bullet:$older", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithTag("journal-write-area:$older").assertExists()
         }
     }
 

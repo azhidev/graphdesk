@@ -699,12 +699,24 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
         }
         EditAction::RemoveEmpty { .. } => {
             let record = &records[&id];
-            if !original.content.is_empty() || original.task_status.is_some()
-                || !record.properties.is_empty() || !record.references.is_empty()
-                || !record.inline.is_empty()
-                || records.values().any(|r| r.block.parent_id == Some(id)) || records.len() <= 1
-            {
-                return Err(Error::Invalid("only an empty, metadata-free leaf other than the last block can be removed".into()));
+            let is_todo = original.task_status.as_deref() == Some(crate::TaskStatus::Todo.as_str());
+            let removable = original.content.is_empty()
+                && (original.task_status.is_none() || is_todo)
+                && record.properties.is_empty() && record.references.is_empty()
+                && record.inline.is_empty()
+                && !records.values().any(|r| r.block.parent_id == Some(id));
+            if !removable {
+                return Err(Error::Invalid("only an empty, metadata-free leaf can be removed".into()));
+            }
+            if records.len() <= 1 {
+                if is_todo {
+                    // The sole empty TODO has no sibling to focus; turn it back into
+                    // an ordinary empty bullet in place so undo also restores its task
+                    // status without changing the block ID or focus.
+                    conn.execute("UPDATE blocks SET task_status=NULL,updated_at=unixepoch() WHERE id=?1", [id.to_string()])?;
+                    return Ok((Some(id), Some(id)));
+                }
+                return Err(Error::Invalid("cannot remove the only block".into()));
             }
             let parent = original.parent_id;
             let peers = siblings(conn, page, parent)?;

@@ -1638,6 +1638,11 @@ private fun outlineSection(
                                         onDispose { if (reorder.focusItem === container) reorder.focusItem = null }
                                     }
                                 }
+                                // The sole empty TODO is converted back to a plain empty
+                                // bullet in place, so it must not enter the transferring-row
+                                // pin/suppress state used when a sibling is deleted.
+                                val inPlaceRemoval = block.taskStatus == "todo" &&
+                                    sectionBlocks.none { it.parentId == block.id } && sectionBlocks.size == 1
                                 EditingJournalBlock(
                                     editor, block.id, fieldEdit, state,
                                     active = editing,
@@ -1648,8 +1653,10 @@ private fun outlineSection(
                                     priority = block.taskPriority,
                                     done = block.taskStatus == "done",
                                     canRemoveEmpty = fieldEdit.value.text.isEmpty() &&
-                                        block.taskStatus == null && block.taskPriority == null &&
-                                        block.links.isEmpty() && sectionBlocks.none { it.parentId == block.id } && sectionBlocks.size > 1,
+                                        block.taskPriority == null && block.links.isEmpty() &&
+                                        sectionBlocks.none { it.parentId == block.id } &&
+                                        (block.taskStatus == "todo" ||
+                                            (block.taskStatus == null && sectionBlocks.size > 1)),
                                     transferOutgoing = retiring?.row?.block?.id == block.id,
                                     suppressFocusExit = suppressFocusExit && focused == block.id,
                                     refocusTrigger = if (focused == block.id) refocusTick else 0,
@@ -1658,7 +1665,7 @@ private fun outlineSection(
                                         pinTransfer(row, index, container)
                                     },
                                     onRemoveStarted = {
-                                        if (handoff.owner == block.id) {
+                                        if (!inPlaceRemoval && handoff.owner == block.id) {
                                             suppressFocusExit = true
                                             pinTransfer(row, index, container)
                                         }
@@ -1854,40 +1861,51 @@ private fun outlineSection(
             )
         },
         keyboardTools = {
-            val activeBlock = focused?.let(byId::get)
+            // Keep the toolbar composition stable across Enter/Backspace block
+            // handoffs. Its configuration popup, scroll offset and enabled states
+            // should update in place rather than being remounted per block ID.
+            val activeBlock = activity.focus?.let { id ->
+                byId[id]
+                    ?: structure?.outline?.blocks?.firstOrNull { it.id == id }
+                    ?: editor?.let { active ->
+                        active.controller.state.value
+                            ?.takeIf { it.session == active.session }
+                            ?.structureResult
+                            ?.takeIf { it.outline.page.journalDate == active.date }
+                            ?.outline?.blocks?.firstOrNull { it.id == id }
+                    }
+            }
             if (editor != null && activeBlock != null && !hasSelection) {
                 val move = remember(sectionBlocks, activeBlock.id) { journalIndentSelection(sectionBlocks, setOf(activeBlock.id)) }
-                key(editor.session, activeBlock.id) {
-                    val composing by remember(editor.controller, editor.session, activeBlock.id) {
-                        editor.controller.rowState(editor.session, activeBlock.id)
-                            .map { it?.edit?.value?.composition != null }.distinctUntilChanged()
-                    }.collectAsStateWithLifecycle(false)
-                    val moves = remember(sectionBlocks, activeBlock.id) {
-                        val order = JournalSiblingOrder(sectionBlocks, setOf(activeBlock.id))
-                        JournalMove.entries.associateWith(order::move)
-                    }
-                    JournalKeyboardTools(
-                        editor = editor,
-                        block = activeBlock,
-                        model = model,
-                        enabled = !structureBusy,
-                        canIndent = move.canIndent,
-                        canOutdent = move.canOutdent,
-                        onIndent = { applyIndent(setOf(activeBlock.id), it) },
-                        moves = if (composing || reorder.focusMovePending) emptyMap() else moves,
-                        onMove = { applyReorder(it, keepFocus = true) },
-                        choosingPage = pagePanelFor == activeBlock.id,
-                        onChoosingPageChange = { open ->
-                            if (open) {
-                                pagePanelFor = activeBlock.id
-                                suppressFocusExit = true
-                            } else {
-                                pagePanelFor = null
-                                refocusTick++
-                            }
-                        },
-                    )
+                val composing by remember(editor.controller, editor.session, activeBlock.id) {
+                    editor.controller.rowState(editor.session, activeBlock.id)
+                        .map { it?.edit?.value?.composition != null }.distinctUntilChanged()
+                }.collectAsStateWithLifecycle(false)
+                val moves = remember(sectionBlocks, activeBlock.id) {
+                    val order = JournalSiblingOrder(sectionBlocks, setOf(activeBlock.id))
+                    JournalMove.entries.associateWith(order::move)
                 }
+                JournalKeyboardTools(
+                    editor = editor,
+                    block = activeBlock,
+                    model = model,
+                    enabled = !structureBusy,
+                    canIndent = move.canIndent,
+                    canOutdent = move.canOutdent,
+                    onIndent = { applyIndent(setOf(activeBlock.id), it) },
+                    moves = if (composing || reorder.focusMovePending) emptyMap() else moves,
+                    onMove = { applyReorder(it, keepFocus = true) },
+                    choosingPage = pagePanelFor == activeBlock.id,
+                    onChoosingPageChange = { open ->
+                        if (open) {
+                            pagePanelFor = activeBlock.id
+                            suppressFocusExit = true
+                        } else {
+                            pagePanelFor = null
+                            refocusTick++
+                        }
+                    },
+                )
             }
         },
     )
@@ -2033,15 +2051,45 @@ private fun JournalReadyLine(editor: JournalOutlineEditor, showLabel: Boolean, f
     }.collectAsStateWithLifecycle(null)
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
-    val label = stringResource(if (firstBlock) R.string.journal_add_block else R.string.journal_capture)
+    val label = stringResource(R.string.journal_capture)
     val color = palette.accent
+    if (firstBlock) {
+        // An empty day presents a normal empty bullet instead of a persistent
+        // add button. Nothing is persisted until the user types; tapping the
+        // bullet opens the deferred in-memory first block immediately.
+        val geometry = journalBlockGeometry(metrics)
+        Column {
+            JournalOutlineRowFrame(
+                metrics,
+                0.dp,
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("journal-write-area:${editor.date}")
+                    .semantics { contentDescription = label }
+                    .clickable(role = Role.Button) {
+                        editor.controller.startFirstBlock(editor.session, editor.date)
+                    },
+            ) {
+                Box(
+                    Modifier.width(geometry.leadingWidth).heightIn(min = metrics.checkHeight)
+                        .testTag("journal-empty-day-bullet:${editor.date}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    JournalBulletDot(root = true, hasChildren = false, folded = false)
+                }
+                JournalReadingText("", metrics, done = false, modifier = Modifier.weight(1f))
+            }
+            if (line?.problem != null) {
+                Text(stringResource(R.string.journal_start_failed), color = MaterialTheme.colorScheme.error)
+            }
+        }
+        return
+    }
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch)
                 .testTag("journal-write-area:${editor.date}").semantics { contentDescription = label }
-                .clickable(enabled = firstBlock || line == null || line?.problem != null, role = Role.Button) {
-                    if (firstBlock) editor.controller.startFirstBlock(editor.session, editor.date)
-                    else editor.controller.startLine(editor.session, editor.date)
+                .clickable(enabled = line == null || line?.problem != null, role = Role.Button) {
+                    editor.controller.startLine(editor.session, editor.date)
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),

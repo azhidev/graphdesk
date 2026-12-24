@@ -1217,17 +1217,42 @@ fn journal_empty_leaf_removal_undo_redo_and_related_pages_are_grouped() {
     let second = Uuid::new_v4().to_string();
     lib.start_journal_line(session.clone(), date.into(), first.clone()).unwrap();
     lib.start_journal_line(session.clone(), date.into(), second.clone()).unwrap();
+    lib.set_journal_todo(session.clone(), date.into(), second.clone(), true).unwrap();
     let removed = lib.change_journal_structure(session.clone(), date.into(), second.clone(), RemoveEmpty).unwrap();
     assert_eq!(removed.focus_id, first);
     assert_eq!(removed.outline.blocks.len(), 2); // source + first empty
     assert!(removed.outline.can_undo);
     let undone = lib.undo_journal_change(session.clone(), date.into()).unwrap();
     assert_eq!(undone.outline.blocks.len(), 3);
+    let restored = undone.outline.blocks.iter().find(|block| block.id == second).unwrap();
+    assert_eq!(restored.task_status.as_deref(), Some("todo"));
     assert!(undone.outline.can_redo);
     let redone = lib.redo_journal_change(session.clone(), date.into()).unwrap();
     assert_eq!(redone.outline.blocks.len(), 2);
     assert!(!redone.outline.can_redo);
-    assert_eq!(lib.set_journal_todo(session.clone(), date.into(), first, true).unwrap().outline.blocks.last().unwrap().task_status.as_deref(), Some("todo"));
+    let todo = lib.set_journal_todo(session.clone(), date.into(), first.clone(), true).unwrap();
+    assert_eq!(todo.outline.blocks.iter().find(|block| block.id == first).unwrap().task_status.as_deref(), Some("todo"));
+
+    // The sole empty TODO on a day becomes a plain empty bullet in place so
+    // focus, block identity and undo/redo of task status are preserved.
+    let solo_date = "2026-12-13";
+    let solo = Uuid::new_v4().to_string();
+    lib.start_journal_line(session.clone(), solo_date.into(), solo.clone()).unwrap();
+    lib.set_journal_todo(session.clone(), solo_date.into(), solo.clone(), true).unwrap();
+    let cleared = lib.change_journal_structure(session.clone(), solo_date.into(), solo.clone(), RemoveEmpty).unwrap();
+    assert_eq!(cleared.focus_id, solo);
+    assert_eq!(cleared.outline.blocks.len(), 1);
+    assert_eq!(cleared.outline.blocks[0].id, solo);
+    assert_eq!(cleared.outline.blocks[0].task_status, None);
+    assert!(cleared.outline.can_undo);
+    let restored_status = lib.undo_journal_change(session.clone(), solo_date.into()).unwrap();
+    assert_eq!(restored_status.outline.blocks.len(), 1);
+    assert_eq!(restored_status.outline.blocks[0].id, solo);
+    assert_eq!(restored_status.outline.blocks[0].task_status.as_deref(), Some("todo"));
+    assert!(restored_status.outline.can_redo);
+    let cleared_again = lib.redo_journal_change(session.clone(), solo_date.into()).unwrap();
+    assert_eq!(cleared_again.outline.blocks[0].id, solo);
+    assert_eq!(cleared_again.outline.blocks[0].task_status, None);
 }
 
 #[test]
