@@ -12,6 +12,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.graphdesk.ffi.StoredDraft
@@ -100,8 +101,15 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     val journal = JournalController(graph, viewModelScope)
     val journalEdits = JournalBlockEditor(graph, viewModelScope)
     private val pagesCache = WorkspacePagesCache()
+    private val mutablePagesRevision = MutableStateFlow(0L)
+    val pagesRevision = mutablePagesRevision.asStateFlow()
 
     fun cachedWorkspacePages(session: SessionId): List<WorkspacePage>? = pagesCache.get(session)
+
+    private fun pagesChanged(session: SessionId) {
+        pagesCache.invalidate(session)
+        mutablePagesRevision.update { it + 1 }
+    }
 
     /** Prime the Pages destination without delaying the menu or first frame. */
     fun prefetchWorkspacePages(session: SessionId) {
@@ -122,9 +130,16 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     suspend fun workspaceHasRelatedPages(session: SessionId, id: String) = graph.workspaceHasRelatedPages(session, id)
     suspend fun workspacePage(session: SessionId, id: String) = graph.workspacePage(session, id)
     suspend fun workspaceRelatedPages(session: SessionId, id: String) = graph.workspaceRelatedPages(session, id)
+    suspend fun workspaceRelatedBlockDescendants(session: SessionId, id: String) =
+        graph.workspaceRelatedBlockDescendants(session, id)
+    suspend fun workspacePageDescendants(session: SessionId, id: String) = graph.workspacePageDescendants(session, id)
     suspend fun createWorkspacePage(session: SessionId, title: String) =
         graph.createWorkspacePage(session, title).also {
-            if (it is GraphResult.Ok) pagesCache.invalidate(session)
+            if (it is GraphResult.Ok) pagesChanged(session)
+        }
+    suspend fun renameWorkspacePage(session: SessionId, id: String, title: String) =
+        graph.renameWorkspacePage(session, id, title).also {
+            if (it is GraphResult.Ok) pagesChanged(session)
         }
     suspend fun workspaceJournal(session: SessionId, date: String) = graph.workspaceJournal(session, date)
     suspend fun readTrackedDay(session: SessionId, start: Long, end: Long, details: Boolean) =
@@ -133,7 +148,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     suspend fun workspaceJournalHistory(session: SessionId, before: String) = graph.workspaceJournalHistory(session, before)
     suspend fun ensureWorkspaceJournal(session: SessionId, date: String) =
         graph.ensureWorkspaceJournal(session, date).also {
-            if (it is GraphResult.Ok) pagesCache.invalidate(session)
+            if (it is GraphResult.Ok) pagesChanged(session)
         }
 
     private fun activePageSession(): SessionId? =

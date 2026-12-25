@@ -26,6 +26,7 @@ import org.graphdesk.ffi.StoredDraft
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.TimeActivityReport
 import org.graphdesk.ffi.TimeTrackingSnapshot
+import org.graphdesk.ffi.WorkspaceRelatedBlock
 import org.graphdesk.ffi.WorkspaceRelatedPage
 import java.nio.charset.CharacterCodingException
 
@@ -128,8 +129,22 @@ internal class AndroidGraph(
         journalRead("Journal.backlinks") { workspaceRelatedPages(session.native(), id) }
     }
 
+    suspend fun workspaceRelatedBlockDescendants(
+        session: SessionId, id: String,
+    ): GraphResult<List<WorkspaceRelatedBlock>> = withLibrary {
+        journalRead("Journal.backlinks") { workspaceRelatedBlockDescendants(session.native(), id) }
+    }
+
+    suspend fun workspacePageDescendants(session: SessionId, id: String) = withLibrary {
+        workspacePageDescendants(session.native(), id)
+    }
+
     suspend fun createWorkspacePage(session: SessionId, title: String) = withLibrary {
         createWorkspacePage(session.native(), title)
+    }
+
+    suspend fun renameWorkspacePage(session: SessionId, id: String, title: String) = withLibrary {
+        renameWorkspacePage(session.native(), id, title)
     }
 
     override suspend fun appendJournalBlock(session: SessionId, date: String, id: String, text: String, todo: Boolean) = withLibrary {

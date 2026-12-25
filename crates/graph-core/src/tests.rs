@@ -207,10 +207,12 @@ fn inline_bindings_reopen_and_legacy_mutations_are_transactional() -> Result<()>
     let b = g.create_block(source.id, None, "[[Target]] [[Missing]]")?;
     g.add_reference(b.id, target.id)?;
     g.rename_page(target.id, "New title")?;
+    assert_eq!(g.page_blocks(source.id)?[0].content, "[[New title]] [[Missing]]");
+    assert_eq!(g.inline_references(source.id)?.iter().find(|r| r.label == "New title").unwrap().target_page_id, Some(target.id));
     drop(g);
     let mut g = Graph::open(&path)?;
     assert_eq!(g.incoming_links(target.id)?.len(), 1);
-    assert_eq!(g.inline_references(source.id)?.iter().find(|r| r.label == "Target").unwrap().target_page_id, Some(target.id));
+    assert_eq!(g.inline_references(source.id)?.iter().find(|r| r.label == "New title").unwrap().target_page_id, Some(target.id));
     g.conn.execute_batch("CREATE TRIGGER fail_resolve BEFORE UPDATE ON inline_references BEGIN SELECT RAISE(ABORT,'injected'); END;")?;
     assert!(g.create_page("Missing").is_err());
     assert!(!g.pages()?.iter().any(|p| p.title == "Missing"));
@@ -326,6 +328,188 @@ fn renaming_references_journals_properties_and_tasks() -> Result<()> {
     g.add_reference(b.id, p.id)?;
     g.delete_page(p.id)?;
     assert!(g.backlinks(p.id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn slash_path_creation_creates_ancestors_and_handles_legacy_paths() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let leaf = g.create_page("  GraphDesk / Android  / 2026  ")?;
+    assert_eq!(leaf.title, "GraphDesk/Android/2026");
+    assert_eq!(leaf.journal_date, None);
+    let pages = g.pages()?;
+    assert_eq!(pages.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(),
+        vec!["GraphDesk", "GraphDesk/Android", "GraphDesk/Android/2026"]);
+    let parent = pages.iter().find(|p| p.title == "GraphDesk").unwrap();
+    let mid = pages.iter().find(|p| p.title == "GraphDesk/Android").unwrap();
+    assert_eq!(g.page_descendants(parent.id)?, vec![mid.clone(), leaf.clone()]);
+    for duplicate in ["GraphDesk", "graphdesk", " graphdesk ", "GraphDesk/Android",
+        "graphdesk/android", "GRAPHDesk/Android/2026"] {
+        assert!(matches!(g.create_page(duplicate), Err(Error::Conflict(_))), "{duplicate}");
+    }
+    let desktop = g.create_page("GraphDesk/Desktop")?;
+    assert_eq!(desktop.title, "GraphDesk/Desktop");
+    let draft = g.create_page("GraphDesk/Android/Editor/Draft")?;
+    assert_eq!(draft.title, "GraphDesk/Android/Editor/Draft");
+    assert_eq!(g.pages()?.len(), 6);
+    let before = g.pages()?;
+    for invalid in ["", "   ", "/", "a//b", "/a", "a/", "a / /b", "a/[b]", "a/b]",
+        "a/b\nc", "a/b\rc"] {
+        assert!(matches!(g.create_page(invalid), Err(Error::Invalid(_))), "{invalid:?}");
+    }
+    assert_eq!(g.pages()?, before);
+    // Legacy slash titles remain usable as ancestors without being overwritten.
+    let legacy_id = Uuid::new_v4();
+    g.conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Graph  /  Legacy','graph  /  legacy')",
+        [legacy_id.to_string()])?;
+    let legacy_child = g.create_page("Graph/Legacy/Child")?;
+    assert_eq!(legacy_child.title, "Graph/Legacy/Child");
+    let titles: Vec<_> = g.pages()?.into_iter().map(|p| p.title).collect();
+    assert!(titles.contains(&"Graph  /  Legacy".into()));
+    assert!(!titles.contains(&"Graph/Legacy".into()));
+    assert!(titles.contains(&"Graph/Legacy/Child".into()));
+    assert!(matches!(g.create_page("Graph/Legacy"), Err(Error::Conflict(_))));
+    Ok(())
+}
+
+#[test]
+fn page_descendants_are_strict_segment_prefix_matches_in_stable_order() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let parent = g.create_page("Parent")?;
+    let child = g.create_page("Parent/Child")?;
+    let grand = g.create_page("Parent/Child/Grand")?;
+    let other = g.create_page("Parent/Other")?;
+    let parental = g.create_page("Parental")?;
+    let unrelated = g.create_page("Other/Child")?;
+    let legacy_id = Uuid::new_v4();
+    g.conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Parent / Legacy','parent / legacy')",
+        [legacy_id.to_string()])?;
+    let legacy = Page { id: legacy_id, title: "Parent / Legacy".into(), journal_date: None };
+    assert_eq!(g.page_descendants(parent.id)?,
+        vec![legacy, child.clone(), grand.clone(), other.clone()]);
+    assert_eq!(g.page_descendants(grand.id)?, Vec::<Page>::new());
+    assert_eq!(g.page_descendants(child.id)?, vec![grand]);
+    assert!(!g.page_descendants(parent.id)?.iter().any(|p| p.id == parental.id || p.id == unrelated.id));
+    assert!(matches!(g.page_descendants(Uuid::new_v4()), Err(Error::NotFound)));
+    Ok(())
+}
+
+#[test]
+fn subtree_rename_rewrites_parsed_inline_references_atomically_and_persists() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("rename.sqlite3");
+    let mut g = Graph::create(&path)?;
+    let root = g.create_page("graphdesk")?;
+    let android = g.create_page("graphdesk/android")?;
+    let editor = g.create_page("graphdesk/android/editor")?;
+    let desktop = g.create_page("graphdesk/desktop")?;
+    let sibling = g.create_page("graphdeskpro")?;
+    let other = g.create_page("Other")?;
+    let journal = g.create_journal("2024-02-29")?;
+    let source = g.create_block(other.id, None,
+        "plain GraphDesk [graphdesk] [[graphdesk]] [[ GraphDesk/Android ]] [[graphdesk/android/editor]] [[Other]] [[bad\ngraphdesk]] [[Missing]]")?;
+    let journal_block = g.create_block(journal.id, None, "[[graphdesk/desktop]] and [[GRAPHDesk]]")?;
+    let plain = g.create_block(other.id, None, "no links here")?;
+    let explicit = g.create_block(editor.id, None, "[[graphdesk]]")?;
+    g.add_reference(explicit.id, root.id)?;
+    let plain_revision = g.text_revisions(other.id)?[&plain.id];
+    let source_revision = g.text_revisions(other.id)?[&source.id];
+    g.rename_page(root.id, " project / Core ")?;
+    assert_eq!(g.page_by_id(root.id)?.unwrap().title, "project/Core");
+    assert_eq!(g.page_by_id(android.id)?.unwrap().title, "project/Core/android");
+    assert_eq!(g.page_by_id(editor.id)?.unwrap().title, "project/Core/android/editor");
+    assert_eq!(g.page_by_id(desktop.id)?.unwrap().title, "project/Core/desktop");
+    assert_eq!(g.page_by_id(sibling.id)?.unwrap().title, "graphdeskpro");
+    assert_eq!(g.page_by_id(other.id)?.unwrap().title, "Other");
+    let kept_journal = g.lookup_journal("2024-02-29")?.unwrap();
+    assert_eq!(kept_journal.id, journal.id);
+    assert_eq!(kept_journal.title, journal.title);
+    assert_eq!(g.page_blocks(other.id)?.iter().find(|b| b.id == source.id).unwrap().content,
+        "plain GraphDesk [graphdesk] [[project/Core]] [[project/Core/android]] [[project/Core/android/editor]] [[Other]] [[bad\ngraphdesk]] [[Missing]]");
+    assert_eq!(g.page_blocks(journal.id)?[0].content,
+        "[[project/Core/desktop]] and [[project/Core]]");
+    assert_eq!(g.page_blocks(other.id)?.iter().find(|b| b.id == plain.id).unwrap().content, "no links here");
+    let revisions = g.text_revisions(other.id)?;
+    assert_eq!(revisions[&plain.id], plain_revision);
+    assert_eq!(revisions[&source.id], source_revision + 1);
+    let refs = g.inline_references(other.id)?;
+    assert_eq!(refs.iter().find(|r| r.target_page_id == Some(root.id)).unwrap().label, "project/Core");
+    assert_eq!(refs.iter().find(|r| r.target_page_id == Some(android.id)).unwrap().label, "project/Core/android");
+    assert_eq!(refs.iter().find(|r| r.target_page_id == Some(editor.id)).unwrap().label, "project/Core/android/editor");
+    assert_eq!(refs.iter().find(|r| r.target_page_id == Some(other.id)).unwrap().label, "Other");
+    assert_eq!(g.backlinks(root.id)?, vec![explicit.id]);
+    assert!(g.incoming_links(root.id)?.iter().any(|b| b.id == source.id));
+    assert!(g.incoming_links(root.id)?.iter().any(|b| b.id == journal_block.id));
+    assert!(g.inline_references(journal.id)?.iter().any(|r| r.target_page_id == Some(desktop.id)));
+    // FTS/Persian indexes follow page title and rewritten block content.
+    assert!(g.search("graphdesk")?.iter().all(|hit| hit.kind != "page"));
+    assert!(g.search("Core")?.iter().any(|hit| hit.kind == "page" && hit.id == root.id));
+    assert!(g.search("project")?.iter().any(|hit| hit.kind == "page" && hit.id == root.id));
+    assert!(g.search("project/Core")?.iter().any(|hit| hit.kind == "block" && hit.id == source.id));
+    // Repeating the same rename is an idempotent no-op.
+    let changes = g.conn.total_changes();
+    g.rename_page(root.id, "project/Core")?;
+    assert_eq!(g.conn.total_changes(), changes);
+    drop(g);
+    let reopened = Graph::open(&path)?;
+    assert_eq!(reopened.page_by_id(root.id)?.unwrap().title, "project/Core");
+    assert_eq!(reopened.page_blocks(other.id)?.iter().find(|b| b.id == source.id).unwrap().content,
+        "plain GraphDesk [graphdesk] [[project/Core]] [[project/Core/android]] [[project/Core/android/editor]] [[Other]] [[bad\ngraphdesk]] [[Missing]]");
+    assert_eq!(reopened.inline_references(other.id)?.iter()
+        .find(|r| r.target_page_id == Some(android.id)).unwrap().label, "project/Core/android");
+    let reopened_journal = reopened.lookup_journal("2024-02-29")?.unwrap();
+    assert_eq!(reopened_journal, kept_journal);
+    Ok(())
+}
+
+#[test]
+fn rename_preflights_collisions_invalid_names_reserved_journal_and_rolls_back() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let root = g.create_page("graphdesk")?;
+    let child = g.create_page("graphdesk/android")?;
+    let project = g.create_page("project")?;
+    let other = g.create_page("other")?;
+    let journal = g.create_journal("2024-02-29")?;
+    let journal2 = g.create_journal("2024-03-01")?;
+    let block = g.create_block(other.id, None, "[[graphdesk]] [[graphdesk/android]]")?;
+    let before_pages = g.pages()?;
+    let before_blocks = g.page_blocks(other.id)?;
+    let before_refs = g.inline_references(other.id)?;
+    assert!(matches!(g.rename_page(root.id, "Project"), Err(Error::Conflict(_))));
+    assert!(matches!(g.rename_page(root.id, "Other"), Err(Error::Conflict(_))));
+    assert!(matches!(g.rename_page(other.id, "2024-02-29"), Err(Error::Conflict(_))));
+    assert!(matches!(g.rename_page(journal.id, "2024-03-01"), Err(Error::Conflict(_))));
+    for invalid in ["", "   ", "/", "a//b", "/a", "a/", "a/[b]", "a/b]", "a\nb"] {
+        assert!(matches!(g.rename_page(root.id, invalid), Err(Error::Invalid(_))), "{invalid:?}");
+    }
+    assert_eq!(g.pages()?, before_pages);
+    assert_eq!(g.page_blocks(other.id)?, before_blocks);
+    assert_eq!(g.inline_references(other.id)?, before_refs);
+    // Normalized path collision with a legacy spaced slash title is rejected.
+    let legacy_id = Uuid::new_v4();
+    g.conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Project / Android','project / android')",
+        [legacy_id.to_string()])?;
+    assert!(matches!(g.rename_page(root.id, "Project"), Err(Error::Conflict(_))));
+    g.conn.execute("DELETE FROM pages WHERE id=?1", [legacy_id.to_string()])?;
+    // A failure during reference rewriting rolls back titles, keys, blocks and indexes.
+    g.conn.execute_batch(
+        "CREATE TRIGGER fail_rename_rewrite BEFORE UPDATE OF content ON blocks BEGIN SELECT RAISE(ABORT,'injected'); END;")?;
+    assert!(g.rename_page(root.id, "Project").is_err());
+    assert_eq!(g.pages()?, before_pages);
+    assert_eq!(g.page_blocks(other.id)?, before_blocks);
+    assert_eq!(g.inline_references(other.id)?, before_refs);
+    assert_eq!(g.search("graphdesk")?.iter().filter(|hit| hit.kind == "page").count(), 2);
+    g.conn.execute_batch("DROP TRIGGER fail_rename_rewrite;")?;
+    g.rename_page(root.id, "RenamedRoot")?;
+    assert_eq!(g.page_by_id(root.id)?.unwrap().title, "RenamedRoot");
+    assert_eq!(g.page_by_id(child.id)?.unwrap().title, "RenamedRoot/android");
+    assert_eq!(g.page_by_id(project.id)?.unwrap().title, "project");
+    assert_eq!(g.page_blocks(other.id)?[0].content, "[[RenamedRoot]] [[RenamedRoot/android]]");
+    assert_eq!(g.inline_references(other.id)?.iter()
+        .find(|r| r.target_page_id == Some(root.id)).unwrap().label, "RenamedRoot");
+    let final_journal = g.lookup_journal("2024-02-29")?.unwrap();
+    assert_eq!(final_journal.id, journal.id);
+    assert_eq!(g.lookup_journal("2024-03-01")?.unwrap().id, journal2.id);
     Ok(())
 }
 

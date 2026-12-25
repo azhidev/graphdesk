@@ -1492,3 +1492,215 @@ fn journal_tracked_day_uses_the_current_graph_session() {
     let a = lib.open_graph(Some(b.session_id), a.note.graph_id).unwrap().active.unwrap();
     assert_eq!(lib.read_tracked_day(a.session_id, 0, 1000, true).unwrap(), day);
 }
+
+
+#[test]
+fn slash_pages_create_ancestors_read_descendants_and_isolate_graphs() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Hierarchy".into()).unwrap().active.unwrap();
+    let graph_id = active.note.graph_id.clone();
+    let session = active.session_id;
+    let target = lib.create_workspace_page(session.clone(), "  Project / Mobile  ".into()).unwrap();
+    assert_eq!(target.title, "Project/Mobile");
+    assert_eq!(target.journal_date, None);
+    let pages = lib.workspace_pages(session.clone()).unwrap();
+    let titles: Vec<_> = pages.iter().map(|page| page.title.as_str()).collect();
+    assert_eq!(titles, vec!["Android Foundation", "Project", "Project/Mobile"]);
+    assert!(matches!(lib.create_workspace_page(session.clone(), "project/mobile".into()), Err(GraphError::Conflict)));
+    assert!(matches!(lib.create_workspace_page(session.clone(), "Project//Mobile".into()), Err(GraphError::Invalid)));
+    let desktop = lib.create_workspace_page(session.clone(), "Project/Desktop".into()).unwrap();
+    let editor = lib.create_workspace_page(session.clone(), "Project/Mobile/Editor".into()).unwrap();
+    let unrelated = lib.create_workspace_page(session.clone(), "Unrelated/Mobile".into()).unwrap();
+    let project_id = pages.iter().find(|page| page.title == "Project").unwrap().id.clone();
+    let descendants = lib.workspace_page_descendants(session.clone(), project_id.clone()).unwrap();
+    assert_eq!(descendants.iter().map(|page| page.title.as_str()).collect::<Vec<_>>(),
+        vec!["Project/Desktop", "Project/Mobile", "Project/Mobile/Editor"]);
+    assert!(descendants.iter().any(|page| page.id == editor.id));
+    assert!(descendants.iter().all(|page| page.id != unrelated.id && page.id != project_id));
+    assert!(descendants.iter().any(|page| page.id == desktop.id));
+    let nested = lib.workspace_page_descendants(session.clone(), target.id.clone()).unwrap();
+    assert_eq!(nested.iter().map(|page| page.id.as_str()).collect::<Vec<_>>(), vec![editor.id.as_str()]);
+    assert_eq!(lib.workspace_page_descendants(session.clone(), desktop.id.clone()).unwrap(), Vec::<WorkspacePage>::new());
+    assert_eq!(lib.workspace_page_descendants(session.clone(), "bad".into()), Err(GraphError::Invalid));
+    assert!(matches!(lib.workspace_page_descendants(session.clone(), Uuid::new_v4().to_string()), Err(GraphError::NotFound)));
+
+    let journal = lib.ensure_workspace_journal(session.clone(), "2026-12-12".into()).unwrap();
+    let renamed_journal = lib.rename_workspace_page(session.clone(), journal.id.clone(), "Renamed day".into()).unwrap();
+    assert_eq!(renamed_journal.id, journal.id);
+    assert_eq!(renamed_journal.journal_date.as_deref(), Some("2026-12-12"));
+    let still = lib.workspace_journal(session.clone(), "2026-12-12".into()).unwrap().unwrap();
+    assert_eq!(still.page.title, "Renamed day");
+
+    let other = lib.create_graph(Some(session.clone()), "Other".into()).unwrap().active.unwrap();
+    assert!(lib.workspace_pages(other.session_id.clone()).unwrap().iter().all(|page| page.title != "Project"));
+    let isolated = lib.create_workspace_page(other.session_id.clone(), "Project/Mobile".into()).unwrap();
+    assert_eq!(isolated.title, "Project/Mobile");
+    assert!(lib.workspace_page_descendants(other.session_id.clone(), isolated.id.clone()).unwrap().is_empty());
+    lib.close_library();
+    let lib = library(&dir);
+    let reopened = lib.open_graph(None, graph_id).unwrap().active.unwrap();
+    assert_eq!(reopened.session_id, SessionId { value: reopened.session_id.value.clone() });
+    assert_eq!(lib.workspace_page_descendants(reopened.session_id.clone(), target.id).unwrap().len(), 1);
+    assert_eq!(lib.workspace_pages(reopened.session_id).unwrap().len(), 8);
+}
+
+#[test]
+fn related_block_descendants_are_ordered_lazy_and_carry_parent_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Nested related".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let target = lib.create_workspace_page(session.clone(), "Nested Target".into()).unwrap();
+    let source = lib.create_workspace_page(session.clone(), "Nested Source".into()).unwrap();
+    let scope = format!("page:{}", source.id);
+    let start = |id: &String| {
+        let outline = lib.start_journal_line(session.clone(), scope.clone(), id.clone()).unwrap();
+        outline.outline.blocks.iter().find(|block| block.id == *id).unwrap().clone()
+    };
+    let save = |block: &crate::WorkspaceBlock, content: &str| {
+        lib.save_journal_edit(session.clone(), scope.clone(), crate::BlockSnapshot {
+            id: crate::BlockId { value: block.id.clone() },
+            content: block.content.clone(),
+            revision: block.revision,
+        }, content.into()).unwrap()
+    };
+    let root_id = Uuid::new_v4().to_string();
+    let root = start(&root_id);
+    save(&root, "root [[Nested Target]]");
+    let child1_id = Uuid::new_v4().to_string();
+    start(&child1_id);
+    lib.change_journal_indent(session.clone(), scope.clone(), vec![child1_id.clone()], true).unwrap();
+    let child1 = lib.workspace_page(session.clone(), source.id.clone()).unwrap().blocks
+        .iter().find(|block| block.id == child1_id).unwrap().clone();
+    let child1_saved = save(&child1, "child one");
+    let grand = lib.change_journal_structure(
+        session.clone(), scope.clone(), child1_id.clone(), crate::JournalBlockAction::InsertAfter,
+    ).unwrap();
+    let grand_id = grand.focus_id.clone();
+    lib.change_journal_indent(session.clone(), scope.clone(), vec![grand_id.clone()], true).unwrap();
+    let grand_block = lib.workspace_page(session.clone(), source.id.clone()).unwrap().blocks
+        .iter().find(|block| block.id == grand_id).unwrap().clone();
+    save(&grand_block, "grand");
+    let child2_outline = lib.change_journal_structure(
+        session.clone(), scope.clone(), child1_id.clone(), crate::JournalBlockAction::InsertAfter,
+    ).unwrap();
+    let child2_id = child2_outline.focus_id.clone();
+    let child2_block = lib.workspace_page(session.clone(), source.id.clone()).unwrap().blocks
+        .iter().find(|block| block.id == child2_id).unwrap().clone();
+    save(&child2_block, "child two [[Nested Target]]");
+    assert_eq!(child1_saved.content, "child one");
+
+    let related = lib.workspace_related_pages(session.clone(), target.id.clone()).unwrap();
+    assert_eq!(related.len(), 1);
+    assert_eq!(related[0].page.id, source.id);
+    assert_eq!(related[0].blocks.len(), 2);
+    let root_related = related[0].blocks.iter().find(|block| block.id == root_id).unwrap();
+    assert_eq!(root_related.content, "root [[Nested Target]]");
+    assert_eq!(root_related.parent_id, None);
+    assert!(root_related.has_children);
+    let child2_related = related[0].blocks.iter().find(|block| block.id == child2_id).unwrap();
+    assert_eq!(child2_related.parent_id.as_deref(), Some(root_id.as_str()));
+    assert!(!child2_related.has_children);
+
+    let descendants = lib.workspace_related_block_descendants(session.clone(), root_id.clone()).unwrap();
+    assert_eq!(descendants.iter().map(|block| block.id.as_str()).collect::<Vec<_>>(),
+        vec![child1_id.as_str(), grand_id.as_str(), child2_id.as_str()]);
+    assert_eq!(descendants.iter().map(|block| block.parent_id.as_deref()).collect::<Vec<_>>(),
+        vec![Some(root_id.as_str()), Some(child1_id.as_str()), Some(root_id.as_str())]);
+    assert_eq!(descendants.iter().map(|block| block.has_children).collect::<Vec<_>>(),
+        vec![true, false, false]);
+    assert_eq!(descendants.iter().map(|block| block.content.as_str()).collect::<Vec<_>>(),
+        vec!["child one", "grand", "child two [[Nested Target]]"]);
+    assert_eq!(lib.workspace_related_block_descendants(session.clone(), grand_id).unwrap().len(), 0);
+    assert!(matches!(lib.workspace_related_block_descendants(session.clone(), "bad".into()), Err(GraphError::Invalid)));
+    assert!(matches!(lib.workspace_related_block_descendants(
+        session, Uuid::new_v4().to_string()), Err(GraphError::NotFound)));
+}
+
+#[test]
+fn rename_workspace_page_rewrites_links_preserves_drafts_and_reopens() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Rename".into()).unwrap().active.unwrap();
+    let graph_id = active.note.graph_id.clone();
+    let session = active.session_id;
+    let root = lib.create_workspace_page(session.clone(), "graphdesk".into()).unwrap();
+    let child = lib.create_workspace_page(session.clone(), "graphdesk/android".into()).unwrap();
+    let other = lib.create_workspace_page(session.clone(), "Other".into()).unwrap();
+    let date = "2026-12-12";
+    let journal_block = Uuid::new_v4().to_string();
+    lib.append_journal_block(session.clone(), date.into(), journal_block.clone(),
+        "[[graphdesk]] [[graphdesk/android]] [[Other]]".into(), false).unwrap();
+    let journal_page = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    let journal_source = journal_page.blocks[0].clone();
+    let draft = lib.capture_journal_edit(session.clone(), journal_page.page.id.clone(), crate::BlockSnapshot {
+        id: crate::BlockId { value: journal_source.id.clone() },
+        content: journal_source.content.clone(),
+        revision: journal_source.revision,
+    }, "unsaved draft".into()).unwrap();
+
+    let other_block = Uuid::new_v4().to_string();
+    let other_scope = format!("page:{}", other.id);
+    lib.start_journal_line(session.clone(), other_scope.clone(), other_block.clone()).unwrap();
+    lib.save_journal_edit(session.clone(), other_scope.clone(), crate::BlockSnapshot {
+        id: crate::BlockId { value: other_block.clone() }, content: String::new(), revision: 0,
+    }, "[[graphdesk/ANDROID]] tail".into()).unwrap();
+
+    let note = lib.read_note(session.clone()).unwrap();
+    let foundation = lib.save_note(session.clone(), note.block.clone(), "[[graphdesk]] foundation".into()).unwrap();
+    assert!(lib.workspace_related_pages(session.clone(), other.id.clone()).unwrap()
+        .iter().all(|page| page.page.id != other.id || page.blocks.len() == 1));
+
+    assert!(matches!(lib.rename_workspace_page(session.clone(), root.id.clone(), "Other".into()), Err(GraphError::Conflict)));
+    assert!(matches!(lib.rename_workspace_page(session.clone(), root.id.clone(), "bad//path".into()), Err(GraphError::Invalid)));
+    assert_eq!(lib.workspace_page(session.clone(), root.id.clone()).unwrap().page.title, "graphdesk");
+    let renamed = lib.rename_workspace_page(session.clone(), root.id.clone(), " project / Core ".into()).unwrap();
+    assert_eq!(renamed.title, "project/Core");
+    assert_eq!(lib.workspace_page(session.clone(), child.id.clone()).unwrap().page.title, "project/Core/android");
+    assert_eq!(lib.workspace_page(session.clone(), other.id.clone()).unwrap().page.title, "Other");
+    let journal_after = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    let rewritten = &journal_after.blocks[0];
+    assert_eq!(rewritten.id, journal_block);
+    assert_eq!(rewritten.content, "[[project/Core]] [[project/Core/android]] [[Other]]");
+    assert_eq!(rewritten.links.len(), 3);
+    assert_eq!(rewritten.links[0].page_id, root.id);
+    assert_eq!(rewritten.links[0].start_utf16, 0);
+    assert_eq!(rewritten.links[0].end_utf16, 16);
+    assert_eq!(rewritten.links[1].page_id, child.id);
+    assert_eq!(rewritten.links[2].page_id, other.id);
+    let other_after = lib.workspace_page(session.clone(), other.id.clone()).unwrap();
+    assert_eq!(other_after.blocks[0].content, "[[project/Core/android]] tail");
+    let note_after = lib.read_note(session.clone()).unwrap();
+    assert_eq!(note_after.block.content, "[[project/Core]] foundation");
+    assert!(note_after.block.revision > foundation.revision);
+    assert!(matches!(lib.save_note(session.clone(), foundation.clone(), "[[graphdesk]] foundation".into()), Err(GraphError::Conflict)));
+    assert!(matches!(lib.save_journal_edit(session.clone(), date.into(), crate::BlockSnapshot {
+        id: crate::BlockId { value: journal_block.clone() },
+        content: journal_source.content.clone(),
+        revision: journal_source.revision,
+    }, "stale overwrite".into()), Err(GraphError::Conflict)));
+    let edits = lib.list_journal_edits(session.clone()).unwrap();
+    let conflicting = edits.iter().find(|edit| edit.id == draft.id).unwrap();
+    assert!(conflicting.conflict);
+    assert_eq!(conflicting.content, "unsaved draft");
+    lib.discard_journal_edit(session.clone(), conflicting.clone()).unwrap();
+
+    // Idempotent retry leaves persisted content/title stable.
+    let retry = lib.rename_workspace_page(session.clone(), root.id.clone(), "project/Core".into()).unwrap();
+    assert_eq!(retry, renamed);
+    assert_eq!(lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap().blocks[0].content,
+        "[[project/Core]] [[project/Core/android]] [[Other]]");
+
+    let other_graph = lib.create_graph(Some(session.clone()), "Isolated".into()).unwrap().active.unwrap();
+    assert_eq!(other_graph.note.page_title, "Android Foundation");
+    assert!(lib.workspace_pages(other_graph.session_id.clone()).unwrap().iter().all(|page| page.title != "project"));
+    lib.close_library();
+    let lib = library(&dir);
+    let reopened = lib.open_graph(None, graph_id).unwrap().active.unwrap();
+    assert_eq!(lib.workspace_page(reopened.session_id.clone(), root.id.clone()).unwrap().page.title, "project/Core");
+    assert_eq!(lib.workspace_page(reopened.session_id.clone(), child.id).unwrap().page.title, "project/Core/android");
+    assert_eq!(lib.workspace_journal(reopened.session_id.clone(), date.into()).unwrap().unwrap().blocks[0].content,
+        "[[project/Core]] [[project/Core/android]] [[Other]]");
+    assert_eq!(lib.read_note(reopened.session_id).unwrap().block.content, "[[project/Core]] foundation");
+}

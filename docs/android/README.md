@@ -59,10 +59,34 @@ blocks** toolbar action plus multi-selection **Copy** of explicitly selected
 blocks; `git diff --check` passed, Batch 2B has no Rust changes (prior Batch 2A
 run remains 148/51), but Android compile/JVM/instrumentation/device validation
 was not run and `AND-049`–`AND-052` remain Not run; prior v24 CI `51383413273`
-covers `e123c16` only. Remaining planned/not implemented follow-ups are
-`AND-DESIGN-02` and `AND-PAGES-04`–`AND-PAGES-07`; `SYNC-01` is deferred (no
-merge/migration now), and the delayed Journal scrolling crash investigation
-remains unresolved/not reproduced under `AND-JOURNAL-02`/`AND-037`.
+covers `e123c16` only. Local Batch 3 is committed on top of `cff8383`
+(`versionCode` remains 24; commit local/not pushed; no new CI run/APK): it
+implements `AND-PAGES-04` (collapsed-by-default lazy nested descendant blocks
+under Related Pages source blocks via a new guarded descendant read,
+`parent_id`/`has_children` metadata and overlap-safe projection),
+`AND-PAGES-05` (bracket-free reading-mode resolved inline links; raw editing
+syntax/IME; customizable Page toolbar picker insertion outside links and
+Change/Remove inside valid links with verified-occurrence replacement and
+localized validation), `AND-PAGES-06` (slash-separated nested pages on the
+existing flat `pages` storage without schema migration: ancestor auto-creation,
+collision rejection, default-expanded collapsible full-path tree, child/
+descendant links alongside Related Pages, full-path search and graph
+isolation), `AND-PAGES-07` (atomic target plus normalized path-prefix subtree
+rename preserving UUIDs/content/hierarchy/journal identity, preflighting
+invalid/collision/reserved-journal titles, rewriting parsed `[[...]]`
+references across journals/ordinary pages with structured-reference/FTS/
+backlink consistency and full rollback; Android Rename page dialog) and
+`AND-DESIGN-02` (existing Compact UI control moved from the Appearance dialog
+into the Journal Settings dropdown, reusing `JournalCompactPreferences`
+unchanged; duplicate control removed, no new panel/redesign). Batch 3 Rust
+host tests passed locally (`graph-core` 153/153, `graph-ffi` 54/54) and
+`git diff --check` passed, but Android Kotlin/Compose compilation, JVM unit
+tests, instrumentation and device checks were **not run** (no JDK/Gradle,
+Android SDK/NDK, emulator or device) and `AND-053`–`AND-057` remain **Not
+run**; prior v24 CI `51383413273` covers `e123c16` only. `SYNC-01` remains
+deferred (no merge/migration now), and the delayed Journal scrolling crash
+investigation remains unresolved/not reproduced under
+`AND-JOURNAL-02`/`AND-037`.
 
 The Android workspace opens today's **Journal**. Day-by-day and Continuous use
 the same minimum viewport-height day layout, with longer days growing
@@ -75,8 +99,10 @@ starting at the day end advances to the next older day. Continuous inertial
 flings consume 20% of release velocity through the pre-fling connection (about
 20% slower than native momentum), while direct finger tracking and
 Day-by-day release-velocity behavior remain unchanged.
-Journal Settings also controls Related Pages, Tracked Time and Scheduled
-Habits per graph. Scheduled Habits defaults off, shows a read-only preview for
+Journal Settings controls the journal **Outline**/**Compact** layout (the
+existing Compact toggle moved here from the Appearance dialog, saved per graph
+through the unchanged compact preference), plus Related Pages, Tracked Time and
+Scheduled Habits per graph. Scheduled Habits defaults off, shows a read-only preview for
 the displayed date, and opens the Habits workspace for the full habit list.
 A blank, accessibility-labelled writing row starts an entry without a visible
 prompt. An empty Journal day shows an immediately visible normal-looking empty
@@ -153,7 +179,13 @@ RTL behavior. The
 Page shortcut is a labelled, outlined action that opens a searchable page list;
 typing a new title offers page creation after normalized duplicate checks, and
 selected or created pages are inserted as `[[title]]` at the cursor or
-selection. Tap the Journal date to pick another day or browse months in the
+selection. When the cursor is inside an existing valid `[[...]]` link, the
+action instead offers **Change page** (replaces only that occurrence) and
+**Remove link** (keeps the plain title without brackets); invalid or duplicate
+titles show localized feedback and focus/draft/undo/redo stay intact. Reading
+mode renders resolved `[[...]]` links as colored bracket-free labels that
+navigate to the page, while editing keeps the raw syntax and native cursor/
+selection/clipboard/IME. Tap the Journal date to pick another day or browse months in the
 selected calendar. The calendar applies to page search and the displayed labels of
 resolved journal links. Journal dates and link destinations keep their ISO
 identities.
@@ -162,7 +194,10 @@ Journal days and regular pages show a compact **Related pages** section built
 from stored incoming links and backlinks only when external sources exist.
 It loads source content only when expanded, groups
 and deduplicates linked blocks by source page, and opens either the linked page
-or its highlighted block. Ordinary pages sort before journal days; ordinary
+or its highlighted block. Source blocks start collapsed; expanding one lazily
+loads its nested child/descendant blocks (including children without their own
+page link) as indented read-only rows in original order without duplicating a
+subtree already shown as another direct linked root. Ordinary pages sort before journal days; ordinary
 pages sort newest stored `updated_at` then `created_at` first (existing
 second-resolution columns, no schema change), while journal days sort by
 canonical date newest first. Equal or missing metadata falls back to
@@ -173,9 +208,10 @@ editor even when the keyboard is closed; they are disabled when history is
 unavailable and are not part of toolbar customization. Undo/Redo targets one
 journal day or ordinary page, not the last change anywhere in the graph.
 Switching graphs retains at most two inactive histories in the current library;
-closing a graph or restarting does not replay its history. Compact
-layout is configured from the appearance settings dialog rather than the
-journal screen, is saved per graph, and is restored on startup and graph switch.
+closing a graph or restarting does not replay its history. The Outline/Compact
+layout is configured from the Journal Settings dropdown menu (the old
+duplicate control was removed from the appearance dialog), is saved per graph,
+and is restored on startup and graph switch.
 The secondary journal header tools (Calendar, Filter and Journal Settings) are
 hidden initially and while browsing history, including past-date anchors. At the
 top (Today position 0), a separate downward pull starting and ending at the top
@@ -217,14 +253,22 @@ older journal composer and save it to its original date and graph. Retries
 reuse the original block ID.
 
 **Pages** filters titles and calendar labels and searches saved block phrases
-in the active graph. Choose a preview to open the corresponding block. Ordinary
-pages use the same outline, tasks, links and recovery as journal blocks. The
-Android Foundation page retains its single-note editor and explicit Save.
+in the active graph (search results show full page paths). Slash-separated
+titles such as `graphdesk/android` form a default-expanded collapsible tree
+with full-path labels and synthetic non-openable ancestors where a parent page
+does not exist; creating a nested page safely creates missing ancestors and
+rejects normalized collisions. Parent pages show child/descendant links
+alongside Related Pages, and each page outline has a **Rename page** action
+that atomically renames normalized path-prefix descendants and rewrites parsed
+`[[...]]` references across the graph. Choose a preview to open the
+corresponding block. Ordinary pages use the same outline, tasks, links and
+recovery as journal blocks. The Android Foundation page retains its single-note
+editor and explicit Save.
 Use Menu in the header or swipe a day heading toward the reading direction
 to open the drawer. Choose a graph there or use **Manage graphs**. Block
 swipes remain editing actions. Menu → Appearance
-offers English or Persian, a system, light, or dark
-theme, and the journal Outline/Compact layout. The workspace follows the
+offers English or Persian and a system, light, or dark theme (the journal
+Outline/Compact layout moved to Journal Settings). The workspace follows the
 selected language direction. Language and theme are saved per graph, initially
 using the previous global choices. Calendar choice is shared. **Follow language**
 uses Solar Hijri with Persian and Gregorian otherwise. An explicit calendar

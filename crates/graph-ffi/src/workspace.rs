@@ -68,6 +68,8 @@ pub struct WorkspaceOutline {
 pub struct WorkspaceRelatedBlock {
     pub id: String,
     pub content: String,
+    pub parent_id: Option<String>,
+    pub has_children: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -194,9 +196,12 @@ pub(super) fn related_pages(graph: &Graph, page_id: uuid::Uuid) -> Result<Vec<Wo
     let mut sources: std::collections::HashMap<uuid::Uuid, Vec<WorkspaceRelatedBlock>> = HashMap::new();
     for block in graph.incoming_links(target.id)? {
         if block.page_id == target.id { continue; }
+        let has_children = graph.block_has_children(block.id)?;
         sources.entry(block.page_id).or_default().push(WorkspaceRelatedBlock {
             id: block.id.to_string(),
             content: block.content,
+            parent_id: block.parent_id.map(|parent| parent.to_string()),
+            has_children,
         });
     }
     let mut related: Vec<_> = sources.into_iter().filter_map(|(id, mut blocks)| {
@@ -210,6 +215,20 @@ pub(super) fn related_pages(graph: &Graph, page_id: uuid::Uuid) -> Result<Vec<Wo
     Ok(related.into_iter().map(|(page, blocks)| WorkspaceRelatedPage {
         page: page.into(),
         blocks,
+    }).collect())
+}
+
+pub(super) fn related_block_descendants(
+    graph: &Graph, id: uuid::Uuid,
+) -> Result<Vec<WorkspaceRelatedBlock>> {
+    let descendants = graph.block_descendants(id)?;
+    let parents: std::collections::HashSet<uuid::Uuid> = descendants.iter()
+        .filter_map(|block| block.parent_id).collect();
+    Ok(descendants.into_iter().map(|block| WorkspaceRelatedBlock {
+        id: block.id.to_string(),
+        content: block.content,
+        parent_id: block.parent_id.map(|parent| parent.to_string()),
+        has_children: parents.contains(&block.id),
     }).collect())
 }
 

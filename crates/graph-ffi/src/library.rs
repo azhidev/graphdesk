@@ -266,6 +266,46 @@ impl GraphLibrary {
         }))
     }
 
+    /// Strict descendants of one related source block, fetched only when its
+    /// nested preview is expanded. Siblings keep original position ordering.
+    pub fn workspace_related_block_descendants(
+        &self, session: SessionId, id: String,
+    ) -> Result<Vec<crate::WorkspaceRelatedBlock>> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            workspace::related_block_descendants(open.editor.graph(), parse_id(&id)?)
+        }))
+    }
+
+    /// Complete pages strictly below a slash-separated page path.
+    pub fn workspace_page_descendants(&self, session: SessionId, id: String) -> Result<Vec<WorkspacePage>> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.graph().page_descendants(parse_id(&id)?)?.into_iter().map(Into::into).collect())
+        }))
+    }
+
+    /// Rename one page or slash-separated subtree atomically and rewrite parsed
+    /// inline references in the active graph. Cached open-note metadata follows
+    /// the renamed page so later session validation remains consistent.
+    pub fn rename_workspace_page(&self, session: SessionId, id: String, title: String) -> Result<WorkspacePage> {
+        self.with_library(|state| {
+            let active = state.active(&session)?;
+            let page_id = parse_id(&id)?;
+            let renamed = active.session.with_open(|open| {
+                let renamed = open.editor.rename_page(page_id, &title)?;
+                if open.page.id == renamed.id {
+                    open.page = renamed.clone();
+                }
+                Ok(renamed)
+            })?;
+            if active.snapshot.note.page_id.value == page_id.to_string() {
+                let note = active.session.read_note()?;
+                if note.block != active.snapshot.note.block { active.last_base = None; }
+                active.snapshot.note = note;
+            }
+            Ok(renamed.into())
+        })
+    }
+
     pub fn ensure_workspace_journal(&self, session: SessionId, date: String) -> Result<WorkspacePage> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.journal(&date)?.into())

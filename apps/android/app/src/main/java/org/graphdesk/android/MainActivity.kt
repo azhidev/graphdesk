@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
                         GraphWorkspace(
                             available, editor, tracking, model,
                             compact = journalCompact,
+                            onCompactChange = onCompactChange,
                             onAppearance = { showAppearance = true },
                         )
                     }
@@ -168,8 +169,6 @@ class MainActivity : ComponentActivity() {
                             preferences.save(activeGraphId, it)
                         },
                         onDismiss = { showAppearance = false },
-                        compact = journalCompact,
-                        onCompactChange = onCompactChange,
                     )
                 }
             }
@@ -236,6 +235,7 @@ private fun GraphWorkspace(
     tracking: TimeTrackingState?,
     model: NoteViewModel,
     compact: Boolean,
+    onCompactChange: ((Boolean) -> Unit)? = null,
     onAppearance: () -> Unit,
 ) {
     val session = editor.key.sessionId
@@ -494,7 +494,9 @@ private fun GraphWorkspace(
                                         }
                                     }
                                     WorkspaceScreen.Journal -> screens.SaveableStateProvider("journal") {
-                                        JournalScreen(editor, model, openPage, openBlock, onOpenHabits = { select(WorkspaceDestination.Habits) }, onMenuSwipe = {
+                                        JournalScreen(editor, model, openPage, openBlock, compact = compact,
+                                            onCompactChange = onCompactChange,
+                                            onOpenHabits = { select(WorkspaceDestination.Habits) }, onMenuSwipe = {
                                             val edits = model.journalEdits.state.value
                                             if (!keyboardOpen && !state.editorFrozen && edits?.session == session &&
                                                 edits.focus == null && !edits.blocksGraphChange &&

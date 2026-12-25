@@ -58,15 +58,19 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import java.text.Normalizer
 import java.time.LocalDate
-import java.util.Locale
 import kotlinx.coroutines.launch
 import org.graphdesk.ffi.WorkspaceBlock
 import org.graphdesk.ffi.WorkspacePage
 
-internal fun journalTitleKey(title: String): String =
-    Normalizer.normalize(title.trim(), Normalizer.Form.NFC).lowercase(Locale.ROOT)
+private enum class PagePanelMode { Closed, LinkContext, Picker }
+
+private data class PageLinkTarget(
+    val start: Int,
+    val end: Int,
+    val token: String,
+    val label: String,
+)
 
 @Composable
 internal fun JournalKeyboardTools(
@@ -95,22 +99,25 @@ internal fun JournalKeyboardTools(
     val preferences = remember(context) { JournalToolbarPreferences(context) }
     var toolbar by remember(preferences) { mutableStateOf(preferences.read()) }
     val shortcuts = remember(toolbar) { toolbar.visible }
+    var panelMode by remember(session, id) { mutableStateOf(PagePanelMode.Closed) }
+    var linkTarget by remember(session, id) { mutableStateOf<PageLinkTarget?>(null) }
     var pageResult by remember(session, id) { mutableStateOf<GraphResult<List<WorkspacePage>>?>(null) }
     var retry by remember(session, id) { mutableLongStateOf(0) }
     var openingJournal by remember(session, id) { mutableStateOf(false) }
     var linkProblem by remember(session, id) { mutableStateOf<Int?>(null) }
     var creatingPage by remember(session, id) { mutableStateOf(false) }
     var createProblem by remember(session, id) { mutableStateOf<Int?>(null) }
-    var query by remember(session, id, choosingPage) { mutableStateOf("") }
+    var query by remember(session, id, panelMode) { mutableStateOf("") }
     val searchFocus = remember(session, id) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
-    fun setChoosingPage(open: Boolean) {
-        if (choosingPage == open) return
+    fun closePanel() {
+        val wasOpen = panelMode != PagePanelMode.Closed || choosingPage
+        panelMode = PagePanelMode.Closed
+        linkTarget = null
         linkProblem = null
         createProblem = null
-        if (open) pageResult = null
-        onChoosingPageChange(open)
+        if (wasOpen) onChoosingPageChange(false)
     }
 
     fun insertPage(title: String, target: TextFieldValue?) {
@@ -118,9 +125,114 @@ internal fun JournalKeyboardTools(
             editor.controller.insertAtSelection(session, id, "[[$title]]", target)
         if (inserted) {
             linkProblem = null
-            setChoosingPage(false)
+            closePanel()
         } else {
             linkProblem = R.string.journal_link_retry
+        }
+    }
+
+    fun openForCursor() {
+        val target = editor.controller.insertionTarget(session, id)
+        val inline = target?.let { inlineLinkAt(it.text, it.selection.start) }
+        linkProblem = null
+        createProblem = null
+        pageResult = null
+        if (inline != null && target != null) {
+            linkTarget = PageLinkTarget(
+                start = inline.start,
+                end = inline.end,
+                token = target.text.substring(inline.start, inline.end),
+                label = inline.label,
+            )
+            panelMode = PagePanelMode.LinkContext
+        } else {
+            linkTarget = null
+            panelMode = PagePanelMode.Picker
+        }
+        if (!choosingPage) onChoosingPageChange(true)
+    }
+
+    fun startChangePage() {
+        if (linkTarget == null) {
+            closePanel()
+            return
+        }
+        pageResult = null
+        linkProblem = null
+        createProblem = null
+        panelMode = PagePanelMode.Picker
+    }
+
+    fun applyTitle(title: String) {
+        if (!title.isUsableJournalLink()) {
+            linkProblem = R.string.journal_page_invalid_title
+            return
+        }
+        val existing = linkTarget
+        val target = editor.controller.insertionTarget(session, id)
+        if (existing != null) {
+            val replaced = target != null && editor.controller.replaceRange(
+                session, id, existing.start, existing.end, existing.token, "[[$title]]",
+            )
+            if (replaced) {
+                linkProblem = null
+                closePanel()
+            } else {
+                linkProblem = R.string.journal_link_retry
+            }
+        } else {
+            insertPage(title, target)
+        }
+    }
+
+    fun removeLink() {
+        val existing = linkTarget
+        if (existing == null) {
+            closePanel()
+            return
+        }
+        val target = editor.controller.insertionTarget(session, id)
+        val removed = target != null && editor.controller.replaceRange(
+            session, id, existing.start, existing.end, existing.token, existing.label,
+        )
+        if (removed) {
+            linkProblem = null
+            closePanel()
+        } else {
+            linkProblem = R.string.journal_link_retry
+        }
+    }
+
+    fun createPage() {
+        if (!enabled || creatingPage) return
+        val title = canonicalPageTitle(query.trim())
+        if (title == null) {
+            createProblem = R.string.journal_page_invalid_title
+            return
+        }
+        val existing = (pageResult as? GraphResult.Ok)?.value.orEmpty()
+        if (pageTitleConflicts(existing.map { it.title }, title)) {
+            createProblem = R.string.journal_page_duplicate_title
+            return
+        }
+        createProblem = null
+        creatingPage = true
+        scope.launch {
+            try {
+                when (val result = model.createWorkspacePage(session, title)) {
+                    is GraphResult.Ok -> {
+                        applyTitle(result.value.title)
+                        pageResult = model.workspacePages(session)
+                    }
+                    is GraphResult.Failed -> createProblem = when (result.problem) {
+                        GraphProblem.Invalid -> R.string.journal_page_invalid_title
+                        GraphProblem.Conflict -> R.string.journal_page_duplicate_title
+                        else -> R.string.journal_page_create_failed
+                    }
+                }
+            } finally {
+                creatingPage = false
+            }
         }
     }
 
@@ -146,33 +258,21 @@ internal fun JournalKeyboardTools(
         }
     }
 
-    fun createPage() {
-        val title = query.trim()
-        if (!enabled || creatingPage || !title.isUsableJournalLink()) return
-        val existing = (pageResult as? GraphResult.Ok)?.value.orEmpty()
-        if (existing.any { journalTitleKey(it.title) == journalTitleKey(title) }) return
-        createProblem = null
-        creatingPage = true
-        scope.launch {
-            try {
-                when (val result = model.createWorkspacePage(session, title)) {
-                    is GraphResult.Ok -> {
-                        insertPage(result.value.title, editor.controller.insertionTarget(session, id))
-                        pageResult = model.workspacePages(session)
-                    }
-                    is GraphResult.Failed -> createProblem = R.string.journal_page_create_failed
-                }
-            } finally {
-                creatingPage = false
-            }
+    // The parent owns whether the panel suppresses block blur; mirror an
+    // external close (for example after focusing another block) locally.
+    LaunchedEffect(choosingPage) {
+        if (!choosingPage && panelMode != PagePanelMode.Closed) {
+            panelMode = PagePanelMode.Closed
+            linkTarget = null
+            linkProblem = null
+            createProblem = null
         }
     }
-
-    LaunchedEffect(session, id, choosingPage, retry) {
-        if (choosingPage) pageResult = model.workspacePages(session)
+    LaunchedEffect(session, id, panelMode, retry) {
+        if (panelMode == PagePanelMode.Picker) pageResult = model.workspacePages(session)
     }
-    LaunchedEffect(choosingPage) {
-        if (choosingPage) {
+    LaunchedEffect(panelMode) {
+        if (panelMode == PagePanelMode.Picker) {
             searchFocus.requestFocus()
             keyboard?.show()
         }
@@ -180,6 +280,8 @@ internal fun JournalKeyboardTools(
 
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
+    val panelOpen = panelMode != PagePanelMode.Closed || choosingPage
+    val canUseTools = enabled && !openingJournal && !creatingPage
     Box(
         Modifier.fillMaxWidth().testTag("journal-keyboard-tools").padding(
             horizontal = if (metrics.mobile) 9.dp else 14.dp,
@@ -197,21 +299,32 @@ internal fun JournalKeyboardTools(
             border = BorderStroke(1.dp, palette.actionBarBorder),
         ) {
             Column(Modifier.fillMaxWidth()) {
-                if (choosingPage) {
+                if (panelMode == PagePanelMode.Picker) {
                     val status = pageResult
                     val existingPages = (status as? GraphResult.Ok)?.value.orEmpty()
                     val queryText = query.trim()
+                    val canonicalQuery = remember(queryText) { canonicalPageTitle(queryText) }
                     val pages = remember(existingPages, queryText, calendar, locale) {
                         existingPages
                             .filter { page -> page.title.isUsableJournalLink() && page.matchesCalendarPage(queryText, calendar, locale) }
                             .sortedWith(compareByDescending<WorkspacePage> { it.journalDate }.thenBy { it.title })
                     }
-                    val duplicate = queryText.isNotEmpty() &&
-                        existingPages.any { journalTitleKey(it.title) == journalTitleKey(queryText) }
+                    val duplicate = canonicalQuery != null &&
+                        pageTitleConflicts(existingPages.map { it.title }, canonicalQuery)
+                    val validationProblem = when {
+                        queryText.isEmpty() -> null
+                        canonicalQuery == null -> R.string.journal_page_invalid_title
+                        duplicate -> R.string.journal_page_duplicate_title
+                        else -> null
+                    }
                     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
                         OutlinedTextField(
                             value = query,
-                            onValueChange = { query = it },
+                            onValueChange = {
+                                query = it
+                                createProblem = null
+                                linkProblem = null
+                            },
                             modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
                             label = { Text(stringResource(R.string.journal_page_search)) },
                             singleLine = true,
@@ -234,8 +347,8 @@ internal fun JournalKeyboardTools(
                                             val title = remember(page, calendar, locale) { page.calendarTitle(calendar, locale) }
                                             Text(
                                                 title,
-                                                Modifier.fillMaxWidth().clickable(enabled = enabled && !openingJournal && !creatingPage) {
-                                                    insertPage(page.title, editor.controller.insertionTarget(session, id))
+                                                Modifier.fillMaxWidth().clickable(enabled = canUseTools) {
+                                                    applyTitle(page.title)
                                                 }
                                                     .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 12.dp),
                                                 style = journalBlockTextStyle().forUserContent(title),
@@ -251,13 +364,13 @@ internal fun JournalKeyboardTools(
                                         style = journalBlockTextStyle(),
                                     )
                                 }
-                                if (queryText.isNotEmpty() && !duplicate && queryText.isUsableJournalLink()) {
+                                if (queryText.isNotEmpty() && canonicalQuery != null && !duplicate) {
                                     Text(
-                                        stringResource(R.string.journal_page_create, queryText),
+                                        stringResource(R.string.journal_page_create, canonicalQuery),
                                         Modifier.fillMaxWidth()
-                                            .clickable(enabled = enabled && !openingJournal && !creatingPage) { createPage() }
+                                            .clickable(enabled = canUseTools) { createPage() }
                                             .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 12.dp),
-                                        style = journalBlockTextStyle().forUserContent(queryText),
+                                        style = journalBlockTextStyle().forUserContent(canonicalQuery),
                                         color = palette.accent,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -265,7 +378,7 @@ internal fun JournalKeyboardTools(
                                 }
                             }
                         }
-                        createProblem?.let { problem ->
+                        (createProblem ?: validationProblem)?.let { problem ->
                             Text(
                                 stringResource(problem),
                                 Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
@@ -273,6 +386,38 @@ internal fun JournalKeyboardTools(
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                        }
+                    }
+                } else if (panelMode == PagePanelMode.LinkContext) {
+                    linkTarget?.let { target ->
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                "[[${target.label}]]",
+                                Modifier.padding(horizontal = 2.dp),
+                                style = journalBlockTextStyle().forUserContent(target.label),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                TextButton(
+                                    onClick = { startChangePage() },
+                                    enabled = canUseTools,
+                                ) {
+                                    Text(stringResource(R.string.journal_link_change_page))
+                                }
+                                TextButton(
+                                    onClick = { removeLink() },
+                                    enabled = canUseTools,
+                                ) {
+                                    Text(stringResource(R.string.journal_link_remove))
+                                }
+                            }
                         }
                     }
                 }
@@ -288,7 +433,6 @@ internal fun JournalKeyboardTools(
                     Modifier.fillMaxWidth().padding(metrics.actionBarPadding),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val canUseTools = enabled && !openingJournal && !creatingPage
                     SlidingToolRow(
                         modifier = Modifier.weight(1f),
                         spacing = if (metrics.mobile) 0.dp else 3.dp,
@@ -346,11 +490,14 @@ internal fun JournalKeyboardTools(
                                 )
                             }
                             JournalShortcut.Page -> JournalToolButton(
-                                onClick = { setChoosingPage(!choosingPage) },
+                                onClick = {
+                                    if (panelMode != PagePanelMode.Closed || choosingPage) closePanel()
+                                    else openForCursor()
+                                },
                                 icon = R.drawable.workspace_pages,
-                                label = stringResource(if (choosingPage) R.string.cancel else shortcut.label),
+                                label = stringResource(if (panelOpen) R.string.cancel else shortcut.label),
                                 enabled = canUseTools && !selecting,
-                                active = choosingPage,
+                                active = panelOpen,
                                 outline = true,
                                 activeFill = palette.toolsActiveFill,
                                 height = 44.dp,
@@ -372,7 +519,7 @@ internal fun JournalKeyboardTools(
                             }
                             JournalShortcut.SelectBlocks -> JournalToolButton(
                                 onClick = {
-                                    if (choosingPage) setChoosingPage(false)
+                                    if (panelMode != PagePanelMode.Closed || choosingPage) closePanel()
                                     onToggleSelect()
                                 },
                                 icon = R.drawable.journal_select_blocks,
@@ -395,7 +542,7 @@ internal fun JournalKeyboardTools(
                         if (changed != toolbar) {
                             toolbar = changed
                             preferences.save(changed)
-                            if (JournalShortcut.Page in changed.hidden) setChoosingPage(false)
+                            if (JournalShortcut.Page in changed.hidden) closePanel()
                         }
                     }
                 }
@@ -453,5 +600,3 @@ private fun SlidingToolRow(
         }
     }
 }
-
-private fun String.isUsableJournalLink(): Boolean = isNotBlank() && none { it in "[]\r\n" }

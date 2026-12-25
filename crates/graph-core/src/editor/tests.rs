@@ -380,12 +380,19 @@ fn inline_reference_resolution_rename_split_and_history() -> Result<()> {
     let target = editor.create_page("سلام")?;
     assert_eq!(editor.graph().incoming_links(target.id)?[0].id, id);
     editor.rename_page(target.id, "Renamed")?;
+    // All parsed tokens naming the old title are rewritten immediately.
+    assert_eq!(editor.graph().page_blocks(page)?[0].content,
+        "[[Renamed]] [[Renamed]] [[Future]] [[ ]] [[bad\nlink]]");
+    assert_eq!(editor.graph().incoming_links(target.id)?[0].id, id);
+    assert_eq!(editor.graph().inline_references(page)?.iter()
+        .find(|link| link.target_page_id == Some(target.id)).unwrap().label, "Renamed");
+    // The rewritten block's old history cannot be replayed safely, so it is cleared.
+    assert_eq!(editor.history_state(page), (false, false));
+    editor.history(page, false)?;
+    assert_eq!(editor.graph().page_blocks(page)?[0].content,
+        "[[Renamed]] [[Renamed]] [[Future]] [[ ]] [[bad\nlink]]");
     let reused = editor.create_page("سلام")?;
     assert_ne!(reused.id, target.id);
-    editor.history(page, false)?;
-    assert!(editor.graph().incoming_links(target.id)?.is_empty());
-    editor.history(page, true)?;
-    assert_eq!(editor.graph().incoming_links(target.id)?[0].id, id);
     assert!(editor.graph().incoming_links(reused.id)?.is_empty());
     let future = editor.create_page("Future")?;
     let split = editor.apply(page, EditAction::Split { id, start:0, end:0 }, None)?.focus_id.unwrap();
@@ -415,6 +422,54 @@ fn inline_reference_failure_rolls_back_text_edges_and_history() -> Result<()> {
     assert!(editor.history(page, true).is_err());
     assert_eq!(editor.graph().page_blocks(page)?[0].content, "before");
     assert_eq!(editor.history_state(page), (false, true));
+    Ok(())
+}
+
+#[test]
+fn subtree_rename_clears_only_rewritten_page_history_and_preserves_journal_identity() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("rename-history.sqlite3");
+    let mut g = Graph::create(&path)?;
+    let root = g.create_page("graphdesk")?;
+    let child = g.create_page("graphdesk/android")?;
+    let root_block = g.create_block(root.id, None, "plain")?;
+    let child_block = g.create_block(child.id, None, "[[graphdesk]]")?;
+    let journal = g.create_journal("2024-02-29")?;
+    let journal_block = g.create_block(journal.id, None, "[[graphdesk/android]]")?;
+    let mut editor = Editor::new(g);
+    save(&mut editor, root.id, root_block.id, "plain", "changed root", None)?;
+    save(&mut editor, child.id, child_block.id, "[[graphdesk]]", "[[graphdesk]] tail", None)?;
+    save(&mut editor, journal.id, journal_block.id, "[[graphdesk/android]]", "[[graphdesk/android]] day", None)?;
+    assert_eq!(editor.history_state(root.id), (true, false));
+    assert_eq!(editor.history_state(child.id), (true, false));
+    assert_eq!(editor.history_state(journal.id), (true, false));
+    let renamed = editor.rename_page(root.id, "project")?;
+    assert_eq!(renamed.id, root.id);
+    assert_eq!(renamed.title, "project");
+    assert_eq!(editor.graph().page_by_id(child.id)?.unwrap().title, "project/android");
+    assert_eq!(editor.find_journal("2024-02-29")?.unwrap().id, journal.id);
+    // Only pages whose block text was rewritten lose history.
+    assert_eq!(editor.history_state(root.id), (true, false));
+    assert_eq!(editor.history_state(child.id), (false, false));
+    assert_eq!(editor.history_state(journal.id), (false, false));
+    assert_eq!(editor.graph().page_blocks(child.id)?[0].content, "[[project]] tail");
+    assert_eq!(editor.graph().incoming_links(root.id)?[0].id, child_block.id);
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "[[project/android]] day");
+    editor.history(root.id, false)?;
+    assert_eq!(editor.graph().page_blocks(root.id)?[0].content, "plain");
+    editor.history(root.id, true)?;
+    assert_eq!(editor.graph().page_blocks(root.id)?[0].content, "changed root");
+    // Rewritten pages can build fresh history after the rename.
+    save(&mut editor, journal.id, journal_block.id, "[[project/android]] day", "[[project/android]] day!", None)?;
+    assert_eq!(editor.history_state(journal.id), (true, false));
+    let renamed_journal = editor.rename_page(journal.id, "Renamed day")?;
+    assert_eq!(renamed_journal.journal_date.as_deref(), Some("2024-02-29"));
+    assert_eq!(editor.find_journal("2024-02-29")?, Some(renamed_journal));
+    drop(editor);
+    let reopened = Editor::new(Graph::open(&path)?);
+    assert_eq!(reopened.graph.page_by_id(root.id)?.unwrap().title, "project");
+    assert_eq!(reopened.graph.page_by_id(child.id)?.unwrap().title, "project/android");
+    assert_eq!(reopened.find_journal("2024-02-29")?.unwrap().title, "Renamed day");
     Ok(())
 }
 

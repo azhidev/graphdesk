@@ -231,8 +231,6 @@ internal fun WorkspaceAppearanceDialog(
     appearance: WorkspaceAppearance,
     onChange: (WorkspaceAppearance) -> Unit,
     onDismiss: () -> Unit,
-    compact: Boolean = false,
-    onCompactChange: ((Boolean) -> Unit)? = null,
 ) {
     AlertDialog(
         icon = { Icon(painterResource(R.drawable.workspace_settings), null, Modifier.size(24.dp)) },
@@ -275,22 +273,6 @@ internal fun WorkspaceAppearanceDialog(
                         onClick = { onChange(appearance.copy(theme = theme)) },
                         label = { Text(stringResource(theme.label)) },
                     )
-                }
-                if (onCompactChange != null) {
-                    HorizontalDivider()
-                    SettingsGroup(R.string.workspace_journal_layout) {
-                        FilterChip(
-                            selected = !compact,
-                            onClick = { onCompactChange(false) },
-                            label = { Text(stringResource(R.string.journal_outline)) },
-                        )
-                        FilterChip(
-                            selected = compact,
-                            onClick = { onCompactChange(true) },
-                            label = { Text(stringResource(R.string.journal_compact)) },
-                        )
-                    }
-                    WorkspaceHint(stringResource(R.string.workspace_per_graph))
                 }
             }
         },

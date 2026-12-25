@@ -205,6 +205,15 @@
     <string name="workspace_empty_page">هنوز بلاکی در این صفحه نیست.</string>
     <string name="workspace_expand_block">باز کردن زیربلاک‌ها</string>
     <string name="workspace_collapse_block">بستن زیربلاک‌ها</string>
+    <string name="workspace_expand_page">باز کردن صفحه</string>
+    <string name="workspace_collapse_page">بستن صفحه</string>
+    <string name="workspace_child_pages">زیرصفحه‌ها</string>
+    <string name="workspace_rename_page">تغییر نام صفحه</string>
+    <string name="workspace_rename_title">تغییر نام صفحه</string>
+    <string name="workspace_rename_confirm">تغییر نام</string>
+    <string name="workspace_rename_invalid">عنوان صفحه‌ای معتبر و بدون [ ] یا شکست خط وارد کنید.</string>
+    <string name="workspace_rename_conflict">صفحه یا روز ژورنالی از این مسیر استفاده می‌کند.</string>
+    <string name="workspace_rename_failed">تغییر نام صفحه انجام نشد. دوباره تلاش کنید.</string>
     <string name="workspace_appearance">ظاهر برنامه</string>
     <string name="workspace_language">زبان</string>
     <string name="workspace_theme">تم</string>
@@ -246,6 +255,10 @@
     <string name="journal_page_search">جستجوی صفحه‌ها</string>
     <string name="journal_page_create">ایجاد «%1$s»</string>
     <string name="journal_page_create_failed">صفحه ساخته نشد.</string>
+    <string name="journal_page_invalid_title">عنوان صفحه‌ای معتبر و بدون [ ] یا شکست خط وارد کنید.</string>
+    <string name="journal_page_duplicate_title">صفحه‌ای با این عنوان یا مسیر از پیش وجود دارد.</string>
+    <string name="journal_link_change_page">تغییر صفحه</string>
+    <string name="journal_link_remove">حذف پیوند</string>
     <string name="journal_toolbar_scroll_back">پیمایش نوار ابزار به عقب</string>
     <string name="journal_toolbar_scroll_forward">پیمایش نوار ابزار به جلو</string>
     <string name="workspace_related_pages">صفحه‌های مرتبط</string>

@@ -136,6 +136,8 @@ internal fun JournalTools(
     onFilter: (JournalFilter) -> Unit,
     onSettings: (JournalSettings) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onCompactChange: ((Boolean) -> Unit)? = null,
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
@@ -204,6 +206,14 @@ internal fun JournalTools(
                 }
                 JournalMenuChoice(R.string.journal_show_scheduled_habits, settings.scheduledHabits) {
                     onSettings(settings.copy(scheduledHabits = !settings.scheduledHabits)); settingsMenu = false
+                }
+                if (onCompactChange != null) {
+                    JournalMenuChoice(R.string.journal_outline, !compact) {
+                        onCompactChange(false); settingsMenu = false
+                    }
+                    JournalMenuChoice(R.string.journal_compact, compact) {
+                        onCompactChange(true); settingsMenu = false
+                    }
                 }
             }
         }

@@ -466,6 +466,35 @@ internal class JournalBlockEditor(
         return true
     }
 
+    /**
+     * Replace one verified UTF-16 span while the block is focused and its IME
+     * composition has committed. The replacement is a normal edit so autosave,
+     * undo/redo and draft recovery see exactly what the author would have typed.
+     */
+    fun replaceRange(
+        session: SessionId,
+        id: String,
+        start: Int,
+        end: Int,
+        expected: String,
+        replacement: String,
+    ): Boolean {
+        val current = current(session) ?: return false
+        if (current.focus != id || current.locksInput(id)) return false
+        val edit = current.edits[id]?.takeUnless { it.conflict || it.discarding } ?: return false
+        val value = edit.value
+        if (value.composition != null) return false
+        if (start < 0 || end < start || end > value.text.length) return false
+        if (value.text.substring(start, end) != expected) return false
+        val text = value.text.replaceRange(start, end, replacement)
+        change(
+            session,
+            id,
+            TextFieldValue(text, selection = TextRange(start + replacement.length), composition = null),
+        )
+        return true
+    }
+
     fun structureBusy(session: SessionId) = state.map {
         it?.session == session && (it.structureTarget != null || it.enteringId != null)
     }.distinctUntilChanged()

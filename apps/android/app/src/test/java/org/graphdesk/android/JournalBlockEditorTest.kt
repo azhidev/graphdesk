@@ -1702,6 +1702,137 @@ class JournalBlockEditorTest {
         }
     }
 
+    @Test
+    fun replaceRangeRewritesOnlyTheVerifiedOccurrenceAndAutosavesNormally() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("[[A]] and [[A]]", TextRange(2, 3)))
+            assertTrue(editor.replaceRange(session, block.id, 0, 5, "[[A]]", "[[B]]"))
+            val immediate = checkNotNull(editor.insertionTarget(session, block.id))
+            assertEquals("[[B]] and [[A]]", immediate.text)
+            assertEquals(TextRange(5), immediate.selection)
+            assertNull(immediate.composition)
+            val saved = states.first { it.revision == 1L && it.working.isEmpty() }
+            assertEquals("[[B]] and [[A]]", saved.edits[block.id]?.base?.content)
+            assertEquals("[[B]] and [[A]]", saved.edits[block.id]?.value?.text)
+            assertEquals(TextRange(5), saved.edits[block.id]?.value?.selection)
+            assertEquals(
+                listOf(SaveIntent(BlockSnapshot(block.id, "before", 0), "[[B]] and [[A]]")),
+                repository.saves,
+            )
+            assertEquals(listOf("[[B]] and [[A]]"), repository.captures.map { it.content })
+        }
+    }
+
+    @Test
+    fun replaceRangeJoinsUndoAndRedoWithoutBypassingPendingDraftHistory() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 10_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            assertTrue(editor.replaceRange(session, block.id, 0, 6, "before", "[[Page]]"))
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block.copy(revision = 2)), true, true),
+                block.id,
+            )
+            editor.undo(session)
+            val undone = states.first { it.revision == 2L && it.structureTarget == null }
+            assertEquals("[[Page]]", repository.saves.single().content)
+            assertEquals(block.id, undone.focus)
+            assertEquals("before", undone.edits[block.id]?.value?.text)
+            assertTrue(undone.historyControls().canRedo)
+            assertTrue(editor.replaceRange(session, block.id, 0, 6, "before", "[[Other]]"))
+            editor.redo(session)
+            assertFalse(checkNotNull(editor.state.value).historyControls().canRedo)
+            editor.exit(session)
+            states.first { it.revision == 3L && it.working.isEmpty() }
+            assertEquals(listOf("undo"), repository.historyCalls)
+            assertEquals(SaveIntent(BlockSnapshot(block.id, "before", 2), "[[Other]]"), repository.saves.last())
+        }
+    }
+
+    @Test
+    fun replaceRangeRejectsUnfocusedInvalidBoundsMismatchesAndComposition() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 10_000)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            assertFalse(editor.replaceRange(session, block.id, 0, 6, "before", "x"))
+            val other = block.copy(id = "other")
+            editor.begin(session, page, date, block)
+            editor.begin(session, page, date, other)
+            assertEquals(other.id, editor.state.value?.focus)
+            assertFalse(editor.replaceRange(session, block.id, 0, 6, "before", "x"))
+            assertFalse(editor.replaceRange(session, other.id, -1, 1, "b", "x"))
+            assertFalse(editor.replaceRange(session, other.id, 4, 2, "before", "x"))
+            assertFalse(editor.replaceRange(session, other.id, 0, 7, "before", "x"))
+            assertFalse(editor.replaceRange(session, other.id, 0, 6, "wrong", "x"))
+            assertFalse(editor.replaceRange(session, other.id, 0, 5, "befor", "x"))
+            assertEquals("before", editor.insertionTarget(session, other.id)?.text)
+            editor.change(session, other.id, TextFieldValue("before", composition = TextRange(0, 6)))
+            assertFalse(editor.replaceRange(session, other.id, 0, 6, "before", "x"))
+            val composing = checkNotNull(editor.insertionTarget(session, other.id))
+            assertEquals("before", composing.text)
+            assertEquals(TextRange(0, 6), composing.composition)
+        }
+    }
+
+    @Test
+    fun replaceRangeRejectsConflictingAndStructurallyLockedEdits() = runBlocking {
+        withTimeout(5_000) {
+            val conflictRepository = FakeRepository()
+            val pendingSave = CompletableDeferred<GraphResult<BlockSnapshot>>()
+            conflictRepository.pendingSave = pendingSave
+            val conflictEditor = JournalBlockEditor(conflictRepository, this, pauseMs = 5)
+            val conflictStates = conflictEditor.state.filterNotNull()
+            conflictEditor.enter(session)
+            conflictStates.first { it.ready }
+            conflictEditor.begin(session, page, date, block)
+            conflictEditor.change(session, block.id, TextFieldValue("changed"))
+            conflictRepository.started.await()
+            pendingSave.complete(GraphResult.Failed(GraphProblem.Conflict))
+            val conflicted = conflictStates.first { it.working.isEmpty() && it.edits[block.id]?.conflict == true }
+            assertEquals(block.id, conflicted.focus)
+            assertFalse(conflictEditor.replaceRange(session, block.id, 0, 7, "changed", "x"))
+            assertNull(conflictEditor.insertionTarget(session, block.id))
+            assertEquals("changed", conflictEditor.state.value?.edits?.get(block.id)?.value?.text)
+            assertEquals(conflicted.edits[block.id]?.value, conflictEditor.state.value?.edits?.get(block.id)?.value)
+
+            val lockRepository = FakeRepository()
+            val pendingStructure = CompletableDeferred<GraphResult<JournalStructureResult>>()
+            lockRepository.pendingStructure = pendingStructure
+            val lockEditor = JournalBlockEditor(lockRepository, this, pauseMs = 5)
+            val lockStates = lockEditor.state.filterNotNull()
+            lockEditor.enter(session)
+            lockStates.first { it.ready }
+            lockEditor.begin(session, page, date, block)
+            lockEditor.enterBlock(session, block.id)
+            val locked = checkNotNull(lockEditor.state.value)
+            assertEquals(block.id, locked.enteringId)
+            assertTrue(locked.locksInput(block.id))
+            assertFalse(lockEditor.replaceRange(session, block.id, 0, 6, "before", "x"))
+            assertEquals("before", lockEditor.state.value?.edits?.get(block.id)?.value?.text)
+            pendingStructure.complete(GraphResult.Failed(GraphProblem.Storage))
+            val unlocked = lockStates.first { it.structureTarget == null && it.enteringId == null }
+            assertEquals(block.id, unlocked.focus)
+            assertTrue(lockEditor.replaceRange(session, block.id, 0, 6, "before", "[[Page]]"))
+            assertEquals("[[Page]]", lockEditor.state.value?.edits?.get(block.id)?.value?.text)
+            lockEditor.exit(session)
+            val saved = lockStates.first { it.revision == 1L && it.working.isEmpty() }
+            assertEquals("[[Page]]", saved.edits[block.id]?.base?.content)
+        }
+    }
+
     private class FakeRepository : JournalEditRepository {
         val creates = mutableListOf<CreateCall>()
         var pendingCreate: CompletableDeferred<GraphResult<CreatedJournalBlock>>? = null

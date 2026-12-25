@@ -129,18 +129,23 @@ impl Editor {
         Ok(DeletePreview { token, count, requires_confirmation })
     }
 
-    /// Creating an unrelated empty page cannot invalidate block history.
+    /// Creating an unrelated empty page (and missing path ancestors) cannot
+    /// invalidate block history; unresolved history entries gain the new target.
     pub fn create_page(&mut self, title: &str) -> Result<crate::Page> {
-        let page = self.graph.create_page(title)?;
-        self.resolve_history(&page);
-        Ok(page)
+        let report = self.graph.create_page_report(title)?;
+        for page in &report.created { self.resolve_history(page); }
+        Ok(report.page)
     }
 
+    /// Subtree rename and parsed reference rewrites happen atomically in core.
+    /// History is retained only for pages whose block content was not rewritten;
+    /// replaying a rewritten block cannot safely restore its old link text.
     pub fn rename_page(&mut self, id: Uuid, title: &str) -> Result<crate::Page> {
-        self.graph.rename_page(id, title)?;
-        let page = self.graph.pages()?.into_iter().find(|p| p.id == id).ok_or(Error::NotFound)?;
-        self.resolve_history(&page);
-        Ok(page)
+        let report = self.graph.rename_page_report(id, title)?;
+        self.deletion = None;
+        for page in &report.renamed_pages { self.resolve_history(page); }
+        for page_id in &report.rewritten_pages { self.history.remove_page(*page_id); }
+        Ok(report.page)
     }
 
     pub fn journal(&mut self, date: &str) -> Result<crate::Page> {
@@ -896,6 +901,13 @@ impl History {
             + self.pages.values().map(|h| (h.undo.capacity() + h.redo.capacity()) * std::mem::size_of::<Entry>()).sum::<usize>()
     }
     fn clear(&mut self) { self.pages.clear(); self.last_save = None; }
+
+    fn remove_page(&mut self, page: Uuid) {
+        self.pages.remove(&page);
+        if self.last_save.is_some_and(|(saved_page, _, _)| saved_page == page) {
+            self.last_save = None;
+        }
+    }
 
     fn check_version(&mut self, conn: &Connection) -> Result<()> {
         let version = data_version(conn)?;

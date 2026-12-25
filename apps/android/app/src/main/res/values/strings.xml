@@ -205,6 +205,15 @@
     <string name="workspace_empty_page">This page has no blocks yet.</string>
     <string name="workspace_expand_block">Expand sub-blocks</string>
     <string name="workspace_collapse_block">Collapse sub-blocks</string>
+    <string name="workspace_expand_page">Expand page</string>
+    <string name="workspace_collapse_page">Collapse page</string>
+    <string name="workspace_child_pages">Child pages</string>
+    <string name="workspace_rename_page">Rename page</string>
+    <string name="workspace_rename_title">Rename page</string>
+    <string name="workspace_rename_confirm">Rename</string>
+    <string name="workspace_rename_invalid">Enter a valid page title without [ ] or line breaks.</string>
+    <string name="workspace_rename_conflict">A page or journal day already uses this path.</string>
+    <string name="workspace_rename_failed">Could not rename the page. Try again.</string>
     <string name="workspace_appearance">Appearance</string>
     <string name="workspace_language">Language</string>
     <string name="workspace_theme">Theme</string>
@@ -246,6 +255,10 @@
     <string name="journal_page_search">Search pages</string>
     <string name="journal_page_create">Create “%1$s”</string>
     <string name="journal_page_create_failed">Could not create the page.</string>
+    <string name="journal_page_invalid_title">Enter a valid page title without [ ] or line breaks.</string>
+    <string name="journal_page_duplicate_title">A page with this title or path already exists.</string>
+    <string name="journal_link_change_page">Change page</string>
+    <string name="journal_link_remove">Remove link</string>
     <string name="journal_toolbar_scroll_back">Scroll toolbar back</string>
     <string name="journal_toolbar_scroll_forward">Scroll toolbar forward</string>
     <string name="workspace_related_pages">Related pages</string>

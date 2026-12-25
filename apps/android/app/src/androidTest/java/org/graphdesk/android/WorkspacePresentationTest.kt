@@ -217,6 +217,56 @@ class WorkspacePresentationTest {
         }
     }
 
+    @Test
+    fun compactControlLivesInJournalSettingsMenuAndCanBeHiddenWithoutCallback() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val compact = mutableStateOf(false)
+        val withCompact = mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                val applyCompact: (Boolean) -> Unit = { compact.value = it }
+                JournalTools(
+                    JournalFilter(), JournalSettings(),
+                    onCalendar = {}, onFilter = {}, onSettings = {},
+                    compact = compact.value,
+                    onCompactChange = if (withCompact.value) applyCompact else null,
+                )
+            }
+        }
+        fun openSettings() = compose.onNodeWithContentDescription(context.getString(R.string.journal_settings)).performClick()
+        openSettings()
+        compose.onNodeWithText(context.getString(R.string.journal_outline)).assertIsSelected()
+        compose.onNodeWithText(context.getString(R.string.journal_compact)).assertIsNotSelected().performClick()
+        compose.runOnIdle { assertEquals(true, compact.value) }
+
+        openSettings()
+        compose.onNodeWithText(context.getString(R.string.journal_compact)).assertIsSelected()
+        compose.onNodeWithText(context.getString(R.string.journal_outline)).assertIsNotSelected().performClick()
+        compose.runOnIdle { assertEquals(false, compact.value) }
+
+        openSettings()
+        compose.onNodeWithText(context.getString(R.string.journal_outline)).assertIsSelected()
+        compose.onNodeWithText(context.getString(R.string.journal_show_related)).assertExists()
+        compose.runOnIdle { withCompact.value = false }
+        compose.onNodeWithText(context.getString(R.string.journal_show_related)).assertExists()
+        compose.onAllNodesWithText(context.getString(R.string.journal_outline)).assertCountEquals(0)
+        compose.onAllNodesWithText(context.getString(R.string.journal_compact)).assertCountEquals(0)
+    }
+
+    @Test
+    fun appearanceDialogNoLongerOwnsJournalCompactLayout() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.setContent {
+            MaterialTheme {
+                WorkspaceAppearanceDialog(WorkspaceAppearance(), onChange = {}, onDismiss = {})
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.workspace_language)).assertExists()
+        compose.onAllNodesWithText(context.getString(R.string.workspace_journal_layout)).assertCountEquals(0)
+        compose.onAllNodesWithText(context.getString(R.string.journal_outline)).assertCountEquals(0)
+        compose.onAllNodesWithText(context.getString(R.string.journal_compact)).assertCountEquals(0)
+    }
+
     @Test fun englishLight() = verify(Locale.US, WorkspaceCalendar.Gregorian, false, 1f)
     @Test fun persianDarkLargeText() = verify(Locale.forLanguageTag("fa-IR"), WorkspaceCalendar.Persian, true, 1.6f)
 

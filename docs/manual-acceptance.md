@@ -1043,11 +1043,12 @@ follow-ups (with `AND-SELECT-03` Select blocks/Copy also added in the roadmap
 later); `AND-EDIT-04` (empty TODO Backspace safe delete/focus/keyboard),
 `AND-EDIT-05` toolbar/undo-redo icon flicker and the `AND-JOURNAL-08`
 usable-bullet follow-up were subsequently implemented locally in Batch 2A
-(pending Android/device validation), and `AND-JOURNAL-11`, the
+(pending Android/device validation), `AND-JOURNAL-11`, the
 `AND-JOURNAL-02` Continuous follow-up, `AND-GESTURE-03` and `AND-SELECT-03`
 were subsequently implemented locally in Batch 2B (recorded below; pending
-Android/device validation); `AND-DESIGN-02` and `AND-PAGES-04`–`AND-PAGES-07`
-remain planned/not implemented. `AND-NAV-05` is reconciled into deferred
+Android/device validation), and `AND-DESIGN-02` with `AND-PAGES-04`–`AND-PAGES-07`
+were subsequently implemented locally in Batch 3 (recorded below; pending
+Android/device validation). `AND-NAV-05` is reconciled into deferred
 `SYNC-01` (no merge/migration now), and the deferred crash investigation
 (`AND-JOURNAL-02`/`AND-037`, crash not reproduced) remains unresolved and is
 not investigated or marked fixed.
@@ -1091,8 +1092,9 @@ reduction, `AND-GESTURE-03`, `AND-DESIGN-02`, `AND-PAGES-04`–`AND-PAGES-07`,
 with `AND-SELECT-03` added later) were planned/not implemented then;
 `AND-JOURNAL-11`, the `AND-JOURNAL-02` Continuous follow-up, `AND-GESTURE-03`
 and `AND-SELECT-03` were subsequently implemented locally in Batch 2B (recorded
-below; pending Android/device validation), while `AND-DESIGN-02` and
-`AND-PAGES-04`–`AND-PAGES-07` remain planned/not implemented. `AND-NAV-05`
+below; pending Android/device validation), and `AND-DESIGN-02` with
+`AND-PAGES-04`–`AND-PAGES-07` were subsequently implemented locally in Batch 3
+(recorded below; pending Android/device validation). `AND-NAV-05`
 remains reconciled into deferred `SYNC-01`, and the deferred crash
 investigation (`AND-JOURNAL-02`/`AND-037`, crash not reproduced) remains
 unresolved.
@@ -1130,13 +1132,17 @@ statuses and validation boundaries remain unchanged and authoritative.
 | First-top-scroll header reveal | `AND-JOURNAL-01` / `AND-JOURNAL-05` (`AND-035`; `AND-041` separate) | Preserves the v23 owner-reported `AND-035` two-gesture pass as its own scoped result (metadata unknown); the new checklist has unknown build/scope and does not validate v24 `AND-041` or other scenarios. |
 | Empty ordinary-block Backspace | `AND-EDIT-02` (empty-block removal/focus/IME; `AND-009` context) and `AND-EDIT-04` (empty TODO; local Batch 2A implementation, pending validation) | Observation does not overwrite the v19 Backspace failure or prove v24 IME continuity (`AND-039` **Not run**); empty-TODO Backspace remains unaccepted (`AND-046` **Not run**) pending a verified build and device check. |
 | Completed-task filter | `AND-JOURNAL-04` (`AND-027`; menu integrated via `AND-JOURNAL-01`) | Observation with unknown build/environment/date; `AND-027` and hidden-parent/selection/draft/IME/device checks remain Not run/not closed. |
-| Related blocks on pages | `AND-PAGES-01` / `AND-PAGES-02` / `AND-PAGES-03`, manual `AND-011` | Does not upgrade `AND-011` **Not run**, validate newest-first ordering (`AND-044` **Not run**) or satisfy planned nested-child follow-up `AND-PAGES-04`. |
+| Related blocks on pages | `AND-PAGES-01` / `AND-PAGES-02` / `AND-PAGES-03`, manual `AND-011` | Does not upgrade `AND-011` **Not run**, validate newest-first ordering (`AND-044` **Not run**) or satisfy nested-child follow-up `AND-PAGES-04` (implemented locally in Batch 3; manual `AND-053` **Not run**). |
 | Refactoring | No standalone ID; shared implementation-maintenance work is scoped within active entries (`AND-EDIT-02`, `AND-PAGES-02`, `AND-JOURNAL-10`, etc.) | Checklist lacks scope/diff/build/acceptance evidence; no duplicate refactor task or architecture-complete claim is created. |
 
-No Batch 1 (`c088a21`), Batch 2A, or v24 manual check is claimed by this
-checklist; `AND-042`–`AND-045` remain **Not run** above, `AND-046`–`AND-048`
-remain **Not run** in the
+No Batch 1 (`c088a21`), Batch 2A, Batch 2B, Batch 3 or v24 manual check is
+claimed by this checklist; `AND-042`–`AND-045` remain **Not run** above,
+`AND-046`–`AND-048` remain **Not run** in the
 [Batch 2A registry](#post-v24-preparation--batch-2a-todo-removal-toolbar-stability-and-empty-day-bullet),
+`AND-049`–`AND-052` remain **Not run** in the
+[Batch 2B registry](#post-v24-preparation--batch-2b-tall-day-scroll-continuous-speed-editing-swipes-and-select-blocks-copy),
+`AND-053`–`AND-057` remain **Not run** in the
+[Batch 3 registry](#post-v24-preparation--batch-3-pages-references-and-compact-ui),
 `AND-037`–`AND-041` remain **Not run** in the [v24 registry](#v24-preparation--journal-scroll-blank-enter-ime-today-and-first-swipe-tools),
 and `AND-029`/`AND-031` remain **Awaiting feedback** for signed v22. The
 roadmap's [owner checklist reconciliation](android/roadmap.md#owner-checklist-reconciliation-recorded-2026-12-24)
@@ -1170,8 +1176,9 @@ run remains `graph-core` 148/148, `graph-ffi` 51/51. Android Kotlin/Compose
 compilation, JVM unit tests, instrumentation and device checks were **not run**
 on this guest (no JDK/Gradle, Android SDK/NDK, emulator or device); the prior
 v24 Full CI run `51383413273` validates `e123c16` only, not Batch 1/2A/2B.
-`AND-DESIGN-02` and `AND-PAGES-04`–`AND-PAGES-07` remain planned/not
-implemented; `AND-NAV-05` remains reconciled into deferred `SYNC-01` (no
+`AND-DESIGN-02` and `AND-PAGES-04`–`AND-PAGES-07` were subsequently
+implemented locally in Batch 3 (recorded below; pending Android/device
+validation); `AND-NAV-05` remains reconciled into deferred `SYNC-01` (no
 merge/migration now); the delayed Journal scrolling crash investigation
 (`AND-JOURNAL-02`/`AND-037`, crash not reproduced) remains unresolved and
 deferred.
@@ -1193,6 +1200,48 @@ duplicated text, unintended graph mutation or a persisted blank block.
 `AND-037`–`AND-041` (v24) and the checks above remain **Not run**; signed v22
 `AND-029`/`AND-031` remain **Awaiting feedback**, and all earlier owner-reported
 results and deferred items remain scoped to their own builds.
+
+### Post-v24 preparation — Batch 3 pages, references and Compact UI
+
+**Scope (local commit on top of `cff8383`, recorded 2026-12-25; `versionCode`
+remains 24; commit local/not pushed; no verified Android build and no new CI
+run or APK for Batch 3).** Source and tests implement `AND-PAGES-04` (lazy
+collapsible nested descendants under Related Pages source blocks),
+`AND-PAGES-05` (bracket-free reading links; raw editing; Page toolbar picker/
+Change/Remove with verified-occurrence replacement and localized validation),
+`AND-PAGES-06` (slash-separated nested pages on existing flat storage with
+ancestor creation, collapsible tree, child/descendant links and full-path
+search), `AND-PAGES-07` (atomic subtree rename rewriting parsed references
+with rollback, preflight rejection and draft/history protections; Android
+Rename page dialog) and `AND-DESIGN-02` (Compact control moved from Appearance
+to Journal Settings reusing `JournalCompactPreferences`); see the
+[roadmap](android/roadmap.md) for item-level evidence and limitations. Local
+validation actually run on 2026-12-25: Batch 3 Rust host tests passed
+(`graph-core` **153/153**, `graph-ffi` **54/54**, 0 failed) and
+`git diff --check` passed (no output). Android Kotlin/Compose compilation, JVM
+unit tests, instrumentation and device checks were **not run** on this guest
+(no JDK/Gradle, Android SDK/NDK, emulator or device); the prior v24 Full CI
+run `51383413273` validates `e123c16` only, not Batch 1/2A/2B/Batch 3.
+
+**Not requested yet — no verified build containing these changes.** The checks
+below are **Not run** and are not an active request until a build is compiled,
+signed and verified. *Safety:* disposable synthetic graphs only; stop on data
+loss, cross-graph leakage, unintended graph mutation or a persisted blank
+block.
+
+| ID / priority | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-053 / P2 nested descendant blocks under Related Pages source blocks (`AND-PAGES-04`) | On a disposable graph, create a target page linked from source blocks that have nested children (including a child without its own page link) and an overlapping linked root subtree, in LTR and Persian RTL. Open the target's Related Pages: expect source blocks collapsed by default with no descendant fetch until expanded; expanding lazily shows nested descendants indented read-only in original order/depth without duplicating an overlapping root's subtree; clicking parent/child opens the correct source page/block and highlights it after expansion/Back; existing newest-first ordering, grouping, self-link omission, empty/error/retry, graph isolation, light/dark, large text/TalkBack and scroll remain. | Not run — local Batch 3 Rust tests passed (`graph-core` 153/153, `graph-ffi` 54/54); Android JVM/instrumentation tests added but not compiled or run; no verified Android build or device check; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-054 / P2 inline page links, picker insertion and Change/Remove (`AND-PAGES-05`) | On a disposable graph with resolved and unresolved `[[Page]]` links in Journal and ordinary pages, in LTR/Persian RTL and light/dark, view in reading mode (resolved links bracket-free, distinct colored styling, tap navigates with correct identity) then edit in place (raw syntax, cursor/selection/clipboard/IME preserved). With the keyboard open, use the Page toolbar action outside a link to search/select/create a page (inserts at cursor) and inside a valid link verify Change page replaces only that occurrence and Remove link strips brackets to the plain normalized title. Expect invalid/duplicate titles rejected with localized feedback, focus/draft/undo/redo preserved, adjacent tokens and UTF-16/Persian/emoji boundaries correct, and toolbar customization/RTL/large text/TalkBack intact. | Not run — local Batch 3 Rust tests passed (`graph-core` 153/153, `graph-ffi` 54/54); `PagePathsTest`/`JournalBlockEditorTest` JVM regressions added but not compiled or run; no verified Android build, real IME or device check; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-055 / P2 slash-separated nested pages, tree, child links and search (`AND-PAGES-06`) | On a disposable graph create `graphdesk`, `graphdesk/android`, `graphdesk/desktop`, deeper `graphdesk/android/Habits`, same-name children under different parents, and invalid/duplicate slash titles (empty segments, brackets/newlines, normalized/case collisions). Expect missing ancestors created safely with display casing; invalid/collision forms rejected with localized feedback without overwriting; Pages shows a default-expanded collapsible tree with full-path labels, synthetic non-openable ancestors, RTL-aware 48 dp disclosure and relative indentation; search shows full-path flat results; opening a parent shows child/descendant links alongside Related Pages; each page independently editable; same-name siblings distinct; existing pages/journals/links and graph isolation remain; light/dark, large text, TalkBack and scroll work. | Not run — local Batch 3 Rust tests passed (`graph-core` 153/153, `graph-ffi` 54/54); `PagePathsTest` tree/path regressions added but not compiled or run; no verified Android build or device check; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-056 / P1 atomic page rename and reference rewrite (`AND-PAGES-07`) | On a disposable graph with a slash-nested subtree, journals and ordinary pages containing parsed `[[...]]` references (mixed case/spacing normalization, unresolved tokens, plain text and unrelated links), plus an existing draft/pending edit, rename a parent page via Rename page. Expect subtree paths renamed atomically preserving UUIDs/content/hierarchy/journal identity and dates; every parsed reference across the active graph rewritten, structured references/backlinks/search/FTS consistent, plain text/unresolved/unrelated links untouched; invalid names, duplicate/normalized collisions and reserved journal-day titles rejected with localized feedback and no overwrite/merge; failure leaves old title and references unchanged (verify across reopen/retry); stale draft saves conflict rather than overwriting and drafts are preserved; rewritten-page history cleared while unaffected history survives; retry idempotent; graph isolation, RTL/Persian, large text and TalkBack remain. | Not run — local Batch 3 Rust tests passed (`graph-core` 153/153, `graph-ffi` 54/54, including injected-failure rollback and FFI draft/reopen); Android rename UI not compiled or run and no verified Android build or device check; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-057 / P2 Compact UI control moved into Journal Settings (`AND-DESIGN-02`) | Open Journal Settings with the keyboard closed/open on a disposable graph. Expect the existing Compact option alongside Outline, reflecting the current graph-scoped compact state, toggling writing layout immediately and persisting per graph across reopen/switch; without a supplied callback no compact item appears. Open Appearance settings and verify the old duplicate compact/layout control is gone with no new panel/redesign, while language/theme/calendar settings still work. Check 48 dp targets, accessibility/TalkBack, English/Persian RTL, light/dark and large text. | Not run — local Batch 3 Rust tests passed (`graph-core` 153/153, `graph-ffi` 54/54); two Compose instrumentation tests added but not compiled or run; no verified Android build or device check; prior v24 CI `51383413273` covers `e123c16` only |
+
+`AND-042`–`AND-045` (Batch 1), `AND-046`–`AND-048` (Batch 2A),
+`AND-049`–`AND-052` (Batch 2B), `AND-037`–`AND-041` (v24) and the checks above
+remain **Not run**; signed v22 `AND-029`/`AND-031` remain **Awaiting
+feedback**, and all earlier owner-reported results and deferred items remain
+scoped to their own builds.
 
 ## M10.4 — Habits analytics
 

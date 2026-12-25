@@ -6,6 +6,73 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Batch 3 Android pages, references and Compact UI — local commit on top of cff8383
+
+**2026-12-25, `feature/android-native` on top of `cff8383`: source and tests
+were implemented and committed together with this record as the local Batch 3
+commit (`feat(android): complete Batch 3 pages, references and Compact UI`);
+`versionCode` remains 24; commit local/not pushed at time of recording; no
+new CI run or APK exists for Batch 3.** Changes implement `AND-PAGES-04`
+(Related Pages source blocks collapsed by default and lazily loading nested
+descendants, including children without their own page reference: core
+`page_descendants`/`block_has_children`/`block_descendants`,
+`WorkspaceRelatedBlock` `parent_id`/`has_children`,
+`workspace_related_block_descendants` read through the `Journal.backlinks`
+guard, strict DFS projection with overlap suppression and per-root retry/
+`pagesRevision` invalidation), `AND-PAGES-05` (bracket-free reading-mode
+resolved links with accent styling; raw `[[...]]` editing; customizable Page
+toolbar picker insertion outside links and Change page/Remove link inside
+valid links using verified-occurrence `JournalBlockEditor.replaceRange` as a
+normal edit preserving autosave, drafts and undo/redo; localized invalid/
+duplicate feedback), `AND-PAGES-06` (slash-separated hierarchy on the existing
+flat `pages`/references with no schema change: per-segment NFC/trim
+canonicalization, normalized path keys, ancestor creation with collision
+rejection, default-expanded collapsible Pages tree with synthetic ancestors/
+full-path labels/RTL-aware 48 dp disclosure, child/descendant section on page
+outlines alongside Related Pages, full-path search/identity, graph isolation),
+`AND-PAGES-07` (atomic target plus normalized path-prefix subtree rename
+preserving UUIDs/content/hierarchy/journal identity, preflighting invalid/
+duplicate/normalized-path collisions and reserved journal identities, rewriting
+all parsed `[[...]]` tokens across journals and ordinary pages while syncing
+structured references/FTS/backlinks, full rollback; rewritten-page history
+cleared, drafts preserved with stale-save conflicts; Android Rename page
+dialog) and `AND-DESIGN-02` (existing Compact control moved from the
+Appearance dialog into the Journal Settings dropdown reusing
+`JournalCompactPreferences`; no new panel/redesign; duplicate removed).
+
+Added/updated tests (not compiled or executed for Android here): new
+`PagePathsTest.kt` (canonicalization/path keys/conflicts, link parsing and
+UTF-16/Persian/emoji spans, invalid token skipping, strict-interior
+`inlineLinkAt` boundaries, collapsible tree rows/synthetic ancestors/duplicate
+normalized paths, related root/descendant rows and overlap skipping);
+`JournalBlockEditorTest.kt` (four `replaceRange` tests covering verified
+occurrence rewrite/autosave, undo/redo history, unfocused/invalid bounds/
+mismatch/composition rejection, conflict/structural-lock rejection);
+`WorkspacePresentationTest.kt` (Compact control in the Journal Settings menu,
+toggle/hidden-without-callback and no Compact/layout control in Appearance);
+core `crates/graph-core/src/tests.rs` (slash path creation/ancestors/legacy
+paths, strict prefix descendants, subtree rename reference rewrite/persistence,
+rename preflight/collision/invalid/reserved-journal/rollback) and
+`crates/graph-core/src/editor/tests.rs` (inline reference rewrite, rewritten-
+page history clearing while unrewritten history survives, journal identity);
+FFI `crates/graph-ffi/src/library/tests.rs` (slash pages/ancestors/descendants/
+graph isolation, related-block descendants ordering/lazy parent metadata,
+rename rewrite/draft-conflict/idempotency/reopen).
+
+**Local validation actually run on 2026-12-25 (Rust 1.99.1 at `~/.cargo/bin`):**
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
+passed: `graph-core` **153 passed, 0 failed** (`153/153`) and `graph-ffi`
+**54 passed, 0 failed** (`54/54`). `git diff --check` passed (no output).
+`cargo fmt --check` remains unavailable on this guest because `cargo-fmt`/
+`rustfmt` is not installed for the 1.99.1 toolchain. Android Kotlin/Compose
+compilation, JVM unit tests, instrumentation compilation/execution and manual
+device checks were **not run** for Batch 3: this guest has no JDK/Gradle,
+Android SDK/NDK, emulator or device. The prior v24 Full CI run
+`51383413273` validates `e123c16` only, not Batch 1 `c088a21`, Batch 2A
+`21e840d`, Batch 2B `cff8383` or Batch 3. Manual checks `AND-053`–`AND-057`
+remain **Not run** in the
+[manual registry](manual-acceptance.md#post-v24-preparation--batch-3-pages-references-and-compact-ui).
+
 ### Batch 2B Android tall-day scroll, Continuous speed, editing swipes and Select blocks — local commit on top of 21e840d
 
 **2026-12-25, `feature/android-native` on top of `21e840d`: source and tests
@@ -135,10 +202,10 @@ writing-mode swipes, later-added `AND-SELECT-03` Select blocks/Copy,
 `AND-DESIGN-02` compact-control/Settings review and `AND-PAGES-04`–`AND-PAGES-07`
 Pages follow-ups) were not implemented in Batch 1; `AND-EDIT-04`, `AND-EDIT-05` and
 the `AND-JOURNAL-08` usable-bullet follow-up were subsequently implemented
-locally in Batch 2A, and `AND-JOURNAL-11`, the `AND-JOURNAL-02` Continuous
+locally in Batch 2A, `AND-JOURNAL-11`, the `AND-JOURNAL-02` Continuous
 follow-up, `AND-GESTURE-03` and `AND-SELECT-03` were implemented locally in
-Batch 2B above (both pending Android/manual validation; `AND-DESIGN-02` and
-`AND-PAGES-04`–`AND-PAGES-07` remain planned/not implemented).
+Batch 2B above, and `AND-DESIGN-02` with `AND-PAGES-04`–`AND-PAGES-07` were
+implemented locally in Batch 3 above (all pending Android/manual validation).
 `AND-NAV-05` is reconciled into deferred `SYNC-01` (no merge/migration now),
 and the deferred sustained-scroll crash investigation (`AND-JOURNAL-02`/
 `AND-037`, not reproduced) remains unresolved.
