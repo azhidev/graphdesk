@@ -320,6 +320,14 @@ impl GraphLibrary {
         }))
     }
 
+    /// Materialize missing legacy slash-path ancestors for an explicit open.
+    /// Existing pages and complete paths are returned unchanged without writes.
+    pub fn ensure_workspace_page_path(&self, session: SessionId, title: String) -> Result<WorkspacePage> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.ensure_page_path(&title)?.into())
+        }))
+    }
+
     pub fn append_journal_block(&self, session: SessionId, date: String, id: String, content: String, todo: bool) -> Result<()> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             open.editor.submit_note_with_todo(&date, parse_id(&id)?, &content, todo)?;

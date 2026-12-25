@@ -497,7 +497,9 @@ configuration (earlier Batch 1/2A/2B records above are preserved):
   are reachable from each parent. Parent page outlines show child/descendant
   links and Related Pages together, each page remains independently editable,
   and same-name children under different parents remain distinct via path
-  keys.
+  keys. (The pre-v25 follow-up record below supersedes the synthetic
+  non-openable ancestor behavior: explicit tap materializes a real editable
+  parent; the original Batch 3 note is retained as history.)
 - `AND-PAGES-07`: renaming a page atomically renames its target and normalized
   path-prefix descendants in one transaction while preserving UUIDs, content,
   hierarchy, journal identity/display dates and unrewritten-page history;
@@ -529,6 +531,51 @@ JDK/Gradle, Android SDK/NDK, emulator or device); prior v24 CI
 `SYNC-01` remains deferred (no merge/migration now), and the delayed Journal
 scrolling crash investigation remains unresolved/not reproduced under
 `AND-JOURNAL-02`/`AND-037`.
+
+**Pre-v25 safety review follow-up on Batch 3 (`AND-PAGES-06`/`AND-PAGES-07`,
+local commit on top of `d431578`, recorded 2026-12-25; `versionCode` remains
+24; commit local/not pushed; no new CI run or APK):** This targeted follow-up
+fixes two confirmed Batch 3 defects and supersedes the initial statements that
+synthetic ancestors were non-openable and rewritten-page history was cleared:
+
+- `AND-PAGES-06`: legacy slash hierarchies without parent rows now materialize a
+  real, independently editable parent when the user explicitly opens a
+  synthetic ancestor row. `Graph::ensure_page_path`/`ensure_page_path_report`
+  use a read-only fast path for complete paths and one `IMMEDIATE` transaction
+  for missing prefixes, matching stored `title_key` or normalized path without
+  overwriting rows, changing IDs/content or duplicating records, preserving
+  input display casing, resolving references/history links only for created
+  rows and leaving ordinary browsing read-only. `Editor::ensure_page_path`, FFI
+  `ensure_workspace_page_path`, `AndroidGraph.ensureWorkspacePagePath`,
+  `NoteViewModel.ensureWorkspacePagePath` (`pagesChanged`) and
+  `WorkspacePagesScreen` wire explicit synthetic-row taps to ensure/open the
+  returned page and surface failures. No schema change.
+- `AND-PAGES-07`: rewritten-page history is rebased instead of cleared. Shared
+  `references::rewrite_inline_titles` rewrites old title tokens to renamed
+  canonical titles in live blocks and every retained history record across
+  pages; inline history bindings update keys/labels/targets (deduplicated/
+  sorted), latest undo `after`/earliest redo `before` records for rewritten
+  blocks align with persisted content/`updated_at`, renamed pages re-resolve
+  history targets, and `History::remove_page` was removed. Live rename
+  reference synchronization passes explicit mapped saved bindings so
+  rename-to-descendant path collisions preserve each target (for example
+  `graphdesk` -> `graphdesk/android`). Prior unrelated edits, redo across the
+  rename, multiple affected pages, active drafts/stale conflicts, collisions,
+  injected atomic rollback and graph isolation are covered; no global undo was
+  added.
+
+Automated audit and FFI tests were added/updated (see
+[testing evidence](../testing.md#pre-v25-safety-review-on-batch-3-and-pages-06and-pages-07--local-commit-on-top-of-d431578)).
+Local validation actually run on 2026-12-25 passed `graph-core` **159/159** and
+`graph-ffi` **56/56** (0 failed) plus `git diff --check` (no output). The prior
+Batch 3 run remains historical evidence at `153/153` and `54/54`. Android
+Kotlin/Compose compilation, JVM unit tests, instrumentation and device checks
+were **not run** on this guest (no JDK/Gradle, Android SDK/NDK, emulator or
+device); prior v24 CI `51383413273` covers `e123c16` only. Manual checks
+`AND-055`/`AND-056` remain **Not run** in the
+[manual registry](../manual-acceptance.md#post-v24-preparation--batch-3-pages-references-and-compact-ui).
+`SYNC-01` remains deferred and the delayed Journal scrolling crash remains
+unresolved/not reproduced.
 
 ### Working-tree architecture decisions
 
@@ -703,8 +750,8 @@ or device acceptance is implied. See the task rows,
 | 44 | AND-DESIGN-02 | P2 | Compact-control and Settings polish review / Compact UI control in Journal Settings | Implemented locally in Batch 3 on top of `cff8383` (existing Compact UI control moved from Appearance dialog into Journal Settings dropdown reusing `JournalCompactPreferences`; old duplicate removed, no new panel/redesign); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-057` Not run); prior v24 CI `51383413273` covers `e123c16` only |
 | 45 | AND-PAGES-04 | P2 | Nested child blocks under linked/related source blocks | Implemented locally in Batch 3 on top of `cff8383` (collapsible-by-default lazy descendants of related source blocks incl. children without own page reference, parent/has_children metadata, strict DFS order, overlap-safe root expansion); local Rust host tests passed (`graph-core` 153/153, `graph-ffi` 54/54) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-053` Not run); prior v24 CI `51383413273` covers `e123c16` only |
 | 46 | AND-PAGES-05 | P2 | Inline page-link/title appearance and page insertion/selection shortcuts | Implemented locally in Batch 3 on top of `cff8383` (bracket-free reading links preserving identity/navigation; edit mode keeps raw syntax/IME; Page toolbar opens picker outside link and Change/Remove inside link; verified-occurrence `replaceRange` preserving autosave/undo/redo/drafts; localized invalid/duplicate rejection); local Rust host tests passed (`graph-core` 153/153, `graph-ffi` 54/54) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-054` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 47 | AND-PAGES-06 | P2 | Nested pages using slash-separated names | Implemented locally in Batch 3 on top of `cff8383` (flat pages/no schema migration; canonical segment trimming/NFC + normalized path keys; ancestor auto-creation and collision rejection; collapsible default-expanded Pages tree with synthetic ancestors/RTL-aware disclosures; full-path search, parent page child/descendant links with Related Pages; same-name children distinct); local Rust host tests passed (`graph-core` 153/153, `graph-ffi` 54/54) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-055` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 48 | AND-PAGES-07 | P1 | Safe page rename updating every existing reference | Implemented locally in Batch 3 on top of `cff8383` (atomic target+normalized-prefix subtree rename preserving UUIDs/content/hierarchy/journal identity, preflight invalid/collision/reserved-journal rejection, parsed `[[...]]` rewrite across active graph incl. journals/ordinary pages, structured reference sync + FTS/backlinks consistency, rollback; rewritten-page history cleared, stored drafts preserved with stale-save conflicts; Android Rename page dialog); local Rust host tests passed (`graph-core` 153/153, `graph-ffi` 54/54) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-056` Not run); prior v24 CI `51383413273` covers `e123c16` only |
+| 47 | AND-PAGES-06 | P2 | Nested pages using slash-separated names | Implemented locally in Batch 3 on top of `cff8383` (flat pages/no schema migration; canonical segment trimming/NFC + normalized path keys; ancestor auto-creation and collision rejection; collapsible default-expanded Pages tree with synthetic ancestors/RTL-aware disclosures; full-path search, parent page child/descendant links with Related Pages; same-name children distinct); pre-v25 safety follow-up on `d431578` adds explicit-open `ensure_page_path`/FFI `ensure_workspace_page_path`/Android synthetic-row materialization, read-only complete paths, existing real ancestor reuse, atomic failure and independently editable legacy parents; local Rust host tests passed (`graph-core` 159/159, `graph-ffi` 56/56; prior Batch 3 run 153/54 preserved) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-055` Not run); prior v24 CI `51383413273` covers `e123c16` only |
+| 48 | AND-PAGES-07 | P1 | Safe page rename updating every existing reference | Implemented locally in Batch 3 on top of `cff8383` (atomic target+normalized-prefix subtree rename preserving UUIDs/content/hierarchy/journal identity, preflight invalid/collision/reserved-journal rejection, parsed `[[...]]` rewrite across active graph incl. journals/ordinary pages, structured reference sync + FTS/backlinks consistency, rollback; stored drafts preserved with stale-save conflicts; Android Rename page dialog); pre-v25 safety follow-up on `d431578` rebases retained rewritten-page history across prior edits/redo/multiple pages via shared inline-title rewrite and explicit mapped bindings for rename-to-descendant collisions instead of clearing history, while preserving draft conflicts/rollback/isolation; local Rust host tests passed (`graph-core` 159/159, `graph-ffi` 56/56; prior Batch 3 run 153/54 preserved) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-056` Not run); prior v24 CI `51383413273` covers `e123c16` only |
 | 49 | AND-SELECT-03 | P1 | Customizable Select blocks toolbar action and multi-selection Copy | Implemented locally in Batch 2B on top of `21e840d` (customizable **Select blocks** shortcut after Tomorrow toggles active editing block without clearing focus/editing, other editing shortcuts disabled while selecting; selection bar **Copy** before Clear writes plain-text `ClipData` for explicitly selected unique blocks in visual outline order with two-space nesting on every line, live draft text preferred, no auto-selected descendants, no graph mutation); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-052` Not run); prior v24 CI covers `e123c16` only |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
@@ -3839,12 +3886,14 @@ pages or breaking current references.
 (trim + NFC, rejecting empty segments and brackets/newlines), creating missing
 ancestors safely and rejecting normalized collisions; the Pages destination
 shows a collapsible tree (expanded by default) with full-path labels and
-synthetic non-openable ancestors where pages are missing; opening a parent
-shows child/descendant links alongside Related Pages; search keeps flat
-full-path results; same-name children under different parents remain distinct;
-each page is independently editable. Existing flat `pages` storage and
-references remain (no schema migration); invalid input is rejected with
-localized feedback and RTL/Persian/graph isolation are preserved.
+synthetic ancestor rows where pages are missing; tapping a synthetic ancestor
+row materializes a real, independently editable parent page (preserving
+existing descendants and IDs) and opens it while ordinary browsing stays
+read-only; opening a parent shows child/descendant links alongside Related
+Pages; search keeps flat full-path results; same-name children under different
+parents remain distinct; each page is independently editable. Existing flat
+`pages` storage and references remain (no schema migration); invalid input is
+rejected with localized feedback and RTL/Persian/graph isolation are preserved.
 
 **Priority:** P2.
 
@@ -3867,12 +3916,24 @@ labels and 48 dp RTL-aware disclosure/relative indentation;
 results during search; `WorkspacePageScreen` adds a lazy `ChildPagesSection`
 (full-path descendant rows opening blocks); parent outlines show child/
 descendant links alongside Related Pages and pages stay independently
-editable. Rust host tests passed locally (`graph-core` **153/153**, `graph-ffi`
-**54/54**, 0 failed); JVM regressions in `PagePathsTest.kt` cover path keys,
-canonicalization, tree rows/synthetic ancestors/same-name siblings and
-strict-interior boundaries. Android compile/JVM/instrumentation/device
-validation was **not run**; prior v24 CI `51383413273` covers `e123c16` only.
-Manual check `AND-055` remains **Not run** in the
+editable. The pre-v25 safety review follow-up on `d431578` corrected legacy
+missing-parent rows: `Graph::ensure_page_path`/`ensure_page_path_report` use a
+read-only complete-path fast path and one `IMMEDIATE` transaction for missing
+prefixes, matching stored `title_key` or normalized path without overwriting
+rows/IDs/content or duplicating records, preserving input display casing,
+resolving references/history links only for created pages and leaving ordinary
+browsing read-only. `Editor::ensure_page_path`, FFI `ensure_workspace_page_path`,
+`AndroidGraph.ensureWorkspacePagePath`, `NoteViewModel.ensureWorkspacePagePath`
+(`pagesChanged`) and `WorkspacePagesScreen` synthetic-row taps ensure/open the
+materialized or existing page and show failures through
+`GraphProblem.messageResource()`. The initial Batch 3 Rust run passed
+`graph-core` **153/153** and `graph-ffi` **54/54**; the follow-up retest passed
+`graph-core` **159/159** and `graph-ffi` **56/56** (0 failed). JVM
+regressions in `PagePathsTest.kt` cover path keys, canonicalization, tree
+rows/synthetic ancestors/same-name siblings and strict-interior boundaries.
+Android compile/JVM/instrumentation/device validation was **not run**; prior
+v24 CI `51383413273` covers `e123c16` only. Manual check `AND-055` remains
+**Not run** in the
 [manual registry](../manual-acceptance.md#post-v24-preparation--batch-3-pages-references-and-compact-ui).
 
 **Dependencies:** `AND-PAGES-01`, `AND-PAGES-03`, `AND-PAGES-05` (selectors/
@@ -3884,7 +3945,9 @@ shortcuts), `AND-PAGES-07` (safe rename preserves nested paths/references),
 - Slash-separated page names create missing ancestors safely, display/select/
   open as a collapsible hierarchy (search keeps full-path results), and reject
   invalid/ambiguous or normalized-collision forms without corrupting data;
-  RTL/Persian and large text remain usable.
+  legacy missing parents materialize as real editable pages only on explicit
+  open without duplicate rows or content/ID changes, and ordinary browsing
+  remains read-only; RTL/Persian and large text remain usable.
 - Parent pages show child/descendant links alongside Related Pages; each page
   remains independently editable; same-name children under different parents
   are distinguishable via full paths/path keys; graph isolation holds.
@@ -3892,8 +3955,9 @@ shortcuts), `AND-PAGES-07` (safe rename preserves nested paths/references),
   backlinks and drafts remain safe; no parent deletion silently loses
   descendants; no schema migration or unsafe title-only identity proxy.
 
-**Required validation:** core/FFI path creation/ancestor/collision/descendant
-and graph-isolation tests (Batch 3 adds them); JVM/Compose tests for tree
+**Required validation:** core/FFI path creation/ancestor/collision/descendant,
+legacy missing-parent materialization/read-only/failure and graph-isolation
+tests (Batch 3 plus the pre-v25 follow-up add them); JVM/Compose tests for tree
 rows, synthetic ancestors, search/descendant navigation and RTL; instrumentation/
 device checks for selection/navigation, RTL/bidi, accessibility and graph
 switching. Manual check `AND-055` (**Not run** until requested).
@@ -3915,8 +3979,10 @@ the renamed path(s) across active-graph blocks including journals and ordinary
 pages, sync structured references and keep backlinks/search/FTS consistent
 while leaving plain text and unrelated/unresolved links untouched. Failure
 rolls back fully. Open/stored drafts are preserved and stale saves conflict via
-revision guards; rewritten pages' history is cleared because replaying old
-link text is unsafe, while unrewritten page history remains.
+revision guards; retained history across rewritten pages (including unrelated
+prior edits and redo boundaries) is rebased onto the renamed canonical titles
+and targets so undo/redo never resurrects stale references or overwrites active
+drafts, while unrewritten page history remains.
 
 **Priority:** P1 (data integrity).
 
@@ -3928,22 +3994,33 @@ unaffected pages (including legacy spaced titles) and reserved journal-day
 identities, parks `title_key`s first to allow swaps/case changes, applies new
 titles/keys, rewrites parsed `[[...]]` tokens block-by-block in sorted order,
 syncs references, resolves and commits; any error rolls the transaction back
-(verified in tests by an injected trigger failure). `Editor::rename_page`
-resolves retained history for renamed pages and clears history only for pages
-whose block content was rewritten; stored drafts remain untouched and stale
-saves return `Conflict`. FFI exports `rename_workspace_page`; Android adds
+(verified in tests by an injected trigger failure). The pre-v25 safety review
+follow-up on `d431578` replaced cleared rewritten-page history with safe
+rebasing: shared `references::rewrite_inline_titles` rewrites old title keys to
+renamed canonical titles in live blocks and every retained history record
+across pages; inline history bindings update keys/labels/targets
+(deduplicated/sorted); latest undo `after`/earliest redo `before` records for
+rewritten blocks align with persisted content/`updated_at`; renamed pages
+re-resolve history targets and `History::remove_page` was removed. Live rename
+reference synchronization passes explicit mapped saved bindings so
+rename-to-descendant path collisions preserve each old/new link target.
+Stored drafts remain untouched and stale saves return `Conflict`; no global
+undo system exists. FFI exports `rename_workspace_page`; Android adds
 `AndroidGraph.renameWorkspacePage`, `NoteViewModel.renameWorkspacePage` (bumps
 `pagesRevision` on success) and a localized `RenamePageDialog` in
 `WorkspacePageScreen` mapping Invalid/Conflict/other failures to localized
-messages. FFI test
-`rename_workspace_page_rewrites_links_preserves_drafts_and_reopens` verifies
+messages. FFI tests
+`rename_workspace_page_rewrites_links_preserves_drafts_and_reopens` and
+`rename_workspace_page_rebases_history_preserves_drafts_and_rolls_back` verify
 conflict/invalid rejection, subtree/path rewrite, journal/ordinary page
-content, stale-save conflicts against stored drafts, idempotent retry, graph
-isolation and reopen persistence. Rust host tests passed locally
-(`graph-core` **153/153**, `graph-ffi` **54/54**, 0 failed); `git diff --check`
-passed (no output). Android compile/JVM/instrumentation/device validation was
-**not run**; prior v24 CI `51383413273` covers `e123c16` only. Manual check
-`AND-056` remains **Not run** in the
+content, prior journal/ordinary/child undo-redo across rename, stale-save
+conflicts against stored drafts, idempotent retry, injected-storage rollback,
+graph isolation and reopen persistence. The initial Batch 3 Rust run passed
+`graph-core` **153/153** and `graph-ffi` **54/54**; the follow-up retest
+passed `graph-core` **159/159** and `graph-ffi` **56/56** (0 failed);
+`git diff --check` passed (no output). Android compile/JVM/instrumentation/
+device validation was **not run**; prior v24 CI `51383413273` covers `e123c16`
+only. Manual check `AND-056` remains **Not run** in the
 [manual registry](../manual-acceptance.md#post-v24-preparation--batch-3-pages-references-and-compact-ui).
 
 **Dependencies:** core reference storage/grammar and `Graph::rename_page`,
@@ -3965,19 +4042,22 @@ and tests, `crates/graph-ffi/src/{library.rs,library/tests.rs,workspace.rs}`,
   IDs, hierarchy, journal identity and existing graph data are preserved.
 - Duplicate/normalized-path collisions, invalid names and reserved journal
   identities are rejected before mutation; failure rolls back fully; retries
-  are idempotent; stored drafts/conflicts and undo/redo follow the documented
-  contract without text loss or cross-graph leakage.
+  are idempotent; stored drafts/conflicts and undo/redo (including prior
+  unrelated edits, redo across the rename and multiple affected pages) follow
+  the documented contract with renamed targets and without stale resurrection,
+  text loss or cross-graph leakage.
 - Existing titles with `/`, case/Unicode normalization, unresolved references,
   RTL/Persian text and backlinks/Related Pages behave correctly; SQLite/FTS
   indexes stay consistent; no schema migration.
 
 **Required validation:** core/FFI tests for atomic success, rollback, full
 reference rewrite (inline plus structured), duplicate/invalid/reserved
-rejection, idempotency, nested names, journal identity and unresolved refs
-(Batch 3 adds them); Android JVM/Compose tests for rename dialog/drafts/
-history; instrumentation/device checks with RTL/Persian, backlinks/Related
-Pages and reopen/graph isolation. Manual check `AND-056` (**Not run** until
-requested).
+rejection, idempotency, nested names, journal identity, unresolved refs and
+history rebasing/undo-redo/draft/destination-collision cases (Batch 3 plus the
+pre-v25 follow-up add them); Android JVM/Compose tests for rename dialog/
+drafts/history; instrumentation/device checks with RTL/Persian, backlinks/
+Related Pages and reopen/graph isolation. Manual check `AND-056` (**Not run**
+until requested).
 
 ### SYNC-01 — Reconcile desktop and Android migration 11 histories and design shared Rust core for Sync (P1, Deferred by owner)
 

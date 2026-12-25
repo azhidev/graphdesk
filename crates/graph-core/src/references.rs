@@ -35,6 +35,31 @@ pub fn inline_title_tokens(text: &str) -> impl Iterator<Item = (std::ops::Range<
     })
 }
 
+/// Deterministically replace `[[label]]` tokens whose canonical key is in
+/// `replacements` with the canonical replacement title. Returns `None` when
+/// the visible text is unchanged.
+pub(crate) fn rewrite_inline_titles(
+    text: &str,
+    replacements: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    let mut output = String::new();
+    let mut last = 0;
+    let mut changed = false;
+    for (span, _, key) in inline_title_tokens(text) {
+        if let Some(new_title) = replacements.get(&key) {
+            output.push_str(&text[last..span.start]);
+            output.push_str("[[");
+            output.push_str(new_title);
+            output.push_str("]]");
+            last = span.end;
+            changed = true;
+        }
+    }
+    if !changed { return None; }
+    output.push_str(&text[last..]);
+    (output != text).then_some(output)
+}
+
 pub(crate) fn labels(text: &str) -> Vec<(String, String)> {
     let mut result = std::collections::BTreeMap::new();
     for (_, label, key) in inline_title_tokens(text) {

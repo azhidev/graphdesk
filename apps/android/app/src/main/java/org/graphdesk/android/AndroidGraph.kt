@@ -143,6 +143,10 @@ internal class AndroidGraph(
         createWorkspacePage(session.native(), title)
     }
 
+    suspend fun ensureWorkspacePagePath(session: SessionId, title: String) = withLibrary {
+        ensureWorkspacePagePath(session.native(), title)
+    }
+
     suspend fun renameWorkspacePage(session: SessionId, id: String, title: String) = withLibrary {
         renameWorkspacePage(session.native(), id, title)
     }

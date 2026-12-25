@@ -137,15 +137,89 @@ impl Editor {
         Ok(report.page)
     }
 
+    /// Materialize missing legacy slash-path ancestors only when the user asks
+    /// to open that path. Existing pages are returned unchanged and repeated
+    /// complete paths perform no writes.
+    pub fn ensure_page_path(&mut self, title: &str) -> Result<crate::Page> {
+        let report = self.graph.ensure_page_path_report(title)?;
+        for page in &report.created { self.resolve_history(page); }
+        Ok(report.page)
+    }
+
     /// Subtree rename and parsed reference rewrites happen atomically in core.
-    /// History is retained only for pages whose block content was not rewritten;
-    /// replaying a rewritten block cannot safely restore its old link text.
+    /// Retained history is rebased onto the renamed title keys so undo/redo
+    /// cannot resurrect old references while preserving unrelated edits.
     pub fn rename_page(&mut self, id: Uuid, title: &str) -> Result<crate::Page> {
         let report = self.graph.rename_page_report(id, title)?;
         self.deletion = None;
+        self.rebase_history_after_rename(&report);
         for page in &report.renamed_pages { self.resolve_history(page); }
-        for page_id in &report.rewritten_pages { self.history.remove_page(*page_id); }
+        self.history.last_save = None;
         Ok(report.page)
+    }
+
+    fn rebase_history_after_rename(&mut self, report: &crate::RenamePageReport) {
+        if report.title_changes.is_empty() { return; }
+        let replacements: HashMap<String, String> = report.title_changes.iter()
+            .map(|change| (change.old_key.clone(), change.new_title.clone())).collect();
+        let key_changes: HashMap<String, (String, String, String)> = report.title_changes.iter()
+            .map(|change| (
+                change.old_key.clone(),
+                (change.new_key.clone(), change.new_title.clone(), change.page_id.to_string()),
+            )).collect();
+        for history in self.history.pages.values_mut() {
+            for entry in history.undo.iter_mut().chain(history.redo.iter_mut()) {
+                for delta in &mut entry.delta {
+                    for record in delta.before.iter_mut().chain(delta.after.iter_mut()) {
+                        if let Some(content) = crate::references::rewrite_inline_titles(
+                            &record.block.content, &replacements,
+                        ) {
+                            record.block.content = content;
+                        }
+                        for (key, label, target) in &mut record.inline {
+                            if let Some((new_key, new_title, page_id)) = key_changes.get(key) {
+                                *key = new_key.clone();
+                                *label = new_title.clone();
+                                *target = Some(page_id.clone());
+                            }
+                        }
+                        record.inline.sort_by(|a, b| {
+                            a.0.cmp(&b.0).then_with(|| a.2.is_none().cmp(&b.2.is_none()))
+                        });
+                        record.inline.dedup_by(|a, b| a.0 == b.0);
+                    }
+                }
+            }
+        }
+        // Current persisted rows are the latest undo `after` / next redo
+        // `before` for each rewritten block; align content and timestamps so
+        // existing replay guards accept the rename boundary.
+        for rewritten in &report.rewritten_blocks {
+            for history in self.history.pages.values_mut() {
+                if let Some(entry) = history.undo.iter_mut().rev()
+                    .find(|entry| entry.delta.iter().any(|delta| delta.id == rewritten.id))
+                {
+                    if let Some(record) = entry.delta.iter_mut()
+                        .find(|delta| delta.id == rewritten.id)
+                        .and_then(|delta| delta.after.as_mut())
+                    {
+                        record.block.content = rewritten.content.clone();
+                        record.updated_at = rewritten.updated_at;
+                    }
+                }
+                if let Some(entry) = history.redo.iter_mut().rev()
+                    .find(|entry| entry.delta.iter().any(|delta| delta.id == rewritten.id))
+                {
+                    if let Some(record) = entry.delta.iter_mut()
+                        .find(|delta| delta.id == rewritten.id)
+                        .and_then(|delta| delta.before.as_mut())
+                    {
+                        record.block.content = rewritten.content.clone();
+                        record.updated_at = rewritten.updated_at;
+                    }
+                }
+            }
+        }
     }
 
     pub fn journal(&mut self, date: &str) -> Result<crate::Page> {
@@ -901,13 +975,6 @@ impl History {
             + self.pages.values().map(|h| (h.undo.capacity() + h.redo.capacity()) * std::mem::size_of::<Entry>()).sum::<usize>()
     }
     fn clear(&mut self) { self.pages.clear(); self.last_save = None; }
-
-    fn remove_page(&mut self, page: Uuid) {
-        self.pages.remove(&page);
-        if self.last_save.is_some_and(|(saved_page, _, _)| saved_page == page) {
-            self.last_save = None;
-        }
-    }
 
     fn check_version(&mut self, conn: &Connection) -> Result<()> {
         let version = data_version(conn)?;

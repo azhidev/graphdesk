@@ -646,3 +646,116 @@ fn persian_search_normalization_backfill_rebuild_and_rollback() -> Result<()> {
     assert!(g.search_mode("کاری", true)?.is_empty());
     Ok(())
 }
+
+#[test]
+fn ensure_page_path_materializes_legacy_parent_pages_without_overwriting_children() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let child_id = Uuid::new_v4();
+    g.conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'graphdesk/android','graphdesk/android')",
+        [child_id.to_string()])?;
+    let child_before = g.page_by_id(child_id)?.unwrap();
+    let child_block = g.create_block(child_id, None, "[[graphdesk]]")?;
+    let pages_before = g.pages()?;
+    let parent = g.ensure_page_path("  graphdesk  ")?;
+    assert_eq!(parent.title, "graphdesk");
+    assert_eq!(parent.journal_date, None);
+    assert_ne!(parent.id, child_id);
+    assert_eq!(g.pages()?.len(), pages_before.len() + 1);
+    assert_eq!(g.page_by_id(child_id)?, Some(child_before.clone()));
+    assert_eq!(g.page_blocks(child_id)?, vec![child_block.clone()]);
+    assert_eq!(g.page_descendants(parent.id)?, vec![child_before]);
+    assert_eq!(g.incoming_links(parent.id)?[0].id, child_block.id);
+    // The materialized parent is a real, independently editable page.
+    let parent_block = g.create_block(parent.id, None, "independent parent")?;
+    assert_eq!(g.page_blocks(parent.id)?, vec![parent_block]);
+    // Repeated complete-path calls perform no writes, even on a read-only connection state.
+    let changes = g.conn.total_changes();
+    g.conn.execute_batch("PRAGMA query_only=ON")?;
+    assert_eq!(g.ensure_page_path("GraphDesk")?, parent);
+    assert_eq!(g.conn.total_changes(), changes);
+    g.conn.execute_batch("PRAGMA query_only=OFF")?;
+    assert_eq!(g.pages()?.len(), pages_before.len() + 1);
+    Ok(())
+}
+
+#[test]
+fn ensure_page_path_handles_multilevel_legacy_paths_collisions_and_graph_isolation() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let leaf_id = Uuid::new_v4();
+    g.conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Work/Projects/Alpha','work/projects/alpha')",
+        [leaf_id.to_string()])?;
+    let leaf = g.page_by_id(leaf_id)?.unwrap();
+    let target = g.ensure_page_path(" Work / Projects ")?;
+    assert_eq!(target.title, "Work/Projects");
+    assert_ne!(target.id, leaf_id);
+    let titles: Vec<_> = g.pages()?.into_iter().map(|page| page.title).collect();
+    assert_eq!(titles, vec!["Work", "Work/Projects", "Work/Projects/Alpha"]
+        .into_iter().map(String::from).collect::<Vec<_>>());
+    assert_eq!(g.page_by_id(leaf_id)?, Some(leaf.clone()));
+    assert_eq!(g.page_descendants(target.id)?, vec![leaf]);
+    let changes = g.conn.total_changes();
+    g.conn.execute_batch("PRAGMA query_only=ON")?;
+    assert_eq!(g.ensure_page_path("work/projects")?, target);
+    g.conn.execute_batch("PRAGMA query_only=OFF")?;
+    assert_eq!(g.conn.total_changes(), changes);
+
+    // Normalized/existing titles are returned unchanged without duplicating rows.
+    let existing_parent = g.create_page("Existing")?;
+    let existing_child = g.create_page("Existing/Child")?;
+    let changes = g.conn.total_changes();
+    assert_eq!(g.ensure_page_path(" existing / child ")?, existing_child);
+    assert_eq!(g.ensure_page_path("Existing")?, existing_parent);
+    assert_eq!(g.conn.total_changes(), changes);
+
+    // A legacy spaced slash page is matched by normalized path, not duplicated.
+    let legacy_id = Uuid::new_v4();
+    g.conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Graph  /  Legacy','graph  /  legacy')",
+        [legacy_id.to_string()])?;
+    let legacy = g.page_by_id(legacy_id)?.unwrap();
+    let ensured_legacy = g.ensure_page_path("Graph/Legacy")?;
+    assert_eq!(ensured_legacy, legacy);
+    let titles: Vec<_> = g.pages()?.into_iter().map(|page| page.title).collect();
+    assert!(titles.contains(&"Graph  /  Legacy".into()));
+    assert!(!titles.contains(&"Graph/Legacy".into()));
+    assert_eq!(g.ensure_page_path("Graph/Legacy")?, legacy);
+
+    // Separate graphs never share materialized ancestors.
+    let mut other = Graph::in_memory()?;
+    let other_child_id = Uuid::new_v4();
+    other.conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Graph  /  Legacy/Child','graph  /  legacy/child')",
+        [other_child_id.to_string()])?;
+    assert_eq!(other.pages()?.len(), 1);
+    let other_parent = other.ensure_page_path("Graph/Legacy")?;
+    assert_eq!(other_parent.title, "Graph/Legacy");
+    let other_titles: Vec<_> = other.pages()?.into_iter().map(|page| page.title).collect();
+    assert_eq!(other_titles.len(), 3);
+    assert!(other_titles.contains(&"Graph".to_string()));
+    assert!(other_titles.contains(&"Graph/Legacy".to_string()));
+    assert!(other_titles.contains(&"Graph  /  Legacy/Child".to_string()));
+    assert_eq!(g.ensure_page_path("Graph/Legacy")?, legacy);
+    Ok(())
+}
+
+#[test]
+fn ensure_page_path_is_atomic_invalid_safe_and_lists_descendants() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let before = g.pages()?;
+    for invalid in ["", "   ", "/", "a//b", "/a", "a/", "a / /b", "a/[b]", "a/b]",
+        "a/b\nc", "a/b\rc"] {
+        assert!(matches!(g.ensure_page_path(invalid), Err(Error::Invalid(_))), "{invalid:?}");
+    }
+    assert_eq!(g.pages()?, before);
+    g.conn.execute_batch(
+        "CREATE TRIGGER fail_middle_path BEFORE INSERT ON pages WHEN NEW.title='Atomic/Middle' BEGIN SELECT RAISE(ABORT,'injected'); END;")?;
+    assert!(g.ensure_page_path("Atomic/Middle/Leaf").is_err());
+    assert_eq!(g.pages()?, before);
+    g.conn.execute_batch("DROP TRIGGER fail_middle_path;")?;
+    let leaf = g.ensure_page_path("Atomic/Middle/Leaf")?;
+    assert_eq!(leaf.title, "Atomic/Middle/Leaf");
+    let titles: Vec<_> = g.pages()?.into_iter().map(|page| page.title).collect();
+    assert_eq!(titles, vec!["Atomic", "Atomic/Middle", "Atomic/Middle/Leaf"]);
+    let parent = g.pages()?.into_iter().find(|page| page.title == "Atomic").unwrap();
+    assert_eq!(g.page_descendants(parent.id)?.iter().map(|page| page.title.as_str()).collect::<Vec<_>>(),
+        vec!["Atomic/Middle", "Atomic/Middle/Leaf"]);
+    Ok(())
+}

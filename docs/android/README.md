@@ -83,9 +83,24 @@ host tests passed locally (`graph-core` 153/153, `graph-ffi` 54/54) and
 `git diff --check` passed, but Android Kotlin/Compose compilation, JVM unit
 tests, instrumentation and device checks were **not run** (no JDK/Gradle,
 Android SDK/NDK, emulator or device) and `AND-053`–`AND-057` remain **Not
-run**; prior v24 CI `51383413273` covers `e123c16` only. `SYNC-01` remains
-deferred (no merge/migration now), and the delayed Journal scrolling crash
-investigation remains unresolved/not reproduced under
+run**; prior v24 CI `51383413273` covers `e123c16` only. A targeted pre-v25
+safety review follow-up is committed locally on top of `d431578`
+(`versionCode` remains 24; commit local/not pushed); it fixes two confirmed Batch 3 defects:
+legacy synthetic ancestor rows now materialize a real, independently editable
+parent only when explicitly tapped (`ensure_page_path`/FFI
+`ensure_workspace_page_path`/Android synthetic-row wiring; ordinary browsing
+stays read-only and existing/repeated paths and IDs are preserved), and
+rewritten-page undo/redo history is safely rebased across prior edits, redo,
+multiple affected pages, drafts and rename-to-descendant collisions instead of
+being cleared (no stale reference resurrection, no global undo system). The
+follow-up full Rust suite passed locally (`graph-core` **159/159**,
+`graph-ffi` **56/56**, 0 failed) plus `git diff --check` (no output),
+preserving the original Batch 3 `153/153` and `54/54` historical results;
+Android compile/JVM/instrumentation/device validation was **not run** and
+`AND-055`/`AND-056` remain **Not run** in the
+[manual registry](../manual-acceptance.md#post-v24-preparation--batch-3-pages-references-and-compact-ui).
+`SYNC-01` remains deferred (no merge/migration now), and the delayed Journal
+scrolling crash investigation remains unresolved/not reproduced under
 `AND-JOURNAL-02`/`AND-037`.
 
 The Android workspace opens today's **Journal**. Day-by-day and Continuous use
@@ -255,13 +270,19 @@ reuse the original block ID.
 **Pages** filters titles and calendar labels and searches saved block phrases
 in the active graph (search results show full page paths). Slash-separated
 titles such as `graphdesk/android` form a default-expanded collapsible tree
-with full-path labels and synthetic non-openable ancestors where a parent page
-does not exist; creating a nested page safely creates missing ancestors and
-rejects normalized collisions. Parent pages show child/descendant links
-alongside Related Pages, and each page outline has a **Rename page** action
-that atomically renames normalized path-prefix descendants and rewrites parsed
-`[[...]]` references across the graph. Choose a preview to open the
-corresponding block. Ordinary pages use the same outline, tasks, links and
+with full-path labels and synthetic ancestor rows where a parent page does not
+exist. Tapping a synthetic ancestor row materializes a real, independently
+editable parent page as one step without duplicating existing descendants or
+changing their IDs/content, then opens it; ordinary browsing does not write.
+Creating a nested page safely creates missing ancestors and rejects normalized
+collisions. Parent pages show child/descendant links alongside Related Pages,
+and each page outline has a **Rename page** action that atomically renames
+normalized path-prefix descendants and rewrites parsed `[[...]]` references
+across the graph. Retained undo/redo history for rewritten pages is rebased
+onto the renamed titles and targets rather than cleared, so prior unrelated
+edits and redo remain usable without resurrecting stale references, while
+stored drafts are preserved and stale saves conflict. Choose a preview to open
+the corresponding block. Ordinary pages use the same outline, tasks, links and
 recovery as journal blocks. The Android Foundation page retains its single-note
 editor and explicit Save.
 Use Menu in the header or swipe a day heading toward the reading direction

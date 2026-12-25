@@ -6,6 +6,79 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Pre-v25 safety review on Batch 3 (`AND-PAGES-06`/`AND-PAGES-07`) — local commit on top of d431578
+
+**2026-12-25, `feature/android-native` on top of `d431578`: targeted review
+fixes and their tests/docs are a local commit on top of Batch 3
+(`fix(android): harden legacy page materialization and rename history`);
+`versionCode` remains 24; commit local/not pushed at time of recording; no new
+CI run or APK exists for this follow-up.** Two confirmed Batch 3 defects were
+fixed without schema, signing or unrelated UI changes:
+
+- `AND-PAGES-06`: legacy slash hierarchies whose parent rows were absent
+  rendered synthetic ancestor rows that could not be opened. Core adds
+  `Graph::ensure_page_path`/`ensure_page_path_report`: complete paths use a
+  read-only fast path; missing prefixes are materialized in one `IMMEDIATE`
+  transaction, matching existing pages by stored `title_key` or normalized path
+  without overwriting rows, changing IDs/content, duplicating records or
+  rewriting existing titles, preserving input display casing, running
+  `references::resolve` only when rows were created, and rejecting invalid
+  paths atomically. `Editor::ensure_page_path` resolves retained history for
+  created pages. FFI exports `ensure_workspace_page_path`; Android wires
+  `AndroidGraph.ensureWorkspacePagePath`, `NoteViewModel.ensureWorkspacePagePath`
+  (bumping `pagesChanged`) and `WorkspacePagesScreen` so tapping a synthetic
+  row materializes the real parent and opens it (failures shown through
+  `GraphProblem.messageResource()`); ordinary browsing remains read-only, real
+  ancestors/repeated paths are unchanged, and graphs stay isolated.
+- `AND-PAGES-07`: rename previously cleared rewritten pages' history. New
+  shared `references::rewrite_inline_titles` rewrites `[[...]]` tokens in both
+  live blocks and all retained history records across pages, rebases inline
+  binding keys/labels/targets (deduplicated/sorted), aligns latest undo
+  `after`/earliest redo `before` boundary records for rewritten blocks with
+  persisted content and `updated_at`, and re-runs history target resolution for
+  renamed pages; `History::remove_page` was removed. Live rename reference
+  synchronization now passes explicit mapped saved bindings so renaming into a
+  descendant path (for example `graphdesk` to `graphdesk/android`) keeps each
+  old/new link targeted correctly. Unrelated prior edits, redo across the
+  rename, multiple affected pages, active drafts and stale-save conflicts,
+  collisions, injected atomic rollback and graph isolation are covered; no
+  global undo system was introduced.
+
+**Tests added/updated (Rust local; Android tests not compiled/run):** core
+`crates/graph-core/src/tests.rs` (legacy missing parent materialization without
+overwriting children or IDs, repeated complete path read-only, multilevel
+paths, normalized/existing real ancestors, normalized legacy matching,
+collision handling and graph isolation, invalid/atomic rollback and descendants);
+`crates/graph-core/src/editor/tests.rs` (updated rewritten-history tests for
+rebasing, prior unrelated edits and redo across rename for journal/ordinary/
+remote pages, rename-into-descendant target separation, failed-rename atomic
+history/reference preservation, ensure-path history link resolution and
+read-only repeat); FFI `crates/graph-ffi/src/library/tests.rs` (new
+`ensure_workspace_page_path_materializes_legacy_ancestors_and_isolates_graphs`
+including a SQL-deleted legacy parent fixture, independent editing, existing/
+repeated/multilevel/invalid/isolation cases, and
+`rename_workspace_page_rebases_history_preserves_drafts_and_rolls_back`
+covering collision/invalid preflight, journal/ordinary/child undo-redo across
+rename, draft preservation/stale conflict, injected-storage rollback and
+isolation; existing slash/rename/draft/reopen tests remain); Android
+`WorkspaceContent.kt`, `AndroidGraph.kt`, `NoteViewModel.kt` and `PagePaths.kt`
+updated, while existing `PagePathsTest.kt` tree/path regressions still align
+and no new Android test was compiled or run.
+
+**Local validation actually run on 2026-12-25 (Rust 1.99.1 at `~/.cargo/bin`):**
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
+passed: `graph-core` **159 passed, 0 failed** (`159/159`) and `graph-ffi`
+**56 passed, 0 failed** (`56/56`). `git diff --check` passed (no output).
+`cargo fmt --check` remains unavailable on this guest because `cargo-fmt`/
+`rustfmt` is not installed for the 1.99.1 toolchain. Android Kotlin/Compose
+compilation, JVM unit tests, instrumentation compilation/execution and manual
+device checks were **not run** for this follow-up: this guest has no
+JDK/Gradle, Android SDK/NDK, emulator or device. The prior v24 Full CI run
+`51383413273` validates `e123c16` only, not Batch 1 `c088a21`, Batch 2A
+`21e840d`, Batch 2B `cff8383`, Batch 3 `d431578` or this follow-up. Manual
+checks `AND-055`/`AND-056` remain **Not run** in the
+[manual registry](manual-acceptance.md#post-v24-preparation--batch-3-pages-references-and-compact-ui).
+
 ### Batch 3 Android pages, references and Compact UI — local commit on top of cff8383
 
 **2026-12-25, `feature/android-native` on top of `cff8383`: source and tests
@@ -72,6 +145,11 @@ Android SDK/NDK, emulator or device. The prior v24 Full CI run
 `21e840d`, Batch 2B `cff8383` or Batch 3. Manual checks `AND-053`–`AND-057`
 remain **Not run** in the
 [manual registry](manual-acceptance.md#post-v24-preparation--batch-3-pages-references-and-compact-ui).
+The two Batch 3 implementation defects described in this historical record
+(non-openable synthetic ancestors and cleared rewritten-page history) were
+corrected by the pre-v25 safety review follow-up at the top of this file;
+`153/153` and `54/54` remain historical evidence for `d431578`, with the latest
+retest at `159/159` and `56/56`.
 
 ### Batch 2B Android tall-day scroll, Continuous speed, editing swipes and Select blocks — local commit on top of 21e840d
 

@@ -99,8 +99,9 @@ private class PageTreeNode(
 
 /**
  * Builds a collapsible slash-path tree from flat pages. Existing slash titles
- * without a parent page get synthetic ancestor rows (non-openable) so no page
- * is dropped. Duplicate normalized paths keep every page row in one node.
+ * without a parent page get synthetic ancestor rows whose tap materializes the
+ * real page path so no page is dropped. Duplicate normalized paths keep every
+ * page row in one node.
  */
 internal fun buildPageTreeRows(
     pages: List<WorkspacePage>,

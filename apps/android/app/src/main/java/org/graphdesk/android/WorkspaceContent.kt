@@ -670,6 +670,8 @@ internal fun WorkspacePagesScreen(
 ) {
     var query by rememberSaveable(session.value) { mutableStateOf("") }
     var retry by remember { mutableLongStateOf(0L) }
+    var openProblem by remember(session) { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
     var collapsedPages by rememberSaveable(session.value) { mutableStateOf(arrayListOf<String>()) }
     var result by remember(session) {
         mutableStateOf<GraphResult<List<WorkspacePage>>?>(
@@ -729,6 +731,14 @@ internal fun WorkspacePagesScreen(
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
                     .forUserContent(query),
+            )
+        }
+        openProblem?.let {
+            Text(
+                stringResource(it),
+                Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
         if (result !is GraphResult.Ok) {
@@ -802,11 +812,22 @@ internal fun WorkspacePagesScreen(
                     }
                     Row(
                         Modifier.fillMaxWidth().background(palette.headerTray, WorkspaceDesign.shape)
-                            .then(
-                                if (row.synthetic) Modifier else Modifier.clickable(role = Role.Button) {
-                                    row.page?.let { onOpenPage(it.id) }
-                                },
-                            )
+                            .clickable(role = Role.Button) {
+                                val page = row.page
+                                if (page != null) {
+                                    openProblem = null
+                                    onOpenPage(page.id)
+                                } else {
+                                    openProblem = null
+                                    scope.launch {
+                                        when (val ensured = model.ensureWorkspacePagePath(session, row.label)) {
+                                            is GraphResult.Ok -> onOpenPage(ensured.value.id)
+                                            is GraphResult.Failed ->
+                                                openProblem = ensured.problem.messageResource()
+                                        }
+                                    }
+                                }
+                            }
                             .heightIn(min = 56.dp)
                             .padding(start = 4.dp + journalIndent(row.depth, 18.dp, 6), end = 12.dp, top = 6.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),

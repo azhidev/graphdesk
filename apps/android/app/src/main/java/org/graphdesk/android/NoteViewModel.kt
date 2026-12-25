@@ -137,6 +137,10 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         graph.createWorkspacePage(session, title).also {
             if (it is GraphResult.Ok) pagesChanged(session)
         }
+    suspend fun ensureWorkspacePagePath(session: SessionId, title: String) =
+        graph.ensureWorkspacePagePath(session, title).also {
+            if (it is GraphResult.Ok) pagesChanged(session)
+        }
     suspend fun renameWorkspacePage(session: SessionId, id: String, title: String) =
         graph.renameWorkspacePage(session, id, title).also {
             if (it is GraphResult.Ok) pagesChanged(session)

@@ -46,10 +46,24 @@ pub(crate) struct CreatePageReport {
     pub created: Vec<Page>,
 }
 
+pub(crate) struct PageTitleChange {
+    pub page_id: Uuid,
+    pub old_key: String,
+    pub new_key: String,
+    pub new_title: String,
+}
+
+pub(crate) struct RewrittenBlock {
+    pub id: Uuid,
+    pub content: String,
+    pub updated_at: i64,
+}
+
 pub(crate) struct RenamePageReport {
     pub page: Page,
     pub renamed_pages: Vec<Page>,
-    pub rewritten_pages: Vec<Uuid>,
+    pub title_changes: Vec<PageTitleChange>,
+    pub rewritten_blocks: Vec<RewrittenBlock>,
 }
 
 pub struct Graph { conn: Connection }
@@ -139,6 +153,53 @@ impl Graph {
         Ok(self.create_page_report(title)?.page)
     }
 
+    /// Materialize any missing page-path prefixes up to an existing page or a
+    /// new target leaf. Repeated calls for a complete path are read-only.
+    pub fn ensure_page_path(&mut self, title: &str) -> Result<Page> {
+        Ok(self.ensure_page_path_report(title)?.page)
+    }
+
+    pub(crate) fn ensure_page_path_report(&mut self, title: &str) -> Result<CreatePageReport> {
+        let (canonical, key) = canonical_page_title(title)?;
+        let display_segments: Vec<String> = canonical.split('/').map(str::to_owned).collect();
+        let segments = normalized_path_segments(&canonical);
+        let target_path = segments.join("/");
+        let pages = read_all_pages_with_keys(&self.conn)?;
+        let complete = (1..=segments.len()).all(|depth| {
+            let prefix_title = display_segments[..depth].join("/");
+            let (_, prefix_key) = title_parts(&prefix_title).unwrap_or_default();
+            matching_page_id(&pages, &prefix_key, &segments[..depth].join("/")).is_some()
+        });
+        if complete {
+            let id = matching_page_id(&pages, &key, &target_path).expect("complete target path");
+            let raw = pages.iter().find(|(page_id, _, _, _)| *page_id == id).expect("target page");
+            return Ok(CreatePageReport {
+                page: Page { id, title: raw.1.clone(), journal_date: raw.3.clone() },
+                created: Vec::new(),
+            });
+        }
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut known = read_all_pages_with_keys(&tx)?;
+        let mut created = Vec::new();
+        for depth in 1..=segments.len() {
+            let prefix_title = display_segments[..depth].join("/");
+            let (_, prefix_key) = title_parts(&prefix_title)?;
+            let prefix_path = segments[..depth].join("/");
+            if matching_page_id(&known, &prefix_key, &prefix_path).is_some() { continue; }
+            let id = Uuid::new_v4();
+            tx.execute("INSERT INTO pages(id, title, title_key) VALUES (?1, ?2, ?3)",
+                params![id.to_string(), prefix_title, prefix_key])?;
+            created.push(Page { id, title: prefix_title.clone(), journal_date: None });
+            known.push((id, prefix_title, prefix_key, None));
+        }
+        if !created.is_empty() { references::resolve(&tx)?; }
+        let id = matching_page_id(&known, &key, &target_path).expect("ensured target path");
+        let raw = known.iter().find(|(page_id, _, _, _)| *page_id == id).expect("target page");
+        let page = Page { id, title: raw.1.clone(), journal_date: raw.3.clone() };
+        tx.commit()?;
+        Ok(CreatePageReport { page, created })
+    }
+
     pub(crate) fn create_page_report(&mut self, title: &str) -> Result<CreatePageReport> {
         let (title, key) = canonical_page_title(title)?;
         let display_segments: Vec<String> = title.split('/')
@@ -211,7 +272,8 @@ impl Graph {
             return Ok(RenamePageReport {
                 page: Page { id: target.0, title: target.1.clone(), journal_date: target.2.clone() },
                 renamed_pages: Vec::new(),
-                rewritten_pages: Vec::new(),
+                title_changes: Vec::new(),
+                rewritten_blocks: Vec::new(),
             });
         }
         // Validate collisions and reserved journal identities before parking or mutation.
@@ -250,48 +312,51 @@ impl Graph {
             renamed_pages.push(Page { id: *page_id, title: candidate_title.clone(), journal_date: journal_date.clone() });
         }
         let mut replacements = std::collections::HashMap::new();
+        let mut title_changes = Vec::new();
         for (page_id, old_title, new_title, _) in &affected {
             let (_, old_key) = title_parts(old_title)?;
-            replacements.insert(old_key, new_title.clone());
-            let _ = page_id;
+            let (_, new_key) = title_parts(new_title)?;
+            replacements.insert(old_key.clone(), new_title.clone());
+            title_changes.push(PageTitleChange {
+                page_id: *page_id,
+                old_key,
+                new_key,
+                new_title: new_title.clone(),
+            });
         }
-        let mut rewritten_pages = std::collections::BTreeSet::new();
+        let mut rewritten_blocks = Vec::new();
         let blocks: Vec<(String, String, String)> = {
             let mut stmt = tx.prepare("SELECT id,page_id,content FROM blocks ORDER BY id")?;
             let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             rows.collect::<std::result::Result<_, _>>()?
         };
-        for (block_id, page_id, content) in blocks {
-            let mut output = String::new();
-            let mut last = 0;
-            let mut changed = false;
-            for (span, _, key) in references::inline_title_tokens(&content) {
-                if let Some(new_title) = replacements.get(&key) {
-                    output.push_str(&content[last..span.start]);
-                    output.push_str("[[");
-                    output.push_str(new_title);
-                    output.push_str("]]");
-                    last = span.end;
-                    changed = true;
-                }
-            }
-            if !changed { continue; }
-            output.push_str(&content[last..]);
-            if output == content { continue; }
+        for (block_id, _page_id, content) in blocks {
+            let Some(output) = references::rewrite_inline_titles(&content, &replacements) else { continue; };
             let parsed_id = parse_id(&block_id)?;
+            // Build explicit saved bindings because a new title key may equal
+            // another affected page's old key (e.g. renaming into a descendant).
+            let previous = references::bindings(&tx, parsed_id)?;
+            let mut saved_map: std::collections::HashMap<String, Option<String>> = previous.into_iter()
+                .filter(|(key, _, _)| !replacements.contains_key(key))
+                .map(|(key, _, target)| (key, target))
+                .collect();
+            for change in &title_changes {
+                saved_map.insert(change.new_key.clone(), Some(change.page_id.to_string()));
+            }
+            let saved: Vec<(String, String, Option<String>)> = saved_map.into_iter()
+                .map(|(key, target)| (key, String::new(), target))
+                .collect();
             tx.execute("UPDATE blocks SET content=?2, updated_at=unixepoch() WHERE id=?1",
-                params![block_id, output])?;
-            references::sync(&tx, parsed_id, &output, None)?;
-            rewritten_pages.insert(parse_id(&page_id)?);
+                params![&block_id, &output])?;
+            let updated_at: i64 = tx.query_row("SELECT updated_at FROM blocks WHERE id=?1",
+                [&block_id], |r| r.get(0))?;
+            references::sync(&tx, parsed_id, &output, Some(&saved))?;
+            rewritten_blocks.push(RewrittenBlock { id: parsed_id, content: output, updated_at });
         }
         references::resolve(&tx)?;
         tx.commit()?;
         let page = renamed_pages.iter().find(|page| page.id == id).cloned().ok_or(Error::NotFound)?;
-        Ok(RenamePageReport {
-            page,
-            renamed_pages,
-            rewritten_pages: rewritten_pages.into_iter().collect(),
-        })
+        Ok(RenamePageReport { page, renamed_pages, title_changes, rewritten_blocks })
     }
 
     /// Store complete pages strictly below `id` in the slash-separated path tree.
@@ -656,6 +721,26 @@ pub(crate) fn normalized_path_segments(title: &str) -> Vec<String> {
 
 pub(crate) fn normalized_path_key(title: &str) -> String {
     normalized_path_segments(title).join("/")
+}
+
+fn read_all_pages_with_keys(conn: &Connection) -> Result<Vec<(Uuid, String, String, Option<String>)>> {
+    let mut stmt = conn.prepare("SELECT p.id,p.title,p.title_key,j.date FROM pages p
+        LEFT JOIN journals j ON j.page_id=p.id ORDER BY p.title_key,p.id")?;
+    let rows = stmt.query_map([], |r| Ok((
+        r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?,
+    )))?;
+    rows.map(|r| {
+        let (id, title, key, date) = r?;
+        Ok((parse_id(&id)?, title, key, date))
+    }).collect()
+}
+
+fn matching_page_id(
+    pages: &[(Uuid, String, String, Option<String>)], stored_key: &str, path_key: &str,
+) -> Option<Uuid> {
+    pages.iter().find(|(_, _, key, _)| key == stored_key).map(|(id, _, _, _)| *id)
+        .or_else(|| pages.iter().find(|(_, title, _, _)| normalized_path_key(title) == path_key)
+            .map(|(id, _, _, _)| *id))
 }
 
 fn read_all_pages(conn: &Connection) -> Result<Vec<(Uuid, String, Option<String>)>> {

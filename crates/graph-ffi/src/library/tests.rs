@@ -1704,3 +1704,234 @@ fn rename_workspace_page_rewrites_links_preserves_drafts_and_reopens() {
         "[[project/Core]] [[project/Core/android]] [[Other]]");
     assert_eq!(lib.read_note(reopened.session_id).unwrap().block.content, "[[project/Core]] foundation");
 }
+
+#[test]
+fn ensure_workspace_page_path_materializes_legacy_ancestors_and_isolates_graphs() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Legacy Paths".into()).unwrap().active.unwrap();
+    let graph_id = active.note.graph_id.clone();
+    let session = active.session_id;
+    let child = lib.create_workspace_page(session.clone(), "GraphDesk/Android".into()).unwrap();
+    let grandchild = lib.create_workspace_page(session.clone(), "Work/Projects/Alpha".into()).unwrap();
+    let child_scope = format!("page:{}", child.id);
+    let child_block_id = Uuid::new_v4().to_string();
+    let started = lib.start_journal_line(session.clone(), child_scope.clone(), child_block_id.clone()).unwrap();
+    let child_block = started.outline.blocks.iter().find(|b| b.id == child_block_id).unwrap().clone();
+    lib.save_journal_edit(session.clone(), child_scope.clone(), crate::BlockSnapshot {
+        id: crate::BlockId { value: child_block.id.clone() },
+        content: child_block.content.clone(),
+        revision: child_block.revision,
+    }, "child [[GraphDesk]]".into()).unwrap();
+    lib.close_library();
+
+    // Simulate a legacy graph whose descendant rows exist without parent pages.
+    let conn = rusqlite::Connection::open(entry_path(&dir, &graph_id)).unwrap();
+    assert_eq!(conn.execute(
+        "DELETE FROM pages WHERE title IN ('GraphDesk','Work','Work/Projects')", [],
+    ).unwrap(), 3);
+    drop(conn);
+
+    let lib = library(&dir);
+    let reopened = lib.open_graph(None, graph_id.clone()).unwrap().active.unwrap();
+    let session = reopened.session_id;
+    let before_child = lib.workspace_page(session.clone(), child.id.clone()).unwrap();
+    assert_eq!(before_child.page, child);
+    assert_eq!(before_child.blocks[0].content, "child [[GraphDesk]]");
+    assert!(before_child.blocks[0].links.is_empty());
+
+    // Explicit path materialization preserves the descendant and re-resolves its link.
+    let parent = lib.ensure_workspace_page_path(session.clone(), " GraphDesk ".into()).unwrap();
+    assert_eq!(parent.title, "GraphDesk");
+    assert_eq!(parent.journal_date, None);
+    assert_ne!(parent.id, child.id);
+    let after_child = lib.workspace_page(session.clone(), child.id.clone()).unwrap();
+    assert_eq!(after_child.page, child);
+    assert_eq!(after_child.blocks[0].content, "child [[GraphDesk]]");
+    assert_eq!(after_child.blocks[0].links.len(), 1);
+    assert_eq!(after_child.blocks[0].links[0].page_id, parent.id);
+    assert_eq!(lib.workspace_pages(session.clone()).unwrap().iter()
+        .filter(|p| p.title == "GraphDesk").count(), 1);
+
+    // The materialized ancestor is an independently editable real page.
+    let parent_scope = format!("page:{}", parent.id);
+    let parent_block_id = Uuid::new_v4().to_string();
+    let started = lib.start_journal_line(session.clone(), parent_scope.clone(), parent_block_id.clone()).unwrap();
+    let parent_block = started.outline.blocks.iter().find(|b| b.id == parent_block_id).unwrap().clone();
+    lib.save_journal_edit(session.clone(), parent_scope, crate::BlockSnapshot {
+        id: crate::BlockId { value: parent_block.id.clone() },
+        content: parent_block.content.clone(),
+        revision: parent_block.revision,
+    }, "parent note".into()).unwrap();
+    let parent_outline = lib.workspace_page(session.clone(), parent.id.clone()).unwrap();
+    assert_eq!(parent_outline.page.title, "GraphDesk");
+    assert_eq!(parent_outline.blocks[0].content, "parent note");
+
+    // Complete/repeated paths and existing real ancestors are returned unchanged.
+    let pages = lib.workspace_pages(session.clone()).unwrap();
+    assert_eq!(lib.ensure_workspace_page_path(session.clone(), "GRAPHDESK".into()).unwrap(), parent);
+    assert_eq!(lib.workspace_pages(session.clone()).unwrap(), pages);
+    let existing = lib.create_workspace_page(session.clone(), "Existing".into()).unwrap();
+    let existing_child = lib.create_workspace_page(session.clone(), "Existing/Child".into()).unwrap();
+    assert_eq!(lib.ensure_workspace_page_path(session.clone(), " existing ".into()).unwrap(), existing);
+    assert_eq!(lib.ensure_workspace_page_path(session.clone(), "Existing/Child".into()).unwrap(), existing_child);
+    assert_eq!(lib.workspace_pages(session.clone()).unwrap().iter()
+        .filter(|p| p.title == "Existing").count(), 1);
+
+    // Multi-level missing ancestors materialize atomically while the leaf stays intact.
+    let work = lib.ensure_workspace_page_path(session.clone(), " Work / Projects ".into()).unwrap();
+    assert_eq!(work.title, "Work/Projects");
+    let titles: Vec<_> = lib.workspace_pages(session.clone()).unwrap().into_iter().map(|p| p.title).collect();
+    assert!(titles.contains(&"Work".to_string()));
+    assert!(titles.contains(&"Work/Projects".to_string()));
+    assert!(titles.contains(&"Work/Projects/Alpha".to_string()));
+    assert_eq!(lib.workspace_page(session.clone(), grandchild.id.clone()).unwrap().page, grandchild);
+    assert_eq!(lib.ensure_workspace_page_path(session.clone(), "work / projects".into()).unwrap(), work);
+    assert_eq!(lib.ensure_workspace_page_path(session.clone(), "Work/Projects/Alpha".into()).unwrap().id, grandchild.id);
+
+    // Invalid paths reject without changing any pages.
+    let before_invalid = lib.workspace_pages(session.clone()).unwrap();
+    assert_eq!(lib.ensure_workspace_page_path(session.clone(), "bad//path".into()), Err(GraphError::Invalid));
+    assert_eq!(lib.ensure_workspace_page_path(session.clone(), "   ".into()), Err(GraphError::Invalid));
+    assert_eq!(lib.ensure_workspace_page_path(session.clone(), "bad[path".into()), Err(GraphError::Invalid));
+    assert_eq!(lib.workspace_pages(session.clone()).unwrap(), before_invalid);
+
+    // Materialization is scoped to its graph; another graph creates its own parent.
+    let other = lib.create_graph(Some(session.clone()), "Isolated".into()).unwrap().active.unwrap();
+    assert!(lib.workspace_pages(other.session_id.clone()).unwrap().iter().all(|p| p.title != "GraphDesk"));
+    let other_parent = lib.ensure_workspace_page_path(other.session_id.clone(), "GraphDesk".into()).unwrap();
+    assert_eq!(other_parent.title, "GraphDesk");
+    assert_ne!(other_parent.id, parent.id);
+    assert_eq!(lib.ensure_workspace_page_path(session, "GraphDesk".into()), Err(GraphError::StaleSession));
+    let first = lib.open_graph(Some(other.session_id), graph_id).unwrap().active.unwrap();
+    assert_eq!(lib.ensure_workspace_page_path(first.session_id, "GraphDesk".into()).unwrap(), parent);
+}
+
+#[test]
+fn rename_workspace_page_rebases_history_preserves_drafts_and_rolls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Rename History".into()).unwrap().active.unwrap();
+    let graph_id = active.note.graph_id.clone();
+    let session = active.session_id;
+    let root = lib.create_workspace_page(session.clone(), "graphdesk".into()).unwrap();
+    let child = lib.create_workspace_page(session.clone(), "graphdesk/android".into()).unwrap();
+    let other = lib.create_workspace_page(session.clone(), "Other".into()).unwrap();
+    let date = "2026-12-12";
+    let journal_block_id = Uuid::new_v4().to_string();
+    lib.append_journal_block(session.clone(), date.into(), journal_block_id.clone(),
+        "[[graphdesk/android]]".into(), false).unwrap();
+    let journal = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    let base = journal.blocks[0].clone();
+    let first = lib.save_journal_edit(session.clone(), date.into(), crate::BlockSnapshot {
+        id: crate::BlockId { value: base.id.clone() },
+        content: base.content.clone(),
+        revision: base.revision,
+    }, "Morning [[graphdesk/android]]".into()).unwrap();
+    lib.save_journal_edit(session.clone(), date.into(), crate::BlockSnapshot {
+        id: first.id.clone(),
+        content: first.content.clone(),
+        revision: first.revision,
+    }, "Morning [[graphdesk/android]] edited".into()).unwrap();
+    let undone = lib.undo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(undone.outline.blocks[0].content, "Morning [[graphdesk/android]]");
+    assert!(undone.outline.can_undo && undone.outline.can_redo);
+    let current = undone.outline.blocks[0].clone();
+    let draft = lib.capture_journal_edit(session.clone(), journal.page.id.clone(), crate::BlockSnapshot {
+        id: crate::BlockId { value: current.id.clone() },
+        content: current.content.clone(),
+        revision: current.revision,
+    }, "unsaved draft".into()).unwrap();
+
+    let other_scope = format!("page:{}", other.id);
+    let other_block_id = Uuid::new_v4().to_string();
+    let started = lib.start_journal_line(session.clone(), other_scope.clone(), other_block_id.clone()).unwrap();
+    let other_start = started.outline.blocks.iter().find(|b| b.id == other_block_id).unwrap().clone();
+    lib.save_journal_edit(session.clone(), other_scope.clone(), crate::BlockSnapshot {
+        id: crate::BlockId { value: other_start.id.clone() },
+        content: other_start.content.clone(),
+        revision: other_start.revision,
+    }, "tail [[graphdesk]] [[graphdesk/android]]".into()).unwrap();
+
+    let child_scope = format!("page:{}", child.id);
+    let child_block_id = Uuid::new_v4().to_string();
+    let started = lib.start_journal_line(session.clone(), child_scope.clone(), child_block_id.clone()).unwrap();
+    let child_start = started.outline.blocks.iter().find(|b| b.id == child_block_id).unwrap().clone();
+    lib.save_journal_edit(session.clone(), child_scope.clone(), crate::BlockSnapshot {
+        id: crate::BlockId { value: child_start.id.clone() },
+        content: child_start.content.clone(),
+        revision: child_start.revision,
+    }, "child [[graphdesk]]".into()).unwrap();
+
+    // Collisions/invalid titles reject without touching content or history.
+    assert_eq!(lib.rename_workspace_page(session.clone(), root.id.clone(), "Other".into()), Err(GraphError::Conflict));
+    assert_eq!(lib.rename_workspace_page(session.clone(), root.id.clone(), "bad//path".into()), Err(GraphError::Invalid));
+    assert_eq!(lib.workspace_page(session.clone(), root.id.clone()).unwrap().page.title, "graphdesk");
+    assert_eq!(lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap().blocks[0].content,
+        "Morning [[graphdesk/android]]");
+
+    let renamed = lib.rename_workspace_page(session.clone(), root.id.clone(), " project ".into()).unwrap();
+    assert_eq!(renamed, crate::WorkspacePage { id: root.id.clone(), title: "project".into(), journal_date: None });
+    assert_eq!(lib.workspace_page(session.clone(), child.id.clone()).unwrap().page.title, "project/android");
+    let journal_after = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(journal_after.blocks[0].content, "Morning [[project/android]]");
+    assert_eq!(journal_after.blocks[0].links.len(), 1);
+    assert_eq!(journal_after.blocks[0].links[0].page_id, child.id);
+    let other_after = lib.workspace_page(session.clone(), other.id.clone()).unwrap();
+    assert_eq!(other_after.blocks[0].content, "tail [[project]] [[project/android]]");
+    let targets: Vec<_> = other_after.blocks[0].links.iter().map(|link| link.page_id.as_str()).collect();
+    assert_eq!(targets, vec![root.id.as_str(), child.id.as_str()]);
+    let child_after = lib.workspace_page(session.clone(), child.id.clone()).unwrap();
+    assert_eq!(child_after.blocks[0].content, "child [[project]]");
+    assert_eq!(child_after.blocks[0].links[0].page_id, root.id);
+
+    // Stored drafts survive, stale saves conflict, and history crosses the rename.
+    let edits = lib.list_journal_edits(session.clone()).unwrap();
+    let pending = edits.iter().find(|edit| edit.id == draft.id).unwrap();
+    assert!(pending.conflict);
+    assert_eq!(pending.content, "unsaved draft");
+    assert_eq!(lib.save_journal_edit(session.clone(), date.into(), crate::BlockSnapshot {
+        id: crate::BlockId { value: current.id.clone() },
+        content: current.content.clone(),
+        revision: current.revision,
+    }, "stale overwrite".into()), Err(GraphError::Conflict));
+    lib.discard_journal_edit(session.clone(), pending.clone()).unwrap();
+    let redone = lib.redo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(redone.outline.blocks[0].content, "Morning [[project/android]] edited");
+    assert_eq!(redone.outline.blocks[0].links[0].page_id, child.id);
+    let undo_edit = lib.undo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(undo_edit.outline.blocks[0].content, "Morning [[project/android]]");
+    assert_eq!(undo_edit.outline.blocks[0].links[0].page_id, child.id);
+    let undo_initial = lib.undo_journal_change(session.clone(), date.into()).unwrap();
+    assert_eq!(undo_initial.outline.blocks[0].content, "[[project/android]]");
+    assert_eq!(undo_initial.outline.blocks[0].links[0].page_id, child.id);
+
+    let other_undo = lib.undo_journal_change(session.clone(), other_scope).unwrap();
+    assert_eq!(other_undo.outline.blocks[0].content, "");
+    let other_redo = lib.redo_journal_change(session.clone(), format!("page:{}", other.id)).unwrap();
+    assert_eq!(other_redo.outline.blocks[0].content, "tail [[project]] [[project/android]]");
+    assert_eq!(other_redo.outline.blocks[0].links.iter().map(|link| link.page_id.as_str()).collect::<Vec<_>>(),
+        vec![root.id.as_str(), child.id.as_str()]);
+
+    let child_undo = lib.undo_journal_change(session.clone(), child_scope.clone()).unwrap();
+    assert_eq!(child_undo.outline.blocks[0].content, "");
+    let child_redo = lib.redo_journal_change(session.clone(), child_scope).unwrap();
+    assert_eq!(child_redo.outline.blocks[0].content, "child [[project]]");
+    assert_eq!(child_redo.outline.blocks[0].links[0].page_id, root.id);
+
+    // An injected storage failure rolls all titles, paths and references back.
+    // (External DDL invalidates this editor's in-memory history, so this check
+    // runs last and verifies persisted data.)
+    let db = rusqlite::Connection::open(entry_path(&dir, &graph_id)).unwrap();
+    db.execute_batch("CREATE TRIGGER fail_ffi_rename BEFORE UPDATE OF content ON blocks BEGIN SELECT RAISE(ABORT,'injected'); END;").unwrap();
+    assert_eq!(lib.rename_workspace_page(session.clone(), root.id.clone(), "broken".into()), Err(GraphError::Storage));
+    db.execute_batch("DROP TRIGGER fail_ffi_rename;").unwrap();
+    assert_eq!(lib.workspace_page(session.clone(), root.id.clone()).unwrap().page.title, "project");
+    assert_eq!(lib.workspace_page(session.clone(), child.id.clone()).unwrap().page.title, "project/android");
+    let journal_final = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(journal_final.blocks[0].content, "[[project/android]]");
+    assert_eq!(journal_final.blocks[0].links[0].page_id, child.id);
+    let child_final = lib.workspace_page(session.clone(), child.id.clone()).unwrap();
+    assert_eq!(child_final.blocks[0].content, "child [[project]]");
+    assert_eq!(child_final.blocks[0].links[0].page_id, root.id);
+}

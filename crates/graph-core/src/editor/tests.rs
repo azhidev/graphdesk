@@ -386,11 +386,15 @@ fn inline_reference_resolution_rename_split_and_history() -> Result<()> {
     assert_eq!(editor.graph().incoming_links(target.id)?[0].id, id);
     assert_eq!(editor.graph().inline_references(page)?.iter()
         .find(|link| link.target_page_id == Some(target.id)).unwrap().label, "Renamed");
-    // The rewritten block's old history cannot be replayed safely, so it is cleared.
-    assert_eq!(editor.history_state(page), (false, false));
+    // Rewritten blocks keep history rebased onto the new title instead of clearing it.
+    assert_eq!(editor.history_state(page), (true, false));
     editor.history(page, false)?;
+    assert_eq!(editor.graph().page_blocks(page)?[0].content, "");
+    assert_eq!(editor.history_state(page), (false, true));
+    editor.history(page, true)?;
     assert_eq!(editor.graph().page_blocks(page)?[0].content,
         "[[Renamed]] [[Renamed]] [[Future]] [[ ]] [[bad\nlink]]");
+    assert_eq!(editor.graph().incoming_links(target.id)?[0].id, id);
     let reused = editor.create_page("سلام")?;
     assert_ne!(reused.id, target.id);
     assert!(editor.graph().incoming_links(reused.id)?.is_empty());
@@ -426,7 +430,7 @@ fn inline_reference_failure_rolls_back_text_edges_and_history() -> Result<()> {
 }
 
 #[test]
-fn subtree_rename_clears_only_rewritten_page_history_and_preserves_journal_identity() -> Result<()> {
+fn subtree_rename_rebases_rewritten_page_history_and_preserves_journal_identity() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("rename-history.sqlite3");
     let mut g = Graph::create(&path)?;
@@ -448,12 +452,26 @@ fn subtree_rename_clears_only_rewritten_page_history_and_preserves_journal_ident
     assert_eq!(renamed.title, "project");
     assert_eq!(editor.graph().page_by_id(child.id)?.unwrap().title, "project/android");
     assert_eq!(editor.find_journal("2024-02-29")?.unwrap().id, journal.id);
-    // Only pages whose block text was rewritten lose history.
+    // Rewritten pages retain rebased history; no page's unrelated history is dropped.
     assert_eq!(editor.history_state(root.id), (true, false));
-    assert_eq!(editor.history_state(child.id), (false, false));
-    assert_eq!(editor.history_state(journal.id), (false, false));
+    assert_eq!(editor.history_state(child.id), (true, false));
+    assert_eq!(editor.history_state(journal.id), (true, false));
     assert_eq!(editor.graph().page_blocks(child.id)?[0].content, "[[project]] tail");
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "[[project/android]] day");
     assert_eq!(editor.graph().incoming_links(root.id)?[0].id, child_block.id);
+    assert_eq!(editor.graph().incoming_links(child.id)?[0].id, journal_block.id);
+    // Undo restores the original rewritten state, never the stale old title.
+    editor.history(child.id, false)?;
+    assert_eq!(editor.graph().page_blocks(child.id)?[0].content, "[[project]]");
+    assert_eq!(editor.graph().incoming_links(root.id)?[0].id, child_block.id);
+    assert_eq!(editor.history_state(child.id), (false, true));
+    editor.history(child.id, true)?;
+    assert_eq!(editor.graph().page_blocks(child.id)?[0].content, "[[project]] tail");
+    editor.history(journal.id, false)?;
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "[[project/android]]");
+    assert_eq!(editor.graph().incoming_links(child.id)?[0].id, journal_block.id);
+    assert_eq!(editor.history_state(journal.id), (false, true));
+    editor.history(journal.id, true)?;
     assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "[[project/android]] day");
     editor.history(root.id, false)?;
     assert_eq!(editor.graph().page_blocks(root.id)?[0].content, "plain");
@@ -1284,5 +1302,156 @@ fn task_priority_history_preserves_other_block_properties() -> Result<()> {
     assert_eq!(snapshot(&editor.graph.conn, page)?, original);
     editor.history(page, true)?;
     assert_eq!(snapshot(&editor.graph.conn, page)?, prioritized);
+    Ok(())
+}
+
+#[test]
+fn rename_rebases_journal_and_remote_history_in_both_directions() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let root = g.create_page("graphdesk")?;
+    let child = g.create_page("graphdesk/android")?;
+    let other = g.create_page("Other")?;
+    let journal = g.create_journal("2024-02-29")?;
+    let child_block = g.create_block(child.id, None, "[[graphdesk]]")?;
+    let journal_block = g.create_block(journal.id, None, "[[graphdesk/android]]")?;
+    let other_block = g.create_block(other.id, None, "[[graphdesk]] early")?;
+    let mut editor = Editor::new(g);
+    // Journal page: prior unrelated text edits, then undo once so both stacks cross the rename.
+    save(&mut editor, journal.id, journal_block.id, "[[graphdesk/android]]", "Morning [[graphdesk/android]]", None)?;
+    save(&mut editor, journal.id, journal_block.id, "Morning [[graphdesk/android]]", "Morning [[graphdesk/android]] edited", None)?;
+    editor.history(journal.id, false)?;
+    assert_eq!(editor.history_state(journal.id), (true, true));
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "Morning [[graphdesk/android]]");
+    save(&mut editor, child.id, child_block.id, "[[graphdesk]]", "child [[graphdesk]] link", None)?;
+    save(&mut editor, other.id, other_block.id, "[[graphdesk]] early", "no link now", None)?;
+    // Collision must leave pages, text and history untouched.
+    let before_pages = editor.graph().pages()?;
+    assert!(matches!(editor.rename_page(root.id, "Other"), Err(Error::Conflict(_))));
+    assert_eq!(editor.graph().pages()?, before_pages);
+    assert_eq!(editor.history_state(journal.id), (true, true));
+
+    editor.rename_page(root.id, "project")?;
+    assert_eq!(editor.graph().page_by_id(root.id)?.unwrap().title, "project");
+    assert_eq!(editor.graph().page_by_id(child.id)?.unwrap().title, "project/android");
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "Morning [[project/android]]");
+    assert_eq!(editor.graph().page_blocks(child.id)?[0].content, "child [[project]] link");
+    assert_eq!(editor.graph().page_blocks(other.id)?[0].content, "no link now");
+    assert_eq!(editor.history_state(journal.id), (true, true));
+    assert_eq!(editor.history_state(child.id), (true, false));
+    assert_eq!(editor.history_state(other.id), (true, false));
+    assert_eq!(editor.graph().inline_references(journal.id)?.iter()
+        .find(|r| r.label == "project/android").unwrap().target_page_id, Some(child.id));
+
+    // Redo crosses the rename with renamed reference and correct target.
+    editor.history(journal.id, true)?;
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "Morning [[project/android]] edited");
+    assert!(editor.graph().incoming_links(child.id)?.iter().any(|b| b.id == journal_block.id));
+    assert_eq!(editor.history_state(journal.id), (true, false));
+    editor.history(journal.id, false)?;
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "Morning [[project/android]]");
+    editor.history(journal.id, false)?;
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "[[project/android]]");
+    assert!(editor.graph().incoming_links(child.id)?.iter().any(|b| b.id == journal_block.id));
+    editor.history(journal.id, true)?;
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "Morning [[project/android]]");
+    editor.history(journal.id, true)?;
+    assert_eq!(editor.graph().page_blocks(journal.id)?[0].content, "Morning [[project/android]] edited");
+
+    // Child page history rewrites in both directions.
+    editor.history(child.id, false)?;
+    assert_eq!(editor.graph().page_blocks(child.id)?[0].content, "[[project]]");
+    assert!(editor.graph().incoming_links(root.id)?.iter().any(|b| b.id == child_block.id));
+    editor.history(child.id, true)?;
+    assert_eq!(editor.graph().page_blocks(child.id)?[0].content, "child [[project]] link");
+
+    // A page whose current text has no links still rebases its older linked state.
+    assert_eq!(editor.graph().incoming_links(root.id)?.iter()
+        .filter(|b| b.id == other_block.id).count(), 0);
+    editor.history(other.id, false)?;
+    assert_eq!(editor.graph().page_blocks(other.id)?[0].content, "[[project]] early");
+    assert!(editor.graph().incoming_links(root.id)?.iter().any(|b| b.id == other_block.id));
+    assert!(editor.graph().search("graphdesk")?.is_empty());
+    editor.history(other.id, true)?;
+    assert_eq!(editor.graph().page_blocks(other.id)?[0].content, "no link now");
+    Ok(())
+}
+
+#[test]
+fn rename_into_descendant_and_failed_rename_keep_reference_targets_and_history() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let root = g.create_page("graphdesk")?;
+    let child = g.create_page("graphdesk/android")?;
+    let other = g.create_page("Other")?;
+    let other_block = g.create_block(other.id, None, "[[graphdesk]] [[graphdesk/android]]")?;
+    let mut editor = Editor::new(g);
+    save(&mut editor, other.id, other_block.id, "[[graphdesk]] [[graphdesk/android]]",
+        "both [[graphdesk]] [[graphdesk/android]]", None)?;
+
+    // A failed atomic rename leaves text, targets and history untouched.
+    editor.graph.conn.execute_batch(
+        "CREATE TRIGGER fail_rename_history BEFORE UPDATE OF content ON blocks BEGIN SELECT RAISE(ABORT,'injected'); END;")?;
+    assert!(editor.rename_page(root.id, "renamed").is_err());
+    editor.graph.conn.execute_batch("DROP TRIGGER fail_rename_history;")?;
+    assert_eq!(editor.graph().page_by_id(root.id)?.unwrap().title, "graphdesk");
+    assert_eq!(editor.graph().page_blocks(other.id)?[0].content, "both [[graphdesk]] [[graphdesk/android]]");
+    assert_eq!(editor.history_state(other.id), (true, false));
+    editor.history(other.id, false)?;
+    assert_eq!(editor.graph().page_blocks(other.id)?[0].content, "[[graphdesk]] [[graphdesk/android]]");
+    assert!(editor.graph().incoming_links(root.id)?.iter().any(|b| b.id == other_block.id));
+    assert!(editor.graph().incoming_links(child.id)?.iter().any(|b| b.id == other_block.id));
+    editor.history(other.id, true)?;
+
+    // Renaming a parent to its existing descendant path must retarget each link correctly.
+    editor.rename_page(root.id, "graphdesk/android")?;
+    assert_eq!(editor.graph().page_by_id(root.id)?.unwrap().title, "graphdesk/android");
+    assert_eq!(editor.graph().page_by_id(child.id)?.unwrap().title, "graphdesk/android/android");
+    assert_eq!(editor.graph().page_blocks(other.id)?[0].content,
+        "both [[graphdesk/android]] [[graphdesk/android/android]]");
+    let refs = editor.graph().inline_references(other.id)?;
+    assert_eq!(refs.iter().find(|r| r.label == "graphdesk/android").unwrap().target_page_id, Some(root.id));
+    assert_eq!(refs.iter().find(|r| r.label == "graphdesk/android/android").unwrap().target_page_id, Some(child.id));
+    assert!(editor.graph().incoming_links(root.id)?.iter().any(|b| b.id == other_block.id));
+    assert!(editor.graph().incoming_links(child.id)?.iter().any(|b| b.id == other_block.id));
+    assert_eq!(editor.history_state(other.id), (true, false));
+    editor.history(other.id, false)?;
+    assert_eq!(editor.graph().page_blocks(other.id)?[0].content,
+        "[[graphdesk/android]] [[graphdesk/android/android]]");
+    let refs = editor.graph().inline_references(other.id)?;
+    assert_eq!(refs.iter().find(|r| r.label == "graphdesk/android").unwrap().target_page_id, Some(root.id));
+    assert_eq!(refs.iter().find(|r| r.label == "graphdesk/android/android").unwrap().target_page_id, Some(child.id));
+    editor.history(other.id, true)?;
+    assert_eq!(editor.graph().page_blocks(other.id)?[0].content,
+        "both [[graphdesk/android]] [[graphdesk/android/android]]");
+    let refs = editor.graph().inline_references(other.id)?;
+    assert_eq!(refs.iter().find(|r| r.label == "graphdesk/android").unwrap().target_page_id, Some(root.id));
+    assert_eq!(refs.iter().find(|r| r.label == "graphdesk/android/android").unwrap().target_page_id, Some(child.id));
+    Ok(())
+}
+
+#[test]
+fn ensure_page_path_resolves_history_links_and_is_readonly_when_present() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let child_id = Uuid::new_v4();
+    g.conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Legacy/Child','legacy/child')",
+        [child_id.to_string()])?;
+    let page = g.create_page("Editor")?.id;
+    let id = g.create_block(page, None, "[[Legacy]]")?.id;
+    let mut editor = Editor::new(g);
+    save(&mut editor, page, id, "[[Legacy]]", "see [[Legacy]]", None)?;
+    assert!(editor.graph().incoming_links(child_id)?.is_empty());
+    let parent = editor.ensure_page_path("Legacy")?;
+    assert_eq!(parent.title, "Legacy");
+    assert_eq!(editor.graph().page_by_id(child_id)?.unwrap().title, "Legacy/Child");
+    assert_eq!(editor.graph().incoming_links(parent.id)?[0].id, id);
+    assert_eq!(editor.history_state(page), (true, false));
+    editor.history(page, false)?;
+    assert_eq!(editor.graph().page_blocks(page)?[0].content, "[[Legacy]]");
+    assert_eq!(editor.graph().incoming_links(parent.id)?[0].id, id);
+    editor.history(page, true)?;
+    assert_eq!(editor.graph().page_blocks(page)?[0].content, "see [[Legacy]]");
+    assert_eq!(editor.graph().incoming_links(parent.id)?[0].id, id);
+    let changes = editor.graph.conn.total_changes();
+    assert_eq!(editor.ensure_page_path("legacy")?, parent);
+    assert_eq!(editor.graph.conn.total_changes(), changes);
     Ok(())
 }
