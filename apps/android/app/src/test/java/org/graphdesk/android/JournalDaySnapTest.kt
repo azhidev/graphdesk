@@ -23,6 +23,39 @@ class JournalDaySnapTest {
     }
 
     @Test
+    fun dayEndRequiresTheAlignedVisibleFooter() {
+        val span = JournalDaySpan(12, 12)
+        assertTrue(journalAtDayEnd(span, footerIndex = 23, footerBottom = 700, viewportEnd = 700))
+        assertTrue(journalAtDayEnd(span, footerIndex = 23, footerBottom = 699, viewportEnd = 700))
+        assertFalse(journalAtDayEnd(span, footerIndex = 23, footerBottom = 690, viewportEnd = 700))
+        assertFalse(journalAtDayEnd(span, footerIndex = 22, footerBottom = 700, viewportEnd = 700))
+        assertFalse(journalAtDayEnd(span, footerIndex = -1, footerBottom = 0, viewportEnd = 700))
+        assertFalse(journalAtDayEnd(null, footerIndex = 23, footerBottom = 700, viewportEnd = 700))
+    }
+
+    @Test
+    fun dayEndReachedWhenFooterIsAtOrAboveViewportEndOrIsTheFirstVisibleItem() {
+        val span = JournalDaySpan(12, 12)
+        assertTrue(journalDayEndReached(span, 23, footerIndex = 23, footerBottom = 701, viewportEnd = 700))
+        assertTrue(journalDayEndReached(span, 12, footerIndex = 23, footerBottom = 700, viewportEnd = 700))
+        assertTrue(journalDayEndReached(span, 12, footerIndex = 23, footerBottom = 650, viewportEnd = 700))
+        assertFalse(journalDayEndReached(span, 12, footerIndex = 23, footerBottom = 720, viewportEnd = 700))
+        assertFalse(journalDayEndReached(span, 12, footerIndex = -1, footerBottom = 0, viewportEnd = 700))
+        assertFalse(journalDayEndReached(null, 23, footerIndex = 23, footerBottom = 700, viewportEnd = 700))
+    }
+
+    @Test
+    fun tallDayPreScrollConsumesOnlyTheExcessBeyondTheFooterBoundary() {
+        assertEquals(0f, journalTallDayPreScrollConsumed(-40f, footerRemaining = 100f, crossedPastDay = false), 0f)
+        assertEquals(-50f, journalTallDayPreScrollConsumed(-150f, footerRemaining = 100f, crossedPastDay = false), 0f)
+        assertEquals(-40f, journalTallDayPreScrollConsumed(-40f, footerRemaining = 0f, crossedPastDay = false), 0f)
+        assertEquals(-40f, journalTallDayPreScrollConsumed(-40f, footerRemaining = -20f, crossedPastDay = false), 0f)
+        assertEquals(-40f, journalTallDayPreScrollConsumed(-40f, footerRemaining = 80f, crossedPastDay = true), 0f)
+        assertEquals(0f, journalTallDayPreScrollConsumed(-40f, footerRemaining = null, crossedPastDay = false), 0f)
+        assertEquals(0f, journalTallDayPreScrollConsumed(40f, footerRemaining = 100f, crossedPastDay = false), 0f)
+    }
+
+    @Test
     fun homeRequiresTopPositionAndNoBackwardScroll() {
         assertTrue(journalAtHome(0, 0, false))
         assertFalse(journalAtHome(1, 0, false))
@@ -53,19 +86,19 @@ class JournalDaySnapTest {
     @Test
     fun shortDaysAdvanceOneDayPerGestureInBothDirections() {
         val short = { _: Int -> true }
-        assertEquals(1, journalSnapTargetDay(spans, short, 0, 0, 1, true))
-        assertEquals(2, journalSnapTargetDay(spans, short, 12, 12, 1, true))
-        assertEquals(1, journalSnapTargetDay(spans, short, 24, 24, -1, true))
-        assertEquals(0, journalSnapTargetDay(spans, short, 12, 12, -1, true))
-        assertEquals(0, journalSnapTargetDay(spans, short, 0, 0, -1, true))
+        assertEquals(JournalSnapTarget(1), journalSnapTargetDay(spans, short, 0, 0, 1, true))
+        assertEquals(JournalSnapTarget(2), journalSnapTargetDay(spans, short, 12, 12, 1, true))
+        assertEquals(JournalSnapTarget(1), journalSnapTargetDay(spans, short, 24, 24, -1, true))
+        assertEquals(JournalSnapTarget(0), journalSnapTargetDay(spans, short, 12, 12, -1, true))
+        assertEquals(JournalSnapTarget(0), journalSnapTargetDay(spans, short, 0, 0, -1, true))
         assertNull(journalSnapTargetDay(spans, short, 24, 24, 1, true))
     }
 
     @Test
     fun previouslyLoadedDaysDoNotSkipEvenAfterFastFling() {
         val short = { _: Int -> true }
-        assertEquals(1, journalSnapTargetDay(spans, short, 0, 30, 1, true))
-        assertEquals(1, journalSnapTargetDay(spans, short, 24, 0, -1, true))
+        assertEquals(JournalSnapTarget(1), journalSnapTargetDay(spans, short, 0, 30, 1, true))
+        assertEquals(JournalSnapTarget(1), journalSnapTargetDay(spans, short, 24, 0, -1, true))
     }
 
     @Test
@@ -73,9 +106,31 @@ class JournalDaySnapTest {
         val notTall = { day: Int -> day != 1 }
         assertNull(journalSnapTargetDay(spans, notTall, 12, 17, 1, true))
         assertNull(journalSnapTargetDay(spans, notTall, 12, 17, -1, true))
-        assertEquals(2, journalSnapTargetDay(spans, notTall, 12, 23, 1, true))
-        assertEquals(1, journalSnapTargetDay(spans, notTall, 0, 15, 1, true))
-        assertEquals(1, journalSnapTargetDay(spans, notTall, 12, 5, -1, false))
-        assertEquals(0, journalSnapTargetDay(spans, notTall, 12, 5, -1, true))
+        assertEquals(
+            JournalSnapTarget(1, atEnd = true),
+            journalSnapTargetDay(spans, notTall, 12, 23, 1, true, endAtDayEnd = true),
+        )
+        assertEquals(
+            JournalSnapTarget(1, atEnd = true),
+            journalSnapTargetDay(spans, notTall, 12, 24, 1, true, endAtDayEnd = true),
+        )
+        assertEquals(
+            JournalSnapTarget(2),
+            journalSnapTargetDay(spans, notTall, 23, 24, 1, true, startAtDayEnd = true),
+        )
+        assertEquals(
+            JournalSnapTarget(2),
+            journalSnapTargetDay(spans, notTall, 17, 17, 1, true, startAtDayEnd = true),
+        )
+        // A new gesture beginning at a tall last day's footer cannot advance past history.
+        val tallLast = { day: Int -> day != 2 }
+        assertNull(journalSnapTargetDay(spans, tallLast, 24, 24, 1, true, startAtDayEnd = true))
+        assertEquals(
+            JournalSnapTarget(2, atEnd = true),
+            journalSnapTargetDay(spans, tallLast, 24, 24, 1, true, endAtDayEnd = true),
+        )
+        assertEquals(JournalSnapTarget(1), journalSnapTargetDay(spans, notTall, 0, 15, 1, true))
+        assertEquals(JournalSnapTarget(1), journalSnapTargetDay(spans, notTall, 12, 5, -1, false))
+        assertEquals(JournalSnapTarget(0), journalSnapTargetDay(spans, notTall, 12, 5, -1, true))
     }
 }

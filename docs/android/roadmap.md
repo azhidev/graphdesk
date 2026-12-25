@@ -307,15 +307,19 @@ implemented in Batch 1: `AND-JOURNAL-11` (tall-day scroll reaches the bottom of
 the same day before transitioning, including with the keyboard open),
 `AND-JOURNAL-02` remaining follow-up (reduce normal Continuous scroll speed
 ~20% while retaining separate Day-by-day behavior), `AND-GESTURE-03`
-(indent/outdent and task swipes in writing mode), `AND-DESIGN-02`
+(indent/outdent and task swipes in writing mode), `AND-SELECT-03` (customizable
+Select blocks toolbar action and multi-selection Copy), `AND-DESIGN-02`
 (compact-control/Settings polish review and ambiguity clarification), and
 `AND-PAGES-04`–`AND-PAGES-07` (nested child blocks under related source blocks,
 inline page-link/title appearance and insertion/selection shortcuts,
 slash-separated nested pages, safe page rename updating every reference).
-`AND-NAV-05` is reconciled into deferred `SYNC-01` (ID not reused). The
-deferred sustained-scroll crash investigation stays under existing
-`AND-JOURNAL-02`/`AND-037` (crash not reproduced; no trace supplied; not
-investigated or fixed here).
+`AND-JOURNAL-11`, the `AND-JOURNAL-02` Continuous follow-up,
+`AND-GESTURE-03` and `AND-SELECT-03` were subsequently implemented locally in
+Batch 2B (pending validation); `AND-DESIGN-02` and `AND-PAGES-04`–`AND-PAGES-07`
+remain planned/not implemented. `AND-NAV-05` is reconciled into deferred
+`SYNC-01` (ID not reused). The deferred sustained-scroll crash investigation
+stays under existing `AND-JOURNAL-02`/`AND-037` (crash not reproduced; no trace
+supplied; not investigated or fixed here).
 
 Rust host tests rerun on 2026-12-23 with Rust 1.99.1 and recorded against
 `c088a21`:
@@ -397,6 +401,60 @@ CI run `51383413273` validates `e123c16` only, not `c088a21` or Batch 2A.
 Manual checks `AND-046`–`AND-048` remain **Not run**; see
 [testing evidence](../testing.md#batch-2a-android-editor-and-empty-day-polish--local-commit-on-top-of-a66947a)
 and the [manual registry](../manual-acceptance.md#post-v24-preparation--batch-2a-todo-removal-toolbar-stability-and-empty-day-bullet).
+
+**Batch 2B tall-day scroll, Continuous speed, editing swipes and Select blocks
+(local commit on top of `21e840d` on `feature/android-native`, recorded
+2026-12-25; `versionCode` remains 24; commit local/not pushed; no new CI run or
+APK for Batch 2B):** Four owner-approved follow-up items are implemented and
+committed together with this documentation record, without changing
+persistence contracts or signing configuration (earlier Batch 1/2A records
+above are preserved):
+
+- `AND-JOURNAL-11`: Day-by-day tall-day scrolling reaches the same day's
+  footer/bottom before transitioning, including with the keyboard open. The
+  outline measures tall days and day footers against the live viewport height
+  (removing the frozen `readingHeight` path), tracks footer alignment at
+  gesture start/end, clamps forward user pre-scroll beyond a tall day's footer
+  so a continued drag/fling cannot leave the day, and allows only a new
+  separate gesture starting at that day end to advance; overshoot from mid-day
+  settles at the same day's end with an at-end animate. Lazy history appends
+  carry `preConsumedY` into gesture deltas so loading still triggers, and snap
+  handling waits for appended history/scroll idle with token invalidation.
+- `AND-JOURNAL-02` Continuous follow-up: `journalPreFlingConsumed` now consumes
+  20% of release velocity in Continuous mode while Day-by-day still consumes
+  the full release velocity; direct finger tracking and layout are untouched.
+- `AND-GESTURE-03`: active/editing rows (`journalBlockIsEditable`, focused or
+  field-handoff owner) route indent/outdent and TODO/Done swipes only from the
+  bullet/gutter region `[rowEdge, handleEnd)`; the text/body region stays with
+  the native field for caret, selection handles and composition. Existing
+  swipe directions, thresholds, armed preview, actionable haptic,
+  cancellation and RTL mapping are preserved; structure actions preserve
+  in-progress composition/selection/focus/field ownership/drafts and wait for
+  in-flight composition saves.
+- `AND-SELECT-03`: added customizable keyboard-toolbar **Select blocks** action
+  (default after Tomorrow) that toggles the active block into multi-selection
+  without clearing focus/editing and disables the other editing shortcuts
+  while selecting; the selection bar adds **Copy** before Clear. Copy writes
+  Android plain-text `ClipData` for explicitly selected unique blocks in
+  visual outline order, using live draft text where present, two spaces per
+  depth on every line including internal newlines, newline-joined without a
+  trailing newline, never auto-including unselected descendants and never
+  mutating the graph.
+
+Added/updated tests are listed in [testing evidence](../testing.md#batch-2b-android-tall-day-scroll-continuous-speed-editing-swipes-and-select-blocks--local-commit-on-top-of-21e840d).
+Local validation actually run on 2026-12-25 was `git diff --check` (passed, no
+output); Batch 2B has no Rust changes, so the prior Batch 2A run
+(`graph-core` 148/148, `graph-ffi` 51/51 on 2026-12-24) is preserved rather
+than rerun. Android Kotlin/Compose compilation, JVM unit tests,
+instrumentation and device checks were **not run** on this guest (no
+JDK/Gradle, Android SDK/NDK, emulator or device); prior v24 CI
+`51383413273` covers `e123c16` only. Manual checks `AND-049`–`AND-052` remain
+**Not run** in the
+[manual registry](../manual-acceptance.md#post-v24-preparation--batch-2b-tall-day-scroll-continuous-speed-editing-swipes-and-select-blocks-copy).
+`AND-DESIGN-02` and `AND-PAGES-04`–`AND-PAGES-07` remain planned/not
+implemented; `SYNC-01` remains deferred (no merge/migration now), and the
+delayed Journal scrolling crash investigation remains unresolved/not
+reproduced under `AND-JOURNAL-02`/`AND-037`.
 
 ### Working-tree architecture decisions
 
@@ -542,7 +600,7 @@ or device acceptance is implied. See the task rows,
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
 | 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | Open: v18 immediate cold scroll partial; installed variant and matched device traces pending |
-| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Historical v18 `0.62` damping CI-compiled; v23 source replaces it with full Day-by-day pre-fling consumption and native Continuous momentum (Rust tests passed; no signed v23 CI artifact recorded); v24 commit adds sustained-scroll regressions both modes and reports crash non-reproduction, with signed v24 Profile APK built/validated by Full CI run `51383413273`; device feel/measurement pending (`AND-037`); remaining follow-up (recorded 2026-12-24): reduce normal Continuous scroll speed ~20% while retaining separate Day-by-day behavior; crash investigation deferred/unresolved (not reproduced) |
+| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Historical v18 `0.62` damping CI-compiled; v23 source replaces it with full Day-by-day pre-fling consumption and native Continuous momentum (Rust tests passed; no signed v23 CI artifact recorded); v24 commit adds sustained-scroll regressions both modes and reports crash non-reproduction, with signed v24 Profile APK built/validated by Full CI run `51383413273`; device feel/measurement pending (`AND-037`); remaining follow-up (recorded 2026-12-24): reduce normal Continuous scroll speed ~20% while retaining separate Day-by-day behavior; Batch 2B local implementation on top of `21e840d` consumes 20% of Continuous release velocity in `onPreFling` while keeping direct tracking and full-consumption Day-by-day unchanged, with `git diff --check` passing; Android compile/JVM/instrumentation/device validation **not run** (`AND-050` Not run), prior v24 CI covers `e123c16` only; crash investigation deferred/unresolved (not reproduced) |
 | 19 | AND-EDIT-03 | P1 | Selection toolbar direct block movement actions | Implemented in source; validation pending |
 | 20 | AND-APPEAR-01 | P1 | Graph-scoped language and theme preferences | Implemented in source; validation pending |
 | 21 | AND-GESTURE-01 | P1 | Direction-aware task swipe convention (v17) | Implemented in source; validation pending |
@@ -563,16 +621,17 @@ or device acceptance is implied. See the task rows,
 | 36 | AND-GESTURE-02 | P1 | Actionable swipe haptic feedback | Implemented and committed in `c088a21` (once-per-actionable transition haptic for indent/outdent and TODO/Done swipe, RTL/thresholds preserved); JVM test added but not compiled/run locally; `AND-043` Not run; prior v24 CI `51383413273` covers `e123c16` only |
 | 37 | AND-PAGES-03 | P1 | Newest-first Related Pages ordering | Implemented and committed in `c088a21` (ordinary pages newest stored timestamps, journals newest canonical date, deterministic fallback, no schema change); local Rust tests passed (`graph-core` 147/147, `graph-ffi` 51/51) and `git diff --check` passed; Android/manual validation pending (`AND-044` Not run); prior v24 CI `51383413273` covers `e123c16` only |
 | 38 | AND-JOURNAL-10 | P1 | Keyboard toolbar icons and action-option polish | Implemented and committed in `c088a21` (date/customization/action icons, compact 48 dp toggleable options, ellipsized labels); JVM test added but not compiled/run locally; `AND-045` Not run; prior v24 CI `51383413273` covers `e123c16` only |
-| 39 | AND-JOURNAL-11 | P2 | Tall-day scroll: reach bottom of same day before transition | Planned; not implemented in Batch 1. Tall-day scrolling must reach the bottom of the same day before transitioning, including with the keyboard open; no validation yet |
+| 39 | AND-JOURNAL-11 | P2 | Tall-day scroll: reach bottom of same day before transition | Implemented locally in Batch 2B on top of `21e840d` (live viewport/footer day-end geometry incl. IME, forward drag clamped at tall-day footer, continued gesture cannot leave the day, separate gesture at day end advances, mid-day overshoot settles at day end, lazy-append pre-consumed delta preserved); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-049` Not run); prior v24 CI covers `e123c16` only |
 | 40 | AND-EDIT-04 | P1 | Empty TODO Backspace safe delete/focus/keyboard | Implemented locally in Batch 2A on top of `a66947a` (core removes multi-block empty metadata-free TODO; sole empty TODO converts in place keeping ID/focus/history; undo restores status; Android eligibility/focus-transfer guards updated); local Rust tests passed (`graph-core` 148/148, `graph-ffi` 51/51) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-046` Not run); prior v24 CI `51383413273` covers `e123c16` only |
 | 41 | SYNC-01 | P1 (deferred) | Reconcile desktop/Android migration 11 histories and shared Rust core for Sync | **Deferred by owner** (recorded 2026-12-24): preserve both substring search and time tracking and existing graph data; design shared Rust core before Sync implementation; no merge/migration now; reconciles `AND-NAV-05` placeholder (ID retained, not reused); no validation run |
 | 42 | AND-EDIT-05 | P2 | Keyboard toolbar and undo/redo icon flicker on block create/delete | Implemented locally in Batch 2A on top of `a66947a` (removed toolbar remount key, active-block fallback resolution, committed-history enabled flags, added toolbar test tag/regression tests); local Rust tests 148/51 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-047` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 43 | AND-GESTURE-03 | P1 | Indent/outdent and task swipes in writing mode | Planned; not implemented in Batch 1; must preserve text editing/selection/IME; no validation yet |
+| 43 | AND-GESTURE-03 | P1 | Indent/outdent and task swipes in writing mode | Implemented locally in Batch 2B on top of `21e840d` (editing/focus-handoff rows route bullet/gutter swipes only while text body keeps native caret/selection/IME; directions/thresholds/haptics/cancellation/RTL preserved; composition/focus/field ownership/drafts preserved across structure actions and in-flight save waits); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-051` Not run); prior v24 CI covers `e123c16` only |
 | 44 | AND-DESIGN-02 | P2 | Compact-control and Settings polish review | Planned; design review/ambiguity clarification required before implementation; no validation yet |
 | 45 | AND-PAGES-04 | P2 | Nested child blocks under linked/related source blocks | Planned; not implemented in Batch 1; no validation yet |
 | 46 | AND-PAGES-05 | P2 | Inline page-link/title appearance and page insertion/selection shortcuts | Planned; not implemented in Batch 1; no validation yet |
 | 47 | AND-PAGES-06 | P2 | Nested pages using slash-separated names | Planned; design/architecture details to clarify before implementation; no validation yet |
 | 48 | AND-PAGES-07 | P1 | Safe page rename updating every existing reference | Planned; not implemented in Batch 1; P1 data-integrity scope; no validation yet |
+| 49 | AND-SELECT-03 | P1 | Customizable Select blocks toolbar action and multi-selection Copy | Implemented locally in Batch 2B on top of `21e840d` (customizable **Select blocks** shortcut after Tomorrow toggles active editing block without clearing focus/editing, other editing shortcuts disabled while selecting; selection bar **Copy** before Clear writes plain-text `ClipData` for explicitly selected unique blocks in visual outline order with two-space nesting on every line, live draft text preferred, no auto-selected descendants, no graph mutation); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-052` Not run); prior v24 CI covers `e123c16` only |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -1638,7 +1697,7 @@ passed (`graph-core` 146, `graph-ffi` 48) and `git diff --check` passed;
 Android compilation/execution and device validation (`AND-037`) remain pending
 approval, Full CI and a device.
 
-**Remaining follow-up (recorded 2026-12-24; not implemented):** Reduce normal
+**Remaining follow-up (recorded 2026-12-24; not implemented then):** Reduce normal
 **Continuous** scroll speed by approximately 20% relative to current behavior,
 while retaining separate **Day-by-day** behavior (one adjacent day per
 deliberate gesture, full Day-by-day release-velocity consumption, day-boundary
@@ -1647,15 +1706,37 @@ Continuous fling/momentum speed only; direct finger tracking, short swipes,
 overscroll/reveal thresholds, sticky headings, editing/IME, drag-and-drop,
 selection, history prefetch, live mode switching, RTL and accessibility must
 remain intact; avoid a dead-stop or snap-back feel. Priority: P0 (inherits this
-task). Status: planned follow-up; no implementation or measurement for this
-speed change has been made; existing v24 evidence does not validate it.
+task). Status at Batch 1 time: planned follow-up; no implementation or
+measurement for this speed change had been made then; existing v24 evidence
+does not validate it.
 Acceptance criteria for this follow-up: normal Continuous fling/momentum travel
 is reduced by approximately 20% versus the current build in a recorded
 before/after comparison (with device, build, variant and mode); Day-by-day
 behavior/one-day transitions are unchanged; direct tracking, short swipes,
 reveal thresholds, editing/IME, drag-and-drop, selection and accessibility have
 no regressions. Add a measurable before/after fling comparison and device
-checks for both modes; manual ID to be assigned when implemented.
+checks for both modes; manual check `AND-050` was assigned when implemented in
+Batch 2B below.
+
+**Batch 2B local implementation (recorded 2026-12-25; committed on top of
+`21e840d`; `versionCode` remains 24; commit local/not pushed; no verified
+Android build):** `JournalHistoryScroll.kt` now returns
+`Velocity(available.x * 0.2f, available.y * 0.2f)` from
+`journalPreFlingConsumed` when `snapToDays == false` (Continuous), so the nested
+scroll connection consumes 20% of release velocity while the list retains the
+remaining 80% for inertial momentum; Day-by-day still returns the full
+`available` velocity, and `onPreScroll`/`onPostScroll` direct-tracking deltas
+are unchanged. Tests: pure velocity assertions in `JournalHistoryTest.kt`
+(Continuous consumes 20% of both axes, Day-by-day full, zero remains zero) and
+an instrumentation comparison in `JournalHistoryScrollTest.kt`
+(`continuousFlingConsumesAboutTwentyPercentLessInertiaThanNative`: direct drag
+tracking matches native, fast fling carries past direct drag, is below
+`0.93 * native` and above `0.55 * native`). Only `git diff --check` was run
+locally (passed); Android compilation, JVM/instrumentation tests and device
+measurement were **not run**; prior v24 CI `51383413273` covers `e123c16` only.
+Manual check `AND-050` is **Not run** in the
+[manual registry](../manual-acceptance.md#post-v24-preparation--batch-2b-tall-day-scroll-continuous-speed-editing-swipes-and-select-blocks-copy).
+The crash investigation deferral below is unchanged.
 
 **Crash investigation deferred (recorded 2026-12-24):** The owner deferred
 investigation of the delayed Journal scrolling crash. It remains **unresolved**
@@ -2901,6 +2982,100 @@ root/nested blocks across rows and depths in LTR/RTL and light/dark, confirming
 no destination row fill while selection highlight, drop line, insertion order
 and reorder remain correct.
 
+### AND-SELECT-03 — Customizable Select blocks toolbar action and multi-selection Copy (P1, implemented locally in Batch 2B; Android validation pending)
+
+**Problem / scope:** entering multi-selection while editing required leaving the
+inline editor, and multi-selection had no direct way to copy the selected blocks
+as plain text. Add a customizable keyboard-toolbar **Select blocks** action and
+a **Copy** action in the multi-selection controls, without changing normal text
+selection, multi-selection or drag behavior.
+
+**Expected behavior:** tapping **Select blocks** while editing enters
+multi-selection with the active block selected and keeps focus/editing intact;
+further taps toggle the active block. The selection bar offers **Copy** before
+Clear, copying only explicitly selected unique blocks as Android plain-text
+clipboard content in visual outline order, preserving internal line breaks and
+indentation, never auto-including unselected descendants, avoiding stale saved
+text when a live draft exists, and never mutating the graph.
+
+**Priority:** P1.
+
+**Batch 2B local implementation (recorded 2026-12-25; committed on top of
+`21e840d`; `versionCode` remains 24; commit local/not pushed; no verified
+Android build):**
+
+- `JournalToolbarPreferences.kt`: added `JournalShortcut.SelectBlocks` with
+  `journal_select_blocks` label/icon and default order at the end after
+  Tomorrow; existing restore logic appends new shortcuts deterministically.
+  Added `journal_select_blocks.xml`/`journal_copy.xml` drawables and
+  English/Persian `journal_select_blocks`/`journal_copy` strings.
+- `JournalKeyboardTools.kt`/`WorkspaceContent.kt`: toolbar rendering stays
+  mounted whenever an editor and active block exist; added active `selected`,
+  `selecting` state and `onToggleSelect`. The Select blocks button is enabled
+  while editing, closes an open page chooser first, and toggles the active
+  block in `selectedIds` without clearing focus or edits; other editing
+  shortcuts are disabled while a multi-selection exists. The selection bar adds
+  a **Copy** action before Clear.
+- `WorkspaceContent.kt` copy action: builds `JournalCopyRow` rows from the
+  displayed outline (`displayRows`), preferring the live
+  `editor.controller.state.value?.edits[id]?.value?.text` over persisted
+  `block.content`, formats with `journalCopyText`, and writes
+  `ClipData.newPlainText(journal_copy, text)` via the system
+  `ClipboardManager`; no graph/save/controller mutation is performed.
+- `JournalBlockCopy.kt`: pure `JournalCopyRow(id, depth, text)` and
+  `journalCopyText(rows, selectedIds)`; emits explicitly selected unique IDs
+  only in visual row order, applies two leading spaces per depth to every line
+  including internal newlines, joins rows with `\n` and adds no trailing
+  newline (empty string for no selection).
+- Tests: new `JournalBlockCopyTest.kt` covers selected-only visual order,
+  nesting/internal line preservation, unique IDs, no auto-included descendants
+  and no trailing newline; `JournalToolbarSettingsTest.kt` checks SelectBlocks
+  is the last default/visible shortcut and has an action icon;
+  `JournalDayBoundaryTest.kt` adds
+  `keyboardSelectBlocksTogglesActiveEditingBlockAndCopyPreservesSelectedOrder`
+  with a QWERTY keyboard configuration, live composing draft on a saved parent,
+  toggling selection on/off/on, selecting nested/non-adjacent Grandchild and
+  Third, clipboard `"Parent live\n    Grandchild\nThird"`, unchanged persisted
+  `"Parent draft"`/graph blocks, and preserved focus/composition/selection.
+
+**Status / evidence:** implemented locally in Batch 2B on top of `21e840d`
+(`versionCode` remains 24; commit local/not pushed). Local validation actually
+run on 2026-12-25 was `git diff --check` (passed, no output); Batch 2B has no
+Rust changes (prior Batch 2A Rust tests remain `graph-core` 148/148,
+`graph-ffi` 51/51). Android Kotlin/Compose compilation, JVM unit tests,
+instrumentation and device checks were **not run** on this guest; prior v24 CI
+`51383413273` covers `e123c16` only. Manual check `AND-052` is **Not run** in
+the
+[manual registry](../manual-acceptance.md#post-v24-preparation--batch-2b-tall-day-scroll-continuous-speed-editing-swipes-and-select-blocks-copy).
+
+**Dependencies:** `AND-JOURNAL-10` (customizable keyboard toolbar and action
+controls), `AND-EDIT-05` (stable mounted toolbar), `AND-SELECT-01`/`AND-SELECT-02`
+(selection-only fill and drag behavior retained), existing clipboard-free local
+draft state; no schema/FFI or persistence change.
+
+**Files:** `JournalBlockCopy.kt`, `WorkspaceContent.kt`,
+`JournalKeyboardTools.kt`, `JournalToolbarPreferences.kt`, new drawables/string
+resources, `JournalBlockCopyTest.kt`, `JournalToolbarSettingsTest.kt`,
+`JournalDayBoundaryTest.kt`.
+
+**Acceptance criteria:**
+
+- **Select blocks** is customizable like other toolbar actions and toggles the
+  active editing block into/out of multi-selection without losing focus, draft,
+  selection or keyboard; the active state and selected count are visible.
+- **Copy** appears in multi-selection controls and copies only explicitly
+  selected unique blocks in visual outline order, with nesting and internal
+  line breaks preserved, no unselected descendants, no trailing newline, live
+  draft text preferred over stale saved content, and no graph mutation.
+- Normal native text selection, multi-selection, drag reorder, RTL/Persian,
+  light/dark, large text and accessibility remain intact.
+
+**Required validation:** compile Android debug/instrumentation; run JVM tests
+including `JournalBlockCopyTest`/`JournalToolbarSettingsTest`; device checks
+with real IME/composition and clipboard paste, nested/non-adjacent selections,
+no-selection/empty copy, LTR/Persian RTL, large text and TalkBack; manual
+`AND-052`.
+
 ### AND-GESTURE-02 — Actionable swipe haptic feedback (P1, implemented in `c088a21`; Android validation pending)
 
 **Expected behavior:** a subtle `HapticFeedbackType.TextHandleMove` fires once
@@ -3034,7 +3209,7 @@ action integration; no schema/data dependency.
 `JournalToolbarAndroidTest`; device checks for icons, compact action options,
 reordering/hide/show, RTL, Persian, dark/light and TalkBack.
 
-### AND-JOURNAL-11 — Tall-day scroll must reach the bottom of the same day before transitioning (P2, planned; not implemented)
+### AND-JOURNAL-11 — Tall-day scroll must reach the bottom of the same day before transitioning (P2, implemented locally in Batch 2B; Android/device validation pending)
 
 **Problem / scope:** when scrolling a Journal day taller than the viewport, the
 feed can move to the next day before the reader reaches the bottom of the
@@ -3052,10 +3227,43 @@ reordered or out-of-order days; weeks/long history remain stable.
 
 **Priority:** P2.
 
-**Status / evidence:** planned; not implemented in Batch 1. No implementation
-or validation was run for this task; it is separate from the v24 sustained-
-scroll non-reproduction record (`AND-JOURNAL-02`/`AND-037`). Manual check ID to
-be assigned when implemented.
+**Status / evidence:** planned/not implemented in Batch 1; no implementation
+or validation was run for this task then; it is separate from the v24 sustained-
+scroll non-reproduction record (`AND-JOURNAL-02`/`AND-037`). **Batch 2B local
+implementation (recorded 2026-12-25; committed on top of `21e840d`;
+`versionCode` remains 24; commit local/not pushed; no verified Android build):**
+
+- `WorkspaceContent.kt`: outline tall-day/footer geometry now uses the live
+  `constraints.maxHeight` as `dayHeight`, removing the frozen `readingHeight`
+  path so opening/closing/resizing the IME cannot leave a stale day boundary
+  off-screen; `MainActivity` IME padding is unchanged.
+- `JournalHistoryScroll.kt`: added `JournalSnapTarget(day, atEnd)`,
+  `journalAtDayEnd`, `journalDayEndReached` and
+  `journalTallDayPreScrollConsumed`; `journalSnapTargetDay` accepts
+  `startAtDayEnd`/`endAtDayEnd`. In Day-by-day, forward pre-scroll on an active
+  tall day not already starting at its end clamps only the excess beyond the
+  footer boundary, so continued drag/fling cannot leave the day; a gesture
+  starting at the day end advances on a new separate gesture; reaching the
+  footer from mid-day or overshooting settles at the same day's end (animated
+  to footer bottom via `animateScrollBy`), while short-day/backward behavior
+  remains. Gesture start/end footer alignment is tracked; snap requests wait
+  for appended history and `!list.isScrollInProgress` with token invalidation.
+  The lazy-append regression is fixed by carrying `preConsumedY` from
+  `onPreScroll` into the `onPostScroll` delta so negative gesture travel still
+  updates `gestureScrollY`, `towardHistory` and `shouldLoad`, reset at
+  gesture/fling boundaries.
+- Tests: `JournalDaySnapTest.kt` adds day-end alignment/reached/pre-scroll
+  clamp and tall-day snap-target coverage; `JournalDayBoundaryTest.kt` adds
+  `tallDayBoundaryStopsContinuedDragThenAllowsSeparateGestureAfterLazyAppend`
+  and `tallDayBoundaryTracksLiveImeLikeViewportChanges` (live IME-like viewport
+  shrink/grow, lazy older-day append, footer alignment, separate gesture), with
+  existing short-day/sustained-scroll tests retained.
+
+Only `git diff --check` was run locally on 2026-12-25 (passed); Android
+Kotlin/Compose compilation, JVM unit tests, instrumentation and device checks
+were **not run**; prior v24 CI `51383413273` covers `e123c16` only. Manual check
+`AND-049` is **Not run** in the
+[manual registry](../manual-acceptance.md#post-v24-preparation--batch-2b-tall-day-scroll-continuous-speed-editing-swipes-and-select-blocks-copy).
 
 **Dependencies:** `AND-JOURNAL-05` (shared day layout, scroll modes, day
 boundaries), `AND-EDIT-02` (keyboard/IME/focus continuity), `AND-JOURNAL-02`
@@ -3254,7 +3462,7 @@ instrumentation/device checks on a real device with soft keyboard open, LTR and
 Persian RTL, light/dark, large text and TalkBack. Manual check `AND-047` is
 **Not run** (no verified build containing Batch 2A).
 
-### AND-GESTURE-03 — Enable indent/outdent and task swipes in writing mode without breaking text editing (P1, planned; not implemented)
+### AND-GESTURE-03 — Enable indent/outdent and task swipes in writing mode without breaking text editing (P1, implemented locally in Batch 2B; Android/device validation pending)
 
 **Problem / scope:** while a block is actively in writing/editing mode
 (focused text field with keyboard open), indent/outdent and TODO/Done swipe
@@ -3276,10 +3484,48 @@ implementation/testing before shipping.
 
 **Priority:** P1.
 
-**Status / evidence:** planned; not implemented in Batch 1. No implementation
-or validation was run for this task. Existing `AND-GESTURE-01` direction
+**Status / evidence:** planned/not implemented in Batch 1; no implementation
+or validation was run for this task then. Existing `AND-GESTURE-01` direction
 mapping evidence does not cover writing-mode gesture arbitration; `AND-039`
-IME continuity remains pending and separate.
+IME continuity remains pending and separate. **Batch 2B local implementation
+(recorded 2026-12-25; committed on top of `21e840d`; `versionCode` remains 24;
+commit local/not pushed; no verified Android build):**
+
+- `JournalOutlineGestures.kt`: added `JournalGestureRegion { Dot, Body }`,
+  `journalBlockIsEditable(id, focused, handoffOwner)` and
+  `journalGestureRegion(...)`. Editable/focus-handoff rows route only
+  `[rowEdge, handleEnd)` (the highlighted bullet and leading gutter) as `Dot`
+  and return null for the text/body region, so native caret, selection handles,
+  long-press and composition keep ownership; resting rows retain existing
+  dot/body routing. `WorkspaceContent.kt` passes the editable flag into the row
+  gesture target, preserving existing swipe directions, thresholds, armed
+  preview, once-per-actionable haptic, cancellation, vertical scroll and RTL
+  mapping.
+- `JournalBlockEditor.kt`: `runStructure` accepts
+  `preserveComposition: Boolean = false`; `changeIndent` always passes `true`
+  and `swipeTask`/`changeTaskStatus` pass `true` for swipes. Composing IDs skip
+  `finishInput`, structure actions wait for in-flight `working` saves to drain,
+  and preserved/composing edits are exempt from post-wait dirty/pending failure
+  while `newBlock`/`saveProblem`/`recoveryProblem` still fail safely; the
+  `applyStructure` path skips dirty/composing edits and preserves `fieldOwner`
+  when focus is unchanged. Text, selection, focus, keyboard/IME and drafts
+  therefore survive valid gutter swipes; conflicts/failures remain retryable.
+- Tests: `JournalGestureRoutingTest.kt` adds focused/handoff-owner editable
+  assertions and resting-vs-editable region routing;
+  `JournalBlockEditorTest.kt` adds
+  `composingDraftSelectionAndFieldOwnershipSurviveIndentAndTaskSwipes` and
+  `structureSwipeWaitsForAnInFlightCompositionSaveBeforeReportingFailure`;
+  `JournalRemovalFocusTest.kt` adds
+  `journalEditingGutterSwipeKeepsImeFocusAndDraftAndBodySwipeDoesNotMutate`
+  (body drag does not mutate; gutter indent/TODO swipes preserve composition,
+  selection, focus, IME, parent and content).
+
+Only `git diff --check` was run locally on 2026-12-25 (passed); Android
+Kotlin/Compose compilation, JVM unit tests, instrumentation and device checks
+were **not run**; prior v24 CI `51383413273` covers `e123c16` only. Manual check
+`AND-051` is **Not run** in the
+[manual registry](../manual-acceptance.md#post-v24-preparation--batch-2b-tall-day-scroll-continuous-speed-editing-swipes-and-select-blocks-copy).
+`AND-039` remains pending and separate; no Android/device acceptance is claimed.
 
 **Dependencies:** `AND-EDIT-02` (editing/IME/focus handoff), `AND-GESTURE-01`
 (direction mapping), `AND-GESTURE-02` (actionable haptic and swipe

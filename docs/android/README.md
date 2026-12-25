@@ -15,7 +15,7 @@ lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
 the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
-**Current implementation status (2026-12-24):** Signed v20/v21/v22
+**Current implementation status (2026-12-25):** Signed v20/v21/v22
 [CI evidence](../testing.md) and owner-reported results are recorded in the
 [canonical acceptance registry](../manual-acceptance.md); remaining checks are
 tracked in the [Android roadmap](roadmap.md). The branch carries v23 source
@@ -48,16 +48,33 @@ usable-bullet follow-up (synthetic empty first bullet row with deferred
 creation); local Rust tests passed 148/51 and `git diff --check` passed, but
 Android compile/JVM/instrumentation/device validation was not run and
 `AND-046`–`AND-048` remain Not run; prior v24 CI `51383413273` covers `e123c16`
-only. Remaining Journal/editor and Pages follow-ups (`AND-JOURNAL-11`,
-`AND-JOURNAL-02` Continuous speed follow-up, `AND-GESTURE-03`,
-`AND-DESIGN-02`, `AND-PAGES-04`–`AND-PAGES-07`) are planned and not
-implemented; `SYNC-01` is deferred (no merge/migration now), and the delayed
-Journal scrolling crash investigation remains unresolved/not reproduced under
-`AND-JOURNAL-02`/`AND-037`.
+only. Local Batch 2B is committed on top of `21e840d` (`versionCode` remains
+24; commit local/not pushed; no new CI run/APK): it implements
+`AND-JOURNAL-11` tall-day bottom/day-end boundaries including live IME viewport
+and separate-gesture advance, the `AND-JOURNAL-02` Continuous follow-up
+(~20% slower release momentum while direct tracking/Day-by-day stay unchanged),
+`AND-GESTURE-03` editing-mode bullet/gutter swipes preserving focus, draft,
+selection, composition and IME, and `AND-SELECT-03` customizable **Select
+blocks** toolbar action plus multi-selection **Copy** of explicitly selected
+blocks; `git diff --check` passed, Batch 2B has no Rust changes (prior Batch 2A
+run remains 148/51), but Android compile/JVM/instrumentation/device validation
+was not run and `AND-049`–`AND-052` remain Not run; prior v24 CI `51383413273`
+covers `e123c16` only. Remaining planned/not implemented follow-ups are
+`AND-DESIGN-02` and `AND-PAGES-04`–`AND-PAGES-07`; `SYNC-01` is deferred (no
+merge/migration now), and the delayed Journal scrolling crash investigation
+remains unresolved/not reproduced under `AND-JOURNAL-02`/`AND-037`.
 
 The Android workspace opens today's **Journal**. Day-by-day and Continuous use
 the same minimum viewport-height day layout, with longer days growing
-naturally; Continuous only removes the day-boundary scroll restriction.
+naturally; Continuous only removes the day-boundary scroll restriction. Tall-day
+and day-footer geometry tracks the live viewport, so a tall day's last block
+remains reachable when the keyboard opens or resizes the viewport. In Day-by-day,
+scrolling a tall day reaches its bottom before transitioning; continued drag or
+fling past the footer stays on that day, and only a new separate gesture
+starting at the day end advances to the next older day. Continuous inertial
+flings consume 20% of release velocity through the pre-fling connection (about
+20% slower than native momentum), while direct finger tracking and
+Day-by-day release-velocity behavior remain unchanged.
 Journal Settings also controls Related Pages, Tracked Time and Scheduled
 Habits per graph. Scheduled Habits defaults off, shows a read-only preview for
 the displayed date, and opens the Habits workspace for the full habit list.
@@ -98,8 +115,13 @@ retraction or a non-actionable transition; it does not repeat per frame or fire
 on scrolling/cancellation, and RTL mapping/thresholds are unchanged.
 Hold and drag vertically to select a range, with scrolling at the screen
 edges. Use the selection bar or swipe a selected block to move the group.
-Up, Down, First and Last are in **Move** on narrow or large-text layouts.
-Only explicitly selected blocks use the selection fill; search navigation
+Up, Down, First and Last are in **Move** on narrow or large-text layouts. The
+multi-selection bar adds **Copy** before Clear: copy writes only explicitly
+selected unique blocks to the Android plain-text clipboard in visual outline
+order, preserving internal line breaks and two-space indentation per depth on
+every line, using live draft text where present, never auto-including
+unselected descendants, adding no trailing newline and never mutating the
+graph. Only explicitly selected blocks use the selection fill; search navigation
 uses a temporary outline. During block drag, the destination row does not get
 a colored fill: the dragged selection highlight and the drag overlay's
 insertion/drop line indicate placement, without changing reorder behavior. The
@@ -108,13 +130,21 @@ pointer-to-block grab offset and pointer coordinates, including during edge
 auto-scroll, without a preview animation.
 
 When a block is being edited, start swipes on its highlighted bullet or in the
-indentation gutter. The text area keeps its native cursor and selection gestures. The keyboard toolbar stays mounted with stable action order, placement and
+indentation gutter. The text area keeps its native cursor, selection and IME
+composition gestures. From that bullet/gutter the existing direction-aware
+indent/outdent and TODO/Done swipes remain available while editing, with the
+same thresholds, armed preview, actionable haptic and RTL behavior; committed
+swipes apply to the active block while preserving its text, caret/selection,
+composition, focus, keyboard visibility and drafts. The keyboard toolbar stays mounted with stable action order, placement and
 bounds across block create/delete, and the permanent header Undo/Redo buttons
 stay mounted and update only their enabled state from committed history. The
 toolbar above the keyboard offers horizontally sliding indentation,
-Todo status, a page link picker, and links to today's, yesterday's, and
-tomorrow's journals, with overflow chevrons in both directions and mirrored
-gestures in RTL. It does not change pages with a global horizontal swipe. Today,
+Todo status, a page link picker, links to today's, yesterday's, and
+tomorrow's journals, and a customizable **Select blocks** action (default after
+Tomorrow), with overflow chevrons in both directions and mirrored
+gestures in RTL. **Select blocks** toggles the active editing block into or out
+of multi-selection without clearing focus or editing, and the other editing
+shortcuts are disabled while selecting. It does not change pages with a global horizontal swipe. Today,
 Yesterday and Tomorrow show distinct icons, and the toolbar customization
 button uses a keyboard icon; each action row shows its action icon, a compact
 48 dp accessible toggle, move up/down controls, a drag handle and a single-line

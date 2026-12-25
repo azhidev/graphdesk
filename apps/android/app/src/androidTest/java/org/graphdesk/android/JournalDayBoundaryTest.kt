@@ -1,6 +1,8 @@
 package org.graphdesk.android
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
@@ -262,6 +264,190 @@ class JournalDayBoundaryTest {
             compose.waitForIdle()
             swipeDown()
             compose.waitUntil(10_000) { dayAligned(today.minusDays(4)) }
+        }
+    }
+
+    @Test
+    fun tallDayBoundaryStopsContinuedDragThenAllowsSeparateGestureAfterLazyAppend() {
+        val tall = today.minusDays(1)
+        val older = today.minusDays(2)
+        val entries = (1..30).map { tall to "tall $it" } + listOf(older to "older note")
+        withJournal(entries) { height, _, _ ->
+            compose.runOnIdle { height.value = 520.dp }
+            revealThrough(tall)
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            scroll.performScrollToIndex(dayIndex(tall))
+            compose.waitUntil(10_000) { headingDisplayed(tall) && !headingDisplayed(older) }
+            assertTrue(dayIndex(older) < 0)
+
+            scroll.performScrollToNode(hasText("tall 27"))
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("tall 27").fetchSemanticsNodes().isNotEmpty()
+            }
+            // One long fast drag crosses the tall day's footer; the remaining
+            // forward delta is consumed at the boundary and only appends older
+            // history so the same gesture cannot leave this day.
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.85f, endY = height * 0.15f, durationMillis = 35)
+            }
+            compose.waitForIdle()
+            compose.waitUntil(10_000) { dayAligned(tall) && dayIndex(older) >= 0 }
+            heading(tall).assertIsDisplayed()
+            compose.onNodeWithText("tall 30").assertIsDisplayed()
+            assertTrue(!headingDisplayed(older))
+
+            // Only a fresh gesture released after the boundary drag advances.
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.70f, endY = height * 0.35f, durationMillis = 220)
+            }
+            compose.waitUntil(10_000) { headingDisplayed(older) && dayAligned(older) }
+        }
+    }
+
+    @Test
+    fun tallDayBoundaryTracksLiveImeLikeViewportChanges() {
+        val tall = today.minusDays(1)
+        val older = today.minusDays(2)
+        val entries = (1..30).map { tall to "tall $it" } + listOf(older to "older note")
+        withJournal(entries) { height, _, _ ->
+            compose.runOnIdle { height.value = 560.dp }
+            revealThrough(tall)
+            val scroll = compose.onNode(hasScrollToIndexAction())
+            scroll.performScrollToIndex(dayIndex(tall))
+            compose.waitUntil(10_000) { headingDisplayed(tall) && !headingDisplayed(older) }
+            assertTrue(dayIndex(older) < 0)
+
+            // Shrinking to an IME-like viewport must keep the tall day current
+            // without revealing buffered history.
+            compose.runOnIdle { height.value = 300.dp }
+            compose.waitForIdle()
+            compose.waitUntil(10_000) { headingDisplayed(tall) && !headingDisplayed(older) }
+            assertTrue(dayIndex(older) < 0)
+
+            scroll.performScrollToNode(hasText("tall 27"))
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("tall 27").fetchSemanticsNodes().isNotEmpty()
+            }
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.85f, endY = height * 0.15f, durationMillis = 35)
+            }
+            compose.waitForIdle()
+            compose.waitUntil(10_000) { dayAligned(tall) && dayIndex(older) >= 0 }
+            heading(tall).assertIsDisplayed()
+            assertTrue(!headingDisplayed(older))
+
+            // Growing the viewport again exposes older content below the tall
+            // footer; a forward drag is clamped to the tall day and realigns its
+            // footer before a separate gesture may advance to older history.
+            compose.runOnIdle { height.value = 560.dp }
+            compose.waitForIdle()
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.70f, endY = height * 0.35f, durationMillis = 200)
+            }
+            compose.waitUntil(10_000) { dayAligned(tall) && !headingDisplayed(older) }
+            scroll.performTouchInput {
+                swipeUp(startY = height * 0.70f, endY = height * 0.35f, durationMillis = 200)
+            }
+            compose.waitUntil(10_000) { headingDisplayed(older) && dayAligned(older) }
+        }
+    }
+
+    @Test
+    fun keyboardSelectBlocksTogglesActiveEditingBlockAndCopyPreservesSelectedOrder() {
+        val entries = listOf("Parent", "Child", "Grandchild", "Second", "Third").map { today to it }
+        val parents = mapOf("Child" to "Parent", "Grandchild" to "Child")
+        val english = Locale.US
+        withJournal(
+            entries,
+            parents = parents,
+            locale = english,
+            calendar = WorkspaceCalendar.Gregorian,
+            direction = LayoutDirection.Ltr,
+            keyboard = Configuration.KEYBOARD_QWERTY,
+        ) { height, model, session ->
+            compose.runOnIdle { height.value = 560.dp }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Parent").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Third").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Parent").performClick()
+            compose.waitUntil(10_000) {
+                val state = model.journalEdits.state.value
+                state?.focus != null &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
+            val parentId = checkNotNull(model.journalEdits.state.value?.focus)
+            compose.onNode(hasSetTextAction() and isFocused()).performTextReplacement("Parent draft")
+            compose.waitUntil(10_000) {
+                val state = model.journalEdits.state.value
+                state != null && parentId !in state.working &&
+                    state.edits[parentId]?.let {
+                        it.value.text == "Parent draft" && it.base.content == "Parent draft" &&
+                            it.pending == null && !it.saveRequested
+                    } == true
+            }
+            compose.waitForIdle()
+            // Keep a live composing draft on top of the saved text so the copy must
+            // read the editing value rather than stale persisted content.
+            val liveText = "Parent live"
+            val liveValue = TextFieldValue(
+                liveText,
+                selection = TextRange(liveText.length),
+                composition = TextRange(0, liveText.length),
+            )
+            compose.runOnIdle { model.journalEdits.change(session, parentId, liveValue) }
+            compose.waitUntil(10_000) {
+                model.journalEdits.state.value?.edits?.get(parentId)?.value == liveValue
+            }
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction() and isFocused() and hasText(liveText)).assertExists()
+            val selectBlocks = label(R.string.journal_select_blocks, english)
+            fun selectedCount(count: Int) =
+                localizedContext(english).getString(R.string.journal_selected_count, count)
+            fun toggleSelectBlocks() {
+                compose.onNodeWithText(selectBlocks).performScrollTo().performClick()
+                compose.waitForIdle()
+            }
+
+            toggleSelectBlocks()
+            compose.waitUntil(10_000) { compose.onAllNodes(isSelected()).fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithText(selectedCount(1)).assertIsDisplayed()
+            assertEquals(parentId, model.journalEdits.state.value?.focus)
+            compose.onNode(hasSetTextAction() and isFocused()).assertTextContains(liveText)
+
+            toggleSelectBlocks()
+            compose.waitUntil(10_000) { compose.onAllNodes(isSelected()).fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithText(selectedCount(1)).assertDoesNotExist()
+
+            toggleSelectBlocks()
+            compose.waitUntil(10_000) { compose.onAllNodes(isSelected()).fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithText("Grandchild").performClick()
+            compose.onNodeWithText("Third").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(isSelected()).fetchSemanticsNodes().size == 3 }
+            compose.onNodeWithText(selectedCount(3)).assertIsDisplayed()
+            assertEquals(parentId, model.journalEdits.state.value?.focus)
+            assertEquals(liveValue, model.journalEdits.state.value?.edits?.get(parentId)?.value)
+
+            val before = runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok
+            val beforeBlocks = before.value!!.blocks.map { Triple(it.id, it.parentId, it.content) }
+            val clipboard = ApplicationProvider.getApplicationContext<Context>()
+                .getSystemService(ClipboardManager::class.java)
+            compose.runOnIdle {
+                clipboard?.setPrimaryClip(ClipData.newPlainText("stale", "stale copy"))
+            }
+            compose.onNodeWithContentDescription(label(R.string.journal_copy, english)).performClick()
+            compose.waitForIdle()
+            var copied: String? = null
+            compose.runOnIdle { copied = clipboard?.primaryClip?.getItemAt(0)?.text?.toString() }
+            assertEquals("Parent live\n    Grandchild\nThird", copied)
+
+            val after = runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok
+            assertEquals(beforeBlocks, after.value!!.blocks.map { Triple(it.id, it.parentId, it.content) })
+            assertEquals("Parent draft", after.value!!.blocks.first { it.id == parentId }.content)
+            compose.onAllNodes(isSelected()).assertCountEquals(3)
+            assertEquals(parentId, model.journalEdits.state.value?.focus)
+            assertEquals(liveValue, model.journalEdits.state.value?.edits?.get(parentId)?.value)
+            compose.onNode(hasSetTextAction() and isFocused()).assertTextContains(liveText)
         }
     }
 
@@ -1591,6 +1777,7 @@ class JournalDayBoundaryTest {
         blank: LocalDate? = null,
         parents: Map<String, String> = emptyMap(),
         continuous: Boolean = false,
+        keyboard: Int? = null,
         screenKey: MutableState<Int>? = null,
         locale: Locale = this.locale,
         calendar: WorkspaceCalendar = this.calendar,
@@ -1657,6 +1844,7 @@ class JournalDayBoundaryTest {
                 model.journalEdits.enter(editor.key.sessionId)
             }
             val configuration = Configuration(app.resources.configuration).apply { setLocale(locale) }
+            keyboard?.let { configuration.keyboard = it }
             val context = app.createConfigurationContext(configuration)
             val height = mutableStateOf(320.dp)
             compose.setContent {

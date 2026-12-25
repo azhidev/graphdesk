@@ -35,8 +35,14 @@ class JournalToolbarSettingsTest {
         val restored = JournalToolbarSettings.restore("Page,Obsolete,Page,Today", "Page,Obsolete")
         assertEquals(listOf(Page, Today), restored.order.take(2))
         assertEquals(JournalShortcut.entries.size, restored.order.size)
-        assertEquals(Tomorrow, restored.visible.last())
+        assertEquals(SelectBlocks, restored.visible.last())
         assertEquals(setOf(Page), restored.hidden)
+    }
+
+    @Test
+    fun selectBlocksIsAvailableAtTheEndOfTheDefaultOrder() {
+        assertEquals(SelectBlocks, JournalToolbarSettings().order.last())
+        assertEquals(SelectBlocks, JournalToolbarSettings().visible.last())
     }
 
     @Test

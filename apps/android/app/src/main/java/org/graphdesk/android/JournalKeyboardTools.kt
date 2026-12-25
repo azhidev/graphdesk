@@ -81,6 +81,9 @@ internal fun JournalKeyboardTools(
     onMove: (JournalSiblingMove) -> Unit,
     choosingPage: Boolean = false,
     onChoosingPageChange: (Boolean) -> Unit = {},
+    selected: Boolean = false,
+    selecting: Boolean = false,
+    onToggleSelect: () -> Unit = {},
 ) {
     val session = editor.session
     val date = editor.date
@@ -298,7 +301,7 @@ internal fun JournalKeyboardTools(
                                     onClick = { onIndent(indent) },
                                     icon = if (indent) R.drawable.journal_indent else R.drawable.journal_outdent,
                                     contentDescription = stringResource(shortcut.label),
-                                    enabled = canUseTools && allowed,
+                                    enabled = canUseTools && allowed && !selecting,
                                     height = 44.dp,
                                     minWidth = metrics.actionButtonMinWidth,
                                     horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
@@ -318,7 +321,7 @@ internal fun JournalKeyboardTools(
                                     onClick = { move?.let(onMove) },
                                     icon = icon,
                                     contentDescription = stringResource(shortcut.label),
-                                    enabled = canUseTools && move != null,
+                                    enabled = canUseTools && move != null && !selecting,
                                     height = 44.dp,
                                     minWidth = metrics.actionButtonMinWidth,
                                     horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
@@ -333,7 +336,7 @@ internal fun JournalKeyboardTools(
                                     contentDescription = stringResource(
                                         if (isTodo) R.string.journal_task_clear_todo else R.string.journal_task_mark_todo,
                                     ),
-                                    enabled = canUseTools,
+                                    enabled = canUseTools && !selecting,
                                     active = isTodo,
                                     activeFill = palette.toolsActiveFill,
                                     height = 44.dp,
@@ -346,7 +349,7 @@ internal fun JournalKeyboardTools(
                                 onClick = { setChoosingPage(!choosingPage) },
                                 icon = R.drawable.workspace_pages,
                                 label = stringResource(if (choosingPage) R.string.cancel else shortcut.label),
-                                enabled = canUseTools,
+                                enabled = canUseTools && !selecting,
                                 active = choosingPage,
                                 outline = true,
                                 activeFill = palette.toolsActiveFill,
@@ -360,13 +363,28 @@ internal fun JournalKeyboardTools(
                                     onClick = { linkJournal(shortcut) },
                                     icon = shortcut.icon,
                                     label = stringResource(shortcut.label),
-                                    enabled = canUseTools,
+                                    enabled = canUseTools && !selecting,
                                     height = 44.dp,
                                     minWidth = metrics.actionButtonMinWidth,
                                     horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                                     color = palette.toolsText,
                                 )
                             }
+                            JournalShortcut.SelectBlocks -> JournalToolButton(
+                                onClick = {
+                                    if (choosingPage) setChoosingPage(false)
+                                    onToggleSelect()
+                                },
+                                icon = R.drawable.journal_select_blocks,
+                                label = stringResource(shortcut.label),
+                                enabled = canUseTools,
+                                active = selected,
+                                activeFill = palette.toolsActiveFill,
+                                height = 44.dp,
+                                minWidth = metrics.actionButtonMinWidth,
+                                horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                color = palette.toolsText,
+                            )
                         }
                     }
                     Box(

@@ -1,5 +1,7 @@
 package org.graphdesk.android
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -1004,11 +1006,9 @@ private fun OutlineList(
     Column(Modifier.fillMaxSize()) {
         if (!keyboardOpen) toolbar()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val viewport = constraints.maxHeight
-            // Resize the visible window for the IME without resizing every short day.
-            var readingHeight by remember(list, constraints.maxWidth) { mutableIntStateOf(viewport) }
-            SideEffect { if (!keyboardOpen) readingHeight = viewport }
-            val dayHeight = if (keyboardOpen) readingHeight else viewport
+            // Tall days and day footers measure against the live viewport, so opening
+            // or closing the IME never freezes the day boundary off-screen.
+            val dayHeight = constraints.maxHeight
             val gestures = if (sections.any { it.gestureTarget != null }) Modifier.journalOutlineGestures { point ->
                 if (list.isScrollInProgress) return@journalOutlineGestures null
                 val layout = list.layoutInfo
@@ -1059,6 +1059,7 @@ private fun outlineSection(
     onHighlightConsumed: () -> Unit = {},
     header: @Composable () -> Unit,
 ): OutlineSection {
+    val context = LocalContext.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     val indentStep = metrics.step
     val maxIndent = metrics.maxIndent
@@ -1480,15 +1481,12 @@ private fun outlineSection(
         val handleEnd = handle + with(density) { geometry.leadingWidth.toPx() }
         // The task glyph shares the fixed leading gutter with the bullet, so task
         // status never changes the start of the text/gesture region.
-        val contentStart = handleEnd
         val contentEnd = width - with(density) {
             (metrics.pagePadding + if (row.hasChildren) metrics.disclosureWidth else 0.dp).toPx()
         }
-        return when {
-            x >= handle && x < handleEnd -> JournalGestureTarget(id, dot = true, actions)
-            id != focused && x >= contentStart && x < contentEnd -> JournalGestureTarget(id, dot = false, actions)
-            else -> null
-        }
+        val editable = journalBlockIsEditable(id, focused, handoff.owner)
+        val region = journalGestureRegion(x, contentLeft, handle, handleEnd, contentEnd, editable) ?: return null
+        return JournalGestureTarget(id, dot = region == JournalGestureRegion.Dot, actions)
     }
 
     val showReadyLine = editor != null && (readyBlock == null || shownBlocks.none { it.id == readyBlock.id }) && !hasSelection
@@ -1841,6 +1839,22 @@ private fun outlineSection(
                         JournalMove.entries.associateWith { if (structureBusy) null else selectedOrder.move(it) }
                     },
                     onMove = { applyReorder(it) },
+                    onCopy = {
+                        val liveEdits = editor?.controller?.state?.value?.edits
+                        val rowsToCopy = displayRows.map { row ->
+                            val id = row.block.id
+                            JournalCopyRow(
+                                id = id,
+                                depth = row.depth,
+                                text = liveEdits?.get(id)?.value?.text ?: row.block.content,
+                            )
+                        }
+                        val text = journalCopyText(rowsToCopy, selectedIds)
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText(context.getString(R.string.journal_copy), text),
+                        )
+                    },
                     onClear = { select(emptySet()) },
                     modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { selectionHeight = it.height }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1875,7 +1889,7 @@ private fun outlineSection(
                             ?.outline?.blocks?.firstOrNull { it.id == id }
                     }
             }
-            if (editor != null && activeBlock != null && !hasSelection) {
+            if (editor != null && activeBlock != null) {
                 val move = remember(sectionBlocks, activeBlock.id) { journalIndentSelection(sectionBlocks, setOf(activeBlock.id)) }
                 val composing by remember(editor.controller, editor.session, activeBlock.id) {
                     editor.controller.rowState(editor.session, activeBlock.id)
@@ -1904,6 +1918,12 @@ private fun outlineSection(
                             pagePanelFor = null
                             refocusTick++
                         }
+                    },
+                    selected = activeBlock.id in selectedIds,
+                    selecting = hasSelection,
+                    onToggleSelect = {
+                        val id = activeBlock.id
+                        if (id in selectedIds) select(selectedIds - id) else select(selectedIds + id)
                     },
                 )
             }
@@ -1937,6 +1957,7 @@ private fun JournalSelectionBar(
     onIndent: (Boolean) -> Unit,
     moves: Map<JournalMove, JournalSiblingMove?>,
     onMove: (JournalSiblingMove) -> Unit,
+    onCopy: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier,
 ) {
@@ -2032,6 +2053,15 @@ private fun JournalSelectionBar(
                     }
                 }
             }
+            JournalToolButton(
+                onClick = onCopy,
+                icon = R.drawable.journal_copy,
+                contentDescription = stringResource(R.string.journal_copy),
+                height = 44.dp,
+                minWidth = metrics.actionButtonMinWidth,
+                horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                color = palette.actionBarText,
+            )
             JournalToolButton(
                 onClick = onClear,
                 label = stringResource(R.string.journal_selection_clear),

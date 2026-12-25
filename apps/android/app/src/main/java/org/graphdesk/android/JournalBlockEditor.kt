@@ -395,7 +395,9 @@ internal class JournalBlockEditor(
         session: SessionId, date: String, ids: List<String>, increase: Boolean,
         onFinished: (Boolean) -> Unit = {},
     ) {
-        runStructure(session, ids, date, followFocus = false, onFinished = onFinished) {
+        runStructure(
+            session, ids, date, followFocus = false, preserveComposition = true, onFinished = onFinished,
+        ) {
             repository.changeJournalIndent(session, date, ids, increase)
         }
     }
@@ -413,14 +415,20 @@ internal class JournalBlockEditor(
         changeTaskStatus(session, date, block, "todo".takeUnless { it == block.taskStatus })
 
     fun swipeTask(session: SessionId, date: String, block: WorkspaceBlock, target: JournalTaskState) =
-        changeTaskStatus(session, date, block, target.swipedStatus(block.taskStatus))
+        changeTaskStatus(session, date, block, target.swipedStatus(block.taskStatus), preserveComposition = true)
 
-    private fun changeTaskStatus(session: SessionId, date: String, block: WorkspaceBlock, status: String?) {
+    private fun changeTaskStatus(
+        session: SessionId, date: String, block: WorkspaceBlock, status: String?,
+        preserveComposition: Boolean = false,
+    ) {
         if (block.taskStatus == status) return
         val change = JournalTaskChange(session, date, block.id, block.taskStatus, status)
-        runStructure(session, listOf(block.id), date, followFocus = false, onFinished = { saved ->
-            if (saved) mutableTaskChange.value = change
-        }) {
+        runStructure(
+            session, listOf(block.id), date, followFocus = false,
+            preserveComposition = preserveComposition, onFinished = { saved ->
+                if (saved) mutableTaskChange.value = change
+            },
+        ) {
             repository.changeJournalTaskStatus(session, date, block.id, change.previous, status)
         }
     }
@@ -539,6 +547,7 @@ internal class JournalBlockEditor(
         allowNewBlock: Boolean = false,
         entering: Boolean = false,
         focusAtStart: Boolean = false,
+        preserveComposition: Boolean = false,
         onFinished: (Boolean) -> Unit = {},
         onBeforeStart: () -> Unit = {},
         change: suspend () -> GraphResult<JournalStructureResult>,
@@ -571,6 +580,8 @@ internal class JournalBlockEditor(
             onFinished(false)
             return
         }
+        val preserved = if (!preserveComposition) emptySet()
+            else ids.filterTo(mutableSetOf()) { current.edits[it]?.value?.composition != null }
         onBeforeStart()
         mutableState.value = current.copy(
             structureTarget = target, enteringId = target.takeIf { entering },
@@ -579,16 +590,18 @@ internal class JournalBlockEditor(
             historyDate = if (current.focus == null && current.historyDate?.startsWith("page:") == false &&
                 !date.startsWith("page:")) date else current.historyDate,
         )
-        ids.filter { it in current.edits }.forEach { finishInput(session, it) }
+        ids.filter { it in current.edits && it !in preserved }.forEach { finishInput(session, it) }
         scope.launch {
             val afterSave = state.first { it?.session != session || it.working.none(affected::contains) }
             if (afterSave?.session != session) {
                 onFinished(false)
                 return@launch
             }
-            val failed = ids.mapNotNull(afterSave.edits::get).firstOrNull {
-                it.newBlock || it.dirty || it.pending != null || it.saveProblem != null || it.recoveryProblem != null
-            }
+            val failed = ids.mapNotNull { id -> afterSave.edits[id]?.let { id to it } }.firstOrNull { (id, edit) ->
+                val composing = preserveComposition && (id in preserved || edit.value.composition != null)
+                edit.newBlock || edit.saveProblem != null || edit.recoveryProblem != null ||
+                    !composing && (edit.dirty || edit.pending != null)
+            }?.second
             if (failed != null) {
                 mutableState.value = afterSave.copy(
                     structureTarget = null, enteringId = null, removingId = null,

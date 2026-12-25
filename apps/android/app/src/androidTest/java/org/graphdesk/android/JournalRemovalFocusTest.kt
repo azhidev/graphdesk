@@ -2,6 +2,7 @@ package org.graphdesk.android
 
 import android.app.Application
 import android.os.SystemClock
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,9 +10,11 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -25,7 +28,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.view.WindowCompat
@@ -431,6 +436,163 @@ class JournalRemovalFocusTest {
                 val block = outline?.value?.blocks?.singleOrNull()
                 block?.let { it.id == id && it.content == "Next" && it.taskStatus == null } == true
             }
+        } finally {
+            disposeHarness(harness)
+        }
+    }
+
+    @Test
+    fun journalEditingGutterSwipeKeepsImeFocusAndDraftAndBodySwipeDoesNotMutate() {
+        val firstText = "First note"
+        val targetText = "Target base"
+        val harness = newImeHarness(journal = true) { model, session, page ->
+            val date = checkNotNull(page.journalDate)
+            val editor = model.journalEdits
+            val states = editor.state.filterNotNull()
+            withContext(Dispatchers.Main) { editor.startLine(session, date) }
+            val first = checkNotNull(states.first { it.focus != null && it.structureTarget == null }.focus)
+            withContext(Dispatchers.Main) {
+                editor.change(session, first, TextFieldValue(firstText))
+                editor.exit(session)
+            }
+            states.first { it.focus == null && it.working.isEmpty() && it.edits[first]?.base?.content == firstText }
+            withContext(Dispatchers.Main) { editor.startLine(session, date) }
+            val target = checkNotNull(
+                states.first { it.focus != null && it.focus != first && it.structureTarget == null }.focus,
+            )
+            withContext(Dispatchers.Main) {
+                editor.change(session, target, TextFieldValue(targetText))
+                editor.exit(session)
+            }
+            states.first { it.focus == null && it.working.isEmpty() && it.edits[target]?.base?.content == targetText }
+            first to target
+        }
+        try {
+            val (firstId, targetId) = harness.prepared
+            val date = checkNotNull(harness.page.journalDate)
+            fun blocks() = (runBlocking { harness.model.workspaceJournal(harness.session, date) } as GraphResult.Ok)
+                .value!!.blocks
+            fun snapshot() = blocks().map { Triple(it.id, it.parentId, it.taskStatus) }
+            val rtl = compose.activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            val density = compose.activity.resources.displayMetrics.density
+            val feed = compose.onNode(hasScrollToIndexAction())
+
+            setImeContent(harness)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(targetText).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(targetText).performClick()
+            compose.waitUntil(10_000) {
+                val state = harness.model.journalEdits.state.value
+                state?.focus == targetId && state.edits[targetId]?.value?.text == targetText &&
+                    harness.imeHeight.get() > 0 &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().size == 1
+            }
+            settleIme()
+            compose.runOnIdle { harness.minimum.set(harness.imeHeight.get()) }
+
+            val draft = "Target draft"
+            compose.onNode(hasSetTextAction() and isFocused()).performTextReplacement(draft)
+            compose.waitUntil(10_000) {
+                harness.model.journalEdits.state.value?.edits?.get(targetId)?.value?.text == draft
+            }
+            compose.waitForIdle()
+
+            // The editable text body belongs to the native field: a horizontal
+            // drag there must not trigger indent/task swipes or alter stored blocks.
+            val beforeBody = snapshot()
+            compose.onNode(hasSetTextAction() and isFocused()).performTouchInput {
+                val y = height / 2f
+                if (rtl) swipe(Offset(width * 0.2f, y), Offset(width * 0.8f, y), durationMillis = 240)
+                else swipe(Offset(width * 0.8f, y), Offset(width * 0.2f, y), durationMillis = 240)
+            }
+            compose.waitForIdle()
+            assertEquals(beforeBody, snapshot())
+            val afterBody = checkNotNull(harness.model.journalEdits.state.value)
+            assertEquals(targetId, afterBody.focus)
+            assertEquals(draft, afterBody.edits[targetId]?.value?.text)
+            assertEquals(null, afterBody.edits[targetId]?.value?.composition)
+            compose.onNode(hasSetTextAction() and isFocused() and hasText(draft)).assertExists()
+            assertTrue(harness.imeHeight.get() > 0)
+
+            val composingText = "Target سلام"
+            val composingRange = TextRange(7, composingText.length)
+            val composingValue = TextFieldValue(
+                composingText, selection = TextRange(composingText.length), composition = composingRange,
+            )
+            compose.runOnIdle {
+                harness.model.journalEdits.change(harness.session, targetId, composingValue)
+            }
+            compose.waitUntil(10_000) {
+                val value = harness.model.journalEdits.state.value?.edits?.get(targetId)?.value
+                value == composingValue
+            }
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction() and isFocused() and hasText(composingText)).assertExists()
+
+            fun gutterSwipe(distanceDp: Float) {
+                val fieldBounds = compose.onNode(hasSetTextAction() and isFocused()).fetchSemanticsNode().boundsInRoot
+                val origin = feed.fetchSemanticsNode().boundsInRoot.topLeft
+                val start = Offset(
+                    x = (if (rtl) fieldBounds.right + 18f * density else fieldBounds.left - 18f * density) - origin.x,
+                    y = fieldBounds.center.y - origin.y,
+                )
+                val dx = (if (rtl) -distanceDp else distanceDp) * density
+                feed.performTouchInput {
+                    down(start)
+                    moveTo(Offset(start.x + dx, start.y))
+                    up()
+                }
+                compose.waitForIdle()
+            }
+
+            // An active block's gutter still owns indent swipes, preserving the
+            // in-progress IME composition, selection, focus and draft text.
+            gutterSwipe(50f)
+            compose.waitUntil(10_000) {
+                val state = harness.model.journalEdits.state.value
+                if (state == null) false else {
+                    val block = state.structureResult?.outline?.blocks?.firstOrNull { it.id == targetId }
+                    state.structureTarget == null && state.focus == targetId && block?.parentId == firstId
+                }
+            }
+            compose.waitUntil(10_000) { blocks().first { it.id == targetId }.parentId == firstId }
+            compose.waitForIdle()
+            val afterIndent = checkNotNull(harness.model.journalEdits.state.value)
+            assertEquals(targetId, afterIndent.focus)
+            assertEquals(composingValue, afterIndent.edits[targetId]?.value)
+            val indented = blocks().first { it.id == targetId }
+            assertEquals(firstId, indented.parentId)
+            assertEquals(targetText, indented.content)
+            compose.onNode(hasSetTextAction() and isFocused() and hasText(composingText)).assertExists()
+            assertTrue(harness.imeHeight.get() > 0)
+
+            // The same gutter owns task swipes, and both structure changes leave
+            // the active composition and native field state untouched.
+            gutterSwipe(160f)
+            compose.waitUntil(10_000) {
+                val state = harness.model.journalEdits.state.value
+                if (state == null) false else {
+                    val block = state.structureResult?.outline?.blocks?.firstOrNull { it.id == targetId }
+                    state.structureTarget == null && state.focus == targetId && block?.taskStatus == "todo"
+                }
+            }
+            compose.waitUntil(10_000) { blocks().first { it.id == targetId }.taskStatus == "todo" }
+            compose.waitForIdle()
+            val afterTask = checkNotNull(harness.model.journalEdits.state.value)
+            assertEquals(targetId, afterTask.focus)
+            assertEquals(composingValue, afterTask.edits[targetId]?.value)
+            val tasked = blocks().first { it.id == targetId }
+            assertEquals(firstId, tasked.parentId)
+            assertEquals(targetText, tasked.content)
+            assertEquals("todo", tasked.taskStatus)
+            compose.onNode(hasSetTextAction() and isFocused() and hasText(composingText)).assertExists()
+            settleIme()
+            assertTrue(
+                "IME dipped during editing gutter/body gestures " +
+                    "(min=${harness.minimum.get()}, current=${harness.imeHeight.get()})",
+                harness.minimum.get() > harness.imeHeight.get() / 2 && harness.imeHeight.get() > 0,
+            )
         } finally {
             disposeHarness(harness)
         }

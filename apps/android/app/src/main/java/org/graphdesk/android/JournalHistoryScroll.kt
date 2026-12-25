@@ -1,5 +1,6 @@
 package org.graphdesk.android
 
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,13 +17,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.flow.first
+import kotlin.math.abs
 
 /**
  * Day-by-day consumes the whole release velocity so a fast swipe cannot fling
- * past a day; Continuous leaves the fling untouched for native momentum.
+ * past a day; Continuous consumes about 20% of the release velocity so inertial
+ * scrolling stays responsive but measurably slower than native momentum.
  */
 internal fun journalPreFlingConsumed(available: Velocity, snapToDays: Boolean): Velocity =
-    if (snapToDays) available else Velocity.Zero
+    if (snapToDays) available else Velocity(available.x * 0.2f, available.y * 0.2f)
 
 internal fun journalHistoryBoundaryReached(
     outlinesEmpty: Boolean,
@@ -57,6 +60,43 @@ internal fun journalAtDayStart(
     itemScrollOffset: Int,
 ): Boolean = span != null && itemIndex == span.firstItem && itemScrollOffset == 0
 
+internal fun journalAtDayEnd(
+    span: JournalDaySpan?,
+    footerIndex: Int,
+    footerBottom: Int,
+    viewportEnd: Int,
+    tolerance: Int = 1,
+): Boolean = span != null && footerIndex == span.lastItem &&
+    abs(footerBottom - viewportEnd) <= tolerance
+
+internal fun journalDayEndReached(
+    span: JournalDaySpan?,
+    firstVisibleItemIndex: Int,
+    footerIndex: Int,
+    footerBottom: Int,
+    viewportEnd: Int,
+    tolerance: Int = 1,
+): Boolean = span != null && (
+    firstVisibleItemIndex >= span.lastItem ||
+        (footerIndex == span.lastItem && footerBottom <= viewportEnd + tolerance)
+)
+
+/**
+ * Tall days scroll freely until their footer reaches the viewport bottom. In
+ * Day-by-day mode any remaining forward drag beyond that boundary is consumed
+ * here so the same gesture cannot advance to the next day.
+ */
+internal fun journalTallDayPreScrollConsumed(
+    availableY: Float,
+    footerRemaining: Float?,
+    crossedPastDay: Boolean,
+): Float {
+    if (availableY >= 0f) return 0f
+    if (crossedPastDay) return availableY
+    val remaining = footerRemaining ?: return 0f
+    return minOf(0f, availableY + remaining.coerceAtLeast(0f))
+}
+
 internal fun journalAtHome(
     firstVisibleItemIndex: Int,
     firstVisibleItemScrollOffset: Int,
@@ -74,14 +114,17 @@ internal fun journalHeaderShouldReveal(
     downwardDelta: Float,
 ): Boolean = startedAtTop && endedAtTop && downwardDelta > 0f
 
+internal data class JournalSnapTarget(val day: Int, val atEnd: Boolean = false)
+
 /**
- * Resolves the day start to settle on after a Day-by-day gesture.
+ * Resolves the day boundary to settle on after a Day-by-day gesture.
  *
  * [direction] is +1 when the scroll moves toward older days (swipe up / increasing
  * item index) and -1 toward newer days (swipe down / decreasing index). Tall days
- * scroll normally while the gesture stays inside them; crossing out of a tall day
- * returns to its start when the gesture began mid-day, or advances to the adjacent
- * day when it began at the day boundary. Returns null when no snap should occur.
+ * scroll normally while the gesture stays inside them; reaching their footer from
+ * mid-day settles at the same day's end, and only a new gesture starting at that
+ * end advances to the next day. Overshooting from mid-day also returns to the tall
+ * day's end. Returns null when no snap should occur.
  */
 internal fun journalSnapTargetDay(
     spans: List<JournalDaySpan>,
@@ -90,31 +133,38 @@ internal fun journalSnapTargetDay(
     endItemIndex: Int,
     direction: Int,
     startAtDayStart: Boolean,
-): Int? {
+    startAtDayEnd: Boolean = false,
+    endAtDayEnd: Boolean = false,
+): JournalSnapTarget? {
     if (spans.isEmpty() || direction == 0) return null
     val startDay = journalDayIndex(spans, startItemIndex).coerceAtLeast(0)
     val endDay = journalDayIndex(spans, endItemIndex).coerceAtLeast(0)
+    fun target(day: Int, atEnd: Boolean = false) =
+        day.takeIf { it in spans.indices }?.let { JournalSnapTarget(it, atEnd) }
     if (direction > 0) {
-        if (endDay > startDay) return (startDay + 1).takeIf { it < spans.size }
+        if (endDay > startDay) {
+            if (!fitsViewport(startDay) && !startAtDayEnd) return JournalSnapTarget(startDay, atEnd = true)
+            return target(startDay + 1)
+        }
         if (endDay < startDay) return null
-        if (fitsViewport(startDay)) return (startDay + 1).takeIf { it < spans.size }
-        // A tall day has only a small footer after its content; once the footer is
-        // at the viewport top the reader has reached the boundary and may advance.
-        if (endItemIndex >= spans[startDay].lastItem) return (startDay + 1).takeIf { it < spans.size }
+        if (fitsViewport(startDay)) return target(startDay + 1)
+        if (startAtDayEnd) return target(startDay + 1)
+        if (endAtDayEnd) return JournalSnapTarget(startDay, atEnd = true)
         return null
     }
     if (endDay < startDay) {
-        if (!fitsViewport(startDay) && !startAtDayStart) return startDay
-        return (startDay - 1).coerceAtLeast(0)
+        if (!fitsViewport(startDay) && !startAtDayStart) return JournalSnapTarget(startDay)
+        return JournalSnapTarget((startDay - 1).coerceAtLeast(0))
     }
     if (endDay > startDay) return null
-    if (fitsViewport(startDay)) return (startDay - 1).coerceAtLeast(0)
+    if (fitsViewport(startDay)) return JournalSnapTarget((startDay - 1).coerceAtLeast(0))
     return null
 }
 
 private data class JournalSnapRequest(
     val token: Long,
     val targetDay: Int,
+    val targetAtEnd: Boolean,
     val waitingStartDay: Int,
     val waitingDirection: Int,
 )
@@ -123,6 +173,7 @@ private data class JournalGestureEnd(
     val startAtTop: Boolean,
     val startItem: Int,
     val startAtDayStart: Boolean,
+    val startAtDayEnd: Boolean,
     val scrollY: Float,
 )
 
@@ -158,8 +209,12 @@ internal fun Modifier.journalHistoryScroll(
             private var requestedAtItemCount = -1
             private var gestureActive = false
             private var gestureScrollY = 0f
+            // Pre-scroll consumption is excluded from the post-scroll delta the
+            // child reports, so carry it into gesture tracking and load checks.
+            private var preConsumedY = 0f
             private var gestureStartItem = 0
             private var gestureStartAtDayStart = false
+            private var gestureStartAtDayEnd = false
             private var gestureAtTop = false
             private var hideOnly = false
             private var pendingGesture: JournalGestureEnd? = null
@@ -173,16 +228,28 @@ internal fun Modifier.journalHistoryScroll(
             private fun startGesture() {
                 gestureActive = true
                 gestureScrollY = 0f
+                preConsumedY = 0f
                 hideOnly = false
                 val item = list.firstVisibleItemIndex
                 val spans = spansState.value
                 gestureStartItem = item
                 gestureAtTop = atHome()
                 val day = journalDayIndex(spans, item)
+                val span = spans.getOrNull(day)
                 gestureStartAtDayStart = journalAtDayStart(
-                    spans.getOrNull(day),
+                    span,
                     item,
                     list.firstVisibleItemScrollOffset,
+                )
+                val layout = list.layoutInfo
+                val footer = span?.let { current ->
+                    layout.visibleItemsInfo.firstOrNull { it.index == current.lastItem }
+                }
+                gestureStartAtDayEnd = journalAtDayEnd(
+                    span = span,
+                    footerIndex = footer?.index ?: -1,
+                    footerBottom = footer?.let { it.offset + it.size } ?: 0,
+                    viewportEnd = layout.viewportEndOffset,
                 )
                 // A new drag always supersedes any pending day settle.
                 pendingGesture = null
@@ -191,6 +258,7 @@ internal fun Modifier.journalHistoryScroll(
             }
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                preConsumedY = 0f
                 if (source == NestedScrollSource.UserInput && available.y != 0f && !gestureActive) {
                     startGesture()
                 }
@@ -202,12 +270,41 @@ internal fun Modifier.journalHistoryScroll(
                     hideOnly = true
                 }
                 if (hideOnly) return available
+                if (source == NestedScrollSource.UserInput && available.y < 0f && gestureActive &&
+                    snapEnabled.value && !gestureStartAtDayEnd
+                ) {
+                    val spans = spansState.value
+                    val startDay = journalDayIndex(spans, gestureStartItem)
+                    val span = spans.getOrNull(startDay)
+                    if (span != null && !fitsState.value().getOrElse(startDay) { false }) {
+                        val layout = list.layoutInfo
+                        val footer = layout.visibleItemsInfo.firstOrNull { it.index == span.lastItem }
+                        val footerRemaining = footer?.let {
+                            (it.offset + it.size - layout.viewportEndOffset).toFloat()
+                        }
+                        val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index
+                        val crossed = lastVisible != null && journalDayIndex(spans, lastVisible) > startDay
+                        val consumedY = journalTallDayPreScrollConsumed(
+                            availableY = available.y,
+                            footerRemaining = footerRemaining,
+                            crossedPastDay = crossed,
+                        )
+                        if (consumedY != 0f) {
+                            preConsumedY = consumedY
+                            return Offset(0f, consumedY)
+                        }
+                    }
+                }
                 return Offset.Zero
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (hideOnly) return Offset.Zero
-                val deltaY = consumed.y + available.y
+                if (hideOnly) {
+                    preConsumedY = 0f
+                    return Offset.Zero
+                }
+                val deltaY = consumed.y + available.y + preConsumedY
+                preConsumedY = 0f
                 if (source == NestedScrollSource.UserInput && deltaY != 0f) {
                     if (!gestureActive) startGesture()
                     gestureScrollY += deltaY
@@ -240,6 +337,7 @@ internal fun Modifier.journalHistoryScroll(
             override suspend fun onPreFling(available: Velocity): Velocity {
                 val hide = hideOnly
                 hideOnly = false
+                preConsumedY = 0f
                 if (hide) {
                     // Change header geometry only at the gesture boundary; the
                     // whole drag and release velocity were consumed.
@@ -255,6 +353,7 @@ internal fun Modifier.journalHistoryScroll(
                         startAtTop = gestureAtTop,
                         startItem = gestureStartItem,
                         startAtDayStart = gestureStartAtDayStart,
+                        startAtDayEnd = gestureStartAtDayEnd,
                         scrollY = gestureScrollY,
                     )
                 } else null
@@ -282,6 +381,19 @@ internal fun Modifier.journalHistoryScroll(
                 val direction = if (gesture.scrollY < 0f) 1 else -1
                 val spans = spansState.value
                 val fits = fitsState.value()
+                val startDay = journalDayIndex(spans, gesture.startItem)
+                val span = spans.getOrNull(startDay)
+                val layout = list.layoutInfo
+                val footer = span?.let { current ->
+                    layout.visibleItemsInfo.firstOrNull { it.index == current.lastItem }
+                }
+                val endAtDayEnd = journalDayEndReached(
+                    span = span,
+                    firstVisibleItemIndex = list.firstVisibleItemIndex,
+                    footerIndex = footer?.index ?: -1,
+                    footerBottom = footer?.let { it.offset + it.size } ?: 0,
+                    viewportEnd = layout.viewportEndOffset,
+                )
                 val target = journalSnapTargetDay(
                     spans = spans,
                     fitsViewport = { fits.getOrElse(it) { false } },
@@ -289,16 +401,26 @@ internal fun Modifier.journalHistoryScroll(
                     endItemIndex = list.firstVisibleItemIndex,
                     direction = direction,
                     startAtDayStart = gesture.startAtDayStart,
+                    startAtDayEnd = gesture.startAtDayEnd,
+                    endAtDayEnd = endAtDayEnd,
                 )
-                val startDay = journalDayIndex(spans, gesture.startItem)
                 snapToken.value += 1
                 requestState.value = when {
-                    target != null && target < spans.size -> JournalSnapRequest(
-                        snapToken.value, targetDay = target, waitingStartDay = -1, waitingDirection = 0,
+                    target != null && target.day < spans.size -> JournalSnapRequest(
+                        snapToken.value,
+                        targetDay = target.day,
+                        targetAtEnd = target.atEnd,
+                        waitingStartDay = -1,
+                        waitingDirection = 0,
                     )
                     direction > 0 && startDay >= 0 && startDay == spans.lastIndex &&
-                        (window().requested || window().canReveal) -> JournalSnapRequest(
-                        snapToken.value, targetDay = -1, waitingStartDay = startDay, waitingDirection = 1,
+                        (window().requested || window().canReveal) &&
+                        (fits.getOrElse(startDay) { false } || gesture.startAtDayEnd) -> JournalSnapRequest(
+                        snapToken.value,
+                        targetDay = -1,
+                        targetAtEnd = false,
+                        waitingStartDay = startDay,
+                        waitingDirection = 1,
                     )
                     else -> null
                 }
@@ -319,28 +441,50 @@ internal fun Modifier.journalHistoryScroll(
                 val spans = spansState.value
                 val target = when {
                     active.targetDay >= 0 -> active.targetDay.takeIf { it < spans.size }
-                        ?: return@LaunchedEffect
+                        ?.let { JournalSnapTarget(it, active.targetAtEnd) }
                     active.waitingDirection > 0 -> (active.waitingStartDay + 1).takeIf { it < spans.size }
-                    else -> return@LaunchedEffect
+                        ?.let { JournalSnapTarget(it) }
+                    else -> null
                 }
                 if (target == null) {
+                    if (active.targetDay >= 0 || active.waitingDirection <= 0) return@LaunchedEffect
                     val size = spans.size
-                    snapshotFlow { spansState.value.size }.first { it > size || !snapEnabled.value }
+                    snapshotFlow {
+                        spansState.value.size > size || !snapEnabled.value ||
+                            requestState.value?.token != active.token
+                    }.first { it }
+                    if (!snapEnabled.value || requestState.value?.token != active.token) return@LaunchedEffect
                     continue
                 }
-                snapshotFlow { !list.isScrollInProgress }.first { it }
+                snapshotFlow {
+                    !list.isScrollInProgress || !snapEnabled.value ||
+                        requestState.value?.token != active.token
+                }.first { it }
                 if (!snapEnabled.value || requestState.value?.token != active.token) return@LaunchedEffect
                 val latestSpans = spansState.value
-                val latest = target.takeIf { it < latestSpans.size } ?: return@LaunchedEffect
-                val span = latestSpans[latest]
-                val currentDay = journalDayIndex(latestSpans, list.firstVisibleItemIndex)
-                val atStart = journalAtDayStart(
-                    span,
-                    list.firstVisibleItemIndex,
-                    list.firstVisibleItemScrollOffset,
-                )
-                if (currentDay != latest || !atStart) {
-                    list.animateScrollToItem(span.firstItem, 0)
+                val latest = target.takeIf { it.day < latestSpans.size } ?: return@LaunchedEffect
+                val span = latestSpans[latest.day]
+                if (latest.atEnd) {
+                    var footer = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == span.lastItem }
+                    if (footer == null) {
+                        list.animateScrollToItem(span.lastItem, 0)
+                        if (!snapEnabled.value || requestState.value?.token != active.token) return@LaunchedEffect
+                        footer = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == span.lastItem }
+                    }
+                    if (footer != null) {
+                        val delta = footer.offset + footer.size - list.layoutInfo.viewportEndOffset
+                        if (abs(delta) > 1) list.animateScrollBy(delta.toFloat())
+                    }
+                } else {
+                    val currentDay = journalDayIndex(latestSpans, list.firstVisibleItemIndex)
+                    val atStart = journalAtDayStart(
+                        span,
+                        list.firstVisibleItemIndex,
+                        list.firstVisibleItemScrollOffset,
+                    )
+                    if (currentDay != latest.day || !atStart) {
+                        list.animateScrollToItem(span.firstItem, 0)
+                    }
                 }
                 return@LaunchedEffect
             }

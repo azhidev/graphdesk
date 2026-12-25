@@ -855,6 +855,105 @@ class JournalBlockEditorTest {
     }
 
     @Test
+    fun composingDraftSelectionAndFieldOwnershipSurviveIndentAndTaskSwipes() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            val field = Any()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.fieldFocused(session, block.id, field)
+            val draftText = "before سلام"
+            val composing = TextFieldValue(
+                draftText, selection = TextRange(4, 9), composition = TextRange(7, draftText.length),
+            )
+            editor.changeFromField(session, block.id, field, composing)
+            assertTrue(repository.events.isEmpty())
+
+            val day = WorkspacePage(page, date, date)
+            val indented = block.copy(parentId = "parent", revision = 1)
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(day, listOf(indented), true, false), block.id,
+            )
+            val indentedDone = CompletableDeferred<Boolean>()
+            editor.changeIndent(session, date, listOf(block.id), increase = true) { indentedDone.complete(it) }
+            assertTrue(indentedDone.await())
+            val afterIndent = checkNotNull(editor.state.value)
+            assertEquals(block.id, afterIndent.focus)
+            assertEquals(composing, afterIndent.edits[block.id]?.value)
+            assertFalse(afterIndent.locksInput(block.id))
+            assertTrue(repository.events.isEmpty())
+            assertTrue(repository.saves.isEmpty())
+
+            val todo = indented.copy(taskStatus = "todo", revision = 1)
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(day, listOf(todo), true, false), block.id,
+            )
+            editor.swipeTask(session, date, indented, JournalTaskState.TODO)
+            val afterTask = states.first { it.revision == 2L && it.structureTarget == null }
+            assertEquals(block.id, afterTask.focus)
+            assertEquals(composing, afterTask.edits[block.id]?.value)
+            assertEquals(listOf<Pair<String?, String?>>(null to "todo"), repository.taskChanges)
+            assertTrue(repository.events.isEmpty())
+            assertTrue(repository.saves.isEmpty())
+
+            // The native field keeps ownership and later commits save the full draft
+            // even though structural changes returned a newer block revision.
+            val extendedText = "$draftText دنیا"
+            val extended = TextFieldValue(
+                extendedText, selection = TextRange(6, 11), composition = TextRange(7, draftText.length + 5),
+            )
+            editor.changeFromField(session, block.id, field, extended)
+            assertEquals(extended, editor.state.value?.edits?.get(block.id)?.value)
+            editor.changeFromField(session, block.id, field, extended.copy(composition = null))
+            editor.flush(session)
+            states.first { it.working.isEmpty() && it.edits[block.id]?.captured == null }
+            assertEquals(
+                listOf(SaveIntent(BlockSnapshot(block.id, block.content, 0), extended.text)),
+                repository.saves,
+            )
+        }
+    }
+
+    @Test
+    fun structureSwipeWaitsForAnInFlightCompositionSaveBeforeReportingFailure() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val pending = CompletableDeferred<GraphResult<BlockSnapshot>>()
+            repository.pendingSave = pending
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5_000)
+            val states = editor.state.filterNotNull()
+            val field = Any()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.fieldFocused(session, block.id, field)
+            editor.changeFromField(session, block.id, field, TextFieldValue("draft"))
+            editor.flush(session)
+            repository.started.await()
+
+            val composing = TextFieldValue("draft سلام", TextRange(6, 10), TextRange(6, 10))
+            editor.changeFromField(session, block.id, field, composing)
+            repository.structureResponse = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(block), true, false), block.id,
+            )
+            editor.changeIndent(session, date, listOf(block.id), increase = true)
+            // The structure call must wait for the uncertain save instead of mutating
+            // around it or dropping the active composition.
+            yield()
+            assertEquals(null, editor.state.value?.structureResult)
+            pending.complete(GraphResult.Failed(GraphProblem.Storage))
+            val failed = states.first { it.structureTarget == null && it.structureProblem != null }
+            assertEquals(block.id to GraphProblem.Storage, failed.structureProblem)
+            assertEquals(composing, failed.edits[block.id]?.value)
+            assertEquals(block.id, failed.focus)
+            assertTrue(repository.saves.isEmpty() || repository.saves.none { it.content.contains("سلام") })
+        }
+    }
+
+    @Test
     fun removingOnlyChildFocusesParentAndUndoRestoresTheChild() = runBlocking {
         withTimeout(5_000) {
             val repository = FakeRepository()

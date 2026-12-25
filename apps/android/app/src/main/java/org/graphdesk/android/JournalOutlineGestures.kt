@@ -36,6 +36,38 @@ internal fun journalIndentSelection(blocks: List<WorkspaceBlock>, selected: Set<
     return JournalIndentSelection(ordered, consecutive && start > 0, consecutive && first.parentId != null)
 }
 
+internal enum class JournalGestureRegion { Dot, Body }
+
+/**
+ * A row is editable when the controller focuses it or the native field handoff
+ * still points at it during a transfer. Editing rows only route gutter/bullet
+ * swipes; their text region stays with the native text field for caret,
+ * selection handles, composition and clipboard actions.
+ */
+internal fun journalBlockIsEditable(id: String, focused: String?, handoffOwner: String?): Boolean =
+    id == focused || id == handoffOwner
+
+internal fun journalGestureRegion(
+    x: Float,
+    rowEdge: Float,
+    handle: Float,
+    handleEnd: Float,
+    contentEnd: Float,
+    editable: Boolean,
+): JournalGestureRegion? {
+    if (editable) {
+        return when {
+            x >= rowEdge && x < handleEnd -> JournalGestureRegion.Dot
+            else -> null
+        }
+    }
+    return when {
+        x >= handle && x < handleEnd -> JournalGestureRegion.Dot
+        x >= handleEnd && x < contentEnd -> JournalGestureRegion.Body
+        else -> null
+    }
+}
+
 internal enum class JournalSwipeStage { Reveal, Indent, TaskPreview, TaskArmed }
 
 internal data class JournalSwipe(val right: Boolean, val stage: JournalSwipeStage) {

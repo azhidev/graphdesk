@@ -6,6 +6,70 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Batch 2B Android tall-day scroll, Continuous speed, editing swipes and Select blocks — local commit on top of 21e840d
+
+**2026-12-25, `feature/android-native` on top of `21e840d`: source and tests
+were implemented and committed together with this record as the local Batch 2B
+commit (`feat(android): complete Batch 2B tall-day scroll, Continuous speed,
+editing swipes and Select blocks copy`); `versionCode` remains 24; commit
+local/not pushed at time of recording; no new CI run or APK exists for
+Batch 2B.** Changes implement `AND-JOURNAL-11` (tall-day Day-by-day reaches the
+bottom of the same day before transitioning, including with the soft keyboard
+open: day-end/footer geometry tracks the live viewport rather than a frozen
+reading height, forward pre-scroll clamps excess drag past a tall day's footer,
+continued drag/fling cannot leave the day, only a new separate gesture starting
+at the day end advances, overshoot from mid-day settles at that day's end,
+history lazy-append gesture deltas carry pre-scroll consumption so loading still
+triggers, and snap effects wait for appended history/scroll idle with token
+invalidation), the `AND-JOURNAL-02` Continuous follow-up (Continuous pre-fling
+consumes 20% of release velocity via `journalPreFlingConsumed`; direct tracking
+and full-consumption Day-by-day behavior remain unchanged), `AND-GESTURE-03`
+(editing/active rows route indent/outdent and TODO/Done swipes only from the
+highlighted bullet/gutter `[rowEdge, handleEnd)` while the text body keeps
+native caret/selection/IME gestures; structure actions preserve composition,
+selection, focus, field ownership and drafts, wait for in-flight composition
+saves, and retain directions/thresholds/haptics/cancellation/RTL) and
+`AND-SELECT-03` (customizable keyboard-toolbar **Select blocks** shortcut after
+Tomorrow toggles the active editing block into multi-selection without clearing
+focus or editing; further taps toggle membership; editing shortcuts are
+disabled while selecting; the selection bar adds **Copy** before Clear; copy
+writes Android `ClipData` plain text for explicitly selected unique blocks in
+visual outline order using live draft text where present, two spaces per depth
+on every line including internal newlines, joined with newlines and no trailing
+newline, never auto-including unselected descendants or mutating the graph).
+
+Added/updated tests (not compiled or executed here): new
+`JournalBlockCopyTest.kt` (selected-only visual order, nesting, internal lines,
+unique IDs, no auto-selected descendants, no trailing newline);
+`JournalHistoryTest.kt` (Continuous consumes 20% while Day-by-day consumes
+full); `JournalDaySnapTest.kt` (aligned day-end/footer, day-end reached,
+tall-day pre-scroll clamp, tall-day start/end snap targets);
+`JournalGestureRoutingTest.kt` (editable row/focus-handoff ownership and
+gutter-only routing); `JournalToolbarSettingsTest.kt` (`SelectBlocks` default
+order); `JournalBlockEditorTest.kt` (composition/selection/field ownership
+survive indent and task swipes, in-flight composition save wait/failure);
+instrumentation `JournalDayBoundaryTest.kt` (tall-day boundary stops continued
+drag then allows a separate gesture after lazy append, live IME-like viewport
+changes, keyboard Select blocks toggle/copy with live composing draft and
+persisted graph unchanged), `JournalHistoryScrollTest.kt` (Continuous vs native
+direct tracking parity and ~20% slower inertial fling) and
+`JournalRemovalFocusTest.kt` (editing text body leaves graph/draft/focus/IME
+untouched; gutter indent/TODO swipes preserve composition, selection, focus,
+parent/content and IME).
+
+**Local validation actually run on 2026-12-25:** `git diff --check` passed (no
+output). Batch 2B makes no Rust/core/FFI changes; the prior Batch 2A Rust host
+run on 2026-12-24 remains **`graph-core` 148/148 and `graph-ffi` 51/51** and was
+not rerun for this Kotlin-only batch. `cargo fmt --check` remains unavailable on
+this guest because `cargo-fmt`/`rustfmt` is not installed for the 1.99.1
+toolchain. Android Kotlin/Compose compilation, JVM unit tests, instrumentation
+compilation/execution and manual device checks were **not run** for Batch 2B:
+this guest has no JDK/Gradle, Android SDK/NDK, emulator or device. The prior
+v24 Full CI run `51383413273` validates `e123c16` only, not Batch 1 `c088a21`,
+Batch 2A `21e840d` or Batch 2B. Manual checks `AND-049`–`AND-052` remain **Not
+run** in the
+[manual registry](manual-acceptance.md#post-v24-preparation--batch-2b-tall-day-scroll-continuous-speed-editing-swipes-and-select-blocks-copy).
+
 ### Batch 2A Android editor and empty-day polish — local commit on top of a66947a
 
 **2026-12-24, `feature/android-native` on top of `a66947a`: source and tests
@@ -64,14 +128,17 @@ drag drop-target row fill, keep selection/drop-line and reorder),
 `AND-GESTURE-02` (actionable-only swipe haptics), `AND-PAGES-03` (Related Pages
 newest-first using existing stored timestamps/date; no schema change) and
 `AND-JOURNAL-10` (keyboard toolbar date/customization/action icons and compact
-action-option controls). Remaining follow-ups recorded separately as planned
-tasks (`AND-JOURNAL-11` tall-day scroll to bottom before transition including
+action-option controls). Follow-ups recorded separately in the roadmap
+(`AND-JOURNAL-11` tall-day scroll to bottom before transition including
 keyboard open, `AND-JOURNAL-02` Continuous speed reduction, `AND-GESTURE-03`
-writing-mode swipes, `AND-DESIGN-02` compact-control/Settings review and
-`AND-PAGES-04`–`AND-PAGES-07` Pages follow-ups) were not implemented in Batch 1;
-`AND-EDIT-04`, `AND-EDIT-05` and the `AND-JOURNAL-08` usable-bullet follow-up
-were subsequently implemented locally in Batch 2A above (pending Android/manual
-validation).
+writing-mode swipes, later-added `AND-SELECT-03` Select blocks/Copy,
+`AND-DESIGN-02` compact-control/Settings review and `AND-PAGES-04`–`AND-PAGES-07`
+Pages follow-ups) were not implemented in Batch 1; `AND-EDIT-04`, `AND-EDIT-05` and
+the `AND-JOURNAL-08` usable-bullet follow-up were subsequently implemented
+locally in Batch 2A, and `AND-JOURNAL-11`, the `AND-JOURNAL-02` Continuous
+follow-up, `AND-GESTURE-03` and `AND-SELECT-03` were implemented locally in
+Batch 2B above (both pending Android/manual validation; `AND-DESIGN-02` and
+`AND-PAGES-04`–`AND-PAGES-07` remain planned/not implemented).
 `AND-NAV-05` is reconciled into deferred `SYNC-01` (no merge/migration now),
 and the deferred sustained-scroll crash investigation (`AND-JOURNAL-02`/
 `AND-037`, not reproduced) remains unresolved.

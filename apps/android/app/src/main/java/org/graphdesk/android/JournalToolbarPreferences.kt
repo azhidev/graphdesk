@@ -16,7 +16,8 @@ internal enum class JournalShortcut(
     Page(R.string.journal_link_page, R.drawable.workspace_pages),
     Today(R.string.journal_today, R.drawable.journal_today, 0),
     Yesterday(R.string.journal_yesterday, R.drawable.journal_yesterday, -1),
-    Tomorrow(R.string.journal_tomorrow, R.drawable.journal_tomorrow, 1);
+    Tomorrow(R.string.journal_tomorrow, R.drawable.journal_tomorrow, 1),
+    SelectBlocks(R.string.journal_select_blocks, R.drawable.journal_select_blocks);
 
     fun dateFrom(today: LocalDate): LocalDate? = dayOffset?.let(today::plusDays)
 }

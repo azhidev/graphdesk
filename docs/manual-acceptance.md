@@ -1034,15 +1034,20 @@ Rust host tests passed locally on 2026-12-23 (`graph-core` 147/147, `graph-ffi`
 51/51) and `git diff --check` passed. Android Kotlin/Compose compilation, JVM
 unit tests, instrumentation and device checks were **not run** on this guest;
 the prior v24 Full CI run `51383413273` validates `e123c16` only, not
-`c088a21`. Remaining follow-ups recorded in the roadmap that are still planned/not
-implemented are `AND-JOURNAL-11` (tall-day scroll to bottom before transition
-including keyboard open), `AND-JOURNAL-02` Continuous speed reduction,
-`AND-GESTURE-03` writing-mode swipes, `AND-DESIGN-02` compact-control/Settings
-review, and `AND-PAGES-04`–`AND-PAGES-07` Pages follow-ups; `AND-EDIT-04`
-(empty TODO Backspace safe delete/focus/keyboard), `AND-EDIT-05`
-toolbar/undo-redo icon flicker and the `AND-JOURNAL-08` usable-bullet
-follow-up were subsequently implemented locally in Batch 2A (pending
-Android/device validation). `AND-NAV-05` is reconciled into deferred
+`c088a21`. Remaining follow-ups recorded in the roadmap that were planned/not
+implemented at that time were `AND-JOURNAL-11` (tall-day scroll to bottom before
+transition including keyboard open), `AND-JOURNAL-02` Continuous speed
+reduction, `AND-GESTURE-03` writing-mode swipes, `AND-DESIGN-02`
+compact-control/Settings review and `AND-PAGES-04`–`AND-PAGES-07` Pages
+follow-ups (with `AND-SELECT-03` Select blocks/Copy also added in the roadmap
+later); `AND-EDIT-04` (empty TODO Backspace safe delete/focus/keyboard),
+`AND-EDIT-05` toolbar/undo-redo icon flicker and the `AND-JOURNAL-08`
+usable-bullet follow-up were subsequently implemented locally in Batch 2A
+(pending Android/device validation), and `AND-JOURNAL-11`, the
+`AND-JOURNAL-02` Continuous follow-up, `AND-GESTURE-03` and `AND-SELECT-03`
+were subsequently implemented locally in Batch 2B (recorded below; pending
+Android/device validation); `AND-DESIGN-02` and `AND-PAGES-04`–`AND-PAGES-07`
+remain planned/not implemented. `AND-NAV-05` is reconciled into deferred
 `SYNC-01` (no merge/migration now), and the deferred crash investigation
 (`AND-JOURNAL-02`/`AND-037`, crash not reproduced) remains unresolved and is
 not investigated or marked fixed.
@@ -1081,11 +1086,16 @@ Local Rust host tests passed on 2026-12-24 (`graph-core` 148/148, `graph-ffi`
 Kotlin/Compose compilation, JVM unit tests, instrumentation and device checks
 were **not run** on this guest; the prior v24 Full CI run `51383413273`
 validates `e123c16` only, not `c088a21` or Batch 2A. Remaining roadmap
-follow-ups (`AND-JOURNAL-11`, `AND-JOURNAL-02` Continuous speed reduction,
-`AND-GESTURE-03`, `AND-DESIGN-02`, `AND-PAGES-04`–`AND-PAGES-07`) are still
-planned/not implemented. `AND-NAV-05` remains reconciled into deferred
-`SYNC-01`, and the deferred crash investigation (`AND-JOURNAL-02`/`AND-037`,
-crash not reproduced) remains unresolved.
+follow-ups at that time (`AND-JOURNAL-11`, `AND-JOURNAL-02` Continuous speed
+reduction, `AND-GESTURE-03`, `AND-DESIGN-02`, `AND-PAGES-04`–`AND-PAGES-07`,
+with `AND-SELECT-03` added later) were planned/not implemented then;
+`AND-JOURNAL-11`, the `AND-JOURNAL-02` Continuous follow-up, `AND-GESTURE-03`
+and `AND-SELECT-03` were subsequently implemented locally in Batch 2B (recorded
+below; pending Android/device validation), while `AND-DESIGN-02` and
+`AND-PAGES-04`–`AND-PAGES-07` remain planned/not implemented. `AND-NAV-05`
+remains reconciled into deferred `SYNC-01`, and the deferred crash
+investigation (`AND-JOURNAL-02`/`AND-037`, crash not reproduced) remains
+unresolved.
 
 **Not requested yet — no verified build containing these changes.** The checks
 below are **Not run** and are not an active request until a build is compiled,
@@ -1133,6 +1143,56 @@ roadmap's [owner checklist reconciliation](android/roadmap.md#owner-checklist-re
 maps the same six items to existing entries. `AND-NAV-05` is reconciled into
 deferred `SYNC-01` (no merge/migration now), and the delayed Journal scrolling
 crash remains unresolved/not reproduced under `AND-JOURNAL-02`/`AND-037`.
+
+### Post-v24 preparation — Batch 2B tall-day scroll, Continuous speed, editing swipes and Select blocks Copy
+
+**Scope (local commit on top of `21e840d`, recorded 2026-12-25; `versionCode`
+remains 24; commit local/not pushed; no verified Android build and no new CI
+run or APK for Batch 2B).** Source changes implement `AND-JOURNAL-11` (tall-day
+Day-by-day reaches same-day bottom before transition including live IME
+viewport; continued drag/fling clamped at tall-day footer; only a new separate
+gesture starting at the day end advances; lazy-append gesture delta preserved),
+the `AND-JOURNAL-02` Continuous follow-up (Continuous pre-fling consumes 20% of
+release velocity; direct tracking and full-consumption Day-by-day unchanged),
+`AND-GESTURE-03` (editing/active rows route indent/outdent and TODO/Done swipes
+only from the bullet/gutter while the text body keeps native
+cursor/selection/IME; focus, draft, selection, composition and keyboard
+preserved) and `AND-SELECT-03` (customizable **Select blocks** keyboard-toolbar
+action toggles the active editing block without clearing focus/editing; the
+selection bar adds **Copy** before Clear; plain-text clipboard for explicitly
+selected unique blocks in visual outline order, two-space nesting on every
+line, live drafts preferred, no unselected descendants or graph mutation); see
+the
+[roadmap](android/roadmap.md#and-select-03--customizable-select-blocks-toolbar-action-and-multi-selection-copy-p1-implemented-locally-in-batch-2b-android-validation-pending).
+Local validation actually run on 2026-12-25 was `git diff --check` (passed, no
+output). Batch 2B has no Rust changes; the prior 2026-12-24 Batch 2A Rust host
+run remains `graph-core` 148/148, `graph-ffi` 51/51. Android Kotlin/Compose
+compilation, JVM unit tests, instrumentation and device checks were **not run**
+on this guest (no JDK/Gradle, Android SDK/NDK, emulator or device); the prior
+v24 Full CI run `51383413273` validates `e123c16` only, not Batch 1/2A/2B.
+`AND-DESIGN-02` and `AND-PAGES-04`–`AND-PAGES-07` remain planned/not
+implemented; `AND-NAV-05` remains reconciled into deferred `SYNC-01` (no
+merge/migration now); the delayed Journal scrolling crash investigation
+(`AND-JOURNAL-02`/`AND-037`, crash not reproduced) remains unresolved and
+deferred.
+
+**Not requested yet — no verified build containing these changes.** The checks
+below are **Not run** and are not an active request until a build is compiled,
+signed and verified. *Safety:* disposable synthetic graphs only; stop on data
+loss, cross-graph leakage, unexpected duplicate/skipped days, lost or
+duplicated text, unintended graph mutation or a persisted blank block.
+
+| ID / priority | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-049 / P1 tall-day Day-by-day bottom and separate-gesture boundary | On a disposable graph with a tall day (dozens of notes) followed by older days, scroll in Day-by-day in LTR and Persian RTL with the keyboard closed and open (real soft keyboard), and resize/show/hide the keyboard while on the tall day. Expect every block of the current day to remain reachable and the last block readable/editable, with the day footer aligned at the bottom before any transition; a continued drag or fling past the footer must not advance to the next day, must not skip/hide blocks or duplicate/skip days, and lazy history append must not jump or let the same gesture leave the day. Only a new separate gesture released after the boundary may advance to the next older day. Mid-day overshoot should settle at the same day's end; sticky headings, short-day navigation, editing/focus/IME/drafts and return to Today remain intact. | Not run — local Batch 2B implementation and tests added/updated but not compiled or run; no verified Android build/device check; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-050 / P2 Continuous ~20% slower inertial scrolling | In Continuous mode on a disposable graph with a tall day and long history, compare same-direction fast flings with the previous baseline/native feel (record build, variant, device and mode). Expect inertial travel after release to be about 20% shorter/more controlled while still carrying past the direct drag (no dead stop or snap-back); direct slow finger tracking should match normal tracking. Check short swipes, overscroll/reveal thresholds, sticky headings, history prefetch, editing/IME, drag-and-drop, selection, live mode switching, LTR/RTL and accessibility. Also verify Day-by-day retains one-adjacent-day-per-gesture behavior with full release-velocity consumption and unchanged tall-day scrolling. | Not run — local helper/Compose regression tests added but not compiled or run; no device before/after measurement or verified Android build; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-051 / P1 writing-mode bullet/gutter swipes without breaking text editing | On a disposable graph in Journal and an ordinary page in LTR and Persian RTL with a real software IME, focus and edit a block, move the caret, select text and start/keep an IME composition. Drag horizontally on the text body, caret/selection handles and long-press area: expect no indent/task swipe action, no haptic, no graph mutation, and native cursor/selection/composition/IME behavior preserved. Start intentional indent/outdent and TODO/Done swipes from the highlighted bullet or indentation gutter: expect existing directions, thresholds, armed preview and once-per-actionable haptic, applying only to the active block while preserving text, draft, caret/selection, composition, focus, keyboard visibility and unrelated blocks; undo/redo and failed/conflict paths must remain safe and retryable. Invalid/no-op swipes must not vibrate or mutate; vertical scroll, cancellation, back navigation, normal resting-block swipes, light/dark and large text/TalkBack remain intact. | Not run — local controller/routing/instrumentation tests added but not compiled or run; no verified Android build or device/IME validation; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-052 / P1 Select blocks toggle and multi-selection Copy | With the keyboard open on a focused editing block in Journal (and an ordinary page where the toolbar is available), verify **Select blocks** appears in keyboard-toolbar customization with its icon/label and can be shown/reordered (default after Tomorrow). Tap **Select blocks** while editing: expect multi-selection with the active block selected and active state/count visible, while focus, draft, caret/selection, composition and keyboard remain unchanged; tap again to deselect, and confirm other editing shortcuts are disabled while selecting. Select nested and non-adjacent blocks, including a block with an unsaved/composing live draft and a block with unselected descendants; tap **Copy** (shown before Clear) and paste into a plain-text target. Expect only explicitly selected unique blocks in visual outline order, indentation preserved (two spaces per nesting level on every line), internal line breaks preserved, live draft text rather than stale saved text, unselected descendants not auto-included, no trailing newline, and no graph/save mutation or lost draft. Check Clear/Back, drag/selection behavior, LTR/Persian RTL, light/dark, large text and TalkBack. | Not run — local formatter/toolbar/instrumentation tests added but not compiled or run; no verified Android build, real IME/clipboard or device validation; prior v24 CI `51383413273` covers `e123c16` only |
+
+`AND-042`–`AND-045` (Batch 1), `AND-046`–`AND-048` (Batch 2A),
+`AND-037`–`AND-041` (v24) and the checks above remain **Not run**; signed v22
+`AND-029`/`AND-031` remain **Awaiting feedback**, and all earlier owner-reported
+results and deferred items remain scoped to their own builds.
 
 ## M10.4 — Habits analytics
 

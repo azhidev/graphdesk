@@ -236,6 +236,8 @@
     <string name="journal_indent_short">Indent</string>
     <string name="journal_outdent_short">Outdent</string>
     <string name="journal_selection_clear">Clear</string>
+    <string name="journal_select_blocks">Select blocks</string>
+    <string name="journal_copy">Copy</string>
     <string name="journal_link_page">Page</string>
     <string name="journal_day_link_failed">Could not link to that journal day.</string>
     <string name="journal_link_retry">The link could not be inserted. Place the cursor and try again.</string>

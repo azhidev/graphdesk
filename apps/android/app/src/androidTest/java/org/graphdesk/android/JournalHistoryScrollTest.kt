@@ -1,5 +1,6 @@
 package org.graphdesk.android
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -12,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -236,6 +238,111 @@ class JournalHistoryScrollTest {
             assertFalse(list.canScrollBackward)
             assertFalse(decisions.last())
         }
+    }
+
+    @Test
+    fun continuousFlingConsumesAboutTwentyPercentLessInertiaThanNative() {
+        val native = LazyListState()
+        val continuous = LazyListState()
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    LazyColumn(Modifier.height(180.dp).testTag("native-feed"), state = native) {
+                        items((0 until 400).toList()) { index ->
+                            Text("Native $index", Modifier.height(50.dp))
+                        }
+                    }
+                    LazyColumn(
+                        Modifier.height(180.dp).testTag("continuous-feed").journalHistoryScroll(
+                            continuous,
+                            { JournalHistory("2026-12-10", hasMore = false, attempted = true) },
+                            onRetreat = {},
+                            onLoad = {},
+                            snapToDays = false,
+                        ),
+                        state = continuous,
+                    ) {
+                        items((0 until 400).toList()) { index ->
+                            Text("Continuous $index", Modifier.height(50.dp))
+                        }
+                    }
+                }
+            }
+        }
+        fun rowPosition(state: LazyListState): Float {
+            val rowPx = state.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.toFloat()?.takeIf { it > 0f } ?: 1f
+            return state.firstVisibleItemIndex + state.firstVisibleItemScrollOffset / rowPx
+        }
+        fun slowSwipe(tag: String) {
+            compose.onNodeWithTag(tag).performTouchInput {
+                val x = width / 2f
+                val start = Offset(x, height * 0.80f)
+                val end = Offset(x, height * 0.35f)
+                down(start)
+                repeat(12) { step ->
+                    moveTo(
+                        Offset(x, start.y + (end.y - start.y) * (step + 1) / 12f),
+                        120,
+                    )
+                }
+                // Pause at the endpoint so the release carries no fling inertia:
+                // this assertion isolates direct drag tracking.
+                advanceEventTime(200)
+                moveTo(end)
+                up()
+            }
+            compose.waitForIdle()
+        }
+        fun reset() {
+            compose.runOnIdle {
+                native.requestScrollToItem(0, 0)
+                continuous.requestScrollToItem(0, 0)
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(0f, rowPosition(native), 0.01f)
+                assertEquals(0f, rowPosition(continuous), 0.01f)
+            }
+        }
+        fun fastSwipe(tag: String) {
+            compose.onNodeWithTag(tag).performTouchInput {
+                swipeUp(startY = height * 0.85f, endY = height * 0.15f, durationMillis = 30)
+            }
+            compose.waitForIdle()
+        }
+
+        slowSwipe("native-feed")
+        slowSwipe("continuous-feed")
+        var directNative = 0f
+        var directContinuous = 0f
+        compose.runOnIdle {
+            directNative = rowPosition(native)
+            directContinuous = rowPosition(continuous)
+        }
+        assertTrue("Expected direct drag to move content, was $directContinuous", directContinuous > 1f)
+        assertEquals("Continuous direct tracking must match native", directNative, directContinuous, 0.05f)
+
+        reset()
+        fastSwipe("native-feed")
+        fastSwipe("continuous-feed")
+        var flingNative = 0f
+        var flingContinuous = 0f
+        compose.runOnIdle {
+            flingNative = rowPosition(native)
+            flingContinuous = rowPosition(continuous)
+        }
+        assertTrue(
+            "Continuous fling must carry past its direct drag (drag=$directContinuous, fling=$flingContinuous)",
+            flingContinuous > directContinuous,
+        )
+        assertTrue(
+            "Continuous fling $flingContinuous rows should be clearly slower than native $flingNative rows",
+            flingContinuous < flingNative * 0.93f,
+        )
+        assertTrue(
+            "Continuous fling $flingContinuous rows should stay responsive compared with native $flingNative rows",
+            flingContinuous > flingNative * 0.55f,
+        )
     }
 
     @Test
