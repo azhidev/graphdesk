@@ -1794,6 +1794,9 @@ class JournalBlockEditorTest {
             val replaced = checkNotNull(editor.insertionTarget(session, other.id))
             assertEquals("xe", replaced.text)
             assertEquals(TextRange(1), replaced.selection)
+            editor.exit(session)
+            states.first { it.focus == null && it.revision == 1L && it.working.isEmpty() }
+            assertEquals("xe", repository.saves.single().content)
         }
     }
 
