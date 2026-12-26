@@ -208,6 +208,7 @@ internal fun EditingJournalBlock(
     canRemoveEmpty: Boolean = false,
     transferOutgoing: Boolean = false,
     suppressFocusExit: Boolean = false,
+    suppressRefocus: Boolean = false,
     refocusTrigger: Int = 0,
     onBeforeFocusTransfer: () -> Unit = {},
     onRemoveStarted: () -> Unit = {},
@@ -244,8 +245,8 @@ internal fun EditingJournalBlock(
             },
         )
     }
-    LaunchedEffect(id, active, refocusTrigger) {
-        if (active) {
+    LaunchedEffect(id, active, refocusTrigger, suppressRefocus) {
+        if (active && !suppressRefocus) {
             val opening = handoff.owner == null || refocusTrigger != 0
             requestFocusSafely(focus) {
                 if (opening && handoff.owner == id) keyboard?.show()

@@ -334,6 +334,7 @@ internal fun JournalScreen(
                     model.journalEdits.observeHistory(session, day, outline.canUndo, outline.canRedo)
                 }
                 val section = outlineSection(blocks, onOpenPage, binding, structure, model, list, day, offset, selection, activity, handoff,
+                    graphId = graph,
                     journalHeading = true,
                     emptyDay = emptyDay,
                     filter = filter,
@@ -896,6 +897,7 @@ internal fun WorkspacePageScreen(
     onOpenBlock: (String, String) -> Unit = { target, _ -> onOpenPage(target) },
     pendingBlock: String? = null,
     onBlockConsumed: () -> Unit = {},
+    graphId: String = "",
 ) {
     var retry by remember { mutableLongStateOf(0L) }
     var renaming by rememberSaveable(session.value, page) { mutableStateOf(false) }
@@ -951,6 +953,7 @@ internal fun WorkspacePageScreen(
         return
     }
     OutlineView(outline.blocks, onOpenPage, blockEditor, structure, model,
+        graphId = graphId,
         highlightBlock = pendingBlock, onHighlightConsumed = onBlockConsumed, onOpenBlock = onOpenBlock, header = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1192,6 +1195,7 @@ private fun OutlineView(
     editor: JournalOutlineEditor?,
     structure: JournalStructureResult?,
     model: NoteViewModel,
+    graphId: String = "",
     highlightBlock: String? = null,
     onHighlightConsumed: () -> Unit = {},
     onOpenBlock: (String, String) -> Unit = { page, _ -> onOpenPage(page) },
@@ -1202,6 +1206,7 @@ private fun OutlineView(
         remember(editor?.session, editor?.date) { OutlineSelection() },
         rememberOutlineActivity(model.journalEdits, editor?.session),
         remember(editor?.session, editor?.date) { JournalInputHandoff() }, header = header,
+        graphId = graphId,
         onOpenBlock = onOpenBlock, highlightBlock = highlightBlock, onHighlightConsumed = onHighlightConsumed)
     val focusManager = LocalFocusManager.current
     OutlineList(list, listOf(section), feedback = { if (editor != null) JournalTaskFeedback(editor.session, editor.controller) },
@@ -1319,6 +1324,7 @@ private fun outlineSection(
     highlightBlock: String? = null,
     onHighlightConsumed: () -> Unit = {},
     header: @Composable () -> Unit,
+    graphId: String = "",
 ): OutlineSection {
     val context = LocalContext.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
@@ -1346,7 +1352,24 @@ private fun outlineSection(
         sectionBlocks.lastOrNull { it.parentId == null }
             ?.takeIf { it.content.isEmpty() && it.taskStatus == null && sectionBlocks.none { block -> block.parentId == it.id } }
     }
-    var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val expansionContext = context.applicationContext
+    val expansion = remember(expansionContext) { WorkspaceExpansionPreferences(expansionContext) }
+    val sectionBlockIds = remember(blocks) { blocks.mapTo(linkedSetOf()) { it.id } }
+    var collapsed by remember(expansion, graphId, sectionId, sectionBlockIds) {
+        mutableStateOf(expansion.collapsed(graphId, sectionBlockIds))
+    }
+    fun collapseBlocks(next: Set<String>) {
+        val added = next - collapsed
+        val removed = collapsed - next
+        if (added.isEmpty() && removed.isEmpty()) return
+        collapsed = next
+        for (id in added) expansion.setCollapsed(graphId, id, true)
+        for (id in removed) expansion.setCollapsed(graphId, id, false)
+    }
+    LaunchedEffect(blocks, expansion, graphId) {
+        val stored = expansion.collapsed(graphId, sectionBlockIds)
+        if (!collapsed.containsAll(stored)) collapseBlocks(collapsed + stored)
+    }
     val selectedIds = if (selectionState.section == sectionId) selectionState.ids else emptySet()
     fun select(ids: Set<String>) {
         selectionState.section = sectionId
@@ -1395,7 +1418,7 @@ private fun outlineSection(
         }.toSet()
     }
     LaunchedEffect(ancestors) {
-        if (collapsed.any { it in ancestors }) collapsed = ArrayList(collapsed.filterNot { it in ancestors })
+        if (collapsed.any { it in ancestors }) collapseBlocks(collapsed - ancestors)
     }
     LaunchedEffect(focused) {
         if (pagePanelFor != null && pagePanelFor != focused) {
@@ -1407,7 +1430,7 @@ private fun outlineSection(
         if (structure != null && structure.outline.page.id == editor?.pageId && collapsed.isNotEmpty()) {
             val byId = structure.outline.blocks.associateBy { it.id }
             val parents = generateSequence(byId[structure.focusId]?.parentId) { byId[it]?.parentId }.toSet()
-            if (collapsed.any(parents::contains)) collapsed = ArrayList(collapsed.filterNot(parents::contains))
+            if (collapsed.any(parents::contains)) collapseBlocks(collapsed - parents)
         }
     }
     val projection = remember(sectionBlocks, filter, focused, activity.target, handoff.owner, pendingIds) {
@@ -1918,6 +1941,7 @@ private fun outlineSection(
                                             (block.taskStatus == null && sectionBlocks.size > 1)),
                                     transferOutgoing = retiring?.row?.block?.id == block.id,
                                     suppressFocusExit = suppressFocusExit && focused == block.id,
+                                    suppressRefocus = pagePanelFor == block.id,
                                     refocusTrigger = if (focused == block.id) refocusTick else 0,
                                     onBeforeFocusTransfer = {
                                         suppressFocusExit = true
@@ -2012,7 +2036,7 @@ private fun outlineSection(
                                         onClickLabel = description,
                                     ) {
                                         if (!isCollapsed && block.id in ancestors && editor != null) editor.controller.exit(editor.session)
-                                        collapsed = ArrayList(if (isCollapsed) collapsed - block.id else collapsed + block.id)
+                                        collapseBlocks(if (isCollapsed) collapsed - block.id else collapsed + block.id)
                                     }.semantics { contentDescription = description },
                                     contentAlignment = Alignment.Center,
                                 ) {

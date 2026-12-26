@@ -1254,6 +1254,66 @@ remain **Not run**; signed v22 `AND-029`/`AND-031` remain **Awaiting
 feedback**, and all earlier owner-reported results and deferred items remain
 scoped to their own builds.
 
+### Post-v24 preparation — Batch 4 block expansion, selection references, Journal dates, Page toolbar and title focus
+
+**Scope (local commit on top of `faef51f`, recorded 2026-12-26; `versionCode`
+remains 24; commit local/not pushed; no verified Android build and no new CI
+run or APK for Batch 4).** Source and tests implement `AND-JOURNAL-12`
+(per-graph/per-block persistent outline expansion across navigation, graph
+switches, recreation and restart; effective auto-expansion persisted; Related
+Pages disclosure independent), `AND-PAGES-08` (Page toolbar with non-empty
+selection: create or choose a searchable page, preview/confirm when title
+differs from selection, replace only the selected range with `[[title]]`
+preserving surrounding text/focus/draft/undo/redo; unsafe/stale/composing/
+cancel paths leave no edit), `AND-PAGES-09` (manual ISO and localized
+Gregorian/Jalali Journal date references resolve by actual journal date,
+materialize once, participate in backlinks/Related Pages and selected-calendar
+display, never hijack ordinary ISO-titled pages or silently resolve invalid/
+ambiguous date-like labels; pure FFI date-label parser blocks ordinary-page
+date creation), `AND-JOURNAL-13` (Page first in default keyboard-toolbar order
+visible without horizontal scroll on typical phones; migration of only
+untouched legacy default preserving hidden/custom orders; Page picker lists
+only ordinary pages/subpages with existing search/localized matching while
+date shortcuts stay independent) and `AND-EDIT-06` (new-page picker title field
+attains/retains focus and input from a non-empty editing block without the
+editor stealing focus during recomposition/autosave; success inserts once at
+the saved/verified target and returns focus; cancel/failure/duplicate/date
+validation preserves draft/cursor/selection and avoids duplicate pages or
+keyboard close/reopen churn). See the
+[roadmap](android/roadmap.md) and
+[testing evidence](testing.md#batch-4-block-expansion-selection-references-journal-dates-page-toolbar-and-title-focus--local-commit-on-top-of-faef51f).
+
+Local validation actually run on 2026-12-26: the full Rust host suite passed
+(`graph-core` **166/166**, `graph-ffi` **57/57**, 0 failed; includes new date
+parser/conversion, reference resolution/materialization/history and FFI tests)
+and `git diff --check` passed (no output). `cargo fmt --check` remains
+unavailable (no `cargo-fmt`/`rustfmt` for the 1.99.1 toolchain). Android
+Kotlin/Compose compilation, JVM unit tests, instrumentation and device checks
+were **not run** on this guest (no JDK/Gradle, Android SDK/NDK, emulator or
+device); added/updated Android JVM and Compose tests were not compiled or
+executed. The prior v24 Full CI run `51383413273` validates `e123c16` only,
+not Batch 1/2A/2B/Batch 3/pre-v25/Batch 4.
+
+**Not requested yet — no verified build containing these changes.** The checks
+below are **Not run** and are not an active request until a build is compiled,
+signed and verified. *Safety:* disposable synthetic graphs only; stop on data
+loss, cross-graph leakage, unintended graph mutation, unintended page creation,
+lost text/drafts or duplicated days/pages.
+
+| ID / priority | Actions and expected results | Status |
+| --- | --- | --- |
+| AND-058 / P2 persistent outline block expansion (`AND-JOURNAL-12`) | On a disposable graph with nested blocks and linked ordinary pages, collapse/expand blocks in Journal and ordinary pages, navigate away/back, switch between two graphs, recreate the activity and cold-restart the app. Expect each block's state to persist per graph/block across all those transitions, unseen blocks default expanded, explicit expansion override auto-expansion, and auto-expanded focus/navigation paths not reappear hidden; test multiple graphs with identical block IDs do not share state; Related Pages source-block disclosure remains independent and collapsed by default for unseen entries; no flicker, duplicate rows, stale references/content edits or draft/undo corruption; LTR/Persian RTL, light/dark and large text remain usable. | Not run — local Batch 4 implementation and JVM `WorkspaceExpansionTest` added but Android compile/JVM/instrumentation/device validation **not run**; Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; no verified Android build; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-059 / P2 selected-text page link (`AND-PAGES-08`) | On a disposable graph in Journal and an ordinary page, in LTR and Persian RTL with a real IME, select nonempty text in an editing block and open the Page action. Expect a searchable picker prefilled with the selected text offering existing pages and creating a new page; when the chosen/created title differs from the selection, a preview of the resulting `[[title]]` line appears and requires Confirm; Cancel makes no edit. Confirm replaces only the selected range with `[[title]]`, preserving surrounding text, focus return, caret result, draft and undo/redo; changing the block or entering composition while the picker is open, selecting across/inside an existing link, brackets/newlines, split surrogate pairs or invalid/duplicate/date titles makes no edit and preserves draft/cursor/selection (localized feedback). Check existing outside-selection insert, Change page and Remove link still work, no malformed/split/overlapping tokens, and RTL/Persian/emoji/large text/TalkBack remain usable. | Not run — local Batch 4 controller/JVM guard tests and instrumentation test added but Android compile/JVM/instrumentation/device validation **not run**; no verified build or real IME/device check; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-060 / P1 manual Journal date references (`AND-PAGES-09`) | On a disposable graph in both Gregorian and Persian/Jalali display calendars, type manual date references such as `[[2026-12-27]]`, `[[Dey 3, 1405]]`, `[[Dey 6, 1405 AP]]`, `[[Esfand 30, 1403]]`, localized English/Persian Gregorian labels, Persian-digit variants and an equivalent pair of labels. Expect each valid reference to resolve/render clickable and open the correct journal day in the selected calendar, appear in backlinks/Related Pages, and create at most one journal page (no duplicate ordinary page); verify rollover/leap-day dates and that a renamed journal day still resolves by date. Invalid or ambiguous labels (e.g. `[[Dey 32, 1405]]`, `[[2026/12/27]]`, wrong weekday/era, out-of-range) never silently resolve or create pages, and an existing ordinary page titled with an ISO date is not converted or hijacked. Existing pre-existing links, Today/Yesterday/Tomorrow shortcuts, graph isolation and localized calendars remain intact. | Not run — local Batch 4 Rust parser/resolution/history/FFI tests passed (`graph-core` 166/166, `graph-ffi` 57/57) and `git diff --check` passed; Android picker date guard/link rendering not compiled or run; no verified Android build or device check; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-061 / P2 Page-first toolbar and picker filtering (`AND-JOURNAL-13`) | On a typical phone width with the keyboard open in Journal and ordinary pages, in LTR and Persian RTL, reset toolbar customization to defaults and expect **Page** visible immediately without horizontal scrolling; toggle visibility and reorder/drag actions and confirm customization persists and custom order is respected; test a pre-existing untouched legacy default order migrates with hidden choices preserved while an explicit custom order is not rewritten. Open the Page picker: expect only ordinary pages/subpages (no journal-day entries), searchable with localized calendar titles; Today/Yesterday/Tomorrow insert links to their relative days independently of the picker; a valid date label is blocked from ordinary-page creation with localized feedback; date shortcuts and page-link workflows remain intact, with 48 dp targets/RTL/large text/TalkBack usable. | Not run — local Batch 4 JVM migration/filter tests added but Android compile/JVM/instrumentation/device validation **not run**; no verified build or device check; prior v24 CI `51383413273` covers `e123c16` only |
+| AND-062 / P1 new-page title focus from non-empty block (`AND-EDIT-06`) | On a disposable graph in Journal, focus and edit a non-empty block (also repeat from an empty block), open the Page action, and expect the picker/title field to receive and keep focus with the keyboard/IME active and accept text without the editor stealing focus during recomposition or autosave. Create a page by typing a title and activating Create (or confirming the preview when replacing a selection): expect exactly one link inserted once at the saved cursor (or verified selection), focus returns to the same block, no duplicate page, and no repeated keyboard close/reopen. Cancel, back/external focus change, duplicate title, valid-date label and simulated failure/save error leave the draft, cursor/selection and original block focus intact and make no edit; rapid repeated taps/actions do not double-create or apply stale results. Verify empty-block behavior and native editing/IME remain unchanged, plus RTL/Persian, light/dark, large text and TalkBack. | Not run — local Batch 4 Compose instrumentation tests and `replaceRange` stale guard added but Android compile/JVM/instrumentation/device validation **not run**; no verified build, real IME or device check; prior v24 CI `51383413273` covers `e123c16` only |
+
+`AND-042`–`AND-045` (Batch 1), `AND-046`–`AND-048` (Batch 2A),
+`AND-049`–`AND-052` (Batch 2B), `AND-053`–`AND-057` (Batch 3), `AND-058`–`AND-062`
+(Batch 4), `AND-037`–`AND-041` (v24) and the checks above remain **Not run**;
+signed v22 `AND-029`/`AND-031` remain **Awaiting feedback**, and all earlier
+owner-reported results and deferred items remain scoped to their own builds.
+
 ## M10.4 — Habits analytics
 
 | ID / priority | Scenario | Expected result | Status |

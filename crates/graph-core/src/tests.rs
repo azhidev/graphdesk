@@ -759,3 +759,109 @@ fn ensure_page_path_is_atomic_invalid_safe_and_lists_descendants() -> Result<()>
         vec!["Atomic/Middle", "Atomic/Middle/Leaf"]);
     Ok(())
 }
+
+#[test]
+fn journal_date_reference_labels_resolve_to_journal_identity_and_guard_ordinary_pages() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let source = g.create_page("Source")?;
+    let journal = g.create_journal("2026-12-27")?;
+    g.rename_page(journal.id, "Sunday notes")?;
+
+    let block = g.create_block(source.id, None,
+        "A [[2026-12-27]] B [[Dey 6, 1405 AP]] C [[۱۴۰۵ دی ۶, یکشنبه]] D [[Dey 3, 1405]]")?;
+    let refs = g.inline_references(source.id)?;
+    assert_eq!(refs.len(), 4);
+    let target_for = |label: &str| refs.iter().find(|r| r.label == label).unwrap().target_page_id;
+    assert_eq!(target_for("2026-12-27"), Some(journal.id));
+    assert_eq!(target_for("Dey 6, 1405 AP"), Some(journal.id));
+    assert_eq!(target_for("۱۴۰۵ دی ۶, یکشنبه"), Some(journal.id));
+    let dec24 = g.lookup_journal("2026-12-24")?.unwrap();
+    assert_eq!(target_for("Dey 3, 1405"), Some(dec24.id));
+    assert_eq!(g.lookup_journal("2026-12-27")?.unwrap().id, journal.id);
+    assert!(g.incoming_links(journal.id)?.iter().any(|b| b.id == block.id));
+    // No duplicate ordinary pages were created for valid date labels.
+    let titles: Vec<_> = g.pages()?.into_iter().map(|page| page.title).collect();
+    assert_eq!(titles, vec!["2026-12-24", "Source", "Sunday notes"]);
+    assert!(g.lookup_journal("2026-12-27")?.is_some());
+    Ok(())
+}
+
+#[test]
+fn invalid_date_like_labels_never_fallback_and_ordinary_iso_titles_are_not_hijacked() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let source = g.create_page("Source")?;
+    let invalid_ordinary = g.create_page("Dey 32, 1405")?;
+    let ordinary_slash = g.create_page("2026/12/27")?;
+    let ordinary_iso = g.create_page("2026-12-28")?;
+    let ordinary_named = g.create_page("Dey")?;
+    let block = g.create_block(source.id, None,
+        "[[Dey 32, 1405]] [[2026/12/27]] [[2026-12-28]] [[Dey]] [[Dey 6]] [[Dey 6, 1405 AP extra]]")?;
+    let refs = g.inline_references(source.id)?;
+    let target_for = |label: &str| refs.iter().find(|r| r.label == label).unwrap().target_page_id;
+    assert_eq!(target_for("Dey 32, 1405"), None);
+    assert_eq!(target_for("2026/12/27"), None);
+    assert_eq!(target_for("2026-12-28"), None);
+    assert_eq!(target_for("Dey"), Some(ordinary_named.id));
+    assert_eq!(target_for("Dey 6"), None);
+    assert_eq!(target_for("Dey 6, 1405 AP extra"), None);
+    // Valid date with an existing ordinary ISO title is unresolved and creates no journal.
+    assert_eq!(g.lookup_journal("2026-12-28")?, None);
+    assert_eq!(g.page_by_id(ordinary_iso.id)?, Some(ordinary_iso.clone()));
+    assert!(g.incoming_links(invalid_ordinary.id)?.is_empty());
+    assert!(g.incoming_links(ordinary_slash.id)?.is_empty());
+    // Re-resolving after unrelated page creation stays unresolved and preserves ordinary pages.
+    let before = g.pages()?;
+    g.create_page("Other")?;
+    let refs = g.inline_references(source.id)?;
+    assert_eq!(refs.iter().find(|r| r.label == "Dey 32, 1405").unwrap().target_page_id, None);
+    assert_eq!(refs.iter().find(|r| r.label == "2026-12-28").unwrap().target_page_id, None);
+    assert_eq!(refs.iter().find(|r| r.label == "Dey").unwrap().target_page_id, Some(ordinary_named.id));
+    assert!(g.pages()?.len() == before.len() + 1);
+    assert_eq!(g.inline_references(source.id)?[0].source_block_id, block.id);
+    // Graph isolation: a second graph does not see or materialize the first graph's days.
+    let mut other = Graph::in_memory()?;
+    assert!(other.pages()?.is_empty());
+    let other_source = other.create_page("Other source")?;
+    let other_block = other.create_block(other_source.id, None, "[[Dey 3, 1405]]")?;
+    let other_refs = other.inline_references(other_source.id)?;
+    let other_day = other.lookup_journal("2026-12-24")?.unwrap();
+    assert_eq!(other_refs[0].target_page_id, Some(other_day.id));
+    assert_eq!(other.page_blocks(other_source.id)?[0].id, other_block.id);
+    drop(g);
+    Ok(())
+}
+
+#[test]
+fn date_references_materialize_once_reopen_and_handle_leaps_and_renamed_days() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("date_refs.sqlite3");
+    let mut g = Graph::create(&path)?;
+    let source = g.create_page("Source")?;
+    let journal = g.create_journal("2026-12-27")?;
+    g.rename_page(journal.id, "Renamed day")?;
+    let block = g.create_block(source.id, None, "[[Dey 6, 1405]] [[۱۴۰۳-۱۲-۳۰]]")?;
+    // Persian digits are not canonical ISO and must not materialize silently.
+    assert_eq!(g.lookup_journal("1403-12-30")?, None);
+    // Valid English leap-day Jalali label resolves through the leap year.
+    let leap = g.create_page("Leap source")?;
+    g.create_block(leap.id, None, "[[Esfand 30, 1403]] [[Dey 6, 1405 AH]]")?;
+    let leap_day = g.lookup_journal("2025-03-20")?.unwrap();
+    let leap_refs = g.inline_references(leap.id)?;
+    assert_eq!(leap_refs.iter().find(|r| r.label == "Esfand 30, 1403").unwrap().target_page_id, Some(leap_day.id));
+    assert_eq!(leap_refs.iter().find(|r| r.label == "Dey 6, 1405 AH").unwrap().target_page_id, None);
+    // Updating the same content again does not duplicate the materialized day.
+    g.update_block(block.id, "[[Dey 6, 1405]]")?;
+    assert_eq!(g.lookup_journal("2026-12-27")?.unwrap().id, journal.id);
+    let pages_before = g.pages()?;
+    drop(g);
+    let reopened = Graph::open(&path)?;
+    assert_eq!(reopened.pages()?, pages_before);
+    let refs = reopened.inline_references(source.id)?;
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0].target_page_id, Some(journal.id));
+    assert!(reopened.incoming_links(journal.id)?.iter().any(|b| b.id == block.id));
+    // Pre-existing ordinary page titles matching invalid/ambiguous forms are never linked.
+    let before = reopened.pages()?;
+    assert_eq!(before.iter().filter(|page| page.title == "2026-12-27").count(), 0);
+    Ok(())
+}

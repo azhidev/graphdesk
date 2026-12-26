@@ -15,7 +15,7 @@ lifecycle](graph-lifecycle.md). The N1 architecture and results below describe
 the original single-graph baseline; the build instructions still apply. See
 [Time Tracking v1](time-tracking.md) for the tracker workflow and database upgrade.
 
-**Current implementation status (2026-12-25):** Signed v20/v21/v22
+**Current implementation status (2026-12-26):** Signed v20/v21/v22
 [CI evidence](../testing.md) and owner-reported results are recorded in the
 [canonical acceptance registry](../manual-acceptance.md); remaining checks are
 tracked in the [Android roadmap](roadmap.md). The branch carries v23 source
@@ -103,6 +103,34 @@ Android compile/JVM/instrumentation/device validation was **not run** and
 scrolling crash investigation remains unresolved/not reproduced under
 `AND-JOURNAL-02`/`AND-037`.
 
+Local Batch 4 is committed locally on top of `faef51f` (`versionCode` remains
+24; commit local/not pushed; no new CI run/APK): it implements
+`AND-JOURNAL-12` (per-graph/per-block persistent outline expansion default-
+expanded with explicit expanded state stored, effective auto-expansion
+persisted across navigation/graph switches/restart, Related Pages disclosure
+kept independent), `AND-PAGES-08` (selected-text Page action replacing only the
+validated selected range with `[[title]]` after a searchable picker and, when
+the title differs, preview/confirm; stale/composition/cancel/failure leave the
+draft, cursor and selection intact), `AND-PAGES-09` (pure-Rust Gregorian/Jalali
+conversion and strict localized date-label parser; manual ISO and localized
+English/Persian date references resolve by journal-day identity, materialize
+once without hijacking ordinary ISO-titled pages, and invalid/ambiguous
+date-like labels never silently resolve; pure FFI date-label parser guards the
+Page picker), `AND-JOURNAL-13` (Page first in default keyboard-toolbar order,
+versioned migration of only the untouched legacy default order preserving
+hidden/custom orders, Page picker listing ordinary pages/subpages only with
+date shortcuts independent) and `AND-EDIT-06` (new-page picker title field
+retains focus/keyboard from a non-empty editing block without editor refocus
+during recomposition/autosave; success applies once at the saved/verified
+target and returns focus; cancel/validation/failure preserve draft/cursor/
+selection). The Batch 4 Rust host suite passed locally (`graph-core` **166/166**,
+`graph-ffi` **57/57**, 0 failed; `git diff --check` no output), but Android
+Kotlin/Compose compilation, JVM unit tests, instrumentation and device checks
+were **not run** (no JDK/Gradle, Android SDK/NDK, emulator or device) and
+`AND-058`–`AND-062` remain **Not run** in the
+[manual registry](../manual-acceptance.md#post-v24-preparation--batch-4-block-expansion-selection-references-journal-dates-page-toolbar-and-title-focus);
+prior v24 CI `51383413273` covers `e123c16` only.
+
 The Android workspace opens today's **Journal**. Day-by-day and Continuous use
 the same minimum viewport-height day layout, with longer days growing
 naturally; Continuous only removes the day-boundary scroll restriction. Tall-day
@@ -179,8 +207,10 @@ swipes apply to the active block while preserving its text, caret/selection,
 composition, focus, keyboard visibility and drafts. The keyboard toolbar stays mounted with stable action order, placement and
 bounds across block create/delete, and the permanent header Undo/Redo buttons
 stay mounted and update only their enabled state from committed history. The
-toolbar above the keyboard offers horizontally sliding indentation,
-Todo status, a page link picker, links to today's, yesterday's, and
+toolbar above the keyboard offers a page link picker first by default (so it
+is visible on typical phone widths without scrolling), followed by horizontally
+sliding indentation,
+Todo status, links to today's, yesterday's, and
 tomorrow's journals, and a customizable **Select blocks** action (default after
 Tomorrow), with overflow chevrons in both directions and mirrored
 gestures in RTL. **Select blocks** toggles the active editing block into or out
@@ -190,20 +220,43 @@ Yesterday and Tomorrow show distinct icons, and the toolbar customization
 button uses a keyboard icon; each action row shows its action icon, a compact
 48 dp accessible toggle, move up/down controls, a drag handle and a single-line
 ellipsized label. Customization keeps configured order/visibility, themes and
-RTL behavior. The
-Page shortcut is a labelled, outlined action that opens a searchable page list;
-typing a new title offers page creation after normalized duplicate checks, and
-selected or created pages are inserted as `[[title]]` at the cursor or
-selection. When the cursor is inside an existing valid `[[...]]` link, the
+RTL behavior; the default-order change migrates only an untouched legacy
+default while preserving hidden choices and custom orders. The
+Page shortcut is a labelled, outlined action that opens a searchable page list
+of ordinary pages and subpages only (journal-day entries are date shortcuts,
+not ordinary pages); typing a new title offers page creation after normalized
+duplicate checks, and selected or created pages are inserted as `[[title]]` at
+the cursor. When the cursor is inside an existing valid `[[...]]` link, the
 action instead offers **Change page** (replaces only that occurrence) and
-**Remove link** (keeps the plain title without brackets); invalid or duplicate
-titles show localized feedback and focus/draft/undo/redo stay intact. Reading
+**Remove link** (keeps the plain title without brackets); invalid, duplicate or
+valid-date titles show localized feedback and focus/draft/undo/redo stay intact.
+With a nonempty text selection, Page opens the picker prefilled with the
+selection; choosing an existing page or creating a new one replaces only the
+selected range with `[[title]]`, showing a preview and Confirm step when the
+chosen title differs from the selected text, while unsafe, overlapping,
+composing, stale or cancelled selections make no edit and preserve the draft,
+cursor and selection. Opening the picker from a focused editing block focuses
+its title/search field and keeps keyboard input there despite recomposition or
+autosave; cancelling restores the block and draft, and success inserts once and
+returns focus to the same block. Reading
 mode renders resolved `[[...]]` links as colored bracket-free labels that
 navigate to the page, while editing keeps the raw syntax and native cursor/
-selection/clipboard/IME. Tap the Journal date to pick another day or browse months in the
+selection/clipboard/IME. Manual ISO and localized English/Persian Gregorian/
+Jalali date references such as `[[2026-12-27]]` or `[[Dey 3, 1405]]` resolve by
+actual journal-day identity (including renamed journal pages and leap/rollover
+dates) and open the correct day in the selected calendar; valid dates
+materialize their journal day once without creating ordinary pages or hijacking
+an ordinary ISO-titled page, while invalid or ambiguous date-like labels never
+silently resolve. Tap the Journal date to pick another day or browse months in the
 selected calendar. The calendar applies to page search and the displayed labels of
 resolved journal links. Journal dates and link destinations keep their ISO
 identities.
+
+Collapsing or expanding a block in a Journal or ordinary page outline is
+persisted per graph and block across navigation, graph switches, recreation and
+restart; unseen blocks default expanded, effective auto-expansion for focused
+or navigation paths is kept, and Related Pages source-block disclosure remains
+independent and collapsed by default for unseen entries.
 
 Journal days and regular pages show a compact **Related pages** section built
 from stored incoming links and backlinks only when external sources exist.

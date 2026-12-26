@@ -40,6 +40,50 @@ internal fun pageTitleConflicts(existingTitles: List<String>, candidate: String)
     }
 }
 
+internal enum class SelectionLinkIssue { Empty, OutOfBounds, SplitSurrogate, OverlapsLink, UnsafeBrackets, InvalidTitle }
+
+/**
+ * Pure guard for turning a text selection into one inline `[[title]]` token.
+ * Returns null when the span is safe to replace.
+ */
+internal fun selectionLinkIssue(text: String, start: Int, end: Int): SelectionLinkIssue? {
+    if (start < 0 || end > text.length || start > end) return SelectionLinkIssue.OutOfBounds
+    if (start == end) return SelectionLinkIssue.Empty
+    val splitsStart = start > 0 && start < text.length &&
+        text[start - 1].isHighSurrogate() && text[start].isLowSurrogate()
+    val splitsEnd = end > 0 && end < text.length &&
+        text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()
+    if (splitsStart || splitsEnd) return SelectionLinkIssue.SplitSurrogate
+    if (inlinePageLinks(text).any { start < it.end && end > it.start }) return SelectionLinkIssue.OverlapsLink
+    val before = text.getOrNull(start - 1)
+    val after = text.getOrNull(end)
+    if (before == '[' || before == ']' || after == '[' || after == ']') return SelectionLinkIssue.UnsafeBrackets
+    val selected = text.substring(start, end)
+    if (selected.any { it in "[]\r\n" }) return SelectionLinkIssue.UnsafeBrackets
+    if (canonicalPageTitle(selected) == null) return SelectionLinkIssue.InvalidTitle
+    return null
+}
+
+/** Resulting block text after replacing one safe selection with `[[title]]`, or null. */
+internal fun selectionLinkReplacement(text: String, start: Int, end: Int, title: String): String? {
+    if (selectionLinkIssue(text, start, end) != null) return null
+    val canonical = canonicalPageTitle(title) ?: return null
+    if (!canonical.isUsableJournalLink()) return null
+    return text.replaceRange(start, end, "[[$canonical]]")
+}
+
+/** Page picker lists ordinary pages and subpages only; journal days are date shortcuts. */
+internal fun pagePickerChoices(
+    pages: List<WorkspacePage>,
+    query: String,
+    calendar: WorkspaceCalendar,
+    locale: Locale,
+): List<WorkspacePage> = pages
+    .filter { page ->
+        page.journalDate == null && page.title.isUsableJournalLink() && page.matchesCalendarPage(query, calendar, locale)
+    }
+    .sortedBy { it.title }
+
 internal fun String.isUsableJournalLink(): Boolean = isNotBlank() && none { it in "[]\r\n" }
 
 internal data class InlinePageLink(

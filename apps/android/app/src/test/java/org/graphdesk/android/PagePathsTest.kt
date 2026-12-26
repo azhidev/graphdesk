@@ -1,5 +1,6 @@
 package org.graphdesk.android
 
+import java.util.Locale
 import org.graphdesk.ffi.WorkspacePage
 import org.graphdesk.ffi.WorkspaceRelatedBlock
 import org.junit.Assert.assertEquals
@@ -9,7 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PagePathsTest {
-    private fun page(id: String, title: String) = WorkspacePage(id, title, null)
+    private fun page(id: String, title: String, journalDate: String? = null) =
+        WorkspacePage(id, title, journalDate)
 
     private fun block(id: String, parentId: String? = null, hasChildren: Boolean = false) =
         WorkspaceRelatedBlock(id, "text:$id", parentId, hasChildren)
@@ -110,6 +112,62 @@ class PagePathsTest {
         assertEquals("B", inlineLinkAt(adjacent, 6)?.label)
         assertEquals("B", inlineLinkAt(adjacent, 9)?.label)
         assertNull(inlineLinkAt(adjacent, 10))
+    }
+
+    @Test
+    fun pagePickerChoicesExcludeJournalDaysSearchTitlesAndSortOrdinaryPages() {
+        val pages = listOf(
+            page("journal-dey", "Dey 6, 1405 AP", "2026-12-27"),
+            page("journal-iso", "2026-12-27", "2026-12-27"),
+            page("beta", "Beta"),
+            page("alpha", "Alpha"),
+            page("child", "Alpha/Child"),
+        )
+        val all = pagePickerChoices(pages, "", WorkspaceCalendar.Gregorian, Locale.ENGLISH)
+        assertEquals(listOf("alpha", "child", "beta"), all.map { it.id })
+        assertEquals(listOf("alpha", "child"), pagePickerChoices(pages, " alp ", WorkspaceCalendar.Gregorian, Locale.ENGLISH).map { it.id })
+        assertEquals(listOf("child"), pagePickerChoices(pages, "ALPHA/CH", WorkspaceCalendar.Gregorian, Locale.ENGLISH).map { it.id })
+        assertTrue(pagePickerChoices(pages, "Dey 6", WorkspaceCalendar.Gregorian, Locale.ENGLISH).isEmpty())
+        assertTrue(pagePickerChoices(pages, "2026-12-27", WorkspaceCalendar.Persian, Locale.ENGLISH).isEmpty())
+    }
+
+    @Test
+    fun selectionLinkIssueGuardsBoundsLinksBracketsNewlinesAndSurrogates() {
+        val linked = "a [[Old]] b"
+        assertEquals(SelectionLinkIssue.Empty, selectionLinkIssue(linked, 3, 3))
+        assertEquals(SelectionLinkIssue.OutOfBounds, selectionLinkIssue(linked, -1, 2))
+        assertEquals(SelectionLinkIssue.OutOfBounds, selectionLinkIssue(linked, 3, 2))
+        assertEquals(SelectionLinkIssue.OutOfBounds, selectionLinkIssue(linked, 0, linked.length + 1))
+        assertEquals(SelectionLinkIssue.OverlapsLink, selectionLinkIssue(linked, 2, 5))
+        assertEquals(SelectionLinkIssue.OverlapsLink, selectionLinkIssue(linked, 0, 9))
+        assertEquals(SelectionLinkIssue.UnsafeBrackets, selectionLinkIssue(linked, 0, 2))
+        assertEquals(SelectionLinkIssue.UnsafeBrackets, selectionLinkIssue(linked, 9, 11))
+        assertEquals(SelectionLinkIssue.UnsafeBrackets, selectionLinkIssue("a [b] c", 0, 3))
+        assertEquals(SelectionLinkIssue.UnsafeBrackets, selectionLinkIssue("x\ny", 0, 3))
+        assertEquals(SelectionLinkIssue.InvalidTitle, selectionLinkIssue("   ", 0, 3))
+        assertNull(selectionLinkIssue(linked, 0, 1))
+        assertNull(selectionLinkIssue("\u0633\u0644\u0627\u0645 \u062f\u0646\u06cc\u0627", 5, 9))
+
+        val emoji = "\uD83D\uDE00 word"
+        assertEquals(SelectionLinkIssue.SplitSurrogate, selectionLinkIssue(emoji, 1, 3))
+        assertEquals(SelectionLinkIssue.SplitSurrogate, selectionLinkIssue(emoji, 0, 1))
+        assertNull(selectionLinkIssue(emoji, 3, 7))
+    }
+
+    @Test
+    fun selectionLinkReplacementReplacesOnlyTheSafeRangeWithCanonicalToken() {
+        assertEquals("a [[New]] b", selectionLinkReplacement("a old b", 2, 5, "  New  "))
+        assertEquals(
+            "\u0633\u0644\u0627\u0645 [[\u0635\u0641\u062d\u0647]]",
+            selectionLinkReplacement("\u0633\u0644\u0627\u0645 \u062f\u0646\u06cc\u0627", 5, 9, "\u0635\u0641\u062d\u0647"),
+        )
+        assertEquals("\uD83D\uDE00 [[Page]]", selectionLinkReplacement("\uD83D\uDE00 word", 3, 7, "Page"))
+        assertEquals("[[Page/Child]] tail", selectionLinkReplacement("head tail", 0, 4, " Page / Child "))
+        assertNull(selectionLinkReplacement("a [[Old]] b", 0, 2, "New"))
+        assertNull(selectionLinkReplacement("a old b", 2, 5, "Bad[Title"))
+        assertNull(selectionLinkReplacement("a old b", 2, 5, "   "))
+        assertNull(selectionLinkReplacement("a old b", -1, 2, "New"))
+        assertNull(selectionLinkReplacement("a old b", 2, 2, "New"))
     }
 
     @Test

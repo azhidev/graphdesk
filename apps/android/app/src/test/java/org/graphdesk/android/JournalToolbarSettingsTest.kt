@@ -40,6 +40,32 @@ class JournalToolbarSettingsTest {
     }
 
     @Test
+    fun defaultOrderShowsPageFirstAndMigratesOnlyUntouchedLegacyDefault() {
+        val defaults = JournalToolbarSettings()
+        assertEquals(Page, JournalShortcut.entries.first())
+        assertEquals(Page, defaults.order.first())
+        assertEquals(Page, defaults.visible.first())
+        assertEquals(JournalShortcut.entries.toList(), defaults.order)
+        // A fresh/legacy preference without a saved order starts with Page visible first.
+        assertEquals(JournalShortcut.entries.toList(), JournalToolbarSettings.restore(null, null, version = 1).order)
+
+        val legacy = "Indent,Outdent,MoveUp,MoveDown,MoveFirst,MoveBottom,Todo,Page,Today,Yesterday,Tomorrow,SelectBlocks"
+        val migrated = JournalToolbarSettings.restore(legacy, "Indent", version = 1)
+        assertEquals(JournalShortcut.entries.toList(), migrated.order)
+        assertEquals(setOf(Indent), migrated.hidden)
+        assertEquals(Page, migrated.visible.first())
+
+        // Explicitly customized old orders and explicit old defaults at the current
+        // version are kept instead of being rewritten to the new default.
+        val custom = "Today,Page,Indent,Outdent,MoveUp,MoveDown,MoveFirst,MoveBottom,Todo,Yesterday,Tomorrow,SelectBlocks"
+        val kept = JournalToolbarSettings.restore(custom, "Indent", version = 1)
+        assertEquals(listOf(Today, Page, Indent), kept.order.take(3))
+        assertEquals(setOf(Indent), kept.hidden)
+        val explicit = JournalToolbarSettings.restore(legacy, "", version = JournalToolbarSettings.CURRENT_VERSION)
+        assertEquals(listOf(Indent, Outdent, MoveUp), explicit.order.take(3))
+    }
+
+    @Test
     fun selectBlocksIsAvailableAtTheEndOfTheDefaultOrder() {
         assertEquals(SelectBlocks, JournalToolbarSettings().order.last())
         assertEquals(SelectBlocks, JournalToolbarSettings().visible.last())

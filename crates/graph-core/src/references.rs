@@ -3,6 +3,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use uuid::Uuid;
+use crate::journal_dates::{classify_journal_date_label, JournalDateLabel};
 use crate::{parse_id, title_parts, Block, Result};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -74,25 +75,69 @@ pub(crate) fn bindings(conn: &Connection, id: Uuid) -> Result<Vec<(String, Strin
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
+fn resolve_date_target(conn: &Connection, date: &str) -> Result<Option<String>> {
+    if let Some(id) = conn.query_row(
+        "SELECT p.id FROM journals j JOIN pages p ON p.id=j.page_id WHERE j.date=?1",
+        [date], |r| r.get::<_, String>(0),
+    ).optional()? {
+        return Ok(Some(id));
+    }
+    // An ordinary page with the ISO title is never hijacked or converted.
+    if conn.query_row("SELECT 1 FROM pages WHERE title_key=?1", [date], |_| Ok(())).optional()?.is_some() {
+        return Ok(None);
+    }
+    let id = Uuid::new_v4().to_string();
+    conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,?2,?2)", params![id, date])?;
+    conn.execute("INSERT INTO journals(page_id,date) VALUES(?1,?2)", params![id, date])?;
+    Ok(Some(id))
+}
+
+fn resolve_label(conn: &Connection, key: &str, label: &str, retained: Option<&String>) -> Result<Option<String>> {
+    match classify_journal_date_label(label) {
+        JournalDateLabel::Date(date) => resolve_date_target(conn, &date),
+        JournalDateLabel::InvalidDateLike => Ok(None),
+        JournalDateLabel::NotDate => {
+            let retained = if let Some(target) = retained {
+                conn.query_row("SELECT id FROM pages WHERE id=?1", [target], |r| r.get::<_, String>(0)).optional()?
+            } else { None };
+            match retained {
+                Some(target) => Ok(Some(target)),
+                None => Ok(conn.query_row("SELECT id FROM pages WHERE title_key=?1", [key], |r| r.get::<_, String>(0)).optional()?),
+            }
+        }
+    }
+}
+
 pub(crate) fn sync(conn: &Connection, id: Uuid, text: &str, saved: Option<&[(String, String, Option<String>)]>) -> Result<()> {
     let previous = if let Some(saved) = saved { saved.to_vec() } else { bindings(conn, id)? };
     conn.execute("DELETE FROM inline_references WHERE source_block_id=?1", [id.to_string()])?;
     for (key, label) in labels(text) {
-        let retained = previous.iter().find(|r| r.0 == key).and_then(|r| r.2.clone());
-        let target: Option<String> = if let Some(target) = retained {
-            conn.query_row("SELECT id FROM pages WHERE id=?1", [target], |r| r.get(0)).optional()?
-        } else { None };
-        let target = match target {
-            Some(target) => Some(target),
-            None => conn.query_row("SELECT id FROM pages WHERE title_key=?1", [&key], |r| r.get(0)).optional()?,
-        };
+        let retained = previous.iter().find(|r| r.0 == key).and_then(|r| r.2.as_ref());
+        let target = resolve_label(conn, &key, &label, retained)?;
         conn.execute("INSERT INTO inline_references(source_block_id,title_key,label,target_page_id) VALUES (?1,?2,?3,?4)", params![id.to_string(),key,label,target])?;
     }
     Ok(())
 }
 
 pub(crate) fn resolve(conn: &Connection) -> Result<()> {
-    conn.execute("UPDATE inline_references SET target_page_id=(SELECT id FROM pages WHERE pages.title_key=inline_references.title_key) WHERE target_page_id IS NULL", [])?;
+    let rows = {
+        let mut stmt = conn.prepare("SELECT source_block_id,title_key,label,target_page_id FROM inline_references")?;
+        let mapped = stmt.query_map([], |r| Ok((
+            r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?,
+        )))?;
+        mapped.collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    for (source, key, label, current) in rows {
+        let target = resolve_label(conn, &key, &label, current.as_ref().filter(|_| {
+            matches!(classify_journal_date_label(&label), JournalDateLabel::NotDate)
+        }))?;
+        if target != current {
+            conn.execute(
+                "UPDATE inline_references SET target_page_id=?3 WHERE source_block_id=?1 AND title_key=?2",
+                params![source, key, target],
+            )?;
+        }
+    }
     Ok(())
 }
 

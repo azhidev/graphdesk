@@ -334,8 +334,15 @@ impl Editor {
             for entry in history.undo.iter_mut().chain(history.redo.iter_mut()) {
                 for delta in &mut entry.delta {
                     for record in delta.before.iter_mut().chain(delta.after.iter_mut()) {
-                        for (label_key, _, target) in &mut record.inline {
-                            if target.is_none() && *label_key == key { *target = Some(page.id.to_string()); }
+                        for (label_key, label, target) in &mut record.inline {
+                            if target.is_some() { continue; }
+                            let matches = match crate::journal_dates::classify_journal_date_label(label) {
+                                crate::journal_dates::JournalDateLabel::Date(date) =>
+                                    page.journal_date.as_deref() == Some(date.as_str()),
+                                crate::journal_dates::JournalDateLabel::InvalidDateLike => false,
+                                crate::journal_dates::JournalDateLabel::NotDate => *label_key == key,
+                            };
+                            if matches { *target = Some(page.id.to_string()); }
                         }
                     }
                 }

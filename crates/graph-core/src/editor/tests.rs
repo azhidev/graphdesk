@@ -1455,3 +1455,22 @@ fn ensure_page_path_resolves_history_links_and_is_readonly_when_present() -> Res
     assert_eq!(editor.graph.conn.total_changes(), changes);
     Ok(())
 }
+
+#[test]
+fn localized_journal_date_links_materialize_and_replay_history() -> Result<()> {
+    let (mut editor, page, id) = setup("before")?;
+    save(&mut editor, page, id, "before", "see [[Dey 6, 1405 AP]]", None)?;
+    let journal = editor.graph().lookup_journal("2026-12-27")?.unwrap();
+    assert_eq!(editor.graph().incoming_links(journal.id)?[0].id, id);
+    assert_eq!(editor.history_state(page), (true, false));
+    editor.history(page, false)?;
+    assert_eq!(editor.graph().page_blocks(page)?[0].content, "before");
+    assert!(editor.graph().incoming_links(journal.id)?.is_empty());
+    editor.history(page, true)?;
+    assert_eq!(editor.graph().page_blocks(page)?[0].content, "see [[Dey 6, 1405 AP]]");
+    assert_eq!(editor.graph().incoming_links(journal.id)?[0].id, id);
+    // Recreating the journal returns the same day and does not duplicate its page.
+    assert_eq!(editor.journal("2026-12-27")?.id, journal.id);
+    assert_eq!(editor.graph().pages()?.iter().filter(|p| p.journal_date.as_deref() == Some("2026-12-27")).count(), 1);
+    Ok(())
+}

@@ -312,6 +312,12 @@ impl GraphLibrary {
         }))
     }
 
+    /// Resolve a valid ISO or localized journal-day label to its canonical
+    /// Gregorian civil day for UI guards. Pure: no graph state is touched.
+    pub fn parse_journal_date_label(&self, label: String) -> Option<String> {
+        graph_core::parse_journal_date_label(&label)
+    }
+
     /// Create an ordinary page for a typed `[[title]]` link. Empty titles are
     /// rejected by the core; an existing page is never silently reused.
     pub fn create_workspace_page(&self, session: SessionId, title: String) -> Result<WorkspacePage> {

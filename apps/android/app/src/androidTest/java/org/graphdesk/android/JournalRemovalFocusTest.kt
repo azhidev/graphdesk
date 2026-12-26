@@ -14,13 +14,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -646,6 +649,233 @@ class JournalRemovalFocusTest {
             disposeHarness(harness)
         }
     }
+
+    @Test
+    fun journalPagePickerFromNonemptyBlockKeepsTitleFocusAndCancelRestoresDraftCursorAndIme() {
+        val marker = "Existing note"
+        val harness = newImeHarness(journal = true) { model, session, page ->
+            val editor = model.journalEdits
+            val states = editor.state.filterNotNull()
+            withContext(Dispatchers.Main) { editor.startLine(session, page.editScope) }
+            val first = checkNotNull(states.first { it.focus != null }.focus)
+            withContext(Dispatchers.Main) {
+                editor.change(session, first, TextFieldValue(marker))
+                editor.exit(session)
+            }
+            states.first { it.focus == null && it.working.isEmpty() && it.edits[first]?.base?.content == marker }
+            first
+        }
+        try {
+            val id = harness.prepared
+            val activity = compose.activity
+            activity.applicationContext
+                .getSharedPreferences("journal_toolbar", android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit()
+            val date = checkNotNull(harness.page.journalDate)
+            setImeContent(harness)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(marker).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(marker).performClick()
+            compose.waitUntil(5_000) {
+                val state = harness.model.journalEdits.state.value
+                state?.focus == id && harness.imeHeight.get() > 0 &&
+                    compose.onAllNodesWithTag("journal-keyboard-tools").fetchSemanticsNodes().isNotEmpty()
+            }
+            settleIme()
+            compose.runOnIdle { harness.minimum.set(harness.imeHeight.get()) }
+            val caret = TextFieldValue(marker, TextRange(marker.length))
+            compose.runOnIdle { harness.model.journalEdits.change(harness.session, id, caret) }
+            compose.waitForIdle()
+
+            val pageLabel = activity.getString(R.string.journal_link_page)
+            val cancelLabel = activity.getString(R.string.cancel)
+            repeat(2) { round ->
+                toolbarNode(pageLabel).performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().size == 1 &&
+                        compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(marker))
+                            .fetchSemanticsNodes().isEmpty()
+                }
+                if (round == 0) {
+                    compose.onNode(hasSetTextAction() and isFocused()).performTextInput("Draft page")
+                    val createLabel = activity.getString(R.string.journal_page_create, "Draft page")
+                    compose.waitUntil(5_000) {
+                        compose.onAllNodesWithText(createLabel).fetchSemanticsNodes().isNotEmpty()
+                    }
+                }
+                toolbarNode(cancelLabel).performClick()
+                compose.waitUntil(5_000) {
+                    val state = harness.model.journalEdits.state.value
+                    state?.focus == id && state.edits[id]?.value == caret &&
+                        compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(marker))
+                            .fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            val blocks = (runBlocking { harness.model.workspaceJournal(harness.session, date) } as GraphResult.Ok)
+                .value!!.blocks
+            assertEquals(listOf(marker), blocks.map { it.content })
+            settleIme()
+            assertTrue(harness.imeHeight.get() > 0)
+            assertTrue(harness.minimum.get() > harness.imeHeight.get() / 2)
+        } finally {
+            disposeHarness(harness)
+        }
+    }
+
+    @Test
+    fun journalPagePickerFromEmptyBlockFocusesTitleCancelRestoresEmptyBlockAndIme() {
+        val harness = newImeHarness(journal = true) { _, _, _ -> }
+        try {
+            val activity = compose.activity
+            activity.applicationContext
+                .getSharedPreferences("journal_toolbar", android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit()
+            val date = checkNotNull(harness.page.journalDate)
+            setImeContent(harness)
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("journal-write-area:$date").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("journal-write-area:$date").performClick()
+            compose.waitUntil(5_000) {
+                val state = harness.model.journalEdits.state.value
+                state?.focus != null && harness.imeHeight.get() > 0 &&
+                    compose.onAllNodesWithTag("journal-keyboard-tools").fetchSemanticsNodes().isNotEmpty()
+            }
+            settleIme()
+            compose.runOnIdle { harness.minimum.set(harness.imeHeight.get()) }
+            val id = checkNotNull(harness.model.journalEdits.state.value?.focus)
+            val pageLabel = activity.getString(R.string.journal_link_page)
+            val cancelLabel = activity.getString(R.string.cancel)
+            toolbarNode(pageLabel).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodesWithText(cancelLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performTextInput("Empty target")
+            val createLabel = activity.getString(R.string.journal_page_create, "Empty target")
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(createLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals("", harness.model.journalEdits.state.value?.edits?.get(id)?.value?.text)
+            toolbarNode(cancelLabel).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(pageLabel).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().size == 1
+            }
+            val persisted = (runBlocking { harness.model.workspaceJournal(harness.session, date) } as GraphResult.Ok)
+                .value!!.blocks
+            assertTrue(persisted.isEmpty())
+            assertEquals(id, harness.model.journalEdits.state.value?.focus)
+            assertEquals("", harness.model.journalEdits.state.value?.edits?.get(id)?.value?.text)
+            compose.onNode(hasSetTextAction() and isFocused()).performTextInput("After cancel")
+            compose.waitUntil(10_000) {
+                val blocks = (runBlocking { harness.model.workspaceJournal(harness.session, date) } as GraphResult.Ok)
+                    .value!!.blocks
+                blocks.map { it.content } == listOf("After cancel") &&
+                    harness.model.journalEdits.state.value?.focus == id
+            }
+            settleIme()
+            assertTrue(harness.imeHeight.get() > 0)
+            assertTrue(harness.minimum.get() > harness.imeHeight.get() / 2)
+        } finally {
+            disposeHarness(harness)
+        }
+    }
+
+    @Test
+    fun journalSelectionPageLinkPreviewsReplacesOnlySelectionAndRestoresBlockFocus() {
+        val text = "Hello world"
+        val harness = newImeHarness(journal = true) { model, session, page ->
+            val editor = model.journalEdits
+            val states = editor.state.filterNotNull()
+            withContext(Dispatchers.Main) { editor.startLine(session, page.editScope) }
+            val first = checkNotNull(states.first { it.focus != null }.focus)
+            withContext(Dispatchers.Main) {
+                editor.change(session, first, TextFieldValue(text))
+                editor.exit(session)
+            }
+            states.first { it.focus == null && it.working.isEmpty() && it.edits[first]?.base?.content == text }
+            first
+        }
+        try {
+            val id = harness.prepared
+            val activity = compose.activity
+            activity.applicationContext
+                .getSharedPreferences("journal_toolbar", android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit()
+            val date = checkNotNull(harness.page.journalDate)
+            setImeContent(harness)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(text).performClick()
+            compose.waitUntil(5_000) {
+                val state = harness.model.journalEdits.state.value
+                state?.focus == id && harness.imeHeight.get() > 0 &&
+                    compose.onAllNodesWithTag("journal-keyboard-tools").fetchSemanticsNodes().isNotEmpty()
+            }
+            settleIme()
+            compose.runOnIdle { harness.minimum.set(harness.imeHeight.get()) }
+            val selected = TextFieldValue(text, TextRange(6, 11))
+            compose.runOnIdle { harness.model.journalEdits.change(harness.session, id, selected) }
+            compose.waitForIdle()
+
+            val pageLabel = activity.getString(R.string.journal_link_page)
+            val cancelLabel = activity.getString(R.string.cancel)
+            toolbarNode(pageLabel).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused() and hasText("world"))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            toolbarNode(cancelLabel).performClick()
+            compose.waitUntil(5_000) {
+                val state = harness.model.journalEdits.state.value
+                state?.focus == id && state.edits[id]?.value == selected &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(text))
+                        .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            toolbarNode(pageLabel).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasSetTextAction() and isFocused() and hasText("world"))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasSetTextAction() and isFocused()).performTextReplacement("New Target")
+            val createLabel = activity.getString(R.string.journal_page_create, "New Target")
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(createLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(createLabel).performClick()
+            val previewLabel = activity.getString(R.string.journal_link_replace_preview, "world", "[[New Target]]")
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(previewLabel).fetchSemanticsNodes().isNotEmpty()
+            }
+            val beforeConfirm = runBlocking { harness.model.workspacePages(harness.session) } as GraphResult.Ok
+            assertTrue(beforeConfirm.value.none { it.title == "New Target" })
+            compose.onNodeWithText(activity.getString(R.string.journal_link_replace_confirm)).performClick()
+
+            val linked = "Hello [[New Target]]"
+            compose.waitUntil(10_000) {
+                val state = harness.model.journalEdits.state.value
+                val blocks = (runBlocking { harness.model.workspaceJournal(harness.session, date) } as GraphResult.Ok)
+                    .value!!.blocks
+                state?.focus == id && state.edits[id]?.value?.text == linked &&
+                    blocks.map { it.content } == listOf(linked) &&
+                    compose.onAllNodes(hasSetTextAction() and isFocused() and hasText(linked))
+                        .fetchSemanticsNodes().isNotEmpty()
+            }
+            val state = checkNotNull(harness.model.journalEdits.state.value)
+            assertEquals(TextRange(6 + "[[New Target]]".length), state.edits[id]?.value?.selection)
+            val pages = runBlocking { harness.model.workspacePages(harness.session) } as GraphResult.Ok
+            assertEquals(1, pages.value.count { it.title == "New Target" })
+            settleIme()
+            assertTrue(harness.imeHeight.get() > 0)
+            assertTrue(harness.minimum.get() > harness.imeHeight.get() / 2)
+        } finally {
+            disposeHarness(harness)
+        }
+    }
+
+    private fun toolbarNode(label: String) = compose.onNode(
+        hasText(label) and hasAnyAncestor(hasTestTag("journal-keyboard-tools")),
+    )
 
     private class ImeHarness<T>(
         val journal: Boolean,

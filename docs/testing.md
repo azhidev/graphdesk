@@ -6,6 +6,84 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Batch 4 block expansion, selection references, Journal dates, Page toolbar and title focus — local commit on top of faef51f
+
+**2026-12-26, `feature/android-native` on top of `faef51f`: source and tests
+were implemented and committed together with this record as the local Batch 4
+commit (Batch 4: persistent block expansion, selected-text page references,
+manual Journal date references, Page-first toolbar/picker and new-page title
+focus); `versionCode` remains 24; commit local/not pushed at time of recording;
+no new CI run or APK exists for Batch 4.** Changes implement
+`AND-JOURNAL-12` (per-graph/per-block persisted outline expansion via new
+`WorkspaceExpansionPreferences`/injectable key-value store, `"$graphId/$blockId"`
+with default expanded and explicit expanded `"0"` so effective auto-expansion
+does not reappear hidden; `graphId` threaded through
+`MainActivity`/`JournalScreen`/`WorkspacePageScreen`/`OutlineView`/
+`outlineSection`; Related Pages disclosure remains separate and
+collapsed-by-default for unseen entries), `AND-PAGES-08` (selected-text Page
+action with `SelectionLinkSnapshot`, `selectionLinkIssue` guards for
+bounds/empty/surrogate/link-overlap/brackets/newlines/title validity, picker
+prefilled with selection, preview/confirm when chosen/created title differs,
+replacement of only the selected range through `replaceRange(...,
+expectedBlock = snapshot.blockText)`, stale/composition/applying/panel-generation
+guards, cancel/failure preserving draft/cursor/selection, outside-selection/
+Change/Remove preserved), `AND-PAGES-09` (new pure-Rust Gregorian/Jalali
+conversion and strict localized parser in `crates/graph-core/src/journal_dates.rs`
+within `1800-01-01..=2256-12-31`; date-identity resolution/materialization in
+`references.rs`/`editor.rs` including renamed journal days, once-only creation,
+ordinary ISO-title non-hijacking, invalid date-like non-fallback and preserved
+non-date behavior; pure FFI `parse_journal_date_label` wired through Android for
+the Page-picker date guard), `AND-JOURNAL-13` (`Page` first in default toolbar
+order, `CURRENT_VERSION = 2` migration of only untouched legacy default while
+preserving hidden/custom/current explicit orders, preferences version read/save,
+pure `pagePickerChoices` excluding journal days with search/localized calendar
+matching, independent Today/Yesterday/Tomorrow links), and `AND-EDIT-06`
+(`suppressRefocus` on `EditingJournalBlock` keyed with the refocus
+effect and wired to `pagePanelFor == block.id`, frame-retried picker focus with
+keyboard show, panel-generation/stale-async invalidation and centralized reset
+in `closePanel`/external close, cancel restoring block focus via `refocusTick`
+with draft/cursor/selection, single guarded apply, duplicate/date validation
+retaining input, empty-block behavior preserved).
+
+Added/updated tests (not compiled or executed for Android here):
+
+- `WorkspaceExpansionTest.kt` (new): persistence across store instances/restart
+  and per-section block IDs, graph isolation with explicit expanded overriding
+  auto-expansion, unrelated keys/missing entries defaulting expanded.
+- `JournalToolbarSettingsTest.kt`: Page-first default, legacy untouched default
+  migration preserving hidden set, custom/explicit old/current orders kept.
+- `PagePathsTest.kt`: picker filtering journal days/search/localized calendar
+  and title sort; selection link issue guards (bounds/empty/overlap/brackets/
+  newlines/surrogates/invalid title/Persian); safe-range replacement.
+- `JournalBlockEditorTest.kt`: `replaceRange(expectedBlock)` rejects a changed
+  whole block while preserving draft and selection.
+- Instrumentation `JournalRemovalFocusTest.kt`: title focus/cancel/draft/IME
+  from non-empty and empty blocks; selection preview/create replaces only the
+  selection, creates one page, restores block focus/selection/IME.
+- Rust `crates/graph-core/src/journal_dates.rs`: conversion vectors/leaps/range,
+  accepted localized labels/weekdays/eras, invalid/ambiguous rejection; core
+  `crates/graph-core/src/tests.rs`: date-label resolution to journal identity
+  after rename and ordinary-page guard, invalid/ordinary-ISO non-fallback and
+  isolation, leap-day/persist/reopen/once-only materialization; editor
+  `crates/graph-core/src/editor/tests.rs`: localized date link history
+  materialization/undo-redo/no duplicate; FFI `crates/graph-ffi/src/library/tests.rs`:
+  `parse_journal_date_label`, renamed-day links/related pages and invalid-label
+  non-materialization.
+
+**Local validation actually run on 2026-12-26 (Rust 1.99.1 at `~/.cargo/bin`):**
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 cargo test --locked --offline -p graph-core -p graph-ffi --lib --tests -j 2`
+passed: `graph-core` **166 passed, 0 failed** (`166/166`) and `graph-ffi`
+**57 passed, 0 failed** (`57/57`). `git diff --check` passed (no output).
+`cargo fmt --check` remains unavailable on this guest because `cargo-fmt`/
+`rustfmt` is not installed for the 1.99.1 toolchain. Android Kotlin/Compose
+compilation, JVM unit tests, instrumentation compilation/execution and manual
+device checks were **not run** for Batch 4: this guest has no JDK/Gradle,
+Android SDK/NDK, emulator or device. The prior v24 Full CI run
+`51383413273` validates `e123c16` only, not Batch 1 `c088a21`, Batch 2A
+`21e840d`, Batch 2B `cff8383`, Batch 3 `d431578`, pre-v25 `faef51f` or Batch 4.
+Manual checks `AND-058`–`AND-062` remain **Not run** in the
+[manual registry](manual-acceptance.md#post-v24-preparation--batch-4-block-expansion-selection-references-journal-dates-page-toolbar-and-title-focus).
+
 ### Pre-v25 safety review on Batch 3 (`AND-PAGES-06`/`AND-PAGES-07`) — local commit on top of d431578
 
 **2026-12-25, `feature/android-native` on top of `d431578`: targeted review

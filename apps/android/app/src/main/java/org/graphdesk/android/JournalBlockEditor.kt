@@ -478,12 +478,14 @@ internal class JournalBlockEditor(
         end: Int,
         expected: String,
         replacement: String,
+        expectedBlock: String? = null,
     ): Boolean {
         val current = current(session) ?: return false
         if (current.focus != id || current.locksInput(id)) return false
         val edit = current.edits[id]?.takeUnless { it.conflict || it.discarding } ?: return false
         val value = edit.value
         if (value.composition != null) return false
+        if (expectedBlock != null && value.text != expectedBlock) return false
         if (start < 0 || end < start || end > value.text.length) return false
         if (value.text.substring(start, end) != expected) return false
         val text = value.text.replaceRange(start, end, replacement)

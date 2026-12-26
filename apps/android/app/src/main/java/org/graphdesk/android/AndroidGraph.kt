@@ -139,6 +139,12 @@ internal class AndroidGraph(
         workspacePageDescendants(session.native(), id)
     }
 
+    suspend fun parseJournalDateLabel(label: String): String? =
+        when (val result = withLibrary { this.parseJournalDateLabel(label) }) {
+            is GraphResult.Ok -> result.value
+            is GraphResult.Failed -> null
+        }
+
     suspend fun createWorkspacePage(session: SessionId, title: String) = withLibrary {
         createWorkspacePage(session.native(), title)
     }

@@ -257,6 +257,10 @@
     <string name="journal_page_create_failed">صفحه ساخته نشد.</string>
     <string name="journal_page_invalid_title">عنوان صفحه‌ای معتبر و بدون [ ] یا شکست خط وارد کنید.</string>
     <string name="journal_page_duplicate_title">صفحه‌ای با این عنوان یا مسیر از پیش وجود دارد.</string>
+    <string name="journal_page_date_label">تاریخ‌ها به‌عنوان روز ژورنال باز می‌شوند، نه صفحهٔ معمولی.</string>
+    <string name="journal_link_replace_preview">جایگزینی «%1$s» با «%2$s»</string>
+    <string name="journal_link_replace_confirm">جایگزینی</string>
+    <string name="journal_link_selection_unsafe">برای ساختن پیوند صفحه، متنی بیرون از پیوندها و کروشه‌ها انتخاب کنید.</string>
     <string name="journal_link_change_page">تغییر صفحه</string>
     <string name="journal_link_remove">حذف پیوند</string>
     <string name="journal_toolbar_scroll_back">پیمایش نوار ابزار به عقب</string>

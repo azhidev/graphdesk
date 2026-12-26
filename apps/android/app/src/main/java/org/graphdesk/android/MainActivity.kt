@@ -456,6 +456,7 @@ private fun GraphWorkspace(
                                     onOpenBlock = openBlock,
                                     pendingBlock = pendingBlock,
                                     onBlockConsumed = { if (pendingBlock != null) pendingBlock = null },
+                                    graphId = editor.note.graphId.value,
                                 )
                             }
                             legacy != null -> Column {

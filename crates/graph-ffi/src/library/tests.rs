@@ -522,6 +522,60 @@ fn journal_keyboard_actions_use_existing_task_and_reference_storage() {
 }
 
 #[test]
+fn journal_date_labels_parse_and_resolve_to_journal_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Dates".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    for (label, date) in [
+        ("2026-12-27", "2026-12-27"),
+        ("Dey 3, 1405 AP", "2026-12-24"),
+        ("\u{06F2}\u{06F7} \u{0698}\u{0627}\u{0646}\u{0648}\u{06CC}\u{0647}\u{0654} \u{06F2}\u{06F0}\u{06F2}\u{06F6}", "2026-01-27"),
+    ] {
+        assert_eq!(lib.parse_journal_date_label(label.into()).as_deref(), Some(date), "{label}");
+    }
+    for label in ["2023-02-29", "2026/12/27", "Dey 6", "Dey 6, 1405 AP extra", "Dey 32, 1405"] {
+        assert_eq!(lib.parse_journal_date_label(label.into()), None, "{label}");
+    }
+    let day = lib.ensure_workspace_journal(session.clone(), "2026-12-27".into()).unwrap();
+    let renamed = lib.rename_workspace_page(session.clone(), day.id.clone(), "Renamed day".into()).unwrap();
+    assert_eq!(renamed.journal_date.as_deref(), Some("2026-12-27"));
+    let block_id = Uuid::new_v4().to_string();
+    lib.append_journal_block(session.clone(), "2026-12-28".into(), block_id.clone(),
+        "[[2026-12-27]] [[Dey 6, 1405 AP]] [[Dey 3, 1405]] [[Dey 32, 1405]] [[2026/12/27]]".into(), false).unwrap();
+    let page = lib.workspace_journal(session.clone(), "2026-12-28".into()).unwrap().unwrap();
+    let block = page.blocks.iter().find(|b| b.id == block_id).unwrap();
+    assert_eq!(block.links.len(), 3);
+    assert_eq!(block.links[0].page_id, day.id);
+    assert_eq!(block.links[0].journal_date.as_deref(), Some("2026-12-27"));
+    assert_eq!(block.links[1].page_id, day.id);
+    assert_eq!(block.links[1].journal_date.as_deref(), Some("2026-12-27"));
+    let dec24 = lib.workspace_journal(session.clone(), "2026-12-24".into()).unwrap().unwrap();
+    assert_eq!(block.links[2].page_id, dec24.page.id);
+    assert_eq!(dec24.page.journal_date.as_deref(), Some("2026-12-24"));
+    // A renamed journal day still participates in related pages through date labels.
+    let related = lib.workspace_related_pages(session.clone(), day.id.clone()).unwrap();
+    assert!(related.iter().any(|group| group.blocks.iter().any(|b| b.id == block_id)));
+    // Invalid date-like labels never create ordinary pages or resolve as links.
+    let pages = lib.workspace_pages(session.clone()).unwrap();
+    for invalid in ["Dey 32, 1405", "2026/12/27"] {
+        assert!(pages.iter().all(|page| page.title != invalid));
+    }
+    assert_eq!(pages.iter().filter(|page| page.journal_date.as_deref() == Some("2026-12-27")).count(), 1);
+    assert_eq!(pages.iter().filter(|page| page.title == "2026-12-24").count(), 1);
+    // An ordinary ISO page blocks date materialization instead of being hijacked.
+    let existing = lib.create_workspace_page(session.clone(), "2026-12-29".into()).unwrap();
+    assert_eq!(existing.journal_date, None);
+    lib.append_journal_block(session.clone(), "2026-12-28".into(), Uuid::new_v4().to_string(),
+        "[[2026-12-29]]".into(), false).unwrap();
+    let page = lib.workspace_journal(session.clone(), "2026-12-28".into()).unwrap().unwrap();
+    let lookup = page.blocks.iter().find(|b| b.content == "[[2026-12-29]]").unwrap();
+    assert!(lookup.links.is_empty());
+    assert_eq!(lib.workspace_journal(session.clone(), "2026-12-29".into()).unwrap(), None);
+    assert_eq!(lib.workspace_page(session.clone(), existing.id.clone()).unwrap().page.journal_date, None);
+}
+
+#[test]
 fn journal_group_indent_preserves_subtrees_and_rejects_invalid_selection_atomically() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

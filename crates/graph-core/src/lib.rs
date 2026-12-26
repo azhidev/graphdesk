@@ -3,6 +3,7 @@ mod migrations;
 mod model;
 mod editor;
 mod references;
+pub mod journal_dates;
 mod search;
 mod extensions;
 pub mod habits;
@@ -15,6 +16,7 @@ pub use search::normalize_persian;
 pub use extensions::{ExtensionDocument, ExtensionState};
 pub mod recovery;
 pub use references::{inline_title_tokens, InlineReference};
+pub use journal_dates::{classify_journal_date_label, parse_journal_date_label, JournalDateLabel};
 pub use editor::{Editor, EditAction, EditResult, DeletePreview, SubmittedNote, NoteState, SubtreePlacement};
 pub use model::{Block, Page, PageTimestamps, SearchHit, TaskFilter, TaskHit, TaskPriority, TaskStatus};
 

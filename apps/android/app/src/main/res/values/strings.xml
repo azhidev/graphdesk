@@ -257,6 +257,10 @@
     <string name="journal_page_create_failed">Could not create the page.</string>
     <string name="journal_page_invalid_title">Enter a valid page title without [ ] or line breaks.</string>
     <string name="journal_page_duplicate_title">A page with this title or path already exists.</string>
+    <string name="journal_page_date_label">Dates open as journal days, not regular pages.</string>
+    <string name="journal_link_replace_preview">Replace “%1$s” with “%2$s”</string>
+    <string name="journal_link_replace_confirm">Replace</string>
+    <string name="journal_link_selection_unsafe">Select text outside existing links and brackets to create a page link.</string>
     <string name="journal_link_change_page">Change page</string>
     <string name="journal_link_remove">Remove link</string>
     <string name="journal_toolbar_scroll_back">Scroll toolbar back</string>

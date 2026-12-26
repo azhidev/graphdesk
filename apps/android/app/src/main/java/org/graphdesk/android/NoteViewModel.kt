@@ -133,6 +133,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     suspend fun workspaceRelatedBlockDescendants(session: SessionId, id: String) =
         graph.workspaceRelatedBlockDescendants(session, id)
     suspend fun workspacePageDescendants(session: SessionId, id: String) = graph.workspacePageDescendants(session, id)
+    suspend fun parseJournalDateLabel(label: String) = graph.parseJournalDateLabel(label)
     suspend fun createWorkspacePage(session: SessionId, title: String) =
         graph.createWorkspacePage(session, title).also {
             if (it is GraphResult.Ok) pagesChanged(session)

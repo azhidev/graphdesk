@@ -1833,6 +1833,59 @@ class JournalBlockEditorTest {
         }
     }
 
+    @Test
+    fun replaceRangeSelectionGuardRejectsChangedBlockAndPreservesDraftAndSelection() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this, pauseMs = 5)
+            val states = editor.state.filterNotNull()
+            editor.enter(session)
+            states.first { it.ready }
+            editor.begin(session, page, date, block)
+            editor.change(session, block.id, TextFieldValue("before target after", TextRange(7, 13)))
+
+            // A stale whole-block snapshot rejects the replacement without touching the draft.
+            assertFalse(
+                editor.replaceRange(
+                    session, block.id, 7, 13, "target", "[[Page]]", expectedBlock = "other block",
+                ),
+            )
+            val rejected = checkNotNull(editor.insertionTarget(session, block.id))
+            assertEquals("before target after", rejected.text)
+            assertEquals(TextRange(7, 13), rejected.selection)
+
+            assertTrue(
+                editor.replaceRange(
+                    session, block.id, 7, 13, "target", "[[Page]]", expectedBlock = "before target after",
+                ),
+            )
+            val immediate = checkNotNull(editor.insertionTarget(session, block.id))
+            assertEquals("before [[Page]] after", immediate.text)
+            assertEquals(TextRange(15), immediate.selection)
+            assertEquals(null, immediate.composition)
+            val saved = states.first { it.revision == 1L && it.working.isEmpty() }
+            assertEquals("before [[Page]] after", saved.edits[block.id]?.base?.content)
+            assertEquals(TextRange(15), saved.edits[block.id]?.value?.selection)
+            assertEquals(
+                listOf(SaveIntent(BlockSnapshot(block.id, "before", 0), "before [[Page]] after")),
+                repository.saves,
+            )
+            assertEquals(listOf("before [[Page]] after"), repository.captures.map { it.content })
+
+            // Editing after the captured selection blocks a later replacement and keeps the new draft.
+            editor.change(session, block.id, TextFieldValue("edited [[Page]] after", TextRange(21)))
+            assertFalse(
+                editor.replaceRange(
+                    session, block.id, 7, 15, "[[Page]]", "[[Other]]",
+                    expectedBlock = "before [[Page]] after",
+                ),
+            )
+            val afterEdit = checkNotNull(editor.insertionTarget(session, block.id))
+            assertEquals("edited [[Page]] after", afterEdit.text)
+            assertEquals(TextRange(21), afterEdit.selection)
+        }
+    }
+
     private class FakeRepository : JournalEditRepository {
         val creates = mutableListOf<CreateCall>()
         var pendingCreate: CompletableDeferred<GraphResult<CreatedJournalBlock>>? = null
