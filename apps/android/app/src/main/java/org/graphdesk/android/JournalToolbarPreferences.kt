@@ -51,8 +51,8 @@ internal data class JournalToolbarSettings(
         /** Bumped when the default order changes; explicit custom orders stay untouched. */
         const val CURRENT_VERSION = 2
         private val LEGACY_DEFAULT_ORDER = listOf(
-            Indent, Outdent, MoveUp, MoveDown, MoveFirst, MoveBottom,
-            Todo, Page, Today, Yesterday, Tomorrow, SelectBlocks,
+            JournalShortcut.Indent, JournalShortcut.Outdent, JournalShortcut.MoveUp, JournalShortcut.MoveDown, JournalShortcut.MoveFirst, JournalShortcut.MoveBottom,
+            JournalShortcut.Todo, JournalShortcut.Page, JournalShortcut.Today, JournalShortcut.Yesterday, JournalShortcut.Tomorrow, JournalShortcut.SelectBlocks,
         )
 
         fun restore(

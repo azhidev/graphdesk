@@ -129,8 +129,9 @@ internal fun RelatedPagesSection(
         present = model.workspaceHasRelatedPages(session, pageId)
     }
     LaunchedEffect(session, pageId, expanded, refresh?.revision, pagesRevision, retry) {
-        if (!expanded || refresh == null) return@LaunchedEffect
-        val stamp = Triple(refresh.revision, pagesRevision, retry)
+        if (!expanded) return@LaunchedEffect
+        val snapshot = refresh ?: return@LaunchedEffect
+        val stamp = Triple(snapshot.revision, pagesRevision, retry)
         if (directStamp == stamp && result != null) return@LaunchedEffect
         result = null
         directStamp = stamp

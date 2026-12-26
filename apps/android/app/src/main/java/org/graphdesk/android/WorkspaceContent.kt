@@ -387,20 +387,21 @@ internal fun JournalScreen(
                             )
                         }
                     },
-                ) {
-                    JournalDayHeading(
-                        parts.second, localDate == today, hideCompleted, onChooseDate = {
-                            finishEditing()
-                            chooseDate = true
-                            pickerDate = day
-                        }, onToggleCompleted = {}, onToday = {},
-                        primary = parts.first,
-                        secondary = parts.second,
-                        season = season,
-                        dayKey = day,
-                        onMenuSwipe = onMenuSwipe?.takeIf { selection.ids.isEmpty() },
-                    )
-                }
+                    header = {
+                        JournalDayHeading(
+                            parts.second, localDate == today, hideCompleted, onChooseDate = {
+                                finishEditing()
+                                chooseDate = true
+                                pickerDate = day
+                            }, onToggleCompleted = {}, onToday = {},
+                            primary = parts.first,
+                            secondary = parts.second,
+                            season = season,
+                            dayKey = day,
+                            onMenuSwipe = onMenuSwipe?.takeIf { selection.ids.isEmpty() },
+                        )
+                    },
+                )
                 val dayItems by rememberUpdatedState(offset until offset + section.size)
                 LaunchedEffect(session, localDate, habitZone, today, habitRevision, habitRetry, anchorReady) {
                     if (habitRevision == null || !anchorReady) return@LaunchedEffect
