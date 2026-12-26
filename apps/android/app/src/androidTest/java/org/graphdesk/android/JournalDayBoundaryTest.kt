@@ -272,8 +272,8 @@ class JournalDayBoundaryTest {
         val tall = today.minusDays(1)
         val older = today.minusDays(2)
         val entries = (1..30).map { tall to "tall $it" } + listOf(older to "older note")
-        withJournal(entries) { height, _, _ ->
-            compose.runOnIdle { height.value = 520.dp }
+        withJournal(entries) { viewportHeight, _, _ ->
+            compose.runOnIdle { viewportHeight.value = 520.dp }
             revealThrough(tall)
             val scroll = compose.onNode(hasScrollToIndexAction())
             scroll.performScrollToIndex(dayIndex(tall))
@@ -288,7 +288,7 @@ class JournalDayBoundaryTest {
             // forward delta is consumed at the boundary and only appends older
             // history so the same gesture cannot leave this day.
             scroll.performTouchInput {
-                swipeUp(startY = height * 0.85f, endY = height * 0.15f, durationMillis = 35)
+                swipeUp(startY = this.height.toFloat() * 0.85f, endY = this.height.toFloat() * 0.15f, durationMillis = 35)
             }
             compose.waitForIdle()
             compose.waitUntil(10_000) { dayAligned(tall) && dayIndex(older) >= 0 }
@@ -298,7 +298,7 @@ class JournalDayBoundaryTest {
 
             // Only a fresh gesture released after the boundary drag advances.
             scroll.performTouchInput {
-                swipeUp(startY = height * 0.70f, endY = height * 0.35f, durationMillis = 220)
+                swipeUp(startY = this.height.toFloat() * 0.70f, endY = this.height.toFloat() * 0.35f, durationMillis = 220)
             }
             compose.waitUntil(10_000) { headingDisplayed(older) && dayAligned(older) }
         }
@@ -309,8 +309,8 @@ class JournalDayBoundaryTest {
         val tall = today.minusDays(1)
         val older = today.minusDays(2)
         val entries = (1..30).map { tall to "tall $it" } + listOf(older to "older note")
-        withJournal(entries) { height, _, _ ->
-            compose.runOnIdle { height.value = 560.dp }
+        withJournal(entries) { viewportHeight, _, _ ->
+            compose.runOnIdle { viewportHeight.value = 560.dp }
             revealThrough(tall)
             val scroll = compose.onNode(hasScrollToIndexAction())
             scroll.performScrollToIndex(dayIndex(tall))
@@ -319,7 +319,7 @@ class JournalDayBoundaryTest {
 
             // Shrinking to an IME-like viewport must keep the tall day current
             // without revealing buffered history.
-            compose.runOnIdle { height.value = 300.dp }
+            compose.runOnIdle { viewportHeight.value = 300.dp }
             compose.waitForIdle()
             compose.waitUntil(10_000) { headingDisplayed(tall) && !headingDisplayed(older) }
             assertTrue(dayIndex(older) < 0)
@@ -329,7 +329,7 @@ class JournalDayBoundaryTest {
                 compose.onAllNodesWithText("tall 27").fetchSemanticsNodes().isNotEmpty()
             }
             scroll.performTouchInput {
-                swipeUp(startY = height * 0.85f, endY = height * 0.15f, durationMillis = 35)
+                swipeUp(startY = this.height.toFloat() * 0.85f, endY = this.height.toFloat() * 0.15f, durationMillis = 35)
             }
             compose.waitForIdle()
             compose.waitUntil(10_000) { dayAligned(tall) && dayIndex(older) >= 0 }
@@ -339,14 +339,14 @@ class JournalDayBoundaryTest {
             // Growing the viewport again exposes older content below the tall
             // footer; a forward drag is clamped to the tall day and realigns its
             // footer before a separate gesture may advance to older history.
-            compose.runOnIdle { height.value = 560.dp }
+            compose.runOnIdle { viewportHeight.value = 560.dp }
             compose.waitForIdle()
             scroll.performTouchInput {
-                swipeUp(startY = height * 0.70f, endY = height * 0.35f, durationMillis = 200)
+                swipeUp(startY = this.height.toFloat() * 0.70f, endY = this.height.toFloat() * 0.35f, durationMillis = 200)
             }
             compose.waitUntil(10_000) { dayAligned(tall) && !headingDisplayed(older) }
             scroll.performTouchInput {
-                swipeUp(startY = height * 0.70f, endY = height * 0.35f, durationMillis = 200)
+                swipeUp(startY = this.height.toFloat() * 0.70f, endY = this.height.toFloat() * 0.35f, durationMillis = 200)
             }
             compose.waitUntil(10_000) { headingDisplayed(older) && dayAligned(older) }
         }
@@ -1071,6 +1071,7 @@ class JournalDayBoundaryTest {
     }
 
     @Test
+    @OptIn(ExperimentalTestApi::class)
     fun emptyTodoBackspaceInRtlDeletesOnlyTheTodoFocusesTheNeighborAndUndoRestoresIt() {
         val todoText = "تسک آزمایشی"
         val neighborText = "یادداشت همسایه"
@@ -1127,6 +1128,7 @@ class JournalDayBoundaryTest {
     }
 
     @Test
+    @OptIn(ExperimentalTestApi::class)
     fun emptyTodoBackspaceInLtrOnTheOnlyBlockClearsStatusInPlaceAndUndoRestoresIt() {
         val english = Locale.US
         val todoText = "Solo task"
