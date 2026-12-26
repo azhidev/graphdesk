@@ -1,6 +1,9 @@
 package org.graphdesk.android
 
 import java.util.Locale
+import kotlinx.coroutines.runBlocking
+import org.graphdesk.ffi.WorkspaceBlock
+import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
 import org.graphdesk.ffi.WorkspaceRelatedBlock
 import org.junit.Assert.assertEquals
@@ -297,5 +300,91 @@ class PagePathsTest {
         assertEquals(listOf("middle" to 1, "sibling" to 1), underRoot.map { it.block.id to it.depth })
         val underGrand = relatedDescendantRows("grand", listOf(block("great", "grand")), otherRoots = setOf("root", "grand"))
         assertEquals(listOf("great" to 1), underGrand.map { it.block.id to it.depth })
+    }
+}
+
+class RelatedBreadcrumbsTest {
+    private fun outlineBlock(id: String, parent: String? = null, content: String = id) =
+        WorkspaceBlock(id, parent, content, 0, emptyList(), null, null)
+
+    private fun relatedBlock(id: String, parent: String? = null) =
+        WorkspaceRelatedBlock(id, "link:$id", parent, false)
+
+    private fun outline(page: WorkspacePage, vararg blocks: WorkspaceBlock) =
+        WorkspaceOutline(page, blocks.toList(), false, false)
+
+    @Test
+    fun oneReadPerSourceProjectsStrictAncestorsInRootToParentOrder() = runBlocking {
+        val roots = listOf(relatedBlock("link-b", "root"), relatedBlock("top"), relatedBlock("link-a", "parent"))
+        for (page in listOf(WorkspacePage("note", "Note", null), WorkspacePage("day", "Day", "2026-12-26"))) {
+            val reads = mutableListOf<String>()
+            val result = relatedSourceBreadcrumbs(page.id, roots) { id ->
+                reads += id
+                GraphResult.Ok(outline(
+                    page,
+                    outlineBlock("link-a", "parent"),
+                    outlineBlock("root", content = "\n  ریشه \r\n omitted detail"),
+                    outlineBlock("parent", "root", content = " \t "),
+                    outlineBlock("link-b", "root"),
+                    outlineBlock("top"),
+                    outlineBlock("unrelated", "parent"),
+                ))
+            }
+            assertEquals(listOf(page.id), reads)
+            val root = RelatedAncestor("root", "ریشه")
+            assertEquals(listOf("link-b", "link-a"), result?.keys?.toList())
+            assertEquals(listOf(root), result?.get("link-b"))
+            assertEquals(listOf(root, RelatedAncestor("parent", "")), result?.get("link-a"))
+        }
+    }
+
+    @Test
+    fun topLevelOnlyDoesNotReadSourceAndFailureDoesNotReturnStaleCrumbs() = runBlocking {
+        assertEquals(emptyMap<String, List<RelatedAncestor>>(), relatedSourceBreadcrumbs("page", listOf(relatedBlock("top"))) {
+            error("A top-level block has no ancestors and needs no outline read")
+        })
+        val roots = listOf(relatedBlock("link", "parent"))
+        assertNull(relatedSourceBreadcrumbs("page", roots) { GraphResult.Failed(GraphProblem.StaleSession) })
+        assertNull(relatedSourceBreadcrumbs("page", roots) {
+            GraphResult.Ok(outline(WorkspacePage("wrong-page", "Different", null),
+                outlineBlock("link", "parent"), outlineBlock("parent")))
+        })
+    }
+
+    @Test
+    fun missingMovedOrCyclicSourceDoesNotExposePartialPath() = runBlocking {
+        val roots = listOf(
+            relatedBlock("missing", "valid-parent"),
+            relatedBlock("moved", "old-parent"),
+            relatedBlock("orphan", "orphan-parent"),
+            relatedBlock("cyclic", "cycle-parent"),
+            relatedBlock("valid", "valid-parent"),
+        )
+        val result = relatedSourceBreadcrumbs("page", roots) {
+            GraphResult.Ok(outline(
+                WorkspacePage("page", "Note", null),
+                outlineBlock("moved", "valid-parent"),
+                outlineBlock("orphan", "orphan-parent"),
+                outlineBlock("orphan-parent", "absent"),
+                outlineBlock("cyclic", "cycle-parent"),
+                outlineBlock("cycle-parent", "cyclic"),
+                outlineBlock("valid", "valid-parent"),
+                outlineBlock("valid-parent"),
+            ))
+        }
+        assertEquals(mapOf("valid" to listOf(RelatedAncestor("valid-parent", "valid-parent"))), result)
+    }
+
+    @Test
+    fun duplicateAncestorTitlesKeepDistinctTargets() = runBlocking {
+        val result = relatedSourceBreadcrumbs("page", listOf(relatedBlock("link", "child"))) {
+            GraphResult.Ok(outline(
+                WorkspacePage("page", "Note", null),
+                outlineBlock("link", "child"),
+                outlineBlock("child", "root", "Android\nSecond line"),
+                outlineBlock("root", content = "Android"),
+            ))
+        }
+        assertEquals(listOf(RelatedAncestor("root", "Android"), RelatedAncestor("child", "Android")), result?.get("link"))
     }
 }

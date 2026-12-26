@@ -4633,6 +4633,49 @@ apply/staleness; real-device keyboard/IME checks from non-empty and empty blocks
 duplicate/date validation and rapid taps. Manual check `AND-062` (**Not run**
 until requested).
 
+### Batch 5A — six v25 owner follow-ups
+
+Implemented locally on `feature/android-native` above docs-only `2e67d4fad2c6f78f49547a05f082373197190013`.
+Android build and device validation are pending; none of these tasks are closed.
+The owner's observations apply to v25, not to the Batch 5A patch. Full CI run
+`51956135731` applies only to `12d5a9931cbda094ee23014cee2f7fd70b58731b`.
+See [regression coverage](../testing.md#batch-5a--local-implementation) and
+[manual checks](../manual-acceptance.md#android-batch-5a--v25-owner-follow-ups).
+
+| Task | Local implementation and scope |
+| --- | --- |
+| `AND-JOURNAL-14` — RTL editing controls (new; extends `AND-JOURNAL-10`, `AND-HIST-01`, `AND-EDIT-03`) | The app layout direction controls Undo/Redo order and arrow orientation, and the directional indent/outdent artwork on keyboard and selection surfaces. Block text direction does not control these icons. Keep actions, accessibility and history unchanged. |
+| `AND-JOURNAL-13` — Page visibility follow-up | Page was still not visible in v25. A one-time persisted preference repair puts it at the visible start, even for an existing custom/hidden Page. Other actions retain their relative order and visibility; subsequent Page reorder/hide remains authoritative. Picker scope stays ordinary pages/subpages; date and selected-text flows are unchanged. |
+| `AND-JOURNAL-11` — tall-day inertia follow-up | In v25 a tall day could stop on finger release. Batch 5A uses native decay bounded by the current day for an interior gesture, with geometry from the live list. Only a separate boundary gesture may navigate; Continuous keeps the 20% release-velocity reduction. This is not a delayed-crash fix. |
+| `AND-EDIT-07` — Enter viewport anchoring (new; extends `AND-EDIT-02`, `AND-JOURNAL-08`/`09`) | Enter sometimes moved the new active item to the top in v25. Preserve lazy row identity during the focus handoff, avoid scrolling to a stale item index, and reveal a clipped or offscreen Enter target at the nearest edge. Leave subsequent caret/IME movement to native input. No change to insertion/split or edit history semantics. |
+| `AND-PAGES-05` — inline link appearance follow-up | Render resolved titles with the mint accent and medium weight, without a permanent background, underline or brackets. Completed tasks keep their line-through; link target IDs and raw editing syntax are unchanged. |
+| `AND-PAGES-04` — ancestor breadcrumb follow-up | Show source and ancestor links above nested matching blocks using real graph IDs and parent links. Existing navigation reveals the source outline path without editing. Preserve order and independent read-only descendant disclosure. No schema change. |
+
+### Owner-approved future features — planned, not started
+
+- **`AND-TEMPLATE-01` — per-graph Daily Templates.** Optional editable Focus,
+  Tasks and Notes, including nested blocks and TODOs. A new day shows a transient,
+  immediately editable preview; opening/browsing persists nothing. The first
+  meaningful edit or Quick Capture atomically materializes one tree plus the
+  user's change. Existing and previously cleared days are excluded; reopen,
+  retry, concurrent creation and switching graphs must not duplicate or leak
+  data. Preserve current calendar/RTL requirements. Review lifecycle/storage
+  semantics with shared-core before schema work.
+- **`AND-ATTACH-01` — block attachments.** Plan multiple files per block via
+  Attach; make graph-owned copies and leave originals untouched. Provide file
+  name, size, open and remove controls. Review durable attachment identities,
+  safe storage, integrity, deletion/backup and future Sync compatibility before
+  changing storage or schema.
+- **`AND-TAGS-01` — block tags.** Plan multiple custom hashtags per block via
+  `#` typing and the block menu, reusable presets (Important, Work, Idea), and
+  search/filter. Priorities Low/Medium/High keep their separate semantics. Review
+  shared-core/Sync compatibility and reuse existing models where feasible before
+  proposing storage or schema changes.
+
+No template, attachment or tag storage/schema work is approved for Batch 5A.
+`SYNC-01` and the delayed Journal scrolling crash (`AND-JOURNAL-02` / `AND-037`)
+remain explicitly deferred.
+
 ### SYNC-01 — Reconcile desktop and Android migration 11 histories and design shared Rust core for Sync (P1, Deferred by owner)
 
 **Scope (deferred):** Reconcile the desktop and Android migration 11 histories

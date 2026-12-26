@@ -40,29 +40,34 @@ class JournalToolbarSettingsTest {
     }
 
     @Test
-    fun defaultOrderShowsPageFirstAndMigratesOnlyUntouchedLegacyDefault() {
+    fun newSettingsShowPageFirst() {
         val defaults = JournalToolbarSettings()
-        assertEquals(Page, JournalShortcut.entries.first())
         assertEquals(Page, defaults.order.first())
         assertEquals(Page, defaults.visible.first())
         assertEquals(JournalShortcut.entries.toList(), defaults.order)
-        // A fresh/legacy preference without a saved order starts with Page visible first.
-        assertEquals(JournalShortcut.entries.toList(), JournalToolbarSettings.restore(null, null, version = 1).order)
+        assertEquals(defaults, JournalToolbarSettings.restore(null, null, version = 1))
+    }
 
-        val legacy = "Indent,Outdent,MoveUp,MoveDown,MoveFirst,MoveBottom,Todo,Page,Today,Yesterday,Tomorrow,SelectBlocks"
-        val migrated = JournalToolbarSettings.restore(legacy, "Indent", version = 1)
-        assertEquals(JournalShortcut.entries.toList(), migrated.order)
-        assertEquals(setOf(Indent), migrated.hidden)
-        assertEquals(Page, migrated.visible.first())
+    @Test
+    fun preMigrationSettingsSurfacePageWithoutChangingOtherShortcuts() {
+        val saved = JournalToolbarSettings().moveTo(Tomorrow, 0).moveTo(Page, 8)
+            .setVisible(Indent, false).setVisible(Page, false)
+        for (version in listOf(1, 2)) {
+            val migrated = JournalToolbarSettings.restore(saved.savedOrder(), saved.savedHidden(), version)
+            assertEquals(Page, migrated.order.first())
+            assertEquals(Page, migrated.visible.first())
+            assertEquals(saved.order - Page, migrated.order - Page)
+            assertEquals(setOf(Indent), migrated.hidden)
+        }
+    }
 
-        // Explicitly customized old orders and explicit old defaults at the current
-        // version are kept instead of being rewritten to the new default.
-        val custom = "Today,Page,Indent,Outdent,MoveUp,MoveDown,MoveFirst,MoveBottom,Todo,Yesterday,Tomorrow,SelectBlocks"
-        val kept = JournalToolbarSettings.restore(custom, "Indent", version = 1)
-        assertEquals(listOf(Today, Page, Indent), kept.order.take(3))
-        assertEquals(setOf(Indent), kept.hidden)
-        val explicit = JournalToolbarSettings.restore(legacy, "", version = JournalToolbarSettings.CURRENT_VERSION)
-        assertEquals(listOf(Indent, Outdent, MoveUp), explicit.order.take(3))
+    @Test
+    fun laterCustomizationCanMoveAndHidePageAgain() {
+        val custom = JournalToolbarSettings().moveTo(Page, 7).setVisible(Page, false)
+        val restored = JournalToolbarSettings.restore(custom.savedOrder(), custom.savedHidden(),
+            JournalToolbarSettings.CURRENT_VERSION)
+        assertEquals(custom, restored)
+        assertEquals(Indent, restored.visible.first())
     }
 
     @Test

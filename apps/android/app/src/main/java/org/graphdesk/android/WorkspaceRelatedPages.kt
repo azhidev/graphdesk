@@ -2,6 +2,7 @@ package org.graphdesk.android
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +43,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.graphdesk.ffi.WorkspaceOutline
+import org.graphdesk.ffi.WorkspacePage
 import org.graphdesk.ffi.WorkspaceRelatedBlock
 import org.graphdesk.ffi.WorkspaceRelatedPage
 
@@ -97,6 +105,49 @@ internal fun relatedDescendantRows(
     return rows
 }
 
+internal data class RelatedAncestor(val id: String, val label: String)
+
+/** Load the source once for all nested matches. A failed outline read leaves the existing rows usable. */
+internal suspend fun relatedSourceBreadcrumbs(
+    sourcePageId: String,
+    matches: List<WorkspaceRelatedBlock>,
+    readOutline: suspend (String) -> GraphResult<WorkspaceOutline>,
+): Map<String, List<RelatedAncestor>>? {
+    val nested = matches.filter { it.parentId != null }
+    if (nested.isEmpty()) return emptyMap()
+    val outline = (readOutline(sourcePageId) as? GraphResult.Ok)?.value ?: return null
+    if (outline.page.id != sourcePageId) return null
+    return withContext(Dispatchers.Default) {
+        val byId = outline.blocks.associateBy { it.id }
+        val crumbs = mutableMapOf<String, RelatedAncestor>()
+        buildMap {
+            for (root in nested) {
+                // Omit trails that no longer match their related row, including a moved link.
+                val source = byId[root.id]?.takeIf { it.parentId == root.parentId } ?: continue
+                val parents = mutableListOf<RelatedAncestor>()
+                val seen = mutableSetOf(root.id)
+                var parentId = source.parentId
+                while (parentId != null && seen.add(parentId)) {
+                    val parent = byId[parentId] ?: break
+                    parents += crumbs.getOrPut(parent.id) {
+                        val label = parent.content.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+                        RelatedAncestor(parent.id, label)
+                    }
+                    parentId = parent.parentId
+                }
+                // Never render a partial or cyclic path as if it were the full ancestry.
+                if (parentId == null && parents.isNotEmpty()) put(root.id, parents.asReversed())
+            }
+        }
+    }
+}
+
+private data class RelatedSource(
+    val page: WorkspacePage,
+    val matches: List<WorkspaceRelatedBlock>,
+    val roots: List<WorkspaceRelatedBlock>,
+)
+
 private data class RelatedLoadStamp(
     val refreshRevision: Long,
     val pagesRevision: Long,
@@ -124,18 +175,38 @@ internal fun RelatedPagesSection(
     val refresh by remember(model, session) { model.journalEdits.refreshes(session) }
         .collectAsStateWithLifecycle(null)
     val pagesRevision by remember(model) { model.pagesRevision }.collectAsStateWithLifecycle()
+    val stamp = refresh?.let { Triple(it.revision, pagesRevision, retry) }
+    val hasSources = (present as? GraphResult.Ok)?.value == true
+    val sources = remember(result) {
+        (result as? GraphResult.Ok)?.value.orEmpty().distinctBy { it.page.id }.map {
+            RelatedSource(it.page, it.blocks, relatedRootBlocks(it.blocks))
+        }
+    }
+    val breadcrumbs = remember(session, pageId, stamp) {
+        mutableStateMapOf<String, Map<String, List<RelatedAncestor>>>()
+    }
     LaunchedEffect(session, pageId, refresh?.revision, pagesRevision, retry) {
         if (refresh == null) return@LaunchedEffect
         present = model.workspaceHasRelatedPages(session, pageId)
     }
-    LaunchedEffect(session, pageId, expanded, refresh?.revision, pagesRevision, retry) {
+    LaunchedEffect(session, pageId, expanded, stamp) {
         if (!expanded) return@LaunchedEffect
-        val snapshot = refresh ?: return@LaunchedEffect
-        val stamp = Triple(snapshot.revision, pagesRevision, retry)
+        if (stamp == null) return@LaunchedEffect
         if (directStamp == stamp && result != null) return@LaunchedEffect
         result = null
         directStamp = stamp
         result = model.workspaceRelatedPages(session, pageId)
+    }
+    LaunchedEffect(session, pageId, expanded, hasSources, stamp, directStamp, sources) {
+        if (!expanded || !hasSources || stamp == null || directStamp != stamp) return@LaunchedEffect
+        for (source in sources) {
+            val id = source.page.id
+            if (id in breadcrumbs) continue
+            val trails = relatedSourceBreadcrumbs(id, source.matches) {
+                model.workspacePage(session, it)
+            } ?: continue
+            breadcrumbs[id] = trails
+        }
     }
     when (val hint = present) {
         null -> return
@@ -171,7 +242,7 @@ internal fun RelatedPagesSection(
             )
         }
         if (!expanded) return@Column
-        when (val loaded = result) {
+        when (result) {
             null -> Text(
                 stringResource(R.string.workspace_loading),
                 Modifier.padding(vertical = 4.dp),
@@ -179,20 +250,20 @@ internal fun RelatedPagesSection(
             )
             is GraphResult.Failed -> TextButton(onClick = { retry++ }) { Text(stringResource(R.string.retry_open)) }
             is GraphResult.Ok -> {
-                val pages = remember(loaded.value) { loaded.value.distinctBy { it.page.id } }
-                if (pages.isNotEmpty()) {
+                if (sources.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (related in pages) {
-                            val title = related.page.calendarTitle(calendar, locale)
+                        for (source in sources) {
+                            val page = source.page
+                            val title = page.calendarTitle(calendar, locale)
                             Row(
-                                Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpenPage(related.page.id) }
+                                Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpenPage(page.id) }
                                     .heightIn(min = WorkspaceDesign.touch).padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
                                     painterResource(
-                                        if (related.page.journalDate != null) R.drawable.workspace_calendar
+                                        if (page.journalDate != null) R.drawable.workspace_calendar
                                         else R.drawable.workspace_pages,
                                     ),
                                     null, Modifier.size(16.dp), tint = palette.accent,
@@ -206,20 +277,35 @@ internal fun RelatedPagesSection(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            val roots = remember(related.blocks) { relatedRootBlocks(related.blocks) }
+                            val roots = source.roots
                             val otherRoots = remember(roots) { roots.mapTo(linkedSetOf()) { it.id } }
+                            val pageTrails = breadcrumbs[page.id].orEmpty()
                             for (block in roots) {
-                                key(block.id) {
+                                key(page.id, block.id) {
+                                    val trail = pageTrails[block.id]
+                                    if (!trail.isNullOrEmpty()) {
+                                        RelatedAncestorBreadcrumbs(
+                                            sourcePageId = page.id,
+                                            sourceTitle = title,
+                                            ancestors = trail,
+                                            onOpenPage = onOpenPage,
+                                            onOpenBlock = onOpenBlock,
+                                            modifier = Modifier.padding(start = 20.dp),
+                                        )
+                                    }
                                     RelatedSourceBlockRow(
                                         session = session,
                                         targetPageId = pageId,
-                                        sourcePageId = related.page.id,
+                                        sourcePageId = page.id,
                                         block = block,
                                         otherRoots = otherRoots,
                                         model = model,
                                         refreshRevision = refresh?.revision,
                                         pagesRevision = pagesRevision,
                                         globalRetry = retry,
+                                        sourceTitle = title,
+                                        trails = pageTrails,
+                                        onOpenPage = onOpenPage,
                                         onOpenBlock = onOpenBlock,
                                         palette = palette,
                                         rtl = rtl,
@@ -235,6 +321,53 @@ internal fun RelatedPagesSection(
 }
 
 @Composable
+internal fun RelatedAncestorBreadcrumbs(
+    sourcePageId: String,
+    sourceTitle: String,
+    ancestors: List<RelatedAncestor>,
+    onOpenPage: (String) -> Unit,
+    onOpenBlock: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalJournalColors.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val openBlock = stringResource(R.string.workspace_open_related_block)
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RelatedBreadcrumbSegment(sourceTitle, palette) { onOpenPage(sourcePageId) }
+        for (ancestor in ancestors) {
+            Icon(
+                painterResource(R.drawable.journal_down), null,
+                Modifier.size(12.dp).rotate(if (rtl) 90f else -90f),
+                tint = palette.navIdleText,
+            )
+            val label = ancestor.label.ifBlank { stringResource(R.string.journal_empty_block) }
+            RelatedBreadcrumbSegment(label, palette, openBlock) {
+                onOpenBlock(sourcePageId, ancestor.id)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelatedBreadcrumbSegment(label: String, palette: JournalColors, actionLabel: String? = null, open: () -> Unit) {
+    Box(
+        Modifier.widthIn(min = WorkspaceDesign.touch, max = 128.dp)
+            .heightIn(min = WorkspaceDesign.touch)
+            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = open)
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            label, style = MaterialTheme.typography.labelMedium.forUserContent(label), color = palette.accent,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun RelatedSourceBlockRow(
     session: SessionId,
     targetPageId: String,
@@ -245,6 +378,9 @@ private fun RelatedSourceBlockRow(
     refreshRevision: Long?,
     pagesRevision: Long,
     globalRetry: Long,
+    sourceTitle: String,
+    trails: Map<String, List<RelatedAncestor>>,
+    onOpenPage: (String) -> Unit,
     onOpenBlock: (String, String) -> Unit,
     palette: JournalColors,
     rtl: Boolean,
@@ -327,6 +463,11 @@ private fun RelatedSourceBlockRow(
                 }
                 for (row in rows) {
                     key(row.block.id) {
+                        trails[row.block.id]?.let { trail ->
+                            RelatedAncestorBreadcrumbs(sourcePageId, sourceTitle, trail, onOpenPage, onOpenBlock,
+                                Modifier.padding(start = 20.dp + journalIndent(row.depth, 16.dp, 3)),
+                            )
+                        }
                         RelatedDescendantRow(
                             sourcePageId = sourcePageId,
                             row = row,

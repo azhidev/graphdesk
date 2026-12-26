@@ -410,27 +410,12 @@ private fun GraphWorkspace(
                                     (destination == WorkspaceDestination.Journal || currentPage != null)
                                 ) {
                                     // Permanent history controls live outside the customizable toolbar.
-                                    JournalToolButton(
-                                        onClick = { model.journalEdits.undo(session) },
-                                        icon = R.drawable.journal_undo,
-                                        contentDescription = stringResource(R.string.journal_undo),
-                                        enabled = journalHistory?.canUndo == true,
-                                        height = WorkspaceDesign.touch,
-                                        minWidth = WorkspaceDesign.touch,
+                                    JournalHistoryButtons(
+                                        canUndo = journalHistory?.canUndo == true,
+                                        canRedo = journalHistory?.canRedo == true,
+                                        onUndo = { model.journalEdits.undo(session) },
+                                        onRedo = { model.journalEdits.redo(session) },
                                         horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
-                                        iconSize = 21.dp,
-                                        color = palette.bodyText,
-                                    )
-                                    JournalToolButton(
-                                        onClick = { model.journalEdits.redo(session) },
-                                        icon = R.drawable.journal_redo,
-                                        contentDescription = stringResource(R.string.journal_redo),
-                                        enabled = journalHistory?.canRedo == true,
-                                        height = WorkspaceDesign.touch,
-                                        minWidth = WorkspaceDesign.touch,
-                                        horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
-                                        iconSize = 21.dp,
-                                        color = palette.bodyText,
                                     )
                                 }
                             }

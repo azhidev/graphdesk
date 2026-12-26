@@ -1,5 +1,7 @@
 package org.graphdesk.android
 
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -16,16 +18,14 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 
-/**
- * Day-by-day consumes the whole release velocity so a fast swipe cannot fling
- * past a day; Continuous consumes about 20% of the release velocity so inertial
- * scrolling stays responsive but measurably slower than native momentum.
- */
-internal fun journalPreFlingConsumed(available: Velocity, snapToDays: Boolean): Velocity =
-    if (snapToDays) available else Velocity(available.x * 0.2f, available.y * 0.2f)
+/** Slow only the release velocity in Continuous; direct drag remains native. */
+internal fun journalContinuousPreFlingConsumed(available: Velocity): Velocity =
+    Velocity(available.x * 0.2f, available.y * 0.2f)
 
 internal fun journalHistoryBoundaryReached(
     outlinesEmpty: Boolean,
@@ -81,22 +81,6 @@ internal fun journalDayEndReached(
         (footerIndex == span.lastItem && footerBottom <= viewportEnd + tolerance)
 )
 
-/**
- * Tall days scroll freely until their footer reaches the viewport bottom. In
- * Day-by-day mode any remaining forward drag beyond that boundary is consumed
- * here so the same gesture cannot advance to the next day.
- */
-internal fun journalTallDayPreScrollConsumed(
-    availableY: Float,
-    footerRemaining: Float?,
-    crossedPastDay: Boolean,
-): Float {
-    if (availableY >= 0f) return 0f
-    if (crossedPastDay) return availableY
-    val remaining = footerRemaining ?: return 0f
-    return minOf(0f, availableY + remaining.coerceAtLeast(0f))
-}
-
 internal fun journalAtHome(
     firstVisibleItemIndex: Int,
     firstVisibleItemScrollOffset: Int,
@@ -115,6 +99,22 @@ internal fun journalHeaderShouldReveal(
 ): Boolean = startedAtTop && endedAtTop && downwardDelta > 0f
 
 internal data class JournalSnapTarget(val day: Int, val atEnd: Boolean = false)
+
+/** An interior tall-day drag and its release stay in that day; fresh edge gestures can leave. */
+internal fun journalTallDayBoundary(
+    startDay: Int,
+    direction: Int,
+    fits: Boolean,
+    startAtDayStart: Boolean,
+    startAtDayEnd: Boolean,
+): JournalSnapTarget? {
+    if (startDay < 0 || fits) return null
+    return when {
+        direction > 0 && !startAtDayEnd -> JournalSnapTarget(startDay, atEnd = true)
+        direction < 0 && !startAtDayStart -> JournalSnapTarget(startDay)
+        else -> null
+    }
+}
 
 /**
  * Resolves the day boundary to settle on after a Day-by-day gesture.
@@ -201,6 +201,7 @@ internal fun Modifier.journalHistoryScroll(
     val snapEnabled = rememberUpdatedState(snapToDays)
     val spansState = rememberUpdatedState(daySpans)
     val fitsState = rememberUpdatedState(dayFits)
+    val nativeFling = rememberUpdatedState(ScrollableDefaults.flingBehavior())
     val requestState = remember(list) { mutableStateOf<JournalSnapRequest?>(null) }
     val snapToken = remember(list) { mutableLongStateOf(0L) }
     val connection = remember(list) {
@@ -218,6 +219,9 @@ internal fun Modifier.journalHistoryScroll(
             private var gestureAtTop = false
             private var hideOnly = false
             private var pendingGesture: JournalGestureEnd? = null
+            private val dragScope = object : ScrollScope {
+                override fun scrollBy(pixels: Float): Float = list.dispatchRawDelta(pixels)
+            }
 
             private fun atHome(): Boolean = journalAtHome(
                 list.firstVisibleItemIndex,
@@ -270,29 +274,19 @@ internal fun Modifier.journalHistoryScroll(
                     hideOnly = true
                 }
                 if (hideOnly) return available
-                if (source == NestedScrollSource.UserInput && available.y < 0f && gestureActive &&
-                    snapEnabled.value && !gestureStartAtDayEnd
+                if (source == NestedScrollSource.UserInput && available.y != 0f && gestureActive &&
+                    snapEnabled.value && list.isScrollInProgress
                 ) {
-                    val spans = spansState.value
-                    val startDay = journalDayIndex(spans, gestureStartItem)
-                    val span = spans.getOrNull(startDay)
-                    if (span != null && !fitsState.value().getOrElse(startDay) { false }) {
-                        val layout = list.layoutInfo
-                        val footer = layout.visibleItemsInfo.firstOrNull { it.index == span.lastItem }
-                        val footerRemaining = footer?.let {
-                            (it.offset + it.size - layout.viewportEndOffset).toFloat()
-                        }
-                        val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index
-                        val crossed = lastVisible != null && journalDayIndex(spans, lastVisible) > startDay
-                        val consumedY = journalTallDayPreScrollConsumed(
-                            availableY = available.y,
-                            footerRemaining = footerRemaining,
-                            crossedPastDay = crossed,
-                        )
-                        if (consumedY != 0f) {
-                            preConsumedY = consumedY
-                            return Offset(0f, consumedY)
-                        }
+                    val boundary = tallDayBoundary(
+                        gestureStartItem, gestureStartAtDayStart, gestureStartAtDayEnd, available.y,
+                    )
+                    if (boundary != null) {
+                        // The list already holds its touch-scroll lock. Apply these nested pre-scroll
+                        // deltas directly so we can sample the live layout and stop within this frame.
+                        // Leave vertical deltas from an independently scrolling child alone.
+                        scrollBoundedDrag(-available.y, boundary)
+                        preConsumedY = available.y
+                        return Offset(0f, available.y)
                     }
                 }
                 return Offset.Zero
@@ -314,24 +308,125 @@ internal fun Modifier.journalHistoryScroll(
                     requestedAtItemCount = -1
                     retreat()
                 }
+                maybeLoadHistory(deltaY)
+                return Offset.Zero
+            }
+
+            private fun maybeLoadHistory(deltaY: Float) {
                 val layout = list.layoutInfo
-                val last = layout.visibleItemsInfo.lastOrNull() ?: return Offset.Zero
+                val last = layout.visibleItemsInfo.lastOrNull() ?: return
                 val count = layout.totalItemsCount
+                val current = window()
                 val atDayEnd = journalHistoryBoundaryReached(
-                    outlinesEmpty = window().outlines.isEmpty(),
+                    outlinesEmpty = current.outlines.isEmpty(),
                     lastItemEnd = last.offset + last.size,
                     viewportEnd = layout.viewportEndOffset,
                     restrictToDayEnd = restrictBoundary,
                 )
                 // Available deltas still flow here when today's rows fit and the list cannot consume a swipe.
                 // Wait for this append to reach the layout before considering another edge.
-                if (atDayEnd && !window().requested && count != requestedAtItemCount &&
-                    window().shouldLoad(deltaY, towardHistory, count - 1 - last.index)
+                if (atDayEnd && !current.requested && count != requestedAtItemCount &&
+                    current.shouldLoad(deltaY, towardHistory, count - 1 - last.index)
                 ) {
                     requestedAtItemCount = count
                     load()
                 }
-                return Offset.Zero
+            }
+
+            private suspend fun flingToDayBoundary(gesture: JournalGestureEnd, velocityY: Float) {
+                // Keep the existing net-drag direction for gestures that reverse just before lift.
+                if (gesture.scrollY == 0f || abs(velocityY) <= 1f || velocityY * gesture.scrollY <= 0f) return
+                val boundary = tallDayBoundary(
+                    gesture.startItem, gesture.startAtDayStart, gesture.startAtDayEnd, velocityY,
+                ) ?: return
+
+                // Use the same decay as a native LazyColumn under its normal scroll lock.
+                // Returning a partial delta stops that decay rather than letting it run at the edge.
+                list.scroll {
+                    val listScope = this
+                    val boundedScope = object : ScrollScope {
+                        override fun scrollBy(pixels: Float): Float {
+                            if (!snapEnabled.value || pendingGesture !== gesture || pixels == 0f) return 0f
+                            val limit = boundaryStepLimit()
+                            val step = pixels.coerceIn(-limit, limit)
+                            val moved = listScope.scrollDayStep(step, boundary)
+                            // Unlike a touch drag, this scroll scope bypasses nested scroll, so
+                            // deliver the attempted forward delta at the footer for history append.
+                            if (pixels > 0f) maybeLoadHistory(-pixels)
+                            return moved
+                        }
+                    }
+                    with(nativeFling.value) { boundedScope.performFling(-velocityY) }
+                }
+                // A new touch or a programmatic jump can cancel the scroll lock. Don't settle
+                // the interrupted gesture even if the native decay returned on cancellation.
+                currentCoroutineContext().ensureActive()
+            }
+
+            private fun tallDayBoundary(
+                item: Int, atDayStart: Boolean, atDayEnd: Boolean, deltaY: Float,
+            ): JournalSnapTarget? {
+                val day = journalDayIndex(spansState.value, item)
+                return journalTallDayBoundary(
+                    startDay = day,
+                    direction = if (deltaY < 0f) 1 else -1,
+                    fits = fitsState.value().getOrElse(day) { false },
+                    startAtDayStart = atDayStart,
+                    startAtDayEnd = atDayEnd,
+                )
+            }
+
+            private fun boundaryStepLimit(): Float = list.layoutInfo.let {
+                // This keeps an initially offscreen boundary row in layout if a step reaches it.
+                (it.viewportEndOffset - it.viewportStartOffset).coerceAtLeast(0) * 0.5f
+            }
+
+            private fun scrollBoundedDrag(pixels: Float, boundary: JournalSnapTarget) {
+                var remaining = pixels
+                // A pointer normally travels at most one viewport per event. Subdivide big events
+                // to inspect overtaken rows without unbounded remeasurement on extreme deltas.
+                repeat(4) {
+                    val limit = boundaryStepLimit()
+                    if (limit == 0f) return
+                    val step = remaining.coerceIn(-limit, limit)
+                    val moved = dragScope.scrollDayStep(step, boundary)
+                    if (step == remaining || abs(step - moved) > 0.5f) return
+                    remaining -= step
+                }
+            }
+
+            private fun ScrollScope.scrollDayStep(pixels: Float, boundary: JournalSnapTarget): Float {
+                if (pixels == 0f) return 0f
+                val span = spansState.value.getOrNull(boundary.day) ?: return 0f
+                val first = list.firstVisibleItemIndex
+                if (boundary.atEnd) {
+                    if (first > span.lastItem) return 0f
+                    val remaining = footerRemaining(span)
+                    val step = if (remaining == null) pixels else minOf(pixels, remaining.coerceAtLeast(0f))
+                    if (step == 0f) return 0f
+                    val moved = scrollBy(step)
+                    // The footer may have been just offscreen. Bring it to the viewport bottom
+                    // in the same frame if this step overtook it before its size was known.
+                    val correction = footerRemaining(span)?.coerceAtMost(0f) ?: 0f
+                    return if (correction == 0f) moved else moved + scrollBy(correction)
+                }
+
+                if (first < span.firstItem) return 0f
+                val step = if (first == span.firstItem) maxOf(pixels, -list.firstVisibleItemScrollOffset.toFloat())
+                    else pixels
+                if (step == 0f) return 0f
+                val moved = scrollBy(step)
+                if (list.firstVisibleItemIndex >= span.firstItem) return moved
+                // A day's first item's true offset is unknown while it is offscreen or pinned.
+                // If this step exposes it below the viewport start, correct in the same frame.
+                val correction = list.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == span.firstItem }?.offset ?: 0
+                return moved + scrollBy(correction.coerceAtLeast(0).toFloat())
+            }
+
+            private fun footerRemaining(span: JournalDaySpan): Float? = list.layoutInfo.let { layout ->
+                layout.visibleItemsInfo.firstOrNull { it.index == span.lastItem }
+                    ?.let { (it.offset + it.size - layout.viewportEndOffset).toFloat() }
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
@@ -359,7 +454,11 @@ internal fun Modifier.journalHistoryScroll(
                 } else null
                 gestureActive = false
                 gestureScrollY = 0f
-                return journalPreFlingConsumed(available, snapEnabled.value)
+                if (!snapEnabled.value) return journalContinuousPreFlingConsumed(available)
+                pendingGesture?.let { flingToDayBoundary(it, available.y) }
+                // Interior tall-day decay has run here; otherwise the usual snap handles navigation.
+                // In neither case should the child run a second, unbounded fling.
+                return available
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {

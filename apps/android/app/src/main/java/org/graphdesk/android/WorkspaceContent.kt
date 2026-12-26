@@ -130,6 +130,7 @@ import org.graphdesk.ffi.JournalStructureResult
 import org.graphdesk.ffi.JournalTaskPriority
 import org.graphdesk.ffi.JournalTaskState
 import org.graphdesk.ffi.WorkspaceBlock
+import org.graphdesk.ffi.WorkspaceLink
 import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
 import org.graphdesk.ffi.MobileScheduledHabits
@@ -1140,6 +1141,7 @@ private data class OutlineRow(
 
 private data class RetiringOutlineRow(
     val row: OutlineRow, val index: Int, val pin: PinnableContainer.PinnedHandle?,
+    val byEnter: Boolean,
 )
 
 private class JournalReorderInteraction {
@@ -1311,6 +1313,54 @@ private fun OutlineList(
 
 private data class OutlineHighlight(val id: String, val token: Long)
 
+/** Local row placement when the new editor has not been measured yet. */
+internal fun journalEnterRevealEdge(
+    viewportTop: Int,
+    viewportBottom: Int,
+    caretTopPadding: Int,
+    caretLineHeight: Int,
+    forward: Boolean,
+): Int = if (forward) {
+    (viewportBottom - caretTopPadding - caretLineHeight).coerceAtLeast(viewportTop)
+} else {
+    viewportTop - caretTopPadding
+}
+
+internal fun journalEnterCaretDelta(caretTop: Int, lineHeight: Int, top: Int, bottom: Int): Int = when {
+    caretTop < top -> caretTop - top
+    caretTop + lineHeight > bottom -> minOf(caretTop + lineHeight - bottom, caretTop - top)
+    else -> 0
+}
+
+/** Reading presentation only; the native editor continues to use the raw block text. */
+internal fun journalReadingLinks(
+    content: String,
+    links: List<WorkspaceLink>,
+    palette: JournalColors,
+    done: Boolean,
+    dateLabel: (String) -> String,
+    onOpen: (String) -> Unit,
+) = buildAnnotatedString {
+    val styles = TextLinkStyles(style = SpanStyle(
+        color = palette.accent,
+        fontWeight = FontWeight.Medium,
+        textDecoration = if (done) TextDecoration.LineThrough else null,
+    ))
+    var end = 0
+    for (link in links) {
+        val start = link.startUtf16.toInt()
+        val next = link.endUtf16.toInt()
+        if (start < end || next <= start || next > content.length) continue
+        append(content.substring(end, start))
+        end = next
+        val label = link.journalDate?.let(dateLabel) ?: inlineLinkLabel(content.substring(start, end))
+        val labelStart = length
+        append(label)
+        addLink(LinkAnnotation.Clickable(link.pageId, styles) { onOpen(link.pageId) }, labelStart, length)
+    }
+    append(content.substring(end))
+}
+
 @Composable
 private fun outlineSection(
     blocks: List<WorkspaceBlock>, onOpenPage: (String) -> Unit, editor: JournalOutlineEditor?,
@@ -1473,22 +1523,56 @@ private fun outlineSection(
         else rows.toMutableList().apply { add(retiredIndex, retiredRow.row) }
     }
     fun displayIndex(index: Int) = if (retiredIndex != null && index >= retiredIndex) index + 1 else index
-    fun pinTransfer(row: OutlineRow, index: Int, container: PinnableContainer?) {
+    fun pinTransfer(row: OutlineRow, index: Int, container: PinnableContainer?, byEnter: Boolean = false) {
         if (handoff.owner != row.block.id) return
         releaseTransfer()
-        pendingTransfer = RetiringOutlineRow(row, rowIndex[row.block.id] ?: index, container?.pin())
+        pendingTransfer = RetiringOutlineRow(row, rowIndex[row.block.id] ?: index, container?.pin(), byEnter)
     }
-    // Programmatic moves must leave space for the pinned date. Never chase focus during a scroll.
-    suspend fun revealFocused(index: Int) {
-        val visible = list.layoutInfo.visibleItemsInfo
-        val pinned = if (journalHeading) visible.firstOrNull { it.key == "heading:$sectionId" }?.size ?: 0 else 0
-        val current = visible.firstOrNull { it.key == focused && it.index == index }
-        if (current == null || (pinned > 0 && current.offset + current.size <= pinned)) {
-            list.scrollToItem(index, -pinned)
+    val focusedIndex = focused?.let(rowIndex::get)
+    val focusItemIndex by rememberUpdatedState(focusedIndex?.let { offset + displayIndex(it) + prefixSize })
+    val focusRow = focusedIndex?.let(rows::get)
+    val caretTopPadding by rememberUpdatedState(with(LocalDensity.current) {
+        val rootSpacing = if (focusRow?.separatedRoot == true) metrics.rootGap + metrics.rootPadTop + 1.dp else 0.dp
+        val firstRowSpacing = if ((journalHeading || belowHeading == null) && focusedIndex != null &&
+            displayIndex(focusedIndex) == 0) metrics.listTopPadding else 0.dp
+        (geometry.verticalPadding + rootSpacing + firstRowSpacing).roundToPx()
+    })
+    val blockLineHeight = journalBlockTextStyle().lineHeight
+    val caretLineHeight = with(LocalDensity.current) { blockLineHeight.roundToPx() }
+    LaunchedEffect(focused, focusRow != null) {
+        val id = focused ?: return@LaunchedEffect
+        if (focusRow == null) return@LaunchedEffect
+        val entered = transfer?.byEnter == true && transfer.row.block.id != id
+        // Let the new keyed outline measure before deciding it is off-screen.
+        // Treating an old index as identity here used to align an already visible
+        // row to the top during the native focus handoff.
+        if (entered) withFrameNanos { }
+        val index = focusItemIndex ?: return@LaunchedEffect
+        val layout = list.layoutInfo
+        val visible = layout.visibleItemsInfo
+        val headerBottom = if (journalHeading) visible.firstOrNull { it.key == "heading:$sectionId" }
+            ?.let { it.offset + it.size } else null
+        val top = maxOf(layout.viewportStartOffset, headerBottom ?: layout.viewportStartOffset)
+        val current = visible.firstOrNull { it.key == id }
+        if (entered) {
+            if (current == null) {
+                // Place an uncomposed Enter target at the near edge, with only
+                // enough room for its first caret line. Do not top-align a row
+                // just below the IME-resized viewport.
+                val forward = index >= list.firstVisibleItemIndex
+                val edge = journalEnterRevealEdge(top, layout.viewportEndOffset, caretTopPadding, caretLineHeight, forward)
+                list.scrollToItem(index, -edge)
+            } else {
+                // Enter starts at the new row's first line. The pinned date is
+                // not a clipping parent observed by the field, so include it in
+                // the viewport check. Leave subsequent caret/IME moves native.
+                val delta = journalEnterCaretDelta(current.offset + caretTopPadding, caretLineHeight,
+                    top, layout.viewportEndOffset)
+                if (delta != 0) list.scrollBy(delta.toFloat())
+            }
+        } else if (current == null || current.offset + current.size <= top) {
+            list.scrollToItem(index, -top)
         }
-    }
-    LaunchedEffect(focused, focused != null && focused in rowIndex) {
-        if (focused != null) rowIndex[focused]?.let { revealFocused(offset + displayIndex(it) + prefixSize) }
     }
     var highlightedBlock by remember(sectionId) { mutableStateOf<OutlineHighlight?>(null) }
     var highlightToken by remember(sectionId) { mutableLongStateOf(0L) }
@@ -1946,7 +2030,7 @@ private fun outlineSection(
                                     refocusTrigger = if (focused == block.id) refocusTick else 0,
                                     onBeforeFocusTransfer = {
                                         suppressFocusExit = true
-                                        pinTransfer(row, index, container)
+                                        pinTransfer(row, index, container, byEnter = true)
                                     },
                                     onRemoveStarted = {
                                         if (!inPlaceRemoval && handoff.owner == block.id) {
@@ -1986,34 +2070,10 @@ private fun outlineSection(
                                     val content = edit?.value?.text ?: block.content
                                     val pagePrompt = !journalHeading && isReadyLine && content.isEmpty()
                                     val linked = if (!pagePrompt && block.links.isNotEmpty() && content == block.content) {
-                                        buildAnnotatedString {
-                                            var end = 0
-                                            for (link in block.links) {
-                                                val start = link.startUtf16.toInt()
-                                                append(content.substring(end, start))
-                                                end = link.endUtf16.toInt()
-                                                val label = link.journalDate?.let {
-                                                    linkDates.value.formatCivilDay(LocalDate.parse(it))
-                                                } ?: inlineLinkLabel(content.substring(start, end))
-                                                val labelStart = length
-                                                append(label)
-                                                addLink(
-                                                    LinkAnnotation.Clickable(
-                                                        tag = link.pageId,
-                                                        styles = TextLinkStyles(style = SpanStyle(
-                                                            color = palette.tagBlueText,
-                                                            background = palette.tagBlueBackground,
-                                                            fontWeight = FontWeight.Medium,
-                                                            textDecoration = if (block.taskStatus == "done")
-                                                                TextDecoration.Underline + TextDecoration.LineThrough
-                                                            else TextDecoration.Underline,
-                                                        )),
-                                                        linkInteractionListener = { if (hasSelection) toggle() else onOpenPage(link.pageId) },
-                                                    ), labelStart, length,
-                                                )
-                                            }
-                                            append(content.substring(end))
-                                        }
+                                        journalReadingLinks(content, block.links, palette, block.taskStatus == "done",
+                                            dateLabel = { linkDates.value.formatCivilDay(LocalDate.parse(it)) },
+                                            onOpen = { if (hasSelection) toggle() else onOpenPage(it) },
+                                        )
                                     } else null
                                     JournalReadingText(
                                         if (pagePrompt) stringResource(R.string.journal_capture) else content, metrics,

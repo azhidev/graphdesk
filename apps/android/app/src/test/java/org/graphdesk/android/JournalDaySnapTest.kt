@@ -45,17 +45,6 @@ class JournalDaySnapTest {
     }
 
     @Test
-    fun tallDayPreScrollConsumesOnlyTheExcessBeyondTheFooterBoundary() {
-        assertEquals(0f, journalTallDayPreScrollConsumed(-40f, footerRemaining = 100f, crossedPastDay = false), 0f)
-        assertEquals(-50f, journalTallDayPreScrollConsumed(-150f, footerRemaining = 100f, crossedPastDay = false), 0f)
-        assertEquals(-40f, journalTallDayPreScrollConsumed(-40f, footerRemaining = 0f, crossedPastDay = false), 0f)
-        assertEquals(-40f, journalTallDayPreScrollConsumed(-40f, footerRemaining = -20f, crossedPastDay = false), 0f)
-        assertEquals(-40f, journalTallDayPreScrollConsumed(-40f, footerRemaining = 80f, crossedPastDay = true), 0f)
-        assertEquals(0f, journalTallDayPreScrollConsumed(-40f, footerRemaining = null, crossedPastDay = false), 0f)
-        assertEquals(0f, journalTallDayPreScrollConsumed(40f, footerRemaining = 100f, crossedPastDay = false), 0f)
-    }
-
-    @Test
     fun homeRequiresTopPositionAndNoBackwardScroll() {
         assertTrue(journalAtHome(0, 0, false))
         assertFalse(journalAtHome(1, 0, false))
@@ -99,6 +88,24 @@ class JournalDaySnapTest {
         val short = { _: Int -> true }
         assertEquals(JournalSnapTarget(1), journalSnapTargetDay(spans, short, 0, 30, 1, true))
         assertEquals(JournalSnapTarget(1), journalSnapTargetDay(spans, short, 24, 0, -1, true))
+    }
+
+    @Test
+    fun boundsKeepAnInteriorGestureInItsTallDayInBothDirections() {
+        assertEquals(JournalSnapTarget(1, atEnd = true), journalTallDayBoundary(1, 1, false, false, false))
+        assertEquals(JournalSnapTarget(1), journalTallDayBoundary(1, -1, false, false, false))
+        // The opposite edge does not authorize a transition in this direction.
+        assertEquals(JournalSnapTarget(1, atEnd = true), journalTallDayBoundary(1, 1, false, true, false))
+        assertEquals(JournalSnapTarget(1), journalTallDayBoundary(1, -1, false, false, true))
+    }
+
+    @Test
+    fun shortDaysAndFreshEdgeGesturesKeepTheExistingSnapInsteadOfTallDayBounds() {
+        assertNull(journalTallDayBoundary(1, 1, true, false, false))
+        assertNull(journalTallDayBoundary(1, -1, true, false, false))
+        assertNull(journalTallDayBoundary(1, 1, false, false, true))
+        assertNull(journalTallDayBoundary(1, -1, false, true, false))
+        assertNull(journalTallDayBoundary(-1, 1, false, false, false))
     }
 
     @Test

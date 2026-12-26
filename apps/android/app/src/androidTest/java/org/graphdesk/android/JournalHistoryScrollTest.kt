@@ -1,6 +1,7 @@
 package org.graphdesk.android
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -9,9 +10,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -343,6 +346,141 @@ class JournalHistoryScrollTest {
             "Continuous fling $flingContinuous rows should stay responsive compared with native $flingNative rows",
             flingContinuous > flingNative * 0.55f,
         )
+    }
+
+    @Test
+    fun dayByDayFlingTravelsFartherThanTheSameDragInsideATallDayInBothDirections() {
+        val list = showDayByDayFlingFeed()
+        for (towardOlder in listOf(true, false)) {
+            jumpToRow(list, 24)
+            flingFeedSwipe(towardOlder, releaseWithVelocity = false)
+            val afterDrag = rowPosition(list)
+            jumpToRow(list, 24)
+            flingFeedSwipe(towardOlder, releaseWithVelocity = true)
+            val afterFling = rowPosition(list)
+
+            val direction = if (towardOlder) 1 else -1
+            assertTrue("Expected drag to move, ended at row $afterDrag", direction * (afterDrag - 24f) > 0.5f)
+            assertTrue(
+                "Expected in-day decay, drag ended at $afterDrag but fling ended at $afterFling",
+                direction * (afterFling - afterDrag) > 0.25f,
+            )
+            assertTrue("Fling should still be inside the tall day: $afterFling", afterFling > 4f && afterFling < 40f)
+        }
+    }
+
+    @Test
+    fun dayByDayInertiaStopsAtEachTallDayBoundaryAndAFreshGestureCanCrossIt() {
+        val visited = mutableListOf<Float>()
+        val list = showDayByDayFlingFeed { visited += it }
+        for (towardOlder in listOf(true, false)) {
+            val start = if (towardOlder) 38 else 6
+            val boundary = if (towardOlder) 40f else 4f
+            val direction = if (towardOlder) 1 else -1
+            jumpToRow(list, start)
+            flingFeedSwipe(towardOlder, releaseWithVelocity = false)
+            assertTrue("Drag alone must stop short of the boundary", direction * (boundary - rowPosition(list)) > 0.2f)
+
+            jumpToRow(list, start)
+            compose.runOnIdle { visited.clear() }
+            flingFeedSwipe(towardOlder, releaseWithVelocity = true)
+            assertEquals("Decay should reach, not cross, the tall-day boundary", boundary, rowPosition(list), 0.05f)
+            compose.runOnIdle {
+                assertTrue("Decay must not overshoot and snap back: $visited", visited.isNotEmpty() &&
+                    visited.none { direction * (it - boundary) > 0.05f })
+            }
+
+            flingFeedSwipe(towardOlder, releaseWithVelocity = true)
+            val adjacentStart = if (towardOlder) 44f else 0f
+            assertEquals("A fresh gesture can move to the adjacent day", adjacentStart, rowPosition(list), 0.05f)
+        }
+    }
+
+    @Test
+    fun dayByDayContinuedDragStopsAtBothTallDayBoundariesBeforeRelease() {
+        val list = showDayByDayFlingFeed()
+        val feed = compose.onNodeWithTag("fling-feed")
+        for (towardOlder in listOf(true, false)) {
+            if (towardOlder) {
+                // The first large move must discover and correct an initially offscreen footer.
+                jumpToRow(list, 38, fraction = 0.75f)
+                compose.runOnIdle { assertTrue(list.layoutInfo.visibleItemsInfo.none { it.index == 43 }) }
+            } else {
+                jumpToRow(list, 6)
+            }
+            val boundary = if (towardOlder) 40f else 4f
+            feed.performTouchInput {
+                val x = width / 2f
+                down(Offset(x, height * if (towardOlder) 0.9f else 0.1f))
+                moveTo(Offset(x, height * if (towardOlder) 0.1f else 0.9f), 120L)
+            }
+            try {
+                assertEquals("The held drag must stop at its boundary", boundary, rowPosition(list), 0.05f)
+                feed.performTouchInput {
+                    moveTo(Offset(width / 2f, height * if (towardOlder) 0.02f else 0.98f), 60L)
+                }
+                assertEquals("Dragging farther must not cross the boundary", boundary, rowPosition(list), 0.05f)
+            } finally {
+                feed.performTouchInput { up() }
+            }
+
+            assertEquals("Releasing the held drag must stay in the same day", boundary, rowPosition(list), 0.05f)
+            flingFeedSwipe(towardOlder, releaseWithVelocity = true)
+            assertEquals(if (towardOlder) 44f else 0f, rowPosition(list), 0.05f)
+        }
+    }
+
+    private fun showDayByDayFlingFeed(onPosition: (Float) -> Unit = {}): LazyListState {
+        val list = LazyListState()
+        val spans = listOf(JournalDaySpan(0, 4), JournalDaySpan(4, 40), JournalDaySpan(44, 4), JournalDaySpan(48, 4))
+        val history = JournalHistory("2026-12-10", hasMore = false, attempted = true)
+        compose.setContent {
+            LaunchedEffect(list) { snapshotFlow { positionInRows(list) }.collect { onPosition(it) } }
+            MaterialTheme {
+                LazyColumn(
+                    Modifier.fillMaxWidth().height(192.dp).testTag("fling-feed").journalHistoryScroll(
+                        list, { history }, {}, {}, snapToDays = true,
+                        daySpans = spans, dayFits = { listOf(true, false, true, true) },
+                    ),
+                    state = list,
+                ) {
+                    items(52) { index -> Text("Row $index", Modifier.height(48.dp)) }
+                }
+            }
+        }
+        return list
+    }
+
+    private fun jumpToRow(list: LazyListState, index: Int, fraction: Float = 0f) {
+        compose.runOnIdle {
+            val rowSize = list.layoutInfo.visibleItemsInfo.first().size
+            list.requestScrollToItem(index, (rowSize * fraction).toInt())
+        }
+        compose.waitForIdle()
+    }
+
+    private fun rowPosition(list: LazyListState): Float = compose.runOnIdle { positionInRows(list) }
+
+    private fun positionInRows(list: LazyListState): Float {
+        val first = list.firstVisibleItemIndex
+        val row = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first } ?: return first.toFloat()
+        return first + list.firstVisibleItemScrollOffset.toFloat() / row.size
+    }
+
+    private fun flingFeedSwipe(towardOlder: Boolean, releaseWithVelocity: Boolean) {
+        compose.onNodeWithTag("fling-feed").performTouchInput {
+            val x = width / 2f
+            val start = height * if (towardOlder) 0.675f else 0.325f
+            val end = height - start
+            down(Offset(x, start))
+            repeat(3) { step -> moveTo(Offset(x, start + (end - start) * (step + 1) / 3), 16L) }
+            if (!releaseWithVelocity) {
+                advanceEventTime(200L)
+                moveTo(Offset(x, end))
+            }
+            up()
+        }
+        compose.waitForIdle()
     }
 
     @Test

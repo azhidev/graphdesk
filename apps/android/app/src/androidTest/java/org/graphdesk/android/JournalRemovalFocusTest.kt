@@ -1,19 +1,32 @@
 package org.graphdesk.android
 
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -36,6 +49,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -43,6 +58,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
+import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -300,6 +317,8 @@ class JournalRemovalFocusTest {
             val toolbar = compose.onNodeWithTag("journal-keyboard-tools")
             val before = toolbar.fetchSemanticsNode()
             val beforeBounds = before.boundsInRoot
+            val sourceTop = compose.onNode(hasSetTextAction() and isFocused() and hasText(marker))
+                .fetchSemanticsNode().boundsInRoot.top
 
             compose.runOnIdle {
                 harness.model.journalEdits.change(
@@ -319,6 +338,12 @@ class JournalRemovalFocusTest {
                     compose.onAllNodesWithTag("journal-keyboard-tools").fetchSemanticsNodes().isNotEmpty()
             }
             val afterEnter = toolbar.fetchSemanticsNode()
+            val restingSource = compose.onNodeWithText(marker).fetchSemanticsNode()
+            assertTrue(
+                "Enter moved the visible source instead of retaining the viewport anchor",
+                kotlin.math.abs(restingSource.boundsInRoot.top - sourceTop) <=
+                    4f * compose.activity.resources.displayMetrics.density,
+            )
             assertEquals("Enter must not remount the keyboard toolbar", before.id, afterEnter.id)
             assertTrue(
                 "Enter shifted the keyboard toolbar bounds",
@@ -869,6 +894,73 @@ class JournalRemovalFocusTest {
             assertTrue(harness.imeHeight.get() > 0)
             assertTrue(harness.minimum.get() > harness.imeHeight.get() / 2)
         } finally {
+            disposeHarness(harness)
+        }
+    }
+
+    @Test
+    fun migratedPageIsFirstAtPhoneWidthInEnglishJournal() =
+        checkMigratedPagePosition(journal = true, locale = Locale.US, direction = LayoutDirection.Ltr)
+
+    @Test
+    fun migratedPageIsFirstAtPhoneWidthInPersianOrdinaryPage() =
+        checkMigratedPagePosition(journal = false, locale = Locale.forLanguageTag("fa-IR"), direction = LayoutDirection.Rtl)
+
+    private fun checkMigratedPagePosition(journal: Boolean, locale: Locale, direction: LayoutDirection) {
+        val marker = "Toolbar viewport test"
+        val harness = newImeHarness(journal) { model, session, page ->
+            val editor = model.journalEdits
+            val states = editor.state.filterNotNull()
+            withContext(Dispatchers.Main) { editor.startLine(session, page.editScope) }
+            val id = checkNotNull(states.first { it.focus != null }.focus)
+            withContext(Dispatchers.Main) {
+                editor.change(session, id, TextFieldValue(marker))
+                editor.exit(session)
+            }
+            states.first { it.focus == null && it.working.isEmpty() && it.edits[id]?.base?.content == marker }
+        }
+        val app = compose.activity.applicationContext
+        val key = "journal-toolbar-test-${UUID.randomUUID()}"
+        try {
+            val configuration = Configuration(app.resources.configuration).apply {
+                setLocale(locale)
+                screenWidthDp = 320
+            }
+            val context = object : ContextWrapper(app.createConfigurationContext(configuration)) {
+                override fun getApplicationContext(): Context = this
+                override fun getSharedPreferences(name: String, mode: Int) =
+                    super.getSharedPreferences(if (name == "journal_toolbar") key else name, mode)
+            }
+            val saved = JournalToolbarSettings().moveTo(JournalShortcut.Page, 7).setVisible(JournalShortcut.Page, false)
+            val store = context.getSharedPreferences("journal_toolbar", Context.MODE_PRIVATE)
+            assertTrue(store.edit().putString("order", saved.savedOrder()).putString("hidden", saved.savedHidden())
+                .putInt("version", 2).commit())
+
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalContext provides context, LocalConfiguration provides configuration,
+                    LocalResources provides context.resources, LocalLayoutDirection provides direction,
+                ) {
+                    MaterialTheme {
+                        Box(Modifier.width(320.dp)) {
+                            if (journal) JournalScreen(harness.note, harness.model, onOpenPage = {})
+                            else WorkspacePageScreen(harness.session, harness.page.id, harness.model, onOpenPage = {}, onBack = {})
+                        }
+                    }
+                }
+            }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(marker).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(marker).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("journal-keyboard-tools").fetchSemanticsNodes().isNotEmpty()
+            }
+            val page = toolbarNode(context.getString(R.string.journal_link_page))
+                .assertIsDisplayed().assertWidthIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+            val indent = compose.onNodeWithContentDescription(context.getString(R.string.journal_indent))
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(if (direction == LayoutDirection.Rtl) page.left >= indent.right else page.right <= indent.left)
+        } finally {
+            app.deleteSharedPreferences(key)
             disposeHarness(harness)
         }
     }

@@ -1,6 +1,7 @@
 package org.graphdesk.android
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -751,7 +751,9 @@ private fun SlidingToolRow(
     spacing: androidx.compose.ui.unit.Dp = 0.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val state = rememberScrollState()
+    // Keep the offset while editing, but start at the configured leading shortcut
+    // when an editor is reopened rather than restoring an old hidden viewport.
+    val state = remember { ScrollState(0) }
     val scope = rememberCoroutineScope()
     val canBack by remember(state) { derivedStateOf { state.value > 0 } }
     val canForward by remember(state) { derivedStateOf { state.value < state.maxValue } }

@@ -1350,6 +1350,31 @@ lost text/drafts or duplicated days/pages.
 signed v22 `AND-029`/`AND-031` remain **Awaiting feedback**, and all earlier
 owner-reported results and deferred items remain scoped to their own builds.
 
+### Android Batch 5A — v25 owner follow-ups
+
+**Owner feedback on v25:** Page was still not visible, tall Day-by-day journals
+stopped immediately on finger release, and Enter sometimes moved the active
+editor to the top. The owner also approved RTL editing controls, mint link
+styling, and clickable Related Pages ancestry. Device, variant, width and IME
+were not supplied with this feedback; it does not establish a result for the
+other v25 checks or for Batch 5A. The historical CI run `51956135731` is tied to
+`12d5a9931cbda094ee23014cee2f7fd70b58731b`; no Batch 5A APK has been verified.
+
+The following checks are recorded for a future build, **not requested now**.
+Use disposable graphs and stop on unintended writes, draft loss or graph leakage.
+
+| ID / task | Device scenario and expected result | Status |
+| --- | --- | --- |
+| `AND-063` / `AND-JOURNAL-14` | On a phone in English LTR and Persian RTL, with mixed-language blocks, check Undo/Redo positions and arrow directions against the actions/labels and history states. Check indent and outdent on keyboard and selection surfaces with real nesting, disabled controls and TalkBack. | Not run |
+| `AND-064` / `AND-JOURNAL-13` | Upgrade a disposable v25 install with a custom order, hidden Page and other hidden controls. Page must be immediately visible at the leading edge without scrolling on a typical phone in LTR and RTL. Hide/reorder it again, cold restart, and confirm those choices persist. Check customization, Page picker, selected-text replacement, date shortcuts, cursor and IME. This is the new upgrade expectation, not the historical `AND-061` migration rule. | Not run |
+| `AND-065` / `AND-JOURNAL-11` | Flick in both directions inside a tall day, then reach each edge. Expect visible coasting, no cross-day movement with leftover velocity, and adjacent navigation only on a fresh boundary gesture. Repeat with short days, lazy history append, resizing and real IME open/closed; edit the last block. Continuous must still track fingers directly and coast at reduced release velocity. | Not run |
+| `AND-066` / `AND-EDIT-07` | With a real IME open in a tall outline, Enter on empty blocks, at 0, mid-text and at the end, nested and near both viewport edges; repeat rapid Enter. A visible anchor stays put unless the new caret is obscured, then only the necessary distance moves. Check focus, IME continuity, caret, drafts, autosave and Undo/Redo. | Not run |
+| `AND-067` / `AND-PAGES-05` | In both themes and directions, verify mint medium-weight titles without background/underline/brackets, readable wrapping and correct ordinary/subpage/date navigation. Edit raw syntax, use selection/copy/paste/IME and Change/Remove. | Not run |
+| `AND-068` / `AND-PAGES-04` | Open related results for nested ordinary-page and journal sources with duplicate titles, multiline text, long paths and collapsed ancestors. Each source and ancestor opens the correct outline/ID, without editing. Check ellipsis/scroll, RTL/TalkBack, missing references, newest-first order, independent default-collapsed disclosure, no duplicate descendants and graph isolation. | Not run |
+
+The delayed Journal crash remains **unresolved and deferred** (`AND-037`);
+`SYNC-01` remains deferred. No Batch 5A manual scenario is marked Passed.
+
 ## M10.4 — Habits analytics
 
 | ID / priority | Scenario | Expected result | Status |

@@ -48,12 +48,8 @@ internal data class JournalToolbarSettings(
     fun savedHidden() = order.filter(hidden::contains).joinToString(",") { it.name }
 
     companion object {
-        /** Bumped when the default order changes; explicit custom orders stay untouched. */
-        const val CURRENT_VERSION = 2
-        private val LEGACY_DEFAULT_ORDER = listOf(
-            JournalShortcut.Indent, JournalShortcut.Outdent, JournalShortcut.MoveUp, JournalShortcut.MoveDown, JournalShortcut.MoveFirst, JournalShortcut.MoveBottom,
-            JournalShortcut.Todo, JournalShortcut.Page, JournalShortcut.Today, JournalShortcut.Yesterday, JournalShortcut.Tomorrow, JournalShortcut.SelectBlocks,
-        )
+        private const val PAGE_FIRST_VERSION = 3
+        const val CURRENT_VERSION = PAGE_FIRST_VERSION
 
         fun restore(
             order: String?,
@@ -63,16 +59,16 @@ internal data class JournalToolbarSettings(
             fun parse(value: String?) = value.orEmpty().split(',').mapNotNull { name ->
                 JournalShortcut.entries.firstOrNull { it.name == name }
             }.distinct()
-            val hiddenSet = parse(hidden).toSet()
-            if (order.isNullOrBlank()) return JournalToolbarSettings(hidden = hiddenSet)
             val known = parse(order)
-            val ordered = if (version < CURRENT_VERSION && known == LEGACY_DEFAULT_ORDER) {
-                // Migrate only the untouched legacy default; hidden state is preserved.
-                JournalShortcut.entries
+            val settings = JournalToolbarSettings(
+                known + JournalShortcut.entries.filterNot(known::contains), parse(hidden).toSet(),
+            )
+            return if (version < PAGE_FIRST_VERSION) {
+                // Surface Page once without disturbing the other shortcuts.
+                settings.moveTo(JournalShortcut.Page, 0).setVisible(JournalShortcut.Page, true)
             } else {
-                known + JournalShortcut.entries.filterNot(known::contains)
+                settings
             }
-            return JournalToolbarSettings(ordered, hiddenSet)
         }
     }
 }
@@ -80,11 +76,15 @@ internal data class JournalToolbarSettings(
 internal class JournalToolbarPreferences(context: Context) {
     private val store = context.getSharedPreferences("journal_toolbar", Context.MODE_PRIVATE)
 
-    fun read() = JournalToolbarSettings.restore(
-        store.getString("order", null),
-        store.getString("hidden", null),
-        store.getInt("version", 1),
-    )
+    fun read(): JournalToolbarSettings {
+        val version = store.getInt("version", 1)
+        val settings = JournalToolbarSettings.restore(
+            store.getString("order", null), store.getString("hidden", null), version,
+        )
+        // Save the migrated order, visibility and marker in the same preference edit.
+        if (version < JournalToolbarSettings.CURRENT_VERSION) save(settings)
+        return settings
+    }
 
     fun save(value: JournalToolbarSettings) {
         store.edit()

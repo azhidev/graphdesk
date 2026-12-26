@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,6 +72,38 @@ internal data class JournalOutlineEditor(
     val date: String,
     val pageId: String?,
 )
+
+/** Emit in reading order; the header Row places start/end and the drawables mirror in RTL. */
+@Composable
+internal fun JournalHistoryButtons(
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    horizontalPadding: Dp,
+) {
+    val color = LocalJournalColors.current.bodyText
+    JournalToolButton(
+        onClick = onUndo,
+        icon = R.drawable.journal_undo,
+        contentDescription = stringResource(R.string.journal_undo),
+        enabled = canUndo,
+        height = WorkspaceDesign.touch,
+        minWidth = WorkspaceDesign.touch,
+        horizontalPadding = horizontalPadding,
+        color = color,
+    )
+    JournalToolButton(
+        onClick = onRedo,
+        icon = R.drawable.journal_redo,
+        contentDescription = stringResource(R.string.journal_redo),
+        enabled = canRedo,
+        height = WorkspaceDesign.touch,
+        minWidth = WorkspaceDesign.touch,
+        horizontalPadding = horizontalPadding,
+        color = color,
+    )
+}
 
 // Actual native field focus, distinct from the controller's desired block. During
 // a handoff the outgoing row may still own the IME, but it no longer owns writes.

@@ -36,6 +36,15 @@ no device or phone validation was performed. The per-batch notes below
 preserve the local validation recorded at each commit; v25 Full CI supersedes
 their build/CI gaps while manual device checks remain open.
 
+**Batch 5A (local only, not a release):** RTL editing controls, one-time Page
+keyboard shortcut recovery, bounded native Day-by-day fling, stable Enter
+viewport handoff, mint inline page links, and clickable Related Pages ancestors
+are implemented after the verified v25 source. Application ID and `versionCode`
+25 are unchanged; no signing or data/schema changes. See the [roadmap](roadmap.md#batch-5a--six-v25-owner-follow-ups)
+and [validation limits](../testing.md#batch-5a--local-implementation). Daily
+Templates, block attachments and block tags are planned, not implemented;
+Sync and the delayed Journal scrolling crash remain deferred.
+
 The branch carries v23 source
 (`versionCode` 23; no signed v23 CI artifact is recorded) with the
 owner-reported v23 `AND-035` two-gesture header-reveal pass, plus pushed v24

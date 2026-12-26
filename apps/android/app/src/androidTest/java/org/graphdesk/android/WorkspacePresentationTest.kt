@@ -26,11 +26,43 @@ import androidx.test.core.app.ApplicationProvider
 import java.time.LocalDate
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class WorkspacePresentationTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun relatedBreadcrumbsAreSeparateSourceBlockActionsAndMirrorInRtl() {
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val opened = mutableListOf<Pair<String, String?>>()
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                MaterialTheme {
+                    RelatedAncestorBreadcrumbs(
+                        sourcePageId = "source-day",
+                        sourceTitle = "Journal day",
+                        ancestors = listOf(RelatedAncestor("root", "Root"), RelatedAncestor("parent", "")),
+                        onOpenPage = { opened += it to null },
+                        onOpenBlock = { page, block -> opened += page to block },
+                    )
+                }
+            }
+        }
+        val root = compose.onNodeWithText("Root")
+        val parent = compose.onNodeWithText(context.getString(R.string.journal_empty_block))
+        val day = compose.onNodeWithText("Journal day")
+        assertTrue(day.getUnclippedBoundsInRoot().left < root.getUnclippedBoundsInRoot().left)
+        assertTrue(root.getUnclippedBoundsInRoot().left < parent.getUnclippedBoundsInRoot().left)
+        day.assertHasClickAction().performClick()
+        root.assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { direction.value = LayoutDirection.Rtl }
+        assertTrue(root.getUnclippedBoundsInRoot().left > parent.getUnclippedBoundsInRoot().left)
+        parent.assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals(listOf("source-day" to null, "source-day" to "root", "source-day" to "parent"), opened) }
+    }
 
     @Test
     fun rtlDrawerRoutesToPagesAndKeepsSettingsInsideMenu() {

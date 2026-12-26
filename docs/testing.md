@@ -99,6 +99,40 @@ for Batch 1–4 but does not execute instrumentation or perform any manual/devic
 checks. Manual checks `AND-042`–`AND-062` remain **Not run** in the
 [manual registry](manual-acceptance.md#v25-preparation--ci-validated-signed-profile-apk-for-batch-14-manual-checks-not-run).
 
+### Batch 5A — local implementation
+
+Batch 5A is based on the docs-only v25 evidence commit
+`2e67d4fad2c6f78f49547a05f082373197190013` on `feature/android-native`. The
+historical v25 result above validates only `12d5a9931cbda094ee23014cee2f7fd70b58731b`,
+not these changes. App ID, `versionCode` 25 and signing configuration are unchanged.
+
+Regression coverage added/updated in source:
+
+- Toolbar presentation and migration: app-direction order/icons, Page recovery
+  from customized/hidden preferences, later hide/reorder, and visibility at the
+  initial toolbar viewport.
+- Day-by-day: native post-release travel within a tall day, clamp at both ends,
+  and existing separate-gesture navigation. Continuous retains 80% of native
+  release velocity; this is not a measurement of travel distance.
+- Enter: near-edge placement uses live viewport geometry; IME instrumentation
+  checks the visible source retains its position during handoff, alongside
+  existing split/insert-before/blank first-block/Backspace tests.
+- Reading links and related results: mint contrast/annotation styling,
+  UTF-16 and page/day click identity, and breadcrumb hierarchy/navigation.
+
+`git diff --check` passed. All four directional drawable XML files parsed and
+declare `autoMirrored`; the existing accent tokens have at least 4.65:1 contrast
+on the checked reading and selection backgrounds in both themes. These static
+checks do not validate device rendering. The wrapper invocation
+`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleProfile :app:assembleDebugAndroidTest`
+in `apps/android` exited 1 before Gradle: `JAVA_HOME` is unset and no `java`
+is on `PATH`. Android SDK/NDK and device tooling are not provisioned. No Batch
+5A JVM tests, Android or instrumentation compilation/assembly, signing, or
+instrumentation/device execution ran. No Rust/FFI files changed, so the host
+Rust suites were not rerun. See the [manual
+registry](manual-acceptance.md#android-batch-5a--v25-owner-follow-ups) for open
+checks. No push or release.
+
 ### Batch 4 block expansion, selection references, Journal dates, Page toolbar and title focus — local commit on top of faef51f
 
 **2026-12-26, `feature/android-native` on top of `faef51f`: source and tests

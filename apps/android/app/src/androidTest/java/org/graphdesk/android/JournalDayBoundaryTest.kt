@@ -256,7 +256,17 @@ class JournalDayBoundaryTest {
             assertTrue(position() > fastStart)
             assertTrue(!tallAtStart())
             heading(tall).assertIsDisplayed()
-            compose.onNodeWithText("tall 1").assertIsDisplayed()
+
+            // Momentum may move the first block offscreen. Return to the start,
+            // then verify that every block, including the last, remains reachable.
+            scroll.performScrollToIndex(dayIndex(tall))
+            compose.waitUntil(10_000) { tallAtStart() }
+            for (index in 1..30) {
+                val label = "tall $index"
+                scroll.performScrollToNode(hasText(label))
+                compose.onNodeWithText(label).assertIsDisplayed()
+                heading(tall).assertIsDisplayed()
+            }
 
             // At the tall day's top, another gesture returns to the previous short day.
             scroll.performScrollToIndex(dayIndex(tall))
