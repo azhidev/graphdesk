@@ -1044,7 +1044,7 @@ class JournalBlockEditorTest {
     }
 
     @Test
-    fun historyControlFlagsStayStableWhileAStructureActionIsBusy() = runBlocking {
+    fun historyControlFlagsStayStableWhileAStructureActionIsBusy() = runBlocking<Unit> {
         withTimeout(5_000) {
             val repository = FakeRepository()
             val editor = JournalBlockEditor(repository, this)
@@ -1059,7 +1059,7 @@ class JournalBlockEditorTest {
             repository.pendingStructure = first
             editor.changeStructure(session, block.id, JournalBlockAction.INSERT_AFTER)
             repository.structureStarted.await()
-            val busyUndo = checkNotNull(editor.state.value.historyControls())
+            val busyUndo = checkNotNull(editor.state.value).historyControls()
             assertTrue(busyUndo.busy)
             assertTrue(busyUndo.canUndo)
             assertFalse(busyUndo.canRedo)
@@ -1077,7 +1077,7 @@ class JournalBlockEditorTest {
             editor.changeStructure(session, next.id, JournalBlockAction.INSERT_AFTER)
             repository.structureStarted.await()
             yield()
-            val busyRedo = checkNotNull(editor.state.value.historyControls())
+            val busyRedo = checkNotNull(editor.state.value).historyControls()
             assertTrue(busyRedo.busy)
             assertTrue(busyRedo.canUndo)
             assertTrue(busyRedo.canRedo)
