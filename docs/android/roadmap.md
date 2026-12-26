@@ -23,8 +23,9 @@ impact-based selection recorded in that registry.
   listed with each item rather than silently counted as complete.
 - **Evidence boundary:** This development guest lacks Java/JDK 17, Android
   SDK/NDK, Gradle execution and a device/emulator. The reviewed internal
-  GitHub Actions workflow is the current Android compile/unit/sign path (see
-  [v18 CI evidence](../testing.md#android-v18)); its JVM and packaging results
+  GitHub Actions workflow is the current Android compile/unit/sign path (latest
+  [v25 CI evidence](../testing.md#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk);
+  earlier [v18 CI evidence](../testing.md#android-v18)); its JVM and packaging results
   do not establish instrumentation execution, device input, visual acceptance
   or trace performance. Static review and source/resource cross-checks are not
   compilation, instrumentation, native input or visual acceptance. Existing
@@ -333,7 +334,7 @@ guest (no JDK/Gradle/Android SDK/NDK/emulator/device); added JVM tests in
 executed. Manual checks `AND-042`–`AND-045` remain **Not run**. The prior v24
 Full CI run `51383413273` covers `e123c16` only, not `c088a21`. These changes
 have no verified Android build or manual acceptance; see
-[testing evidence](../testing.md#batch-1-android-uiinteraction-polish--c088a21)
+[testing evidence](../testing.md#batch-1-android-uiinteraction-polish--committed-c088a21)
 and the [manual registry](../manual-acceptance.md#post-v24-preparation--batch-1-journal-uiinteraction-polish).
 
 **Batch 2A editor and empty-day polish (local commit on top of `a66947a` on
@@ -670,9 +671,76 @@ checks were **not run** on this guest (no JDK/Gradle, Android SDK/NDK, emulator
 or device); prior v24 CI `51383413273` covers `e123c16` only. Manual checks
 `AND-058`–`AND-062` remain **Not run** in the
 [manual registry](../manual-acceptance.md#post-v24-preparation--batch-4-block-expansion-selection-references-journal-dates-page-toolbar-and-title-focus).
-`SYNC-01` remains deferred (no merge/migration now), and the delayed Journal
-scrolling crash investigation remains unresolved/not reproduced under
-`AND-JOURNAL-02`/`AND-037`.
+**V25 preparation — Batch 1–4 Full CI, signed Profile APK and v25 fixes
+(pushed on `feature/android-native` on top of `5312326`, recorded 2026-12-26):**
+`versionCode` was bumped once from 24 to 25 in commit `7102ce6`
+(`chore(android): bump versionCode to 25`), keeping `versionName = "0.1.0"`,
+application ID `org.graphdesk.android`, the existing test signing
+configuration, schema, data model and upgrade behavior unchanged. Only the
+`feature/android-native` branch was pushed (without force).
+
+The first v25 push at `7102ce62247c177a369a20b10cc0f55e93ac630d` triggered Full
+CI [run `51908517179`](https://github.com/azhidev/graphdesk/actions/runs/51908517179),
+which **failed** compiling `JournalToolbarPreferences.kt:53–55` (unresolved
+`Indent`/`Outdent`/`MoveUp`/`MoveDown`/`MoveFirst`/`MoveBottom`/`Todo`/`Page`/
+`Today` references inside the companion object). Remote follow-up commits
+`1404482` (`fix(android): repair Full CI Kotlin compilation`: qualified the
+legacy order and repaired `WorkspaceContent`/`WorkspaceRelatedPages`
+compilation), `a46acd2` (`fix(android): compile Journal history controls test`),
+`741dcac` (`test(android): align toolbar and range tests with approved
+behavior`), `f446242` (`test(android): flush the accepted partial edit before
+test exit`) and `12d5a99` (`test(android): fix journal boundary instrumentation
+compilation`) corrected compilation/tests without data, schema or signing
+changes.
+
+Full CI [run
+`51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731)
+at `12d5a9931cbda094ee23014cee2f7fd70b58731b` (run 35, push event) then
+completed **success** in `full` mode: the JVM unit suite
+(`:app:testDebugUnitTest`) passed, app/Debug/Profile/instrumentation Kotlin
+compiled, `:app:assembleDebug`, `:app:assembleProfile` and
+`:app:assembleDebugAndroidTest` succeeded, and signing/validation passed
+(`apksigner sign`/`verify`, pinned certificate check, `zipalign -c -P 16 4`,
+`aapt2` package/versionCode checks). Instrumentation compiled but was not
+executed. The workflow took 7m47s; Gradle ran 6m30s with 123 actionable tasks
+(93 executed, 30 cached). The Gradle User Home, Cargo registry/git and pinned
+`cargo-ndk` caches restored on hits; ARM64 release Cargo and host UniFFI
+generator caches missed and were saved after the job because their keys include
+the changed `apps/android/app/build.gradle.kts`.
+
+Signed artifacts from run `51956135731`:
+- Profile artifact ID `17915456847` (`graphdesk-12d5a99-profile.apk`,
+  13021321 bytes, APK SHA-256
+  `4e858cf667d3e6df9c840f54ad76511f00655106178c6421d84dbb7454ca4d75`; ZIP
+  SHA-256 `fa41ec7e3163d1f8bf2b9a08f421387ee70255e6898c4ada8a22cd5b2b565ebb`).
+- Debug artifact ID `17915627073` (`graphdesk-12d5a99-debug.apk`, 16140754
+  bytes, APK SHA-256
+  `7d744eb53adc3483d2a77e035209de2ad788e343c11f988b15f0fec94a7b3361`; ZIP
+  SHA-256 `ae06607bbec4de70196dbc131e0df684989ef39eef35197cd3c604573428a8f6`).
+
+Both private artifacts were downloaded through authenticated GitHub API access
+and ZIP digests matched; `unzip -tq` passed. Manifest/signing-block inspection
+reported package `org.graphdesk.android`, `versionCode` 25, `versionName`
+`0.1.0`, `extractNativeLibs=false`, Profile non-debuggable (Debug
+`debuggable=true`), and v2/v3 certificate SHA-256
+`6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea` (the same
+pinned signer as v22–v24). Alignment inspection passed with zero failures:
+Profile 67 stored entries (3 `.so`) and Debug 66 stored entries (3 `.so`), all
+`.so` stored uncompressed at 16 KiB alignment and other stored entries 4-byte
+aligned. This guest lacks JDK/Gradle/Android SDK/NDK, so signing/packaging were
+enforced by CI and local checks used Python AXML/APK Signing Block/ZIP
+inspection. Artifacts are retained until 2027-01-02 13:51 UTC. See
+[testing evidence](../testing.md#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk)
+and the [v25 manual registry](../manual-acceptance.md#v25-preparation--ci-validated-signed-profile-apk-for-batch-14-manual-checks-not-run).
+
+The v25 source contains Batch 1 `c088a21`, Batch 2A `21e840d`, Batch 2B
+`cff8383`, Batch 3 `d431578`, pre-v25 safety `faef51f`, Batch 4 `5312326`, the
+`versionCode` bump `7102ce6` and fixes `1404482`–`12d5a99`. It supplies
+Full-CI Kotlin/Compose compilation, JVM tests and instrumentation compilation
+for those changes, but no instrumentation execution, device or manual check
+was performed. Manual checks `AND-042`–`AND-062` remain **Not run** in the
+[manual registry](../manual-acceptance.md#v25-preparation--ci-validated-signed-profile-apk-for-batch-14-manual-checks-not-run);
+the earlier v24 CI run `51383413273` remains scoped to `e123c16`.
 
 ### Working-tree architecture decisions
 
@@ -802,23 +870,23 @@ or device acceptance is implied. See the task rows,
 | Order | ID | Priority | Task | Current status |
 | --- | --- | --- | --- | --- |
 | 1 | AND-EDIT-01 | P0 | Unified block geometry | Open: v18 manual acceptance failed; v19 measured-geometry regression and device retest required |
-| 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: v19 failed Backspace; direct block switching passed. v24 commit unifies transfer pinning across Backspace/Enter/split/insert-before and keeps `readOnly` only for conflicts/discarding; Rust tests passed and Full CI run `51383413273` compiled Android/JVM tests and signed Profile APK; Android/IME device validation pending (`AND-039`) |
+| 2 | AND-EDIT-02 | P0 | Continuous editing, focus and keyboard | Open: v19 failed Backspace; direct block switching passed. v24 commit unifies transfer pinning across Backspace/Enter/split/insert-before and keeps `readOnly` only for conflicts/discarding; Rust tests passed and Full CI run `51383413273` compiled Android/JVM tests and signed Profile APK; Android/IME device validation pending (`AND-039`). V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-039` remains **Not run**. |
 | 3 | AND-HIST-01 | P1 | Graph-specific independent undo/redo | Implemented in source; validation pending |
-| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v22 CI build/sign/alignment passed; v23 source on branch but no signed v23 CI artifact recorded; CI caching/Fast Profile workflow pushed and Full CI run `51383413273` passed (cold-Cargo cache misses then saves, Gradle cache hit; Fast Profile unbenchmarked); signed v24 Profile APK (`versionCode` 24) built/validated, manual device validation pending |
+| 4 | AND-BUILD-01 | P1 | Provisioned Android build, upgrade and device prerequisite | In progress; v22 CI build/sign/alignment passed; v23 source on branch but no signed v23 CI artifact recorded; CI caching/Fast Profile workflow pushed and Full CI run `51383413273` passed (cold-Cargo cache misses then saves, Gradle cache hit; Fast Profile unbenchmarked); signed v24 Profile APK (`versionCode` 24) built/validated, manual device validation pending. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; device and in-place upgrade validation remain pending. |
 | 5 | AND-DRAFT-01 | P1 | Single-note draft recovery device validation | Implemented; validation pending |
 | 6 | AND-TIME-01 | P1 | Time Tracking v1 remaining upgrade/device validation | Implemented; validation pending |
 | 7 | AND-PERF-01 | P0 | Journal interaction performance baseline and optimization | In progress; trace config/device-host control and CI-built profile APK present; device traces pending |
 | 8 | AND-AUDIT-01 | P2 | Complete-day native baseline audit before visual changes | Planned; historical baseline and device required |
 | 9 | AND-DESIGN-01 | P2 | Shared semantic design system | Shared theme in source; audit pending |
-| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Calendar, Filter and Journal Settings wired in source; v23 owner reported two-gesture header reveal (`AND-035`) passed (metadata unknown); v24 commit adds first-swipe hide-only (`AND-041`), Rust tests passed and Full CI run `51383413273` built/validated signed v24 Profile APK; Android/device validation pending |
+| 10 | AND-JOURNAL-01 | P1 | Writing-first Journal presentation | Calendar, Filter and Journal Settings wired in source; v23 owner reported two-gesture header reveal (`AND-035`) passed (metadata unknown); v24 commit adds first-swipe hide-only (`AND-041`), Rust tests passed and Full CI run `51383413273` built/validated signed v24 Profile APK; Android/device validation pending. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-041` and the other v24 manual checks remain **Not run**. |
 | 11 | AND-NAV-01 | P2 | Sliding drawer navigation, menu and gesture ownership | Implemented in source; validation pending |
 | 12 | AND-PAGES-01 | P2 | Pages visual and navigation redesign | Implemented in source; validation pending |
-| 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved; Today+ tap-to-today and long-press Todo capture implemented in signed v21; v24 commit makes Today+ return animated/cancellable with tools hidden and Full CI run `51383413273` built/validated signed v24 Profile APK; `AND-030` remains Not run, `AND-040` v24 device check pending |
+| 13 | AND-CAPTURE-01 | P2 | Hybrid Quick Capture | Approved; Today+ tap-to-today and long-press Todo capture implemented in signed v21; v24 commit makes Today+ return animated/cancellable with tools hidden and Full CI run `51383413273` built/validated signed v24 Profile APK; `AND-030` remains Not run, `AND-040` v24 device check pending. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-040` remains **Not run**. |
 | 14 | AND-PAGES-02 | P2 | Capture-to-retrieval and ordinary-page editing | Implemented in source; validation pending |
 | 15 | AND-SEARCH-01 | P2 | Search saved blocks and return to results | Implemented in source; validation pending |
 | 16 | AND-JOURNEYS-01 | P2 | Whole-app interaction and visual polish | In progress; native audit outstanding |
 | 17 | AND-PERF-02 | P0 | Cold-start and early-session responsiveness investigation and optimization | Open: v18 immediate cold scroll partial; installed variant and matched device traces pending |
-| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Historical v18 `0.62` damping CI-compiled; v23 source replaces it with full Day-by-day pre-fling consumption and native Continuous momentum (Rust tests passed; no signed v23 CI artifact recorded); v24 commit adds sustained-scroll regressions both modes and reports crash non-reproduction, with signed v24 Profile APK built/validated by Full CI run `51383413273`; device feel/measurement pending (`AND-037`); remaining follow-up (recorded 2026-12-24): reduce normal Continuous scroll speed ~20% while retaining separate Day-by-day behavior; Batch 2B local implementation on top of `21e840d` consumes 20% of Continuous release velocity in `onPreFling` while keeping direct tracking and full-consumption Day-by-day unchanged, with `git diff --check` passing; Android compile/JVM/instrumentation/device validation **not run** (`AND-050` Not run), prior v24 CI covers `e123c16` only; crash investigation deferred/unresolved (not reproduced) |
+| 18 | AND-JOURNAL-02 | P0 | Controlled, slower natural Journal scrolling | Historical v18 `0.62` damping CI-compiled; v23 source replaces it with full Day-by-day pre-fling consumption and native Continuous momentum (Rust tests passed; no signed v23 CI artifact recorded); v24 commit adds sustained-scroll regressions both modes and reports crash non-reproduction, with signed v24 Profile APK built/validated by Full CI run `51383413273`; device feel/measurement pending (`AND-037`); remaining follow-up (recorded 2026-12-24): reduce normal Continuous scroll speed ~20% while retaining separate Day-by-day behavior; Batch 2B local implementation on top of `21e840d` consumes 20% of Continuous release velocity in `onPreFling` while keeping direct tracking and full-consumption Day-by-day unchanged, with `git diff --check` passing; Android compile/JVM/instrumentation/device validation **not run** (`AND-050` Not run), prior v24 CI covers `e123c16` only; crash investigation deferred/unresolved (not reproduced). V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-037` and `AND-050` remain **Not run**; the delayed crash investigation remains deferred/unresolved (not reproduced). |
 | 19 | AND-EDIT-03 | P1 | Selection toolbar direct block movement actions | Implemented in source; validation pending |
 | 20 | AND-APPEAR-01 | P1 | Graph-scoped language and theme preferences | Implemented in source; validation pending |
 | 21 | AND-GESTURE-01 | P1 | Direction-aware task swipe convention (v17) | Implemented in source; validation pending |
@@ -828,33 +896,33 @@ or device acceptance is implied. See the task rows,
 | 25 | AND-JOURNAL-03 | P1 | Journal alignment and visual boundaries | Shared Journal insets implemented locally; visual validation pending |
 | 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
 | 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Menu wired in source and CI-compiled in v21; phone validation pending (`AND-027`) |
-| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | v22 day-snap/live-mode fix CI-compiled; v23 source adds one-day-per-gesture/full Day-by-day fling consumption, native Continuous momentum and gesture-boundary reveal (Rust tests passed; no signed v23 CI artifact recorded; owner-reported `AND-035` passed on v23, `AND-036` Not run); v24 commit adds animated Today+ (`AND-040`), first-swipe tools hide-only (`AND-041`) and sustained-scroll regressions (`AND-037`, crash not reproduced), with signed v24 Profile APK built/validated by Full CI run `51383413273`; v22 `AND-029` **Awaiting feedback**; graph isolation and other subchecks pending |
+| 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | v22 day-snap/live-mode fix CI-compiled; v23 source adds one-day-per-gesture/full Day-by-day fling consumption, native Continuous momentum and gesture-boundary reveal (Rust tests passed; no signed v23 CI artifact recorded; owner-reported `AND-035` passed on v23, `AND-036` Not run); v24 commit adds animated Today+ (`AND-040`), first-swipe tools hide-only (`AND-041`) and sustained-scroll regressions (`AND-037`, crash not reproduced), with signed v24 Profile APK built/validated by Full CI run `51383413273`; v22 `AND-029` **Awaiting feedback**; graph isolation and other subchecks pending. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-036`, `AND-040` and `AND-041` remain **Not run**. |
 | 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented in signed v20; browser captures available; owner visual acceptance pending |
 | 30 | AND-JOURNAL-07 | P1 | Natural history reveal without Previous Days | Implemented and CI-compiled in v21; device validation pending |
 | 31 | AND-SELECT-01 | P1 | Selection-only block highlighting | Implemented and CI-compiled in v21; visual validation pending |
 | 32 | AND-PLACEHOLDER-01 | P1 | Empty writing placeholder policy | Implemented and CI-compiled in v21; device validation pending |
-| 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented and CI-compiled in v22: visible localized Add block with deferred first-block creation; controller/Compose/native regressions compiled; phone retest `AND-031` **Awaiting feedback**; v24 commit explicitly materializes/retains the empty first block + one focused sibling on blank Enter (`AND-JOURNAL-09`/`AND-038`), while opening still persists none; signed v24 Profile APK built/validated in Full CI run `51383413273`, manual check pending; Batch 2A local implementation adds a synthetic normal-looking empty first bullet with deferred draft creation, updated tests and local Rust suite 148/51 passing; Android/manual validation pending (`AND-048` Not run), prior v24 CI covers `e123c16` only |
-| 34 | AND-JOURNAL-09 | P1 | Journal Enter block creation, split and insert-before | v23 source on branch (`AND-032`–`AND-034` Not run); v24 commit adds blank-first-block materialization/retain + one focused sibling (`AND-038`), transfer pinning/IME continuity (`AND-039`), retry/duplicate guards and Rust/JVM/Compose regressions; Rust tests passed (core 146, FFI 48), and Full CI run `51383413273` passed Android JVM/tests, compiled instrumentation and built/validated signed Debug/Profile v24 APKs (`graphdesk-e123c16-profile.apk`); no signed v23 APK; manual v24 checks pending |
-| 35 | AND-SELECT-02 | P1 | Remove drag drop-target row highlight | Implemented and committed in `c088a21` (removed destination row fill and unused `dropRow` tokens; selection highlight, drop-line overlay and reorder unchanged); local Rust suite 147/51 and `git diff --check` passed for Batch 1, but Android compilation/JVM/instrumentation/device validation not run; `AND-042` Not run; prior v24 CI `51383413273` covers `e123c16` only |
-| 36 | AND-GESTURE-02 | P1 | Actionable swipe haptic feedback | Implemented and committed in `c088a21` (once-per-actionable transition haptic for indent/outdent and TODO/Done swipe, RTL/thresholds preserved); JVM test added but not compiled/run locally; `AND-043` Not run; prior v24 CI `51383413273` covers `e123c16` only |
-| 37 | AND-PAGES-03 | P1 | Newest-first Related Pages ordering | Implemented and committed in `c088a21` (ordinary pages newest stored timestamps, journals newest canonical date, deterministic fallback, no schema change); local Rust tests passed (`graph-core` 147/147, `graph-ffi` 51/51) and `git diff --check` passed; Android/manual validation pending (`AND-044` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 38 | AND-JOURNAL-10 | P1 | Keyboard toolbar icons and action-option polish | Implemented and committed in `c088a21` (date/customization/action icons, compact 48 dp toggleable options, ellipsized labels); JVM test added but not compiled/run locally; `AND-045` Not run; prior v24 CI `51383413273` covers `e123c16` only |
-| 39 | AND-JOURNAL-11 | P2 | Tall-day scroll: reach bottom of same day before transition | Implemented locally in Batch 2B on top of `21e840d` (live viewport/footer day-end geometry incl. IME, forward drag clamped at tall-day footer, continued gesture cannot leave the day, separate gesture at day end advances, mid-day overshoot settles at day end, lazy-append pre-consumed delta preserved); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-049` Not run); prior v24 CI covers `e123c16` only |
-| 40 | AND-EDIT-04 | P1 | Empty TODO Backspace safe delete/focus/keyboard | Implemented locally in Batch 2A on top of `a66947a` (core removes multi-block empty metadata-free TODO; sole empty TODO converts in place keeping ID/focus/history; undo restores status; Android eligibility/focus-transfer guards updated); local Rust tests passed (`graph-core` 148/148, `graph-ffi` 51/51) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-046` Not run); prior v24 CI `51383413273` covers `e123c16` only |
+| 33 | AND-JOURNAL-08 | P1 | Empty Journal first-block affordance | Implemented and CI-compiled in v22: visible localized Add block with deferred first-block creation; controller/Compose/native regressions compiled; phone retest `AND-031` **Awaiting feedback**; v24 commit explicitly materializes/retains the empty first block + one focused sibling on blank Enter (`AND-JOURNAL-09`/`AND-038`), while opening still persists none; signed v24 Profile APK built/validated in Full CI run `51383413273`, manual check pending; Batch 2A local implementation adds a synthetic normal-looking empty first bullet with deferred draft creation, updated tests and local Rust suite 148/51 passing; Android/manual validation pending (`AND-048` Not run), prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-048` remains **Not run**. |
+| 34 | AND-JOURNAL-09 | P1 | Journal Enter block creation, split and insert-before | v23 source on branch (`AND-032`–`AND-034` Not run); v24 commit adds blank-first-block materialization/retain + one focused sibling (`AND-038`), transfer pinning/IME continuity (`AND-039`), retry/duplicate guards and Rust/JVM/Compose regressions; Rust tests passed (core 146, FFI 48), and Full CI run `51383413273` passed Android JVM/tests, compiled instrumentation and built/validated signed Debug/Profile v24 APKs (`graphdesk-e123c16-profile.apk`); no signed v23 APK; manual v24 checks pending. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-032`–`AND-034`, `AND-038` and `AND-039` remain **Not run**. |
+| 35 | AND-SELECT-02 | P1 | Remove drag drop-target row highlight | Implemented and committed in `c088a21` (removed destination row fill and unused `dropRow` tokens; selection highlight, drop-line overlay and reorder unchanged); local Rust suite 147/51 and `git diff --check` passed for Batch 1, but Android compilation/JVM/instrumentation/device validation not run; `AND-042` Not run; prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-042` remains **Not run**. |
+| 36 | AND-GESTURE-02 | P1 | Actionable swipe haptic feedback | Implemented and committed in `c088a21` (once-per-actionable transition haptic for indent/outdent and TODO/Done swipe, RTL/thresholds preserved); JVM test added but not compiled/run locally; `AND-043` Not run; prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-043` remains **Not run**. |
+| 37 | AND-PAGES-03 | P1 | Newest-first Related Pages ordering | Implemented and committed in `c088a21` (ordinary pages newest stored timestamps, journals newest canonical date, deterministic fallback, no schema change); local Rust tests passed (`graph-core` 147/147, `graph-ffi` 51/51) and `git diff --check` passed; Android/manual validation pending (`AND-044` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-044` remains **Not run**. |
+| 38 | AND-JOURNAL-10 | P1 | Keyboard toolbar icons and action-option polish | Implemented and committed in `c088a21` (date/customization/action icons, compact 48 dp toggleable options, ellipsized labels); JVM test added but not compiled/run locally; `AND-045` Not run; prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-045` remains **Not run**. |
+| 39 | AND-JOURNAL-11 | P2 | Tall-day scroll: reach bottom of same day before transition | Implemented locally in Batch 2B on top of `21e840d` (live viewport/footer day-end geometry incl. IME, forward drag clamped at tall-day footer, continued gesture cannot leave the day, separate gesture at day end advances, mid-day overshoot settles at day end, lazy-append pre-consumed delta preserved); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-049` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-049` remains **Not run**. |
+| 40 | AND-EDIT-04 | P1 | Empty TODO Backspace safe delete/focus/keyboard | Implemented locally in Batch 2A on top of `a66947a` (core removes multi-block empty metadata-free TODO; sole empty TODO converts in place keeping ID/focus/history; undo restores status; Android eligibility/focus-transfer guards updated); local Rust tests passed (`graph-core` 148/148, `graph-ffi` 51/51) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-046` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-046` remains **Not run**. |
 | 41 | SYNC-01 | P1 (deferred) | Reconcile desktop/Android migration 11 histories and shared Rust core for Sync | **Deferred by owner** (recorded 2026-12-24): preserve both substring search and time tracking and existing graph data; design shared Rust core before Sync implementation; no merge/migration now; reconciles `AND-NAV-05` placeholder (ID retained, not reused); no validation run |
-| 42 | AND-EDIT-05 | P2 | Keyboard toolbar and undo/redo icon flicker on block create/delete | Implemented locally in Batch 2A on top of `a66947a` (removed toolbar remount key, active-block fallback resolution, committed-history enabled flags, added toolbar test tag/regression tests); local Rust tests 148/51 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-047` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 43 | AND-GESTURE-03 | P1 | Indent/outdent and task swipes in writing mode | Implemented locally in Batch 2B on top of `21e840d` (editing/focus-handoff rows route bullet/gutter swipes only while text body keeps native caret/selection/IME; directions/thresholds/haptics/cancellation/RTL preserved; composition/focus/field ownership/drafts preserved across structure actions and in-flight save waits); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-051` Not run); prior v24 CI covers `e123c16` only |
-| 44 | AND-DESIGN-02 | P2 | Compact-control and Settings polish review / Compact UI control in Journal Settings | Implemented locally in Batch 3 on top of `cff8383` (existing Compact UI control moved from Appearance dialog into Journal Settings dropdown reusing `JournalCompactPreferences`; old duplicate removed, no new panel/redesign); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-057` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 45 | AND-PAGES-04 | P2 | Nested child blocks under linked/related source blocks | Implemented locally in Batch 3 on top of `cff8383` (collapsible-by-default lazy descendants of related source blocks incl. children without own page reference, parent/has_children metadata, strict DFS order, overlap-safe root expansion); local Rust host tests passed (`graph-core` 153/153, `graph-ffi` 54/54) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-053` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 46 | AND-PAGES-05 | P2 | Inline page-link/title appearance and page insertion/selection shortcuts | Implemented locally in Batch 3 on top of `cff8383` (bracket-free reading links preserving identity/navigation; edit mode keeps raw syntax/IME; Page toolbar opens picker outside link and Change/Remove inside link; verified-occurrence `replaceRange` preserving autosave/undo/redo/drafts; localized invalid/duplicate rejection); local Rust host tests passed (`graph-core` 153/153, `graph-ffi` 54/54) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-054` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 47 | AND-PAGES-06 | P2 | Nested pages using slash-separated names | Implemented locally in Batch 3 on top of `cff8383` (flat pages/no schema migration; canonical segment trimming/NFC + normalized path keys; ancestor auto-creation and collision rejection; collapsible default-expanded Pages tree with synthetic ancestors/RTL-aware disclosures; full-path search, parent page child/descendant links with Related Pages; same-name children distinct); pre-v25 safety follow-up on `d431578` adds explicit-open `ensure_page_path`/FFI `ensure_workspace_page_path`/Android synthetic-row materialization, read-only complete paths, existing real ancestor reuse, atomic failure and independently editable legacy parents; local Rust host tests passed (`graph-core` 159/159, `graph-ffi` 56/56; prior Batch 3 run 153/54 preserved) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-055` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 48 | AND-PAGES-07 | P1 | Safe page rename updating every existing reference | Implemented locally in Batch 3 on top of `cff8383` (atomic target+normalized-prefix subtree rename preserving UUIDs/content/hierarchy/journal identity, preflight invalid/collision/reserved-journal rejection, parsed `[[...]]` rewrite across active graph incl. journals/ordinary pages, structured reference sync + FTS/backlinks consistency, rollback; stored drafts preserved with stale-save conflicts; Android Rename page dialog); pre-v25 safety follow-up on `d431578` rebases retained rewritten-page history across prior edits/redo/multiple pages via shared inline-title rewrite and explicit mapped bindings for rename-to-descendant collisions instead of clearing history, while preserving draft conflicts/rollback/isolation; local Rust host tests passed (`graph-core` 159/159, `graph-ffi` 56/56; prior Batch 3 run 153/54 preserved) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-056` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 49 | AND-SELECT-03 | P1 | Customizable Select blocks toolbar action and multi-selection Copy | Implemented locally in Batch 2B on top of `21e840d` (customizable **Select blocks** shortcut after Tomorrow toggles active editing block without clearing focus/editing, other editing shortcuts disabled while selecting; selection bar **Copy** before Clear writes plain-text `ClipData` for explicitly selected unique blocks in visual outline order with two-space nesting on every line, live draft text preferred, no auto-selected descendants, no graph mutation); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-052` Not run); prior v24 CI covers `e123c16` only |
-| 50 | AND-JOURNAL-12 | P2 | Persistent block expansion state across navigation, graphs and restart | Implemented locally in Batch 4 on top of `faef51f` (`WorkspaceExpansionPreferences` per graph/block SharedPreferences default-expanded with explicit-expanded storage, graphId threaded through Journal/ordinary page outline, explicit toggles and effective auto-expansion persisted; Related Pages disclosure kept separate); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-058` Not run); prior v24 CI `51383413273` covers `e123c16` only |
-| 51 | AND-PAGES-08 | P2 | Create or choose page link from selected text | Implemented locally in Batch 4 on top of `faef51f` (selection snapshot/guards, prefilled searchable picker, preview/confirm when title differs, replacement only of validated selected range via `replaceRange(expectedBlock)`, stale/composition/applying/generation guards, cancel/failure preserves draft/cursor/selection, outside-selection/Change/Remove preserved); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-059` Not run); prior v24 CI covers `e123c16` only |
-| 52 | AND-PAGES-09 | P1 | Manual Journal date references resolve to canonical journal days | Implemented locally in Batch 4 on top of `faef51f` (new pure-Rust Gregorian/Jalali conversion and strict localized parser for ISO/named/English/Persian date labels, `references::sync`/`resolve`/`Editor::resolve_history` date-identity resolution and once-only journal materialization without hijacking ordinary ISO-titled pages, invalid/ambiguous date-like labels never fall back, FFI `parse_journal_date_label` and Android date guard in Page picker); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-060` Not run); prior v24 CI covers `e123c16` only |
-| 53 | AND-JOURNAL-13 | P2 | Page-first toolbar order and ordinary-pages-only picker | Implemented locally in Batch 4 on top of `faef51f` (`Page` first in default order, versioned migration of only untouched legacy default preserving hidden/custom orders, preferences version 2, pure `pagePickerChoices` filtering journal days with existing search/localized calendar matching, Today/Yesterday/Tomorrow shortcuts unchanged, date-label creation guard); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-061` Not run); prior v24 CI covers `e123c16` only |
-| 54 | AND-EDIT-06 | P1 | New-page title focus retention from non-empty editing block | Implemented locally in Batch 4 on top of `faef51f` (`suppressRefocus` stops editor refocus while Page panel is open, frame-retried picker focus/keyboard, panel generation/stale async invalidation, cancel/close restores block focus via `refocusTick` keeping draft/cursor/selection, single guarded apply on success, duplicate/date/failure validation retains input, empty-block creation preserved); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-062` Not run); prior v24 CI covers `e123c16` only |
+| 42 | AND-EDIT-05 | P2 | Keyboard toolbar and undo/redo icon flicker on block create/delete | Implemented locally in Batch 2A on top of `a66947a` (removed toolbar remount key, active-block fallback resolution, committed-history enabled flags, added toolbar test tag/regression tests); local Rust tests 148/51 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-047` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-047` remains **Not run**. |
+| 43 | AND-GESTURE-03 | P1 | Indent/outdent and task swipes in writing mode | Implemented locally in Batch 2B on top of `21e840d` (editing/focus-handoff rows route bullet/gutter swipes only while text body keeps native caret/selection/IME; directions/thresholds/haptics/cancellation/RTL preserved; composition/focus/field ownership/drafts preserved across structure actions and in-flight save waits); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-051` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-051` remains **Not run**. |
+| 44 | AND-DESIGN-02 | P2 | Compact-control and Settings polish review / Compact UI control in Journal Settings | Implemented locally in Batch 3 on top of `cff8383` (existing Compact UI control moved from Appearance dialog into Journal Settings dropdown reusing `JournalCompactPreferences`; old duplicate removed, no new panel/redesign); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-057` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-057` remains **Not run**. |
+| 45 | AND-PAGES-04 | P2 | Nested child blocks under linked/related source blocks | Implemented locally in Batch 3 on top of `cff8383` (collapsible-by-default lazy descendants of related source blocks incl. children without own page reference, parent/has_children metadata, strict DFS order, overlap-safe root expansion); local Rust host tests passed (`graph-core` 153/153, `graph-ffi` 54/54) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-053` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-053` remains **Not run**. |
+| 46 | AND-PAGES-05 | P2 | Inline page-link/title appearance and page insertion/selection shortcuts | Implemented locally in Batch 3 on top of `cff8383` (bracket-free reading links preserving identity/navigation; edit mode keeps raw syntax/IME; Page toolbar opens picker outside link and Change/Remove inside link; verified-occurrence `replaceRange` preserving autosave/undo/redo/drafts; localized invalid/duplicate rejection); local Rust host tests passed (`graph-core` 153/153, `graph-ffi` 54/54) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-054` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-054` remains **Not run**. |
+| 47 | AND-PAGES-06 | P2 | Nested pages using slash-separated names | Implemented locally in Batch 3 on top of `cff8383` (flat pages/no schema migration; canonical segment trimming/NFC + normalized path keys; ancestor auto-creation and collision rejection; collapsible default-expanded Pages tree with synthetic ancestors/RTL-aware disclosures; full-path search, parent page child/descendant links with Related Pages; same-name children distinct); pre-v25 safety follow-up on `d431578` adds explicit-open `ensure_page_path`/FFI `ensure_workspace_page_path`/Android synthetic-row materialization, read-only complete paths, existing real ancestor reuse, atomic failure and independently editable legacy parents; local Rust host tests passed (`graph-core` 159/159, `graph-ffi` 56/56; prior Batch 3 run 153/54 preserved) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-055` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-055` remains **Not run**. |
+| 48 | AND-PAGES-07 | P1 | Safe page rename updating every existing reference | Implemented locally in Batch 3 on top of `cff8383` (atomic target+normalized-prefix subtree rename preserving UUIDs/content/hierarchy/journal identity, preflight invalid/collision/reserved-journal rejection, parsed `[[...]]` rewrite across active graph incl. journals/ordinary pages, structured reference sync + FTS/backlinks consistency, rollback; stored drafts preserved with stale-save conflicts; Android Rename page dialog); pre-v25 safety follow-up on `d431578` rebases retained rewritten-page history across prior edits/redo/multiple pages via shared inline-title rewrite and explicit mapped bindings for rename-to-descendant collisions instead of clearing history, while preserving draft conflicts/rollback/isolation; local Rust host tests passed (`graph-core` 159/159, `graph-ffi` 56/56; prior Batch 3 run 153/54 preserved) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-056` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-056` remains **Not run**. |
+| 49 | AND-SELECT-03 | P1 | Customizable Select blocks toolbar action and multi-selection Copy | Implemented locally in Batch 2B on top of `21e840d` (customizable **Select blocks** shortcut after Tomorrow toggles active editing block without clearing focus/editing, other editing shortcuts disabled while selecting; selection bar **Copy** before Clear writes plain-text `ClipData` for explicitly selected unique blocks in visual outline order with two-space nesting on every line, live draft text preferred, no auto-selected descendants, no graph mutation); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-052` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-052` remains **Not run**. |
+| 50 | AND-JOURNAL-12 | P2 | Persistent block expansion state across navigation, graphs and restart | Implemented locally in Batch 4 on top of `faef51f` (`WorkspaceExpansionPreferences` per graph/block SharedPreferences default-expanded with explicit-expanded storage, graphId threaded through Journal/ordinary page outline, explicit toggles and effective auto-expansion persisted; Related Pages disclosure kept separate); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-058` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-058` remains **Not run**. |
+| 51 | AND-PAGES-08 | P2 | Create or choose page link from selected text | Implemented locally in Batch 4 on top of `faef51f` (selection snapshot/guards, prefilled searchable picker, preview/confirm when title differs, replacement only of validated selected range via `replaceRange(expectedBlock)`, stale/composition/applying/generation guards, cancel/failure preserves draft/cursor/selection, outside-selection/Change/Remove preserved); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-059` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-059` remains **Not run**. |
+| 52 | AND-PAGES-09 | P1 | Manual Journal date references resolve to canonical journal days | Implemented locally in Batch 4 on top of `faef51f` (new pure-Rust Gregorian/Jalali conversion and strict localized parser for ISO/named/English/Persian date labels, `references::sync`/`resolve`/`Editor::resolve_history` date-identity resolution and once-only journal materialization without hijacking ordinary ISO-titled pages, invalid/ambiguous date-like labels never fall back, FFI `parse_journal_date_label` and Android date guard in Page picker); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-060` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-060` remains **Not run**. |
+| 53 | AND-JOURNAL-13 | P2 | Page-first toolbar order and ordinary-pages-only picker | Implemented locally in Batch 4 on top of `faef51f` (`Page` first in default order, versioned migration of only untouched legacy default preserving hidden/custom orders, preferences version 2, pure `pagePickerChoices` filtering journal days with existing search/localized calendar matching, Today/Yesterday/Tomorrow shortcuts unchanged, date-label creation guard); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-061` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-061` remains **Not run**. |
+| 54 | AND-EDIT-06 | P1 | New-page title focus retention from non-empty editing block | Implemented locally in Batch 4 on top of `faef51f` (`suppressRefocus` stops editor refocus while Page panel is open, frame-retried picker focus/keyboard, panel generation/stale async invalidation, cancel/close restores block focus via `refocusTick` keeping draft/cursor/selection, single guarded apply on success, duplicate/date/failure validation retains input, empty-block creation preserved); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-062` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-062` remains **Not run**. |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -1216,6 +1284,20 @@ alter `main` or triggers here. **v24 status:** commits `e1d9a7c`/`e123c16`
 fixed the two CI compilation failures (Journal `headerShown()` call and `Long`
 test swipe durations); signed Profile/Debug v24 APKs were built and validated
 by Full CI, while manual device checks remain pending.
+**v25 status (2026-12-26):** commit `7102ce6` bumped `versionCode` from 24 to
+25 without changing `versionName`, application ID or signing. After CI
+compilation fixes `1404482`–`12d5a99`, Full CI [run
+`51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731)
+at `12d5a9931cbda094ee23014cee2f7fd70b58731b` completed **success** in `full`
+mode: JVM suite passed, instrumentation compiled (not executed), and signed
+Debug/Profile v25 APKs were validated (`apksigner` pin/package/versionCode,
+`zipalign`, `aapt2`). Profile artifact ID `17915456847`
+(`graphdesk-12d5a99-profile.apk`, SHA-256
+`4e858cf667d3e6df9c840f54ad76511f00655106178c6421d84dbb7454ca4d75`) and Debug
+artifact ID `17915627073` are retained until 2027-01-02 13:51 UTC; see
+[testing evidence](../testing.md#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).
+Installation, in-place v24-to-v25 upgrade/data retention and device validation
+remain pending (`AND-042`–`AND-062` **Not run**).
 
 **Dependencies:** None in source; requires approved toolchain/device
 environment. Required by all device-validation tasks and visual/performance
@@ -1864,6 +1946,8 @@ not close this task. The installed variant is unknown. The host control was
 rerun; no Android performance improvement or cause attribution is claimed.
 
 ### AND-JOURNAL-02 — Controlled, slower natural Journal scrolling (P0)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-050` remains **Not run**; the local-validation record below is preserved. The delayed crash investigation remains deferred/unresolved (not reproduced).
 
 **Problem:** Journal flings through history move too aggressively for readable,
 predictable browsing; the reader loses context when a single fling skips
@@ -2799,6 +2883,8 @@ verify no layout shift or performance regression.
 
 ### AND-JOURNAL-08 — Empty Journal first-block affordance (P1, implemented in v22; usable-bullet follow-up implemented locally in Batch 2A; device validation pending)
 
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-048` remains **Not run**; the local-validation record below is preserved.
+
 **Problem:** On owner-reported Profile v21
 (`5a16319993b27b230e4ee6c71bc5b420c2df3c40`, code 21), a newly created empty
 Journal first opens blank and offers no visible way to add a block. Source
@@ -3164,6 +3250,8 @@ not establish Android acceptance.
 
 ### AND-SELECT-02 — Remove drag drop-target row highlight (P1, implemented in `c088a21`; Android validation pending)
 
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-042` remains **Not run**; the local-validation record below is preserved.
+
 **Problem:** while dragging selected blocks, the destination row drew a colored
 `dropRow` fill behind the target, competing with selection and the drop line.
 
@@ -3206,6 +3294,8 @@ no destination row fill while selection highlight, drop line, insertion order
 and reorder remain correct.
 
 ### AND-SELECT-03 — Customizable Select blocks toolbar action and multi-selection Copy (P1, implemented locally in Batch 2B; Android validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-052` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** entering multi-selection while editing required leaving the
 inline editor, and multi-selection had no direct way to copy the selected blocks
@@ -3301,6 +3391,8 @@ no-selection/empty copy, LTR/Persian RTL, large text and TalkBack; manual
 
 ### AND-GESTURE-02 — Actionable swipe haptic feedback (P1, implemented in `c088a21`; Android validation pending)
 
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-043` remains **Not run**; the local-validation record below is preserved.
+
 **Expected behavior:** a subtle `HapticFeedbackType.TextHandleMove` fires once
 when an indent/outdent or TODO/Done horizontal swipe becomes actionable: indent
 when the current selection can move that way, task when armed and the mapped
@@ -3344,6 +3436,8 @@ instrumentation/device checks for indent/outdent, TODO/Done, invalid/no-op
 swipes, RTL, scroll/cancel and threshold boundaries.
 
 ### AND-PAGES-03 — Newest-first Related Pages ordering (P1, implemented in `c088a21`; Android validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-044` remains **Not run**; the local-validation record below is preserved.
 
 **Expected behavior:** Related Pages keeps ordinary pages before journal days,
 sorts ordinary pages by newest stored write time (`updated_at`, then
@@ -3391,6 +3485,8 @@ navigation.
 
 ### AND-JOURNAL-10 — Keyboard toolbar icons and compact action-option controls (P1, implemented in `c088a21`; Android validation pending)
 
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-045` remains **Not run**; the local-validation record below is preserved.
+
 **Implementation:** `JournalShortcut` now carries a per-action icon used by the
 date shortcuts and other actions; added `journal_yesterday.xml` (sunset variant
 of Tomorrow); the toolbar customization trigger uses `journal_keyboard`;
@@ -3433,6 +3529,8 @@ action integration; no schema/data dependency.
 reordering/hide/show, RTL, Persian, dark/light and TalkBack.
 
 ### AND-JOURNAL-11 — Tall-day scroll must reach the bottom of the same day before transitioning (P2, implemented locally in Batch 2B; Android/device validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-049` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** when scrolling a Journal day taller than the viewport, the
 feed can move to the next day before the reader reaches the bottom of the
@@ -3517,6 +3615,8 @@ keyboard, LTR/Persian RTL, both modes, repeated/reversed gestures, and return
 to Today. Compilation alone is not acceptance.
 
 ### AND-EDIT-04 — Empty TODO Backspace safe delete with focus and keyboard retention (P1, implemented locally in Batch 2A; Android/device validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-046` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** Backspace on an empty TODO block needs to delete that task
 block safely while keeping focus in a deterministic adjacent block and keeping
@@ -3609,6 +3709,8 @@ rapid Backspace and graph isolation. Manual check `AND-046` is **Not run**
 
 ### AND-EDIT-05 — Keyboard toolbar and undo/redo icon flicker on block create/delete (P2, implemented locally in Batch 2A; Android/device validation pending)
 
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-047` remains **Not run**; the local-validation record below is preserved.
+
 **Problem / scope:** creating or deleting a block can visibly flicker the
 keyboard toolbar and/or the header undo/redo icons (icons disappearing then
 reappearing, jumping or transiently showing the wrong enabled/icon state) while
@@ -3686,6 +3788,8 @@ Persian RTL, light/dark, large text and TalkBack. Manual check `AND-047` is
 **Not run** (no verified build containing Batch 2A).
 
 ### AND-GESTURE-03 — Enable indent/outdent and task swipes in writing mode without breaking text editing (P1, implemented locally in Batch 2B; Android/device validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-051` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** while a block is actively in writing/editing mode
 (focused text field with keyboard open), indent/outdent and TODO/Done swipe
@@ -3782,6 +3886,8 @@ modes and undo/redo. Manual check ID to be assigned when implemented.
 
 ### AND-DESIGN-02 — Compact UI control moved into Journal Settings (P2, implemented locally in Batch 3; Android validation pending)
 
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-057` remains **Not run**; the local-validation record below is preserved.
+
 **Problem / scope:** the owner-approved Batch 3 scope clarifies the earlier
 compact-control/Settings polish review down to one concrete change: move the
 existing Compact UI control out of the Appearance dialog and into the existing
@@ -3842,6 +3948,8 @@ RTL/Persian, themes, large text, TalkBack and persistence across reopen.
 Manual check `AND-057` (**Not run** until requested).
 
 ### AND-PAGES-04 — Show nested child blocks under linked/related source blocks (P2, implemented locally in Batch 3; Android validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-053` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** Related Pages entries show source blocks that link to the
 target page, but nested child blocks under those linked/related source blocks
@@ -3909,6 +4017,8 @@ device checks with nested backlinks, RTL/large text/TalkBack, relative links
 and graph switching. Manual check `AND-053` (**Not run** until requested).
 
 ### AND-PAGES-05 — Inline page-link appearance and page insertion/selection shortcuts (P2, implemented locally in Batch 3; Android validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-054` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** inline page links/titles need clearer appearance, and
 inserting/selecting existing pages needs more convenient shortcuts while
@@ -3978,6 +4088,8 @@ Manual check `AND-054` (**Not run** until requested); `AND-011` history remains
 separate.
 
 ### AND-PAGES-06 — Nested pages using slash-separated names (P2, implemented locally in Batch 3; Android validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-055` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** support nested pages expressed through slash-separated
 page names (for example `Parent/Child`), including creation, display/selection,
@@ -4065,6 +4177,8 @@ device checks for selection/navigation, RTL/bidi, accessibility and graph
 switching. Manual check `AND-055` (**Not run** until requested).
 
 ### AND-PAGES-07 — Safe page rename updating every existing reference (P1, implemented locally in Batch 3; Android validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-056` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** previously `Graph::rename_page` updated only
 `pages.title`/`title_key` and re-ran reference resolution, leaving existing
@@ -4163,6 +4277,8 @@ until requested).
 
 ### AND-JOURNAL-12 — Persistent block expansion state per graph and block (P2, implemented locally in Batch 4; Android validation pending)
 
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-058` remains **Not run**; the local-validation record below is preserved.
+
 **Problem / scope:** outline blocks that the user collapsed or rows that were
 auto-expanded for focus/navigation did not retain their expanded/collapsed state
 predictably across navigation, graph switches and app restart; Related Pages
@@ -4224,6 +4340,8 @@ nested blocks, navigation, recreation and cold start; device checks across
 graphs and Related Pages. Manual check `AND-058` (**Not run** until requested).
 
 ### AND-PAGES-08 — Create or choose a page link from selected text (P2, implemented locally in Batch 4; Android validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-059` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** the Page toolbar action previously only allowed inserting
 from a collapsed cursor or changing/removing an existing link. Selecting text
@@ -4299,6 +4417,8 @@ and rapid actions; device IME/selection checks. Manual check `AND-059`
 (**Not run** until requested).
 
 ### AND-PAGES-09 — Manual Journal date references resolve to canonical journal days (P1, implemented locally in Batch 4; Android validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-060` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** manually typed date links such as `[[2026-12-27]]` and
 valid localized Jalali titles such as `[[Dey 3, 1405 AP]]` did not resolve to
@@ -4384,6 +4504,8 @@ requested).
 
 ### AND-JOURNAL-13 — Page-first toolbar order and ordinary-pages-only picker (P2, implemented locally in Batch 4; Android validation pending)
 
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-061` remains **Not run**; the local-validation record below is preserved.
+
 **Problem / scope:** the Page action was not immediately visible on typical
 phone widths without horizontal scrolling, and the Page picker could list
 journal-day entries alongside ordinary pages.
@@ -4443,6 +4565,8 @@ RTL/custom order; device checks. Manual check `AND-061` (**Not run** until
 requested).
 
 ### AND-EDIT-06 — New-page title focus retention from a non-empty editing block (P1, implemented locally in Batch 4; Android validation pending)
+
+**V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-062` remains **Not run**; the local-validation record below is preserved.
 
 **Problem / scope:** the owner reported that opening the Page action from a
 non-empty editing block left the new-page/title field unusable (focus/input

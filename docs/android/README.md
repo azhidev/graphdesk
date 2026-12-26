@@ -18,7 +18,25 @@ the original single-graph baseline; the build instructions still apply. See
 **Current implementation status (2026-12-26):** Signed v20/v21/v22
 [CI evidence](../testing.md) and owner-reported results are recorded in the
 [canonical acceptance registry](../manual-acceptance.md); remaining checks are
-tracked in the [Android roadmap](roadmap.md). The branch carries v23 source
+tracked in the [Android roadmap](roadmap.md). **Latest signed build:** Full CI
+[run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731)
+at `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed in `full` mode and
+built/validated the signed Profile v25 APK (`versionCode` 25, package
+`org.graphdesk.android`, APK SHA-256
+`4e858cf667d3e6df9c840f54ad76511f00655106178c6421d84dbb7454ca4d75`, pinned
+certificate SHA-256
+`6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea`) containing
+Batch 1–4 and the post-v24 fixes plus the `7102ce6` versionCode bump and CI
+fixes `1404482`–`12d5a99`; the JVM suite passed and instrumentation compiled
+(not executed). See
+[testing v25 evidence](../testing.md#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).
+Manual checks `AND-042`–`AND-062` remain **Not run** in the
+[manual registry](../manual-acceptance.md#v25-preparation--ci-validated-signed-profile-apk-for-batch-14-manual-checks-not-run);
+no device or phone validation was performed. The per-batch notes below
+preserve the local validation recorded at each commit; v25 Full CI supersedes
+their build/CI gaps while manual device checks remain open.
+
+The branch carries v23 source
 (`versionCode` 23; no signed v23 CI artifact is recorded) with the
 owner-reported v23 `AND-035` two-gesture header-reveal pass, plus pushed v24
 changes (`versionCode` 24; commits `02a2517`/`b3627d1` plus CI fixes `e1d9a7c`/
@@ -504,7 +522,12 @@ The optimization was pushed in `b3627d1` and exercised by Full CI run
 there, while Fast Profile cold/warm runs remain unbenchmarked because manual
 dispatch is unavailable from the current default branch. The run summary
 includes the mode, commit SHA, `versionCode` and APK SHA-256 checksums. Download
-the APKs from the run's **Artifacts** section. Current v24 evidence:
+the APKs from the run's **Artifacts** section. Current v25 evidence:
+[run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731)
+at `12d5a99` passed the JVM suite, compiled instrumentation and signed/validated
+code-25 Debug/Profile APKs; checksums and limitations are in
+[v25 evidence](../testing.md#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).
+Earlier v24 evidence remains:
 [run `51383413273`](https://github.com/azhidev/graphdesk/actions/runs/51383413273)
 at `e123c16` passed the JVM suite, compiled instrumentation and signed/validated
 code-24 Debug/Profile APKs; checksums and limitations are in
@@ -589,7 +612,17 @@ model, Android/API, kernel page size and keyboard. Stop on loss of acknowledged 
 
 ## Verification evidence
 
-**Current v18 evidence (2026-12-19).** [Internal run
+**Current v25 evidence (2026-12-26).** [Internal run
+`51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at
+`12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled
+instrumentation and built/validated the signed Debug/Profile v25 APKs
+(`versionCode` 25); artifact hashes, signing checks and limitations are in
+[v25 evidence](../testing.md#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).
+CI did not install the APK, execute instrumentation or perform device/manual
+checks; manual checks `AND-042`–`AND-062` remain **Not run**. Earlier v18
+evidence follows as history.
+
+**Historical v18 evidence (2026-12-19).** [Internal run
 `50542228155`](https://github.com/azhidev/graphdesk/actions/runs/50542228155) at
 `f636c0e` passed the JVM unit suite, debug/profile/instrumentation compilation
 and signing/alignment validation of both code-18 APKs; checksums, artifact IDs

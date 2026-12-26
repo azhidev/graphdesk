@@ -6,6 +6,99 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+For the latest verified build containing Batch 1–4, see
+[v25 preparation](#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).
+The per-batch records below preserve the local validation actually performed
+at the time of each commit, including statements that no CI run or APK existed
+yet; v25 preparation and its post-commit fixes supersede those build gaps while
+device/manual checks remain **Not run**.
+
+### v25 preparation — Batch 1–4 Full CI build, artifact verification and signed Profile APK
+
+**2026-12-26, `feature/android-native`: `versionCode` bumped 24 → 25 in
+`7102ce6` (`chore(android): bump versionCode to 25`), followed by CI fixes
+`1404482`–`12d5a99`; source `12d5a9931cbda094ee23014cee2f7fd70b58731b`.**
+`versionName = "0.1.0"`, application ID `org.graphdesk.android`, signing
+configuration, schema and data/upgrade behavior were preserved. The branch was
+pushed without force (only `feature/android-native`); no tags or other branches
+were pushed.
+
+The first v25 push at `7102ce62247c177a369a20b10cc0f55e93ac630d` triggered Full
+CI [run `51908517179`](https://github.com/azhidev/graphdesk/actions/runs/51908517179),
+which **failed** in `:app:compileDebugKotlin` at 06:26:54 UTC. The reported
+diagnostics were `JournalToolbarPreferences.kt:53–55` unresolved references to
+`Indent`, `Outdent`, `MoveUp`, `MoveDown`, `MoveFirst`, `MoveBottom`, `Todo`,
+`Page` and `Today` inside the companion object. Follow-up commits added on the
+branch fixed compilation and tests: `1404482` (`fix(android): repair Full CI
+Kotlin compilation`: qualifies the legacy order and repairs `WorkspaceContent`/
+`WorkspaceRelatedPages` compilation), `a46acd2` (`fix(android): compile Journal
+history controls test`), `741dcac` (`test(android): align toolbar and range
+tests with approved behavior`), `f446242` (`test(android): flush the accepted
+partial edit before test exit`) and `12d5a99` (`test(android): fix journal
+boundary instrumentation compilation`). No data, schema or signing behavior was
+changed by these commits.
+
+**Successful Full CI actually run on 2026-12-26 ([run
+`51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731),
+run 35, push event, source
+`12d5a9931cbda094ee23014cee2f7fd70b58731b`):** completed **success** at
+13:51:25 UTC after starting at 13:43:38 UTC (workflow duration 7m47s; job
+`build` `160638791156` ran 13:43:41–13:51:25 UTC, 7m44s). The workflow ran in
+`full` mode (`Build mode: full; Gradle tasks: :app:testDebugUnitTest
+:app:assembleDebug :app:assembleProfile :app:assembleDebugAndroidTest`). The
+Gradle step ran 13:44:36–13:51:06 UTC (6m30s): `BUILD SUCCESSFUL in 6m 30s`,
+123 actionable tasks (93 executed, 30 from cache). `:app:testDebugUnitTest`
+passed (`--console=plain` did not print a per-test count); app/Debug/Profile/
+instrumentation Kotlin compiled; `:app:assembleDebug`, `:app:assembleProfile`
+and `:app:assembleDebugAndroidTest` succeeded. Instrumentation compiled but was
+not executed. The signing/validation step passed `apksigner sign`/`verify`, the
+pinned certificate check, `zipalign -c -P 16 4`, and `aapt2` package/versionCode
+checks (Debug and Profile versionCodes equal). No error annotations were
+reported. Non-blocking compiler warnings were `JournalBlockEditor.kt:978`,
+`JournalKeyboardTools.kt:193`, `WorkspaceContent.kt:1018` and `:2063`
+(always-true/never-null conditions) and `JournalRemovalFocusTest.kt:916`
+(deprecated `SOFT_INPUT_ADJUST_RESIZE`). Workflow notices reported deprecated
+Node.js 20 action runtimes, deprecated `setup-java` v4 and out-of-date Gradle
+8.13.
+
+Cache evidence from run `51956135731`: Gradle User Home restored on an exact
+cache hit; the Cargo registry/git cache and pinned `cargo-ndk` cache restored on
+hits. The ARM64 release Cargo and host UniFFI generator caches missed and were
+saved by the post-job steps after the build; their keys include
+`apps/android/app/build.gradle.kts`, changed by the `versionCode` bump.
+
+| Signed variant | Artifact | APK | APK SHA-256 |
+| --- | --- | --- | --- |
+| Profile | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/51956135731/artifacts/17915456847), ID `17915456847`, `13021493` bytes, ZIP SHA-256 `fa41ec7e3163d1f8bf2b9a08f421387ee70255e6898c4ada8a22cd5b2b565ebb` | `graphdesk-12d5a99-profile.apk`, `13021321` bytes | `4e858cf667d3e6df9c840f54ad76511f00655106178c6421d84dbb7454ca4d75` |
+| Debug | [Download ZIP](https://github.com/azhidev/graphdesk/actions/runs/51956135731/artifacts/17915627073), ID `17915627073`, `16140922` bytes, ZIP SHA-256 `ae06607bbec4de70196dbc131e0df684989ef39eef35197cd3c604573428a8f6` | `graphdesk-12d5a99-debug.apk`, `16140754` bytes | `7d744eb53adc3483d2a77e035209de2ad788e343c11f988b15f0fec94a7b3361` |
+
+Both private artifacts were downloaded with authenticated GitHub API access for
+this record; ZIP SHA-256 values matched the API digests. `unzip -tq` passed on
+both APKs. Binary manifest inspection reported package `org.graphdesk.android`,
+`versionCode` 25 and `versionName` `0.1.0` on both; the Profile application
+manifest has no `debuggable=true` (the Debug APK reports `debuggable=true`),
+and both set `extractNativeLibs=false`. Both APK Signature Scheme v2 and v3
+blocks carry certificate DER SHA-256
+`6174e3478da9400e453ca567fa2995a965731ac846504ae590f29041083af2ea` (the same
+pinned v22/v23/v24 signer). ZIP entry alignment check passed with zero
+failures: Profile had 67 stored entries (3 `.so`) and Debug 66 stored entries
+(3 `.so`); all `.so` entries were stored uncompressed and 16 KiB aligned, and
+all other stored entries were 4-byte aligned. The local guest lacks
+JDK/Gradle/aapt2/apksigner/zipalign, so signing/package/alignment checks were
+also enforced by the CI signing step; local checks used Python AXML, APK
+Signing Block and ZIP header inspection. Artifacts are retained for seven days
+(until 2027-01-02 13:51 UTC). This is automated packaging evidence, not device
+or manual acceptance.
+
+The v25 source includes Batch 1 `c088a21`, Batch 2A `21e840d`, Batch 2B
+`cff8383`, Batch 3 `d431578`, pre-v25 safety `faef51f`, Batch 4 `5312326`,
+`versionCode` bump `7102ce6` and fixes `1404482`–`12d5a99`. The earlier v24 Full
+CI run `51383413273` still validates `e123c16` only; run `51956135731` supplies
+Kotlin/Compose compilation, JVM suite and instrumentation-compilation coverage
+for Batch 1–4 but does not execute instrumentation or perform any manual/device
+checks. Manual checks `AND-042`–`AND-062` remain **Not run** in the
+[manual registry](manual-acceptance.md#v25-preparation--ci-validated-signed-profile-apk-for-batch-14-manual-checks-not-run).
+
 ### Batch 4 block expansion, selection references, Journal dates, Page toolbar and title focus — local commit on top of faef51f
 
 **2026-12-26, `feature/android-native` on top of `faef51f`: source and tests
