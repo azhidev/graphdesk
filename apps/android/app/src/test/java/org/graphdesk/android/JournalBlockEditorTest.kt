@@ -1760,7 +1760,7 @@ class JournalBlockEditorTest {
     }
 
     @Test
-    fun replaceRangeRejectsUnfocusedInvalidBoundsMismatchesAndComposition() = runBlocking {
+    fun replaceRangeAllowsPartialTextAndRejectsUnsafeEdits() = runBlocking {
         withTimeout(5_000) {
             val repository = FakeRepository()
             val editor = JournalBlockEditor(repository, this, pauseMs = 10_000)
@@ -1777,13 +1777,23 @@ class JournalBlockEditorTest {
             assertFalse(editor.replaceRange(session, other.id, 4, 2, "before", "x"))
             assertFalse(editor.replaceRange(session, other.id, 0, 7, "before", "x"))
             assertFalse(editor.replaceRange(session, other.id, 0, 6, "wrong", "x"))
-            assertFalse(editor.replaceRange(session, other.id, 0, 5, "befor", "x"))
+            assertFalse(editor.replaceRange(
+                session, other.id, 0, 5, "befor", "x", expectedBlock = "befor!",
+            ))
             assertEquals("before", editor.insertionTarget(session, other.id)?.text)
             editor.change(session, other.id, TextFieldValue("before", composition = TextRange(0, 6)))
             assertFalse(editor.replaceRange(session, other.id, 0, 6, "before", "x"))
             val composing = checkNotNull(editor.insertionTarget(session, other.id))
             assertEquals("before", composing.text)
             assertEquals(TextRange(0, 6), composing.composition)
+
+            editor.change(session, other.id, TextFieldValue("before"))
+            assertTrue(editor.replaceRange(
+                session, other.id, 0, 5, "befor", "x", expectedBlock = "before",
+            ))
+            val replaced = checkNotNull(editor.insertionTarget(session, other.id))
+            assertEquals("xe", replaced.text)
+            assertEquals(TextRange(1), replaced.selection)
         }
     }
 
