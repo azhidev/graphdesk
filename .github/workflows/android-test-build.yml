@@ -14,6 +14,7 @@ on:
   push:
     branches:
       - feature/android-native
+      - review/core-12-candidate
 
 permissions: {}
 

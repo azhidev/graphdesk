@@ -71,6 +71,18 @@ Android JVM, app/instrumentation assembly, instrumentation execution, and a
 disposable native device upgrade were not run. No previously recorded APK
 evidence applies here. These are blocking for final integration approval.
 
+**Isolated Android review attempt (2026-12-27).** Local branch
+`review/core-12-candidate` was created at the reviewed candidate
+`932526d3d13433413d91fe68210242abfb4e449f`. The initial push to
+`https://github.com/azhidev/graphdesk.git` stopped because this session had no
+usable GitHub authentication. The remote review ref was still absent; there
+is no CI run or APK artifact. The internal build workflow is absent from the
+default branch, so an exact review-branch push trigger is prepared locally to
+run the same Full CI job without using the tagged release workflow. No local
+JDK, Android SDK/ADB, or usable KVM was available. Android compilation,
+JVM/instrumentation, fixture injection and in-place upgrade are all **not run**;
+the host fixture results above do not substitute for them.
+
 For the latest verified build containing Batch 1–4, see
 [v25 preparation](#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).
 The per-batch records below preserve the local validation actually performed
