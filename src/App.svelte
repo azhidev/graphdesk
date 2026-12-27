@@ -5,11 +5,11 @@
   import { api, editorApi, recoveryApi, noteApi, preferencesApi, type Page } from './lib/api';
   import { EditorController, errorMessage } from './lib/editor/controller';
   import PageEditor from './lib/editor/PageEditor.svelte';
-  import PageHeader from './lib/editor/PageHeader.svelte';
   import { savePresentation } from './lib/editor/savePresentation';
   import { textDirection } from './lib/textDirection';
   import RecoveryPanel from './lib/editor/RecoveryPanel.svelte';
-  import type { RecoveryDraft, Block } from './lib/editor/types';
+  import type { RecoveryDraft } from './lib/editor/types';
+  import { acknowledgeRecovery, recoveryChoice, recoveryGroups, keepRecoveryChoice, type RecoveryChoice, type RecoveryGroup } from './lib/editor/recoveryReview';
   import { localDate, dateLabel, dateHeading, displayPageTitle } from './lib/dates';
   import CalendarPicker from './lib/CalendarPicker.svelte';
   import { defaults, preferences, tr, type Preferences, type SnoozeOption } from './lib/preferences';
@@ -18,7 +18,7 @@
   import OperationStatus from './lib/OperationStatus.svelte';
   import { busyControl } from './lib/busyControl';
   import { FirstNoteController, type PendingNote, type NoteState } from './lib/firstNote';
-  import { appShortcut } from './lib/appShortcuts';
+  import { appShortcut, historyDirection } from './lib/appShortcuts';
   import { NavigationHistory, type Destination } from './lib/navigation';
   import { graphApi, type GraphRegistry, type RecentGraph } from './lib/graphs';
   import { graphDisplayName, graphLabels, mergeGraphs, cycleCursor } from './lib/graphList';
@@ -149,9 +149,9 @@
   $effect(() => {
     acknowledgedBlocks; pages;
     $preferences.search_mode;
-    const token = session, text = query, composing = searchComposing;
+    const token = session, text = query, composing = searchComposing, open = searchOpen;
     untrack(() => {
-      if (token && !composing) void search.query(token, text);
+      if (token && !composing && open) void search.query(token, text);
       else search.reset();
       resultIndex = 0;
     });
@@ -227,27 +227,95 @@
     revision += 1; // Toolbar, recovery and navigation state update for every draft.
     if (scope !== 'draft') rowsRevision += 1; // Row props update only for acknowledged/structural changes.
   }, undefined, recoveryApi);
-  let recoveryRecords = $state<RecoveryDraft[]>([]);
-  let recoveryPanel = $state<{ show: () => Promise<void> }>();
+  let recoveryRecords = $state<RecoveryGroup[]>([]);
+  let recoveryHistory = $state<RecoveryGroup[]>([]);
+  let recoveryGraph = '';
+  let recoveryPanel = $state<{ show: (history?: boolean) => Promise<void> }>();
   let recoveryError = $state('');
+  let recoveryRead = 0;
+  let recoveryUndo = $state<{ token: string; choice: RecoveryChoice; until: number } | null>(null);
+  let recoverySeconds = $state(10);
+  $effect(() => {
+    if (!recoveryUndo) return;
+    const until = recoveryUndo.until;
+    const timer = setInterval(() => {
+      recoverySeconds = Math.max(0, Math.ceil((until - performance.now()) / 1000));
+      if (!recoverySeconds) recoveryUndo = null;
+    }, 100);
+    return () => clearInterval(timer);
+  });
   let inventory = $state(0);
   async function refreshRecovery() {
     if (!session) return;
-    const token = session;
-    try { const [blocks, notes] = await Promise.all([recoveryApi.list(token), noteApi.list(token)]); if (token !== session) return; recoveryRecords = blocks; pendingNotes = notes; recoveryError = ''; }
-    catch (e) { if (token === session) recoveryError = errorMessage(e); }
+    const token = session, graph = recoveryGraph, request = ++recoveryRead;
+    try {
+      let cleanupWarning = '';
+      const [blocks, notes] = await Promise.all([recoveryApi.list(token, true).catch(async () => {
+        const copies = await recoveryApi.list(token);
+        cleanupWarning = 'Recovery cleanup failed — an older snapshot may appear on reopen.';
+        return copies;
+      }), noteApi.list(token)]);
+      const result = await recoveryGroups(graph, blocks, page => editorApi.page(token, page));
+      const unresolvedNotes: PendingNote[] = [];
+      for (const note of notes) {
+        try {
+          const state = await noteApi.state(token, note.block_id);
+          if (state.block?.content === note.content && state.revision !== null) {
+            const originalJournal = await api.findJournal(token, note.journal_date);
+            if (state.block.page_id === originalJournal?.id) {
+              if (state.revision === 0) await noteApi.remove(token, note.id, note.version);
+              continue; // Exact text is already saved; only the initial revision proves submission.
+            }
+          }
+        } catch { cleanupWarning = 'Some persisted versions could not be read. Recovery copies are retained.'; }
+        unresolvedNotes.push(note);
+      }
+      if (token !== session || request !== recoveryRead) return;
+      recoveryRecords = result.groups; recoveryHistory = result.history; pendingNotes = unresolvedNotes;
+      recoveryError = result.readFailed ? 'Some persisted versions could not be read. Recovery copies are retained.' : cleanupWarning;
+    }
+    catch (e) { if (token === session && request === recoveryRead) recoveryError = errorMessage(e); }
   }
-  async function recover(draft: RecoveryDraft, block: Block, textRevision: number) {
-    if (locked) throw new Error('Wait for the current operation');
+  async function recoveryOperation(token: string, graph: string, operation: () => Promise<void>) {
+    if (token !== session || graph !== recoveryGraph) throw new Error('The graph session changed. Reopen its recovery list.');
+    if (locked || firstNoteDate || editor.composing || habitsBlocked) throw new Error('Wait for the current operation');
+    const stamp = editor.departureStamp();
     busy = true;
     try {
+      await tick(); // Make the native editor read-only before any asynchronous write.
       await editor.flush();
-      // Equality is already reconciled, requiring no duplicate graph write.
-      await editorApi.apply(session!, draft.page_id, { kind: 'save_text', id: draft.block_id,
-        expected: block.content, revision: textRevision, content: draft.content }, null);
-      await recoveryApi.clear(session!, draft.block_id, draft.content);
-      if (selected?.id === draft.page_id) await editor.load(draft.page_id);
+      editor.assertDeparture(stamp);
+      if (session !== token || graph !== recoveryGraph) throw new Error('The graph session changed. Reopen its recovery list.');
+      await operation();
     } finally { busy = false; }
+  }
+  async function resolveRecovery(group: RecoveryGroup, draft: RecoveryDraft | null) {
+    const token = session!;
+    await recoveryOperation(token, group.graphId, async () => {
+      if (!draft) {
+        await keepRecoveryChoice(token, recoveryGraph, group, { ...recoveryApi, apply: editorApi.apply });
+        if (recoveryUndo?.choice.block_id === group.blockId && group.snapshots.some(copy => copy.id === recoveryUndo?.choice.snapshot_id)) recoveryUndo = null;
+      } else {
+        const choice = recoveryChoice(recoveryGraph, group, draft);
+        const result = await acknowledgeRecovery(recoveryApi.apply(token, choice));
+        recoverySeconds = 10;
+        recoveryUndo = { token, choice: { ...choice, snapshot_id: result.backup_id, expected: draft.content, revision: result.revision }, until: performance.now() + 10000 };
+        if (selected?.id === choice.page_id) await editor.load(choice.page_id);
+      }
+    });
+  }
+  async function undoRecovery() {
+    const undo = recoveryUndo;
+    if (!undo || performance.now() >= undo.until || locked || composing) return;
+    if (editor.dirty) { error = 'Undo was not applied because there are unsaved edits. The previous version is in Recovery history.'; return; }
+    recoveryUndo = null;
+    try {
+      await recoveryOperation(undo.token, undo.choice.graph_id, async () => {
+        await acknowledgeRecovery(recoveryApi.apply(undo.token, undo.choice));
+        if (selected?.id === undo.choice.page_id) await editor.load(undo.choice.page_id);
+      });
+    } catch (e) { error = errorMessage(e); }
+    if (session === undo.token) await refreshRecovery();
   }
   const locked = $derived.by(() => { revision; return busy || editor.working; });
   const composing = $derived.by(() => { revision; return editor.composing; });
@@ -358,7 +426,8 @@
           journalDate = localDate();
           taskStatus = 'active'; taskPage = ''; title = ''; renameTitle = '';
           search.reset(); query = ''; searchComposing = false;
-          recoveryRecords = []; pendingNotes = []; recoveryError = ''; landingError = false;
+          recoveryRecords = []; recoveryHistory = []; recoveryGraph = result.graph_id; recoveryUndo = null;
+          pendingNotes = []; recoveryError = ''; landingError = false;
           navigation.reset(result.token); navRevision++; installed = true;
           void extensions.attach(result.token, result.graph_id);
         },
@@ -371,7 +440,7 @@
     await landToday();
   }
   async function landToday() {
-    try { await navigation.visit({ kind: 'journal', date: localDate() }, d => openJournal(d.kind === 'journal' ? d.date : localDate(), true)); landingError = false; }
+    try { await navigation.visit({ kind: 'journal', date: localDate() }, d => openJournal(d.kind === 'journal' ? d.date : localDate())); landingError = false; }
     catch (e) { landingError = true; throw e; }
     finally { navRevision++; }
   }
@@ -418,7 +487,8 @@
   function rememberLocation() {
     if (view === 'tasks') navigation.replace({ kind: 'tasks', status: taskStatus, page: taskPage });
     else if (view === 'extension') navigation.replace({ kind: 'extension', ...extensionTarget });
-    else if (selected) navigation.replace(destination(selected, editor.activeId ?? undefined));
+    else if (selected) navigation.replace(destination(selected, editor.pendingNote ? undefined : editor.activeId ?? undefined));
+    else if (previewDate) navigation.replace({ kind:'journal', date:previewDate });
     navRevision++;
   }
   async function loadDestination(target: Destination) {
@@ -457,7 +527,14 @@
     });
   }
   async function moveHistory(delta: -1 | 1) {
-    await run(async () => { departureAllowed(); rememberLocation(); await navigation.move(delta, loadDestination); });
+    if (document.querySelector('dialog[open]') || !(delta === -1 ? navigation.canBack : navigation.canForward)) return;
+    await run(async () => {
+      departureAllowed(); rememberLocation(); switching = false;
+      const wasOverlay = narrow && sidebarOverlay;
+      if (wasOverlay) { sidebarOverlay = false; await tick(); }
+      try { await navigation.move(delta, loadDestination); }
+      catch (error) { if (wasOverlay) sidebarOverlay = true; throw error; }
+    });
   }
   async function select(page: Page) {
     await run(() => navigate(destination(page)));
@@ -503,18 +580,14 @@
     if(renameReturn?.isConnected){renameReturn.focus({preventScroll:true});if(renameReturn instanceof HTMLTextAreaElement&&renameSelection)renameReturn.setSelectionRange(...renameSelection);}
   }
   async function focusPage() { await tick(); document.getElementById('page-heading')?.focus(); }
-  async function openJournal(date: string, create = false) {
+  async function openJournal(date: string) {
     await editor.flush();
-    let page: Page | null;
-    try { page = create ? await api.journal(session!, date) : await api.findJournal(session!, date); }
-    catch (e) {
-      if (errorMessage(e).includes('UNIQUE constraint failed: pages.title_key')) {
-        throw new Error('A page already uses this date title. Rename that page before creating this journal.');
-      }
-      throw e;
-    }
+    const stamp = editor.departureStamp();
+    const page = await api.findJournal(session!, date);
+    editor.assertDeparture(stamp);
     if (page) { await editor.load(page.id); rememberPage(page); }
     else { await editor.unload(); selected = null; previewDate = date; view = 'notes'; }
+    editor.previewNote(date, noteApi, installed => { rememberPage(installed); void refreshRecovery(); });
     journalDate = date; await focusPage();
   }
   async function journal(date: string) {
@@ -525,14 +598,15 @@
     await run(async () => {
       departureAllowed(); rememberLocation();
       if (narrow && sidebarOverlay) { sidebarOverlay = false; await tick(); }
-      await navigation.visit({ kind: 'journal', date }, () => openJournal(date, true));
+      await navigation.visit({ kind: 'journal', date }, () => openJournal(date));
+      if (editor.pendingNote) { editor.activate(editor.pendingNote.blockId); return; }
       const empty = editor.blocks.find(b => !b.parent_id && !b.content && !b.task_status && !editor.blocks.some(child => child.parent_id === b.id));
       if (empty) editor.reveal(empty.id);
       else await editor.action({ kind: 'append' });
     }, 'Preparing capture…');
   }
   async function startFirstNote(date: string, record?: PendingNote) {
-    if (locked || editor.composing) return;
+    if (locked || editor.composing || editor.dirty || editor.error) return;
     firstNoteReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     firstNote = new FirstNoteController(session!, date, noteApi, () => noteRevision++, record);
     firstNoteDate = date; noteRevision++; confirmCancelNote = false; error = ''; noteComparison = null;
@@ -573,19 +647,17 @@
     await run(() => navigate({ kind: 'tasks', status: taskStatus, page: taskPage }));
   }
   async function shortcut(event: KeyboardEvent) {
-    const target = event.target instanceof HTMLElement ? event.target : null;
     const action = appShortcut(event, { modal: !!document.querySelector('dialog[open]'), composing: searchComposing || graphComposing || editor.composing,
-      busy: locked || !prefsReady || !registryReady, editable: !!target && (target.isContentEditable || !!target.closest('input, textarea, select')), session: !!session });
+      busy: locked || !prefsReady || !registryReady, session: !!session });
     if (!action) return;
     event.preventDefault();
     if (action === 'search') await openSearch();
     else if (action === 'capture') await capture();
     else if (action === 'pages') await goPages();
     else if (action === 'open') await pick(false);
-    else await moveHistory(action === 'back' ? -1 : 1);
   }
   function searchKeys(event: KeyboardEvent) {
-    if (event.isComposing || searchComposing || event.keyCode === 229) return;
+    if (event.isComposing || searchComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       resultIndex = Math.max(0, Math.min(results.hits.length - 1, resultIndex + (event.key === 'ArrowDown' ? 1 : -1)));
@@ -600,6 +672,14 @@
     searchInput?.focus();
   }
   function overlayKeys(event: KeyboardEvent) {
+    const delta = historyDirection(event, graphComposing || searchComposing || editor.composing);
+    if (delta !== null && session) {
+      // Claim delivered history chords before text controls or popovers; never
+      // allow the WebView's history default to bypass the graph departure guards.
+      event.preventDefault(); event.stopPropagation();
+      if (!event.repeat && prefsReady && registryReady) void moveHistory(delta);
+      return;
+    }
     const intent = graphKey(event, { session: !!session, open: switching,
       blocked: locked || !!document.querySelector('dialog[open]:not(#graph-switch-popover)'),
       composing: graphComposing || searchComposing || editor.composing });
@@ -624,7 +704,7 @@
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
     }
-    if (event.key === 'Escape' && sidebarOverlay && !document.querySelector('dialog[open]') && !event.isComposing && event.keyCode !== 229 && !searchComposing && !editor.composing) {
+    if (event.key === 'Escape' && sidebarOverlay && event.target !== searchInput && !document.querySelector('dialog[open]') && !event.isComposing && event.keyCode !== 229 && !searchComposing && !editor.composing) {
       event.preventDefault(); event.stopPropagation(); void closeOverlay();
     }
   }
@@ -713,6 +793,7 @@
 
 <svelte:window onkeydown={shortcut} onkeydowncapture={overlayKeys} onclick={outsideGraphSwitch} />
 <svg class="icon-defs" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="shell-recovery" viewBox="0 0 20 20"><path d="M3 4v5h5M3.3 9a7 7 0 1 1 1.9 6M10 6.5v4l2.5 1.5"/></symbol>
   <symbol id="shell-panel" viewBox="0 0 20 20"><rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="M7.5 3v14"/></symbol>
   <symbol id="shell-journal" viewBox="0 0 20 20"><rect x="3.25" y="3.25" width="13.5" height="13.5" rx="2"/><path d="M3.5 7.5h13M7 2v3M13 2v3M7 11h2.5"/></symbol>
   <symbol id="shell-tasks" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="m6.5 10 2.3 2.2 4.7-4.7"/></symbol>
@@ -740,7 +821,7 @@
     <label>{$tr('Theme')}<select id="settings-theme" value={$preferences.theme} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('theme', e.currentTarget)}><option value="system">{$tr('System')}</option><option value="light">{$tr('Light')}</option><option value="dark">{$tr('Dark')}</option></select></label>
     <label>{$tr('Language')}<select value={$preferences.language} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('language', e.currentTarget)}><option value="en">English</option><option value="fa">فارسی</option></select></label>
     <label>{$tr('Calendar')}<select value={$preferences.calendar} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('calendar', e.currentTarget)}><option value="gregorian">{$tr('Gregorian')}</option><option value="jalali">{$tr('Jalali')}</option></select></label>
-    <label>{$tr('Search mode')}<select value={$preferences.search_mode} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('search_mode', e.currentTarget)}><option value="original">{$tr('Original phrase search')}</option><option value="persian">{$tr('Persian-friendly')}</option></select></label>
+    <label>{$tr('Search mode')}<select value={$preferences.search_mode} disabled={locked || prefsSaving || !prefsReady || !!firstNoteDate} onchange={e => changePreference('search_mode', e.currentTarget)}><option value="original">{$tr('Original spelling')}</option><option value="persian">{$tr('Persian-friendly')}</option></select></label>
   </div>
   <details class="graph-options"><summary>{$tr('Recent graphs')}</summary>
     <label><input type="checkbox" checked={registry.remember} disabled={locked || !registryReady} onchange={async e => { const input = e.currentTarget; await registrySettings(input.checked, false); input.checked = registry.remember; }} />{$tr('Remember recent graphs')}</label>
@@ -772,7 +853,7 @@
   {#if prefsError}<ErrorNotice message={prefsError} />{/if}
   {#if session}<ExtensionSettings host={extensions} states={extensionState.states} loading={extensionState.loading} error={extensionState.error}
     disabled={locked || !!firstNoteDate || composing || habitsBlocked} onRetry={() => { const graph = sessionGraphs.find(graph => graph.path === activePath); if (session && graph) void extensions.attach(session, graph.graph_id); }} />{/if}
-  <div class="settings-footer"><details><summary>{$tr('Keyboard shortcuts')}</summary><p>{$tr('Ctrl/Cmd+K: search · Ctrl/Cmd+P: pages · Ctrl/Cmd+O: open graph · Ctrl/Cmd+Shift+J: capture · Ctrl+Tab: switch graph · Alt+←/→: history outside text fields')}</p></details><button class="settings-done" onclick={closeSettings}>{$tr('Done')}</button></div>
+  <div class="settings-footer"><details><summary>{$tr('Keyboard shortcuts')}</summary><p>{$tr('Ctrl/Cmd+K: search · Ctrl/Cmd+P: pages · Ctrl/Cmd+O: open graph · Ctrl/Cmd+Shift+J: capture · Ctrl+Tab: switch graph · Alt+←/→: history')}</p></details><button class="settings-done" onclick={closeSettings}>{$tr('Done')}</button></div>
 </dialog>
 
 <dialog bind:this={firstNoteDialog} aria-labelledby="first-note-heading" oncancel={event => { event.preventDefault(); cancelFirstNote(); }}>
@@ -809,7 +890,8 @@
       {/if}
     </div>
     {#if session}<div class="header-end">
-      {#if selected}<span class:problem={saveView.problem} class:pending={saveView.pending} class="header-status" role="status" aria-live="off" title={`${$tr(saveView.label)}${editor.protectionError ? ` · ${$tr('Recovery failed')}` : ''}`}><span class="status-dot" aria-hidden="true"></span><span>{$tr(saveView.label)}</span></span>{/if}
+      {#if recoveryRecords.length || pendingNotes.length}<button id="review-recovery" class="icon-button" use:busyControl={locked || composing || !!firstNoteDate} aria-label={$tr('Review recovery drafts')} title={$tr('Review recovery drafts')} aria-haspopup="dialog" onclick={() => void recoveryPanel?.show()}><svg class="icon" aria-hidden="true"><use href="#shell-recovery" /></svg></button>{/if}
+      {#if selected || previewDate}<span class:problem={saveView.problem} class:pending={saveView.pending} class="header-status" role="status" aria-live="off" title={`${$tr(saveView.label)}${editor.protectionError ? ` · ${$tr('Recovery failed')}` : ''}`}><span class="status-dot" aria-hidden="true"></span><span>{$tr('Editor: {status}', { status: $tr(saveView.label) })}</span></span>{/if}
       <span class="header-divider" aria-hidden="true"></span>
       <nav class="history-nav" aria-label={$tr('Navigation history')}>
         <button class="icon-button" aria-label={$tr('Back')} disabled={!history.back} use:busyControl={locked} onclick={() => moveHistory(-1)} title="Alt+←"><svg class="icon direction-icon" aria-hidden="true"><use href="#shell-left" /></svg></button>
@@ -827,22 +909,20 @@
   <OperationStatus label={operation} scope={operationScope} region="shell" />
   {#if error && (view !== 'notes' || error !== editor.error)}<ErrorNotice message={error} />{/if}
   {#if startupError}<ErrorNotice message={startupError} />{/if}
-  {#if recoveryError}<ErrorNotice message={recoveryError} />{/if}
+  {#if recoveryError}<ErrorNotice message={recoveryError} />{#if session}<button use:busyControl={locked} onclick={refreshRecovery}>{$tr('Retry recovery inspection')}</button>{/if}{/if}
   {#if prefsError}<ErrorNotice message={prefsError} />{/if}
   {#if registryError}<section aria-label={$tr('Graph registry')}><ErrorNotice message={registryError} />
     <button disabled={locked} onclick={() => registrySettings(false, false)}>{$tr('Reset remembered paths (turn off)')}</button>
   </section>{/if}
   {#if landingError}<p role="alert">{$tr('Graph opened, but today could not be loaded. Retry Today or switch graphs.')} <button disabled={locked} onclick={() => run(landToday, 'Opening journal…')}>{$tr('Retry Today')}</button></p>{/if}
   {#if session}
-    {#key session}<RecoveryPanel bind:this={recoveryPanel} {session} records={recoveryRecords} disabled={locked} onChanged={refreshRecovery} onRecover={recover} {unsavedVersion} />{/key}
+    {#key session}<RecoveryPanel bind:this={recoveryPanel} groups={recoveryRecords} history={recoveryHistory} notes={pendingNotes} disabled={locked || composing || !!firstNoteDate || habitsBlocked} onChanged={refreshRecovery} onResolve={resolveRecovery} {unsavedVersion} dateLabel={presentDate} onRestoreNote={note => startFirstNote(note.journal_date, note)} />{/key}
   {/if}
-  {#if session && pendingNotes.length}
-    <section aria-label={$tr('Pending journal notes')}>
-      <h2>{$tr('Pending journal notes')}</h2><p>{$tr('Restore never submits automatically. Compare persisted content before submitting again.')}</p>
-      {#each pendingNotes as note (note.id)}
-        <p><bdi>{presentDate(note.journal_date)}</bdi> <button disabled={locked} onclick={() => startFirstNote(note.journal_date, note)}>{$tr('Restore first-note form')}</button></p>
-      {/each}
-    </section>
+  {#if recoveryUndo}
+    <div class="recovery-toast"><span role="status">{$tr('Recovery version applied')}</span>
+      <button use:busyControl={locked || composing || !!firstNoteDate || habitsBlocked} onclick={undoRecovery}>{$tr('Undo')}</button>
+      <span aria-hidden="true"><bdi>{recoverySeconds}</bdi> s</span>
+    </div>
   {/if}
   </div>
   {#if session}
@@ -858,7 +938,7 @@
           oncompositionstart={() => searchComposing = true} oncompositionend={() => searchComposing = false}
           aria-describedby="search-help" />
           {#if query}<button class="clear-search" aria-label={$tr('Clear search')} title={$tr('Clear search')} disabled={searchComposing} onclick={clearSearch}>×</button>{/if}</div>
-          <p id="search-help" class="hint">{$tr('Phrase search · ↑/↓ choose · Enter opens · Esc clears')}</p>
+          <p id="search-help" class="hint">{$tr('Words or partial words · ↑/↓ choose · Enter opens · Esc closes')}</p>
           {#if results.pending}<p role="status">{$tr('Searching…')}</p>{/if}
           {#if results.error}<ErrorNotice message={results.error} />{/if}
           {#if !query.trim()}<p class="search-empty">{$tr('Search pages and blocks')}</p>
@@ -918,7 +998,7 @@
         </div>
         {/if}
         <div class="sidebar-bottom">
-          {#if recoveryRecords.length || recoveryError}<button id="review-recovery" use:busyControl={locked} onclick={() => { if (!locked) void (recoveryRecords.length ? recoveryPanel?.show() : refreshRecovery()); }}>{$tr('Review recovery drafts')} {#if recoveryRecords.length}<bdi>({recoveryRecords.length})</bdi>{/if}</button>{/if}
+          {#if recoveryHistory.length}<button use:busyControl={locked || composing || !!firstNoteDate} onclick={async () => { await closeOverlay(); await recoveryPanel?.show(true); }}>{$tr('Recovery history')}</button>{/if}
           <button onclick={revealSettings}><svg class="icon" aria-hidden="true"><use href="#shell-settings" /></svg>{$tr('Settings')}</button>
         </div>
       </aside>
@@ -939,10 +1019,10 @@
       {/if}
       <div hidden={view !== 'notes'} class="notes-view" aria-busy={locked}>
       <section class="page-document workspace-page" aria-label={$tr('Page content')}>
-        {#if selected}
+        {#if selected || previewDate}
           {#if !handoff}<PageEditor {editor} {revision} {rowsRevision} {pages} references={links.references} referencesBusy={linksPending || !!linksError} onReference={followReference} disabled={busy}
-            title={selected.journal_date && selected.title === selected.journal_date ? headingDate(selected.journal_date) : pageLabel(selected)} journalDay={selected.journal_date}
-            onJournal={journal} onRename={showRename} recoveryCount={recoveryRecords.length} onRecovery={()=>void recoveryPanel?.show()} />{/if}
+            title={selected ? (selected.journal_date && selected.title === selected.journal_date ? headingDate(selected.journal_date) : pageLabel(selected)) : headingDate(previewDate!)} journalDay={selected ? selected.journal_date : previewDate}
+            onJournal={journal} onRename={selected ? showRename : undefined} />{/if}
           <section class="backlinks" aria-label={$tr('Incoming backlinks')}>
             <h3>{$tr('Backlinks')}</h3>
             {#if linksError}<ErrorNotice message={linksError} />{/if}
@@ -951,10 +1031,6 @@
               <li><button use:busyControl={locked || linksPending || !!linksError} onclick={() => selectHit({ id: block.id, page_id: block.page_id, kind: 'block', text: block.content })}><bdi>{contextLabel(block.page_id)}</bdi>: <bdi>{block.content}</bdi></button></li>
             {/each}</ul>
           </section>
-        {:else if previewDate}
-          <PageHeader title={headingDate(previewDate)} day={previewDate} busy={locked || composing} onJournal={journal} />
-          <p>{$tr('No notes for this day yet. Browsing dates does not create a journal.')}</p>
-          <button disabled={locked} onclick={() => startFirstNote(previewDate!)}>{$tr('Add a note')}</button>
         {:else}<p>{$tr('Select a page, open a journal, or capture a note for today.')}</p>{/if}
       </section>
       </div>
@@ -992,6 +1068,11 @@
   :global([dir='rtl']) .direction-icon { transform: scaleX(-1); }
   .graph-chooser-surface { width: min(36rem, calc(100% - 32px)); max-height: calc(100vh - 110px); overflow-y: auto; margin: auto; padding-block: 16px; flex: none; }
   .shell-notices { max-height: 28vh; overflow-y: auto; padding-inline: var(--space-4); }
+  .recovery-toast { position: fixed; z-index: 5; inset-block-end: 16px; inset-inline-end: 16px;
+    display: flex; align-items: center; gap: 10px; max-inline-size: calc(100vw - 32px);
+    padding: 8px 12px; background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius-control); font-size: 13px; }
+  .recovery-toast bdi { font-variant-numeric: tabular-nums; }
   .shell-notices > :global(*) { margin-block: var(--space-2); }
   .workspace { position: relative; display: grid; grid-template-columns: 254px minmax(0, 1fr); flex: 1; min-height: 0; }
   .workspace.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }

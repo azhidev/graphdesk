@@ -31,7 +31,7 @@ import org.graphdesk.ffi.WorkspaceRelatedPage
 import java.nio.charset.CharacterCodingException
 
 internal enum class GraphProblem {
-    Storage, Migration, Invalid, Conflict, NotFound, Closed, StaleSession, InUse, Internal,
+    Storage, Migration, LegacyDesktopSchema, Invalid, Conflict, NotFound, Closed, StaleSession, InUse, Internal,
     NativeUnavailable, TimeOrder, TimeAlreadyRunning, TimeFuture;
 
     val requiresReload: Boolean
@@ -342,6 +342,7 @@ private inline fun <T> graphResult(action: () -> T): GraphResult<T> = try {
         when (error) {
             is GraphException.Storage -> GraphProblem.Storage
             is GraphException.Migration -> GraphProblem.Migration
+            is GraphException.LegacyDesktopSchema -> GraphProblem.LegacyDesktopSchema
             is GraphException.Invalid -> GraphProblem.Invalid
             is GraphException.Conflict -> GraphProblem.Conflict
             is GraphException.NotFound -> GraphProblem.NotFound

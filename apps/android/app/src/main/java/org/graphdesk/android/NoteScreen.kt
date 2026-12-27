@@ -354,6 +354,7 @@ private fun Identity(label: String, value: String) {
 internal fun GraphProblem.messageResource(): Int = when (this) {
     GraphProblem.Storage -> R.string.error_storage
     GraphProblem.Migration -> R.string.error_migration
+    GraphProblem.LegacyDesktopSchema -> R.string.error_legacy_desktop_schema
     GraphProblem.Invalid -> R.string.error_invalid
     GraphProblem.Conflict -> R.string.error_conflict
     GraphProblem.NotFound -> R.string.error_not_found

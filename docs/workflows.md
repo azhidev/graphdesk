@@ -21,7 +21,8 @@ navigation. No third-party installation or execution is available. See the
 
 Create/open a graph to land on today's local-date journal. Choose **Capture today**
 (Ctrl/Cmd+Shift+J) to focus an empty root leaf or append a new block. Create/select
-other pages through the sidebar; empty pages offer **Add first block**.
+other pages through the sidebar. Activate the blank writing row on an empty page
+to start its first block. Empty rows have an accessible name but no visible placeholder.
 Click a block to edit. Markdown is literal source; multiline paste stays in one block.
 
 The compact header contains the current graph's short name (hover for its full
@@ -101,12 +102,13 @@ macOS Option+Arrow. Visible controls remain available for every essential action
 | Enter | Split at the caret/selection; children and metadata stay on the original UUID. |
 | Shift+Enter | Newline within the block. |
 | Tab / Shift+Tab | Indent under the previous sibling / outdent after the parent, with descendants. |
-| Alt+Shift+Up / Down | Reorder siblings; toolbar alternatives are available. |
+| Alt+Up / Alt+Down | Move the block and its subtree among siblings. The original Alt+Shift variants and the block action menu still work if the desktop intercepts the shortcut. |
+| Ctrl+Enter | Normal → TODO → DOING → DONE → Normal. Legacy CANCELLED is unchanged by the shortcut; use the block menu to change it. |
 | Up / Down | Native movement, crossing blocks only at absolute text start/end without selection. |
 | Backspace at nonempty text start | Focus previous visible block; never merge automatically. |
 | Backspace on empty block | Outdent nested blocks; remove only metadata-free root leaves when another block exists. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y | Undo/redo text and structural changes in the graph session. |
-| Escape | Leave textarea for toolbar; Tab then navigates controls. |
+| Escape | Dismiss active page suggestions first; otherwise leave the textarea for the toolbar. Tab then navigates controls. |
 
 Undo is page-scoped, globally bounded to 100 entries / approximately 8 MiB. Typing
 coalesces; oversized edits save but clear that page's history. Reopening clears
@@ -117,7 +119,7 @@ The toolbar's **Delete…** action deletes the selected block and all descendant
 Nonempty blocks, subtrees, and blocks carrying task/property/reference metadata
 require confirmation showing the total affected block count. Cancel (or Escape)
 does nothing. A simple empty leaf needs no confirmation, including the last block
-on a page; **Add first block** is then available. This explicit action is separate
+on a page; the blank writing row is then available. This explicit action is separate
 from the conservative Backspace behavior above. Delete/undo/redo preserve UUIDs,
 content, hierarchy, positions, timestamps, tasks, properties and reference bindings.
 Undo is available only in the current graph session and remains subject to normal
@@ -138,11 +140,12 @@ IME behavior still needs native testing.
 
 Finalized unsaved text also targets an app-private recovery snapshot within about
 one second. The save status distinguishes snapshot-pending/protected state and
-reports recovery failures. Preedit is neither saved nor recovery-captured. Startup
-detects pending graph recovery stores; reopen the original graph and use **Compare /
-Recover**. Recovery is explicit, text-only and revision-guarded; discard requires
-confirmation. **Review local recovery drafts** refreshes the list. Unresolved
-versions expire after 14 days; see [data and recovery limits](data.md#text-draft-recovery).
+reports recovery failures. Preedit is neither saved nor recovery-captured. Reopen
+the original graph and select the header’s **Review recovery drafts** icon if it
+appears. Restore is text-only and revision-guarded, with a ten-second Undo toast.
+After expiry or restart, use **Recovery history** in the sidebar. Discard requires
+confirmation. Unresolved drafts expire after 14 days; see [data and recovery
+limits](data.md#text-draft-recovery).
 
 Journal identity uses local Gregorian civil dates even if renamed. Search returns up to
 100 page and 100 block phrase matches from acknowledged text, not drafts. Block

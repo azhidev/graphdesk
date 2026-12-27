@@ -93,6 +93,35 @@ fn analytics_versions_keep_historical_rules_and_archive_gaps_separate() {
     d.archived=true; g.habit_update(id,3,d).unwrap(); audit(&mut g,id,4,8*DAY+1);
     let old = complete(g.habit_positive_analytics(id, AnalyticsPeriod::default(), 9*DAY).unwrap());
     assert!(old.insight.fixed.unwrap().open.is_none());
+    assert!(old.open_date.is_none());
+    assert_eq!(old.name, "Renamed");
+    assert!(old.archived);
+}
+
+#[test]
+fn analytics_live_fixed_open_date_uses_its_start_in_the_saved_dst_zone() {
+    let mut g = setup();
+    let id = Uuid::new_v4();
+    let zone = "America/New_York";
+    let anchor = instant(zone, "2024-11-02T22:30:00");
+    let now = instant(zone, "2024-11-03T22:00:00");
+    let mut d = def(anchor, RecurrenceMode::Fixed);
+    d.schedule.as_mut().unwrap().timezone = Some(zone.into());
+    create(&mut g, id, d, anchor);
+    record(&mut g, id, EventKind::Completion, now);
+    let analytics = |date| complete(g.habit_positive_analytics(id, custom(date, date), now).unwrap());
+    let selected_start = analytics("2024-11-02");
+    assert_eq!(selected_start.today, "2024-11-03"); // Already November 4 in UTC.
+    assert_eq!(selected_start.open_date.as_deref(), Some("2024-11-02"));
+    assert!(selected_start.activity.is_empty()); // Live is not finalized activity.
+    let open = selected_start.insight.fixed.unwrap().open.unwrap();
+    assert_eq!(open.start, anchor);
+    assert_eq!(open.end - open.start, 25 * 3600);
+    assert!(open.completed);
+
+    let overlap_only = analytics("2024-11-03");
+    assert!(overlap_only.open_date.is_none());
+    assert_eq!(overlap_only.insight.fixed.unwrap().open.unwrap().start, anchor);
 }
 
 #[test]
@@ -113,12 +142,54 @@ fn analytics_fixed_dst_window_keeps_old_zone_and_mode_after_revision() {
     record(&mut g,id,EventKind::Completion,edit+1);
     let a = complete(g.habit_positive_analytics(id,custom("2024-03-09","2024-03-12"),edit+2).unwrap());
     assert_eq!(a.insight.window.timezone,"UTC");
+    assert!(a.insight.mixed_modes);
     let fixed = a.insight.fixed.unwrap();
     assert_eq!((fixed.completed, fixed.missed, fixed.current_streak, fixed.longest_streak),(2,0,0,2));
     assert!(fixed.open.is_none());
     let after = a.insight.after_completion.unwrap();
     assert_eq!(after.completed_cycles,1);
     assert_eq!(after.average_interval_seconds,None);
+
+    let earlier = custom("2024-03-09", "2024-03-10");
+    let historical = complete(g.habit_positive_analytics(id, earlier.clone(), edit + 2).unwrap());
+    assert!(historical.insight.fixed.is_some());
+    assert!(historical.insight.after_completion.is_some()); // Live After Completion metrics remain available.
+    assert!(!historical.insight.mixed_modes);
+    let overview = g.habit_insights(None, earlier, edit + 2).unwrap();
+    assert!(matches!(overview.items[0].analytics,
+        InsightAnalytics::Positive(AnalyticsResult::Complete { ref data }) if !data.mixed_modes));
+}
+
+#[test]
+fn analytics_mixed_modes_excludes_pre_anchor_archived_and_zero_length_segments() {
+    let mut g = setup();
+    let id = Uuid::new_v4();
+    create(&mut g, id, def(0, RecurrenceMode::AfterCompletion), 0);
+    let mut fixed = def(3 * DAY, RecurrenceMode::Fixed);
+    g.habit_update(id, 0, fixed.clone()).unwrap();
+    audit(&mut g, id, 1, DAY);
+    // Archived before the new schedule reaches its anchor.
+    fixed.archived = true;
+    g.habit_update(id, 1, fixed.clone()).unwrap();
+    audit(&mut g, id, 2, 2 * DAY);
+    fixed.archived = false;
+    g.habit_update(id, 2, fixed.clone()).unwrap();
+    audit(&mut g, id, 3, 4 * DAY);
+    // Replaced in the same second: this Fixed revision has no effective span.
+    g.habit_update(id, 3, def(4 * DAY, RecurrenceMode::AfterCompletion)).unwrap();
+    audit(&mut g, id, 4, 4 * DAY);
+    g.habit_update(id, 4, fixed).unwrap();
+    audit(&mut g, id, 5, 5 * DAY);
+
+    let period = custom("1970-01-01", "1970-01-07");
+    let evaluate = |now| complete(g.habit_positive_analytics(id, period.clone(), now).unwrap());
+    let before = evaluate(5 * DAY - 1);
+    assert!(before.insight.fixed.is_some() && before.insight.after_completion.is_some());
+    assert!(!before.insight.mixed_modes);
+    let at_boundary = evaluate(5 * DAY);
+    assert!(at_boundary.insight.mixed_modes);
+    assert_eq!(at_boundary.insight.fixed.unwrap().missed, 0);
+    assert_eq!(at_boundary.insight.after_completion.unwrap().completed_cycles, 0);
 }
 
 #[test]
@@ -162,12 +233,52 @@ fn analytics_negative_latest_outside_range_correction_and_zoned_buckets() {
     record(&mut g,id,EventKind::Lapse,end);
     let analytics = |g:&Graph| complete(g.habit_negative_analytics(id,custom("2024-03-10","2024-03-10"),end-1).unwrap());
     let a=analytics(&g); assert_eq!(a.timeline[0].count,1); assert_eq!(a.timeline[0].date,"2024-03-10");
+    assert_eq!((a.lapses[0].event_id, a.lapses[0].occurred_at), (first.id, start));
     assert!(matches!(a.last_lapse,LastLapse::Recorded { event_id,.. } if event_id==first.id));
     g.habit_correct(first.id,0,true).unwrap();
     let a=analytics(&g); assert!(a.timeline.is_empty());
+    assert!(a.lapses.is_empty());
     assert!(matches!(a.last_lapse,LastLapse::Recorded { event_id,elapsed_seconds,.. } if event_id==old.id && elapsed_seconds==23*3600));
     g.habit_correct(old.id,0,true).unwrap();
     assert!(matches!(analytics(&g).last_lapse,LastLapse::NoLapseRecorded));
+    g.habit_correct(first.id,1,false).unwrap();
+    let restored = analytics(&g);
+    assert_eq!((restored.lapses[0].event_id, restored.lapses[0].occurred_at), (first.id, start));
+}
+
+#[test]
+fn analytics_lapse_details_keep_exact_identities_and_descending_order() {
+    let mut g = setup();
+    let id = Uuid::new_v4();
+    let mut d = def(0, RecurrenceMode::Fixed);
+    d.schedule = None;
+    d.kind = HabitKind::Negative;
+    create(&mut g, id, d.clone(), 0);
+    let earlier_a = record(&mut g, id, EventKind::Lapse, DAY);
+    let earlier_b = record(&mut g, id, EventKind::Lapse, DAY);
+    let newest = record(&mut g, id, EventKind::Lapse, DAY + 5);
+    record(&mut g, id, EventKind::Lapse, DAY + 6); // Not yet effective at now.
+    g.habit_record(EventInput {
+        id: Uuid::new_v4(), habit_id: id, kind: EventKind::Confirmation, occurred_at: DAY + 5,
+        period_start: Some(DAY), period_end: Some(DAY + 4),
+    }, DAY + 5).unwrap();
+    d.name = "Avoid".into();
+    d.archived = true;
+    g.habit_update(id, 0, d).unwrap();
+    let read = |g: &Graph| complete(g.habit_negative_analytics(id, custom("1970-01-02", "1970-01-02"), DAY + 5).unwrap());
+    let a = read(&g);
+    assert_eq!(a.name, "Avoid");
+    assert!(a.archived);
+    assert_eq!(a.timeline[0].count, 3);
+    let entries = |a: &NegativeAnalytics| a.lapses.iter().map(|l| (l.event_id, l.occurred_at)).collect::<Vec<_>>();
+    let high = earlier_a.id.max(earlier_b.id);
+    let low = earlier_a.id.min(earlier_b.id);
+    let exact = [(newest.id, DAY + 5), (high, DAY), (low, DAY)];
+    assert_eq!(entries(&a), exact);
+    g.habit_correct(high, 0, true).unwrap();
+    assert_eq!(entries(&read(&g)), [(newest.id, DAY + 5), (low, DAY)]);
+    g.habit_correct(high, 1, false).unwrap();
+    assert_eq!(entries(&read(&g)), exact);
 }
 
 #[test]
@@ -202,7 +313,12 @@ fn analytics_large_lapse_history_is_bounded_and_latest_lookup_survives_narrowing
         SELECT graph_identity.id,printf('00000000-0000-4000-8000-%012x',i),?1,'lapse',0,i,i FROM graph_identity,n",
         params![id.to_string(), WORK_LIMIT as i64 + 1]).unwrap();
     assert!(matches!(g.habit_negative_analytics(id, AnalyticsPeriod::default(), 2*DAY).unwrap(),AnalyticsResult::Incomplete {..}));
+    let at_limit = complete(g.habit_negative_analytics(id, AnalyticsPeriod::default(), WORK_LIMIT as i64).unwrap());
+    assert_eq!(at_limit.lapses.len(), WORK_LIMIT);
+    assert_eq!(at_limit.lapses.first().unwrap().occurred_at, WORK_LIMIT as i64);
+    assert_eq!(at_limit.lapses.last().unwrap().occurred_at, 1);
     let data = complete(g.habit_negative_analytics(id, custom("1970-01-02","1970-01-02"),2*DAY).unwrap());
     assert!(data.timeline.is_empty());
+    assert!(data.lapses.is_empty());
     assert!(matches!(data.last_lapse,LastLapse::Recorded {occurred_at,..} if occurred_at == WORK_LIMIT as i64 + 1));
 }

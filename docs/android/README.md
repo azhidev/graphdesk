@@ -45,6 +45,13 @@ and [validation limits](../testing.md#batch-5a--local-implementation). Daily
 Templates, block attachments and block tags are planned, not implemented;
 Sync and the delayed Journal scrolling crash remain deferred.
 
+**Canonical schema 12 candidate (`CORE-12`, not a release):** Android schema
+1–11 remains the upgrade baseline. The candidate adds the desktop substring
+index as migration 12 and preserves Android's existing search and time tracking
+paths. It rejects the incompatible desktop v11 fork; see the [backup and
+rollback guidance](../data.md) before any reviewed upgrade. Daily Templates and
+journal-day lifecycle work are outside this candidate.
+
 The branch carries v23 source
 (`versionCode` 23; no signed v23 CI artifact is recorded) with the
 owner-reported v23 `AND-035` two-gesture header-reveal pass, plus pushed v24

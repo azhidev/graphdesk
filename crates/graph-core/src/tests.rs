@@ -577,6 +577,70 @@ fn migrations_reject_future_modified_gapped_and_unknown_databases() -> Result<()
 }
 
 #[test]
+fn legacy_desktop_history_is_identified_without_modifying_graph_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("desktop-v11.db");
+    let conn = Connection::open(&path)?;
+    search::register(&conn)?;
+    conn.execute_batch("PRAGMA journal_mode=WAL;
+        CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT NOT NULL,source TEXT NOT NULL,applied_at INTEGER NOT NULL DEFAULT(unixepoch())) STRICT;")?;
+    for (i, (name, sql)) in migrations::MIGRATIONS.iter().take(10).enumerate() {
+        conn.execute_batch(sql)?;
+        conn.execute("INSERT INTO schema_migrations(version,name,source) VALUES(?1,?2,?3)", params![i as i64 + 1, name, sql])?;
+    }
+    let id = Uuid::new_v4();
+    conn.execute("INSERT INTO graph_identity VALUES(1,?1)", [id.to_string()])?;
+    let desktop_sql = include_str!("../migrations/012_substring_search.sql");
+    conn.execute_batch(desktop_sql)?;
+    conn.execute("INSERT INTO schema_migrations(version,name,source) VALUES(11,'substring_search',?1)", [desktop_sql])?;
+    conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Legacy desktop','legacy desktop')", [Uuid::new_v4().to_string()])?;
+    drop(conn);
+    let before = std::fs::read(&path)?;
+    assert!(matches!(Graph::inspect_identity(&path, true), Err(Error::LegacyDesktopSchema)));
+    assert!(matches!(Graph::open_expected(&path, id, true), Err(Error::LegacyDesktopSchema)));
+    assert!(matches!(Graph::open(&path), Err(Error::LegacyDesktopSchema)));
+    assert_eq!(std::fs::read(&path)?, before);
+    // Even a read-only SQLite handle can create WAL-mode coordination sidecars.
+    // No WAL frame may be written for a rejected file.
+    let wal = path.with_extension("db-wal");
+    if wal.exists() { assert_eq!(std::fs::metadata(wal)?.len(), 0); }
+    Ok(())
+}
+
+#[test]
+fn substring_backfill_failure_leaves_android_v11_schema_and_data_unchanged() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("v11.db");
+    let conn = Connection::open(&path)?;
+    search::register(&conn)?;
+    conn.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT NOT NULL,source TEXT NOT NULL,applied_at INTEGER NOT NULL DEFAULT(unixepoch())) STRICT;")?;
+    for (i, (name, sql)) in migrations::MIGRATIONS.iter().take(11).enumerate() {
+        conn.execute_batch(sql)?;
+        conn.execute("INSERT INTO schema_migrations(version,name,source) VALUES(?1,?2,?3)", params![i as i64 + 1, name, sql])?;
+    }
+    let id = Uuid::new_v4();
+    conn.execute("INSERT INTO graph_identity VALUES(1,?1)", [id.to_string()])?;
+    let page = Uuid::new_v4().to_string();
+    conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Development','development')", [&page])?;
+    // Fail after creating the virtual tables, backfilling, and creating one trigger.
+    conn.execute_batch("CREATE TRIGGER pages_trigram_delete AFTER DELETE ON pages BEGIN SELECT 1; END;")?;
+    drop(conn);
+    let original = std::fs::read(&path)?;
+    assert!(Graph::open_expected(&path, id, false).is_err());
+    assert_eq!(std::fs::read(&path)?, original);
+    assert_eq!(Graph::inspect_identity(&path, false)?, id);
+    let conn = Connection::open(&path)?;
+    assert_eq!(conn.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get::<_, i64>(0))?, 11);
+    assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE name LIKE '%trigram%'", [], |r| r.get::<_, i64>(0))?, 1);
+    conn.execute_batch("DROP TRIGGER pages_trigram_delete;")?;
+    drop(conn);
+    let upgraded = Graph::open_expected(&path, id, false)?;
+    assert_eq!(upgraded.search_partial("velop", false)?[0].id.to_string(), page);
+    assert_eq!(Graph::inspect_identity(&path, true)?, id);
+    Ok(())
+}
+
+#[test]
 fn migration_failure_rolls_back_schema_and_history() -> Result<()> {
     let mut conn = Connection::open_in_memory()?;
     conn.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT NOT NULL,source TEXT NOT NULL,applied_at INTEGER NOT NULL DEFAULT(unixepoch())) STRICT;")?;

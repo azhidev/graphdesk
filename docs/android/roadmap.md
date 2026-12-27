@@ -894,7 +894,7 @@ or device acceptance is implied. See the task rows,
 | 23 | AND-NAV-03 | P2 | Restrained directional destination transitions | Implemented in source; validation pending |
 | 24 | AND-NAV-04 | P2 | Graphs inside the navigation menu | Implemented in source; validation pending |
 | 25 | AND-JOURNAL-03 | P1 | Journal alignment and visual boundaries | Shared Journal insets implemented locally; visual validation pending |
-| 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Planned; existing design only; not started in the P0 follow-up |
+| 26 | AND-TEMPLATE-01 | P1 | Customizable Daily Templates | Blocked on `CORE-12` review and a separate durable journal-day lifecycle design; not implemented. |
 | 27 | AND-JOURNAL-04 | P1 | Functional Journal filter menu | Menu wired in source and CI-compiled in v21; phone validation pending (`AND-027`) |
 | 28 | AND-JOURNAL-05 | P1 | Compact Journal settings, scroll modes and section visibility | v22 day-snap/live-mode fix CI-compiled; v23 source adds one-day-per-gesture/full Day-by-day fling consumption, native Continuous momentum and gesture-boundary reveal (Rust tests passed; no signed v23 CI artifact recorded; owner-reported `AND-035` passed on v23, `AND-036` Not run); v24 commit adds animated Today+ (`AND-040`), first-swipe tools hide-only (`AND-041`) and sustained-scroll regressions (`AND-037`, crash not reproduced), with signed v24 Profile APK built/validated by Full CI run `51383413273`; v22 `AND-029` **Awaiting feedback**; graph isolation and other subchecks pending. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-036`, `AND-040` and `AND-041` remain **Not run**. |
 | 29 | AND-JOURNAL-06 | P2 | Seasonal Journal date-card artwork | Provisionally implemented in signed v20; browser captures available; owner visual acceptance pending |
@@ -909,7 +909,7 @@ or device acceptance is implied. See the task rows,
 | 38 | AND-JOURNAL-10 | P1 | Keyboard toolbar icons and action-option polish | Implemented and committed in `c088a21` (date/customization/action icons, compact 48 dp toggleable options, ellipsized labels); JVM test added but not compiled/run locally; `AND-045` Not run; prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-045` remains **Not run**. |
 | 39 | AND-JOURNAL-11 | P2 | Tall-day scroll: reach bottom of same day before transition | Implemented locally in Batch 2B on top of `21e840d` (live viewport/footer day-end geometry incl. IME, forward drag clamped at tall-day footer, continued gesture cannot leave the day, separate gesture at day end advances, mid-day overshoot settles at day end, lazy-append pre-consumed delta preserved); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-049` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-049` remains **Not run**. |
 | 40 | AND-EDIT-04 | P1 | Empty TODO Backspace safe delete/focus/keyboard | Implemented locally in Batch 2A on top of `a66947a` (core removes multi-block empty metadata-free TODO; sole empty TODO converts in place keeping ID/focus/history; undo restores status; Android eligibility/focus-transfer guards updated); local Rust tests passed (`graph-core` 148/148, `graph-ffi` 51/51) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-046` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-046` remains **Not run**. |
-| 41 | SYNC-01 | P1 (deferred) | Reconcile desktop/Android migration 11 histories and shared Rust core for Sync | **Deferred by owner** (recorded 2026-12-24): preserve both substring search and time tracking and existing graph data; design shared Rust core before Sync implementation; no merge/migration now; reconciles `AND-NAV-05` placeholder (ID retained, not reused); no validation run |
+| 41 | SYNC-01 | P1 (deferred) | Design and implement future Sync | **Deferred by owner**. Canonical migration history and shared feature validation are tracked separately in `CORE-12`; reconciles `AND-NAV-05` (ID retained, not reused). |
 | 42 | AND-EDIT-05 | P2 | Keyboard toolbar and undo/redo icon flicker on block create/delete | Implemented locally in Batch 2A on top of `a66947a` (removed toolbar remount key, active-block fallback resolution, committed-history enabled flags, added toolbar test tag/regression tests); local Rust tests 148/51 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-047` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-047` remains **Not run**. |
 | 43 | AND-GESTURE-03 | P1 | Indent/outdent and task swipes in writing mode | Implemented locally in Batch 2B on top of `21e840d` (editing/focus-handoff rows route bullet/gutter swipes only while text body keeps native caret/selection/IME; directions/thresholds/haptics/cancellation/RTL preserved; composition/focus/field ownership/drafts preserved across structure actions and in-flight save waits); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-051` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-051` remains **Not run**. |
 | 44 | AND-DESIGN-02 | P2 | Compact-control and Settings polish review / Compact UI control in Journal Settings | Implemented locally in Batch 3 on top of `cff8383` (existing Compact UI control moved from Appearance dialog into Journal Settings dropdown reusing `JournalCompactPreferences`; old duplicate removed, no new panel/redesign); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-057` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-057` remains **Not run**. |
@@ -4676,9 +4676,24 @@ No template, attachment or tag storage/schema work is approved for Batch 5A.
 `SYNC-01` and the delayed Journal scrolling crash (`AND-JOURNAL-02` / `AND-037`)
 remain explicitly deferred.
 
-### SYNC-01 — Reconcile desktop and Android migration 11 histories and design shared Rust core for Sync (P1, Deferred by owner)
+### CORE-12 — Canonical Android migration history and shared search (P1, isolated candidate)
 
-**Scope (deferred):** Reconcile the desktop and Android migration 11 histories
+Owner scope correction: Android is the only pre-integration data upgrade target.
+Retain Android migrations 1–11 verbatim and append desktop substring search as
+migration 12. Reject legacy desktop v11 safely; use a fresh path for a compatible
+desktop graph. See [architecture](../architecture.md#canonical-schema-12-integration-candidate)
+and [backup/rollback](../data.md). Keep the candidate isolated until independent
+adapter and data preservation checks are reviewed. Host fixture upgrades and
+draft recovery passed for both historical Android revisions; Android Gradle,
+instrumentation and a real disposable device upgrade remain blocking checks.
+See [executed evidence](../testing.md#canonical-schema-12-candidate-core-12) and
+[`CORE-12-M01`](../manual-acceptance.md#canonical-schema-12-candidate--review-gate).
+`AND-TEMPLATE-01` and durable journal-day lifecycle work follow only after this
+gate; `SYNC-01` stays deferred.
+
+### SYNC-01 — Shared core prerequisite for future Sync (P1, Deferred by owner)
+
+**Historical scope (2026-12-24; migration scope superseded by `CORE-12`):** Reconcile the desktop and Android migration 11 histories
 and preserve both **substring search** and **time tracking** along with all
 existing graph data. Design a shared Rust core before any Sync implementation.
 This item is deferred by explicit owner request (recorded 2026-12-24): do not
@@ -4693,18 +4708,13 @@ Sync implementation, data access/mutation or validation was performed in this
 documentation task. Existing deferred-scope decisions remain in force until a
 new explicit decision.
 
-**Dependencies:** explicit owner authorization/new decision; audit of desktop
-and Android migration 11 history/schema differences; approved shared Rust core
-architecture/design review; existing Time Tracking (`AND-TIME-01`) and
-saved-block search (`AND-SEARCH-01`) behavior; preservation of existing graph
-data and compatibility/upgrade boundaries. No implementation should start
-before the design decision.
+**Dependencies:** `CORE-12` acceptance and explicit owner authorization of a
+Sync design. Its shared-core migration scope preserves existing **Android**
+graphs and both clients' feature sets, not legacy desktop databases.
 
 **Acceptance criteria (only when later authorized):**
 
-- A documented audit reconciles desktop and Android migration 11 histories and
-  identifies shared Rust core boundaries; shared core design is reviewed and
-  approved before Sync implementation starts.
+- The canonical shared-core design is reviewed and approved before Sync starts.
 - Existing graph data is preserved through any reviewed migration/upgrade; both
   substring search and time tracking behavior are retained (no regression or
   schema loss), with deterministic duplicate/collision handling and no data
@@ -4712,8 +4722,8 @@ before the design decision.
 - Future implementation is atomic/idempotent, preserves graph isolation and
   existing application IDs/identities, and includes compatibility/rollback and
   test coverage across core/FFI/Android/desktop as applicable.
-- Until a new decision, no merge, migration, schema change or Sync feature is
-  implemented or claimed.
+- Until a new decision, no Sync-specific schema change or feature is implemented
+  or claimed.
 
 **Required validation (later):** migration/history audit and design record
 first; then core/FFI/desktop/Android upgrade and preservation tests covering
@@ -4770,11 +4780,9 @@ G5/G7), and new schema migrations not required by an approved task. Time
 Tracking stays graph-local with no journal integration, reminders or reporting
 in v1.
 
-- **`SYNC-01` (deferred by owner, 2026-12-24):** reconcile desktop and Android
-  migration 11 histories, preserve both substring search and time tracking and
-  existing graph data; design shared Rust core before Sync implementation. No
-  merge, migration, schema change or Sync implementation now. Reconciles
-  `AND-NAV-05` (historical ID, not reused).
+- **`SYNC-01` (deferred by owner, 2026-12-24):** no Sync implementation.
+  The owner-authorized canonical history is tracked separately in `CORE-12`.
+  Reconciles `AND-NAV-05` (historical ID, not reused).
 - **Delayed Journal scrolling crash (unresolved, deferred):** remains attached
   to `AND-JOURNAL-02`/`AND-037` as **not reproduced / no trace supplied**; not
   investigated or fixed now and must not be marked fixed or closed.

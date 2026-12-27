@@ -554,6 +554,58 @@ fn serde_contract_and_stable_page_read() -> Result<()> {
 }
 
 #[test]
+fn recovery_preservation_failure_rolls_back_text_revision_and_history() -> Result<()> {
+    let (mut editor, page, id) = setup("initial")?;
+    editor.apply(page, EditAction::Save { id, expected: "initial".into(), content: "prior".into() }, None)?;
+    let before = editor.note_state(id)?.revision.unwrap();
+    let failed = editor.recover_text(page, id, "prior".into(), before, "replacement".into(), || {
+        Err(Error::Invalid("private store unavailable".into()))
+    });
+    assert!(failed.is_err());
+    let current = editor.note_state(id)?;
+    assert_eq!(current.block.unwrap().content, "prior");
+    assert_eq!(current.revision, Some(before));
+    assert_eq!(editor.history_state(page), (true, false));
+    assert!(matches!(editor.recover_text(page, id, "prior".into(), before + 1, "replacement".into(), || {
+        panic!("stale revisions must not preserve or mutate")
+    }), Err(Error::Conflict(_))));
+    editor.history(page, false)?;
+    assert_eq!(editor.note_state(id)?.block.unwrap().content, "initial");
+    editor.history(page, true)?;
+    assert_eq!(editor.note_state(id)?.block.unwrap().content, "prior");
+    Ok(())
+}
+
+#[test]
+fn recovery_retirement_requires_exact_text_page_and_next_revision() -> Result<()> {
+    use crate::recovery::RecoveryStore;
+    let (mut editor, page, id) = setup("base")?;
+    let dir = tempfile::tempdir()?;
+    let mut store = RecoveryStore::open(dir.path().join("private.sqlite3"))?;
+    let graph = editor.graph().id()?;
+    let revision = editor.note_state(id)?.revision.unwrap();
+    let echo = store.put_stream(graph, page, id, Uuid::new_v4(), 1, "base", revision, "saved", 1)?;
+    let divergent = store.put_stream(graph, page, id, Uuid::new_v4(), 1, "base", revision, "unsaved", 2)?;
+    let wrong_page = store.put_stream(graph, Uuid::new_v4(), id, Uuid::new_v4(), 1, "base", revision, "saved", 3)?;
+    let later_revision = store.put_stream(graph, page, id, Uuid::new_v4(), 1, "base", revision + 1, "saved", 4)?;
+    let android = store.put_with_fresh_id(graph, page, id, "base", revision, "saved", 5)?;
+    let foreign = store.put_stream(Uuid::new_v4(), page, id, Uuid::new_v4(), 1, "base", revision, "saved", 6)?;
+    let mut drafts = store.list_with_history(graph, 6)?;
+    drafts.push(foreign.clone());
+    editor.retire_recovery_echoes(&drafts, |_, _| panic!("no canonical write yet"))?;
+    editor.apply(page, EditAction::SaveText { id, expected:"base".into(), revision, content:"saved".into() }, None)?;
+    editor.retire_recovery_echoes(&drafts, |block, ids| {
+        assert_eq!(ids, [echo.id]); store.remove(graph, block, ids)
+    })?;
+    drop(store);
+    let mut store = RecoveryStore::open(dir.path().join("private.sqlite3"))?;
+    assert_eq!(store.list_with_history(graph, 7)?.iter().map(|d| d.id).collect::<Vec<_>>(),
+        [android.id, later_revision.id, wrong_page.id, divergent.id]);
+    assert_eq!(store.version(foreign.graph_id, foreign.id, 7)?.id, foreign.id);
+    Ok(())
+}
+
+#[test]
 fn text_delta_conflict_page_scope_and_noops() -> Result<()> {
     let (mut e, page, id) = setup("before")?;
     let other = e.graph_mut().create_page("Other")?.id;
@@ -910,6 +962,72 @@ fn remove_empty_todo_clears_sole_block_and_deletes_multi_block_reversibly() -> R
     e.history(page, true)?;
     assert_eq!(snapshot(&e.graph.conn, page)?, after);
     assert_eq!(ids(&e, page, None)?, vec![first, third]);
+    Ok(())
+}
+
+#[test]
+fn keyboard_empty_leaf_deletion_preserves_following_subtree_and_task_history() -> Result<()> {
+    let (mut e, page, parent) = setup("parent")?;
+    let empty = e.graph_mut().create_block(page, Some(parent), "")?.id;
+    let next = e.graph_mut().create_block(page, Some(parent), "فارسی / English")?.id;
+    let child = e.graph_mut().create_block(page, Some(next), "unchanged")?.id;
+    e.graph_mut().set_task_status(next, Some(TaskStatus::Doing))?;
+    e.graph_mut().set_block_property(next, "keep", &serde_json::json!(42))?;
+    e.graph_mut().add_reference(child, page)?;
+    let before = snapshot(&e.graph.conn, page)?;
+    let forward = e.apply(page, EditAction::DeleteEmptyLeaf { id: empty, forward: true, expected_task: None }, None)?;
+    assert_eq!(forward.removed, vec![empty]);
+    assert_eq!(forward.focus_id, Some(next));
+    assert!(forward.changed.is_empty());
+    let mut after = before.clone(); after.remove(&empty);
+    assert_eq!(snapshot(&e.graph.conn, page)?, after);
+    assert_eq!(e.history(page, false)?.focus_id, Some(empty));
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    assert_eq!(e.history(page, true)?.focus_id, Some(next));
+    assert_eq!(snapshot(&e.graph.conn, page)?, after);
+    e.history(page, false)?;
+
+    e.apply(page, EditAction::Task { id: empty, expected: None, status: Some(TaskStatus::Todo) }, None)?;
+    let with_task = snapshot(&e.graph.conn, page)?;
+    let backward = e.apply(page, EditAction::DeleteEmptyLeaf { id: empty, forward: false, expected_task: Some(TaskStatus::Todo) }, None)?;
+    assert_eq!(backward.focus_id, Some(parent));
+    assert_eq!(backward.removed, vec![empty]);
+    assert!(e.graph.tasks(crate::TaskFilter::Active, None, 100, 0)?.iter().all(|task| task.id != empty));
+    e.history(page, false)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, with_task);
+    assert!(e.graph.tasks(crate::TaskFilter::Active, None, 100, 0)?.iter().any(|task| task.id == empty));
+    e.history(page, true)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, after);
+    Ok(())
+}
+
+#[test]
+fn keyboard_empty_leaf_deletion_rechecks_metadata_topology_and_boundaries() -> Result<()> {
+    for guard in ["last", "content", "whitespace", "child", "property", "reference", "priority", "stale task", "no sibling"] {
+        let (mut e, page, id) = setup("")?;
+        if guard != "last" && guard != "no sibling" { e.graph_mut().create_block(page, None, "next")?; }
+        match guard {
+            "content" => e.graph_mut().update_block(id, "changed")?,
+            "whitespace" => e.graph_mut().update_block(id, " ")?,
+            "child" => { e.graph_mut().create_block(page, Some(id), "child")?; }
+            "property" => e.graph_mut().set_block_property(id, "keep", &serde_json::json!(true))?,
+            "reference" => e.graph_mut().add_reference(id, page)?,
+            "stale task" => e.graph_mut().set_task_status(id, Some(TaskStatus::Doing))?,
+            "no sibling" => { let parent = e.graph_mut().create_block(page, None, "parent")?.id; e.graph_mut().move_block(id, Some(parent), 0)?; }
+            "last" | "priority" => e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?,
+            _ => {}
+        }
+        if guard == "priority" {
+            e.apply(page, EditAction::SetTaskPriority { id, priority: Some(crate::TaskPriority::High) }, None)?;
+        }
+        let before = snapshot(&e.graph.conn, page)?;
+        let history_before = e.history_state(page);
+        let result = e.apply(page, EditAction::DeleteEmptyLeaf { id, forward: guard != "last",
+            expected_task: matches!(guard, "last" | "priority").then_some(TaskStatus::Todo) }, None)?;
+        assert!(result.removed.is_empty() && result.focus_id.is_none(), "{guard}");
+        assert_eq!(snapshot(&e.graph.conn, page)?, before, "{guard}");
+        assert_eq!(e.history_state(page), history_before);
+    }
     Ok(())
 }
 

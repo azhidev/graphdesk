@@ -14,11 +14,14 @@ function find(value, predicate, result = []) {
 const classes = node => node.attributes?.find(a => a.name === 'class')?.value?.[0]?.data?.split(' ') ?? [];
 
 test('each main workspace explicitly opts into shared frame and heading roles', () => {
-  for (const path of ['App.svelte', 'lib/TasksView.svelte', 'lib/habits/HabitsView.svelte']) {
-    const ast = parse(source(path), { modern: true });
-    assert.equal(find(ast.fragment, node => classes(node).includes('workspace-page')).length, 1, path);
-    assert.equal(find(ast.fragment, node => classes(node).includes('workspace-heading')).length, 1, path);
+  for (const [frame, heading] of [['App.svelte', 'lib/editor/PageHeader.svelte'],
+    ['lib/TasksView.svelte', 'lib/TasksView.svelte'], ['lib/habits/HabitsView.svelte', 'lib/habits/HabitsView.svelte']]) {
+    const ast = path => parse(source(path), { modern: true }).fragment;
+    assert.equal(find(ast(frame), node => classes(node).includes('workspace-page')).length, 1, frame);
+    assert.equal(find(ast(heading), node => classes(node).includes('workspace-heading') && node.name === 'h2').length, 1, heading);
   }
+  assert.match(source('App.svelte'), /<PageEditor\b/);
+  assert.match(source('lib/editor/PageEditor.svelte'), /<PageHeader\b/);
 });
 
 test('header labels the same editor error/pending/save state, independently of section', () => {
@@ -27,12 +30,11 @@ test('header labels the same editor error/pending/save state, independently of s
   const label = find(header, node => node.type === 'CallExpression' && node.arguments?.[0]?.value === 'Editor: {status}')[0];
   assert.ok(label, 'visible label, not only an ARIA label or tooltip');
   const status = label.arguments[1].properties.find(p => p.key.name === 'status').value;
-  assert.equal(status.type, 'ConditionalExpression');
-  assert.equal(status.test.object.name, 'saveView'); assert.equal(status.test.property.name, 'error');
-  assert.equal(status.consequent.arguments[0].value, 'Error — save failed');
-  assert.equal(status.alternate.callee.name, 'statusText');
-  assert.equal(status.alternate.arguments[1].object.name, 'saveView');
-  assert.equal(status.alternate.arguments[1].property.name, 'status');
+  assert.equal(status.type, 'CallExpression');
+  assert.equal(status.callee.name, '$tr');
+  assert.equal(status.arguments[0].object.name, 'saveView');
+  assert.equal(status.arguments[0].property.name, 'label');
+  assert.match(source('App.svelte'), /return savePresentation\(editor\)/);
   assert.ok(header.attributes.some(a => a.type === 'ClassDirective' && a.name === 'pending'));
   assert.ok(header.attributes.some(a => a.type === 'ClassDirective' && a.name === 'problem'));
   for (const language of ['en', 'fa']) {

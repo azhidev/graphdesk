@@ -251,6 +251,11 @@ fn m10_4_analytics_ipc_uses_explicit_time_and_graph_scope() {
     assert_eq!(positive_result["data"]["state"], "complete");
     let data = &positive_result["data"]["data"];
     assert_eq!(data["habit_id"], json!(positive));
+    assert_eq!(data["name"], "Walk");
+    assert_eq!(data["archived"], false);
+    assert_eq!(data["mixed_modes"], false);
+    assert_eq!(data["today"], "2024-01-02");
+    assert_eq!(data["open_date"], Value::Null);
     assert_eq!(data["window"], json!({"timezone":"UTC","start_date":"2024-01-01","end_date":"2024-01-02",
         "start":start,"end":start+2*86_400,"evaluated_at":now}));
     assert_eq!(data["fixed"], Value::Null); // This evaluation predates the definition.
@@ -269,6 +274,8 @@ fn m10_4_analytics_ipc_uses_explicit_time_and_graph_scope() {
     assert_eq!(negative_result["type"], "negative_analytics");
     assert_eq!(negative_result["data"]["state"], "complete");
     let data = &negative_result["data"]["data"];
+    assert_eq!(data["name"], "Avoid");
+    assert_eq!(data["lapses"], json!([{ "event_id": lapse, "occurred_at": lapse_at }]));
     assert_eq!(data["window"]["timezone"], "America/New_York");
     assert_eq!(data["last_lapse"], json!({"status":"recorded","event_id":lapse,"occurred_at":lapse_at,"elapsed_seconds":1}));
     assert!(data["timeline"].as_array().unwrap().contains(&json!({"date":"2024-01-01","count":1})));

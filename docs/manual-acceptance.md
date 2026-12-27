@@ -1375,6 +1375,21 @@ Use disposable graphs and stop on unintended writes, draft loss or graph leakage
 The delayed Journal crash remains **unresolved and deferred** (`AND-037`);
 `SYNC-01` remains deferred. No Batch 5A manual scenario is marked Passed.
 
+### Canonical schema 12 candidate — review gate
+
+The following checks are recorded, not requested. No existing personal or
+production graph is an acceptance fixture. Use disposable copies, keep the
+original graph and private recovery/settings backups closed and untouched, and
+stop on identity mismatch, data loss, unexplained WAL, or a partial upgrade.
+Host fixture, mock IPC, and automated WebView results are listed in
+[testing](testing.md#canonical-schema-12-candidate-core-12), not as manual
+acceptance here.
+
+| ID | Scenario | Status |
+| --- | --- | --- |
+| `CORE-12-M01` | On Android, open a disposable v11 app/library backup with nested pages, journals, tasks, mixed-script references, time records and receipts, habits, settings, and pending drafts. Verify upgrade, restart, graph switching and recovery; verify rollback from the untouched pre-upgrade backup. | Not run on device |
+| `CORE-12-M02` | On desktop, reject a disposable legacy desktop v11 graph without changing files or active graph. Create a fresh v12 graph in a different path, exercise mixed-language substring search, editor and recovery. Confirm tracker data on a shared-schema disposable test graph survives reads/writes. | Full manual scenario not run |
+
 ## M10.4 — Habits analytics
 
 | ID / priority | Scenario | Expected result | Status |

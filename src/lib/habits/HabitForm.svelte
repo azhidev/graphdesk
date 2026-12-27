@@ -16,6 +16,7 @@
     anchor: instantInput(schedule?.anchor), every: schedule?.every ?? 1, unit: schedule?.unit ?? 'days',
     mode: schedule?.mode ?? 'fixed', zone: schedule?.timezone ?? (original ? 'UTC' : ''),
     native_notifications: original?.definition.native_notifications ?? false,
+    dueClock: original?.definition.due_clock ?? '',
   });
   let issue = $state(''), zoneLoading = $state(!original);
   let anchorReady = $state(false);
@@ -42,6 +43,10 @@
     <label>{$tr('Unit')}<select bind:value={draft.unit} {disabled}>{#each ['hours', 'days', 'weeks', 'months', 'years'] as unit}<option value={unit}>{$tr(unit as 'hours' | 'days' | 'weeks' | 'months' | 'years')}</option>{/each}</select></label></div>
     <label>{$tr('Mode')}<select bind:value={draft.mode} {disabled}><option value="fixed">{$tr('Fixed')}</option><option value="after_completion">{$tr('After Completion')}</option></select></label>
     <label>{$tr('Timezone')}<input dir="ltr" bind:value={draft.zone} placeholder="Asia/Tehran" required disabled={disabled || zoneLoading} /></label>
+    <div class="due-clock">
+      <label>{$tr('Explicit due clock (optional)')}<input dir="ltr" bind:value={draft.dueClock} maxlength="8" placeholder="HH:mm" aria-describedby="habit-due-clock-help" {disabled} /></label>
+      <p id="habit-due-clock-help" class="hint">{$tr('A due clock enables optional on-time reporting. It does not change your schedule or reminders.')}</p>
+    </div>
     <p class="summary">{$tr('Every')} <bdi>{draft.every}</bdi> {$tr(draft.unit)} · {$tr(draft.mode === 'fixed' ? 'Fixed' : 'After Completion')}<br />
       {$tr(draft.mode === 'fixed' ? 'Only the current occurrence is due; missed occurrences do not accumulate.' : 'The next deadline follows the latest completion.')}</p>
     {#if draft.unit === 'months' || draft.unit === 'years'}<p class="hint">{$tr('Monthly and yearly recurrence uses Gregorian boundaries, not Jalali recurrence.')}</p>{/if}
@@ -57,6 +62,7 @@
 <style>
   form, label { display: grid; gap: 7px; } form { gap: 15px; } input, select { width: 100%; padding: 8px; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } p { margin: 0; } .hint { color: var(--muted); font-size: 12px; } .summary { padding: 12px; background: var(--hover); border-radius: var(--radius-control); } button { padding: 9px 14px; } [role='alert'] { color: var(--danger); } .form-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .desktop-notifications { display: grid; gap: 5px; }
+  .due-clock { display: grid; gap: 5px; }
   .desktop-notifications label { display: flex; align-items: baseline; }
   .desktop-notifications input { width: auto; padding: 0; margin-inline: 0; }
 </style>

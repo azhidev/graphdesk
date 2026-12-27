@@ -21,6 +21,8 @@ export class InsightsController {
   private running = false;
   private queued: Read | null = null;
   private failedRead: Read | null = null;
+  private acknowledgedRead: Read | null = null;
+  private suspended: { read: Read; period: AnalyticsPeriod } | null = null;
   private now = 0;
 
   private api: ExtensionAPI['habits'];
@@ -37,37 +39,49 @@ export class InsightsController {
   }
 
   private clear() {
-    this.generation++; this.queued = null; this.failedRead = null;
+    this.generation++; this.queued = null; this.failedRead = null; this.acknowledgedRead = null;
     this.publish({ page: null, pageNumber: 1, loading: false, failed: false });
   }
 
   setActive(active: boolean) {
     if (!this.live || active === this.active) return;
     this.active = active;
-    if (active) this.refresh(); else this.clear();
+    if (active) {
+      const resume = this.suspended;
+      this.suspended = null;
+      this.restart(this.snapshot.period, resume?.period === this.snapshot.period ? resume.read : undefined);
+    } else { this.suspended = null; this.clear(); }
   }
+
+  suspendForDetail() {
+    const read = this.acknowledgedRead;
+    this.setActive(false);
+    if (read) this.suspended = { read, period: this.snapshot.period };
+  }
+
+  forgetView() { this.suspended = null; this.setActive(false); }
 
   dispose() {
     this.live = false; this.active = false; this.generation++;
-    this.queued = null; this.failedRead = null;
+    this.queued = null; this.failedRead = null; this.acknowledgedRead = null; this.suspended = null;
     this.snapshot = { period: { kind: 'rolling_30' }, page: null, pageNumber: 1, loading: false, failed: false };
   }
 
   select(period: AnalyticsPeriod) {
-    if (!this.live || !this.active) return;
+    if (!this.live) return;
     const current = this.snapshot.period;
     if (period.kind === current.kind && (period.kind !== 'custom' || (current.kind === 'custom' && period.start === current.start && period.end === current.end))) return;
-    this.restart(period);
+    if (this.active) this.restart(period); else this.publish({ period });
   }
 
   refresh() { this.restart(this.snapshot.period); }
 
-  private restart(period: AnalyticsPeriod) {
+  private restart(period: AnalyticsPeriod, read: Read = { after: null, pageNumber: 1 }) {
     if (!this.live || !this.active) return;
-    this.generation++; this.failedRead = null;
+    this.generation++; this.failedRead = null; this.acknowledgedRead = null;
     this.now = this.clock();
-    this.publish({ period, page: null, pageNumber: 1, loading: true, failed: false });
-    this.enqueue({ after: null, pageNumber: 1 });
+    this.publish({ period, page: null, pageNumber: read.pageNumber, loading: true, failed: false });
+    this.enqueue(read);
   }
 
   next() {
@@ -108,7 +122,7 @@ export class InsightsController {
               (!response.data.exhausted && (!response.data.after || (read.after !== null && response.data.after <= read.after)))) {
             throw new Error('Unexpected Insights page');
           }
-          this.failedRead = null;
+          this.failedRead = null; this.acknowledgedRead = read;
           this.publish({ page: response.data, pageNumber: read.pageNumber, loading: false, failed: false });
         } catch {
           if (generation !== this.generation) continue;

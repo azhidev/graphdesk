@@ -62,6 +62,8 @@ pub enum GraphError {
     Storage,
     #[error("Graph schema could not be opened")]
     Migration,
+    #[error("Legacy desktop schema 11 is incompatible; keep the original file unchanged")]
+    LegacyDesktopSchema,
     #[error("Invalid graph request")]
     Invalid,
     #[error("The note or graph no longer matches the expected state")]
@@ -90,6 +92,7 @@ impl From<graph_core::Error> for GraphError {
         match value {
             Error::Database(_) | Error::Io(_) => Self::Storage,
             Error::Migration(_) => Self::Migration,
+            Error::LegacyDesktopSchema => Self::LegacyDesktopSchema,
             Error::Invalid(_) => Self::Invalid,
             Error::Conflict(_) => Self::Conflict,
             Error::NotFound => Self::NotFound,

@@ -107,11 +107,9 @@ mockIPC((cmd,args)=>{
     case 'recovery_list':return copy(fixture.snapshots.filter(d=>d.graph_id===args.session));
     case 'recovery_notes':case 'editor_tasks':case 'editor_search':return [];
     case 'recovery_put':if(fixture.failRecovery)throw Error('fixture recovery unavailable');return {id:'captured',graph_id:args.session,page_id:args.pageId,block_id:args.blockId,base:args.base,content:args.content,revision:args.revision,updated_at:1};
-    case 'recovery_clear':if(fixture.failCleanup)throw Error('fixture cleanup unavailable');fixture.snapshots=fixture.snapshots.filter(d=>!(d.graph_id===args.session&&d.block_id===args.blockId&&d.content===args.content));return null;
+    case 'recovery_clear':if(fixture.failCleanup)throw Error('fixture cleanup unavailable');fixture.snapshots=fixture.snapshots.filter(d=>!(d.graph_id===args.session&&d.block_id===args.blockId&&d.generation!=null&&d.generation<=args.generation));return null;
     case 'recovery_remove':{
-      const draft=fixture.snapshots.find(d=>d.id===args.id&&d.graph_id===args.session);
-      if(!draft||draft.content!==args.content||draft.updated_at!==args.updatedAt)throw Error('Fixture snapshot version changed');
-      fixture.snapshots=fixture.snapshots.filter(d=>d!==draft);return null;
+      fixture.snapshots=fixture.snapshots.filter(d=>!(d.graph_id===args.session&&d.block_id===args.blockId&&args.ids.includes(d.id)));return null;
     }
     default:if(cmd.startsWith('plugin:'))return null;throw Error('Unexpected fixture IPC '+cmd);
   }
@@ -123,6 +121,10 @@ fixture.externalEdit=(id,content)=>{const block=rows('A','target').find(b=>b.id=
 fixture.seedRecovery=()=>fixture.snapshots.push({id:'older-copy',graph_id:'A',page_id:'journal',block_id:'j0',base:'Older base',revision:0,content:'Older retained recovery text · نسخهٔ قبلی',updated_at:Math.floor(Date.now()/1000)});
 window.addEventListener('error',event=>fixture.error=event.message);
 window.addEventListener('unhandledrejection',event=>fixture.error=String(event.reason));
+if (location.pathname === '/__recovery-components') {
+  const content='this is test for recovery mode'; rows('A','journal')[0].content=content;
+  fixture.snapshots=['this is','this is test','this','this is test for recovery',content].map((value,i)=>({id:`copy-${i}`,graph_id:'A',page_id:'journal',block_id:'j0',base:content,revision:0,content:value,updated_at:Math.floor(Date.now()/1000)-i}));
+}
 mount(App,{target:document.body});
 for(let n=0;n<250;n++){await tick();if(document.querySelectorAll('.block-row').length===8){fixture.ready=true;break;}await new Promise(resolve=>setTimeout(resolve,20));}
 if(!fixture.ready)fixture.error='WRITE-P1 full App initialization timeout';

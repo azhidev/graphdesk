@@ -132,6 +132,9 @@ fn timeliness_migration_upgrades_version_nine_without_backfill() -> Result<()> {
     let old = g.habit_record(completion(habit.id), 10)?;
     // Remove the unused v10 and later additions to construct a disposable v9 graph.
     g.conn.execute_batch("DROP TABLE time_requests; DROP TABLE time_intervals; DROP TABLE time_activities;
+        DROP TRIGGER pages_trigram_insert; DROP TRIGGER pages_trigram_update; DROP TRIGGER pages_trigram_delete;
+        DROP TRIGGER blocks_trigram_insert; DROP TRIGGER blocks_trigram_update; DROP TRIGGER blocks_trigram_delete;
+        DROP TABLE pages_trigram; DROP TABLE blocks_trigram;
         DROP TABLE habit_timeliness; DELETE FROM schema_migrations WHERE version>=10;")?;
     drop(g);
 

@@ -34,6 +34,7 @@ pub enum EditAction {
     #[serde(skip)]
     MoveSubtrees { ids: Vec<Uuid>, target: Uuid, placement: SubtreePlacement },
     RemoveEmpty { id: Uuid },
+    DeleteEmptyLeaf { id: Uuid, forward: bool, expected_task: Option<crate::TaskStatus> },
     Delete { id: Uuid, token: Uuid },
 }
 
@@ -371,6 +372,42 @@ impl Editor {
     }
 
     pub fn apply(&mut self, page_id: Uuid, action: EditAction, group: Option<Uuid>) -> Result<EditResult> {
+        self.apply_with_preservation(page_id, action, group, || Ok(()))
+    }
+
+    /// Recovery must commit its independent private backup before the graph can
+    /// commit. A failed graph commit can leave an extra backup, never lost text.
+    pub fn recover_text(&mut self, page: Uuid, id: Uuid, expected: String, revision: i64,
+        content: String, preserve: impl FnOnce() -> Result<()>) -> Result<EditResult> {
+        self.apply_with_preservation(page, EditAction::SaveText { id, expected, revision, content }, None, preserve)
+    }
+
+    /// Recheck a capture whose exact text appears to be durably committed at
+    /// the next revision. A graph writer cannot race the private cleanup.
+    pub fn retire_recovery_echoes(&mut self, drafts: &[crate::recovery::RecoveryDraft],
+        mut retire: impl FnMut(Uuid, &[Uuid]) -> Result<()>) -> Result<()> {
+        let graph = self.graph.id()?;
+        let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut committed = tx.prepare(
+                "SELECT EXISTS(SELECT 1 FROM blocks b JOIN block_revisions r ON r.block_id=b.id
+                 WHERE b.id=?1 AND b.page_id=?2 AND r.revision=?3 AND b.content=?4)")?;
+            let mut redundant = BTreeMap::<Uuid, Vec<Uuid>>::new();
+            for draft in drafts.iter().filter(|d| d.graph_id == graph && !d.retained && d.generation.is_some() && d.content != d.base) {
+                let Some(revision) = draft.revision.checked_add(1) else { continue; };
+                if committed.query_row(params![draft.block_id.to_string(), draft.page_id.to_string(), revision, draft.content], |r| r.get::<_, bool>(0))? {
+                    redundant.entry(draft.block_id).or_default().push(draft.id);
+                }
+            }
+            for (block, ids) in redundant { retire(block, &ids)?; }
+        }
+        // No graph data was written.
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn apply_with_preservation(&mut self, page_id: Uuid, action: EditAction, group: Option<Uuid>,
+        preserve: impl FnOnce() -> Result<()>) -> Result<EditResult> {
         let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.history.check_version(&tx)?;
         let action = if let EditAction::SaveText { id, expected, revision, content } = action {
@@ -419,6 +456,7 @@ impl Editor {
             + self.history.container_bytes() + 8192 > MAX_BYTES {
             return Err(Error::Invalid("deletion exceeds the session undo budget; delete a smaller subtree".into()));
         }
+        if !entry.delta.is_empty() { preserve()?; }
         tx.commit()?;
         // History changes only after commit, including coalescing and redo invalidation.
         if !entry.delta.is_empty() {
@@ -685,9 +723,34 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
     if let EditAction::MoveSubtrees { ids, target, placement } = action {
         return move_subtrees(conn, records, &ids, target, placement);
     }
+    if let EditAction::DeleteEmptyLeaf { id, forward, expected_task } = &action {
+        let id = *id;
+        // Keyboard deletion never authorizes a subtree or arbitrary metadata
+        // removal. Properties include Android's task priority metadata.
+        let unchanged = Ok((None, None));
+        let Some(record) = records.get(&id) else { return unchanged; };
+        let block = &record.block;
+        if !block.content.is_empty() || block.task_status.as_deref() != expected_task.map(crate::TaskStatus::as_str)
+            || !record.properties.is_empty() || !record.references.is_empty() || !record.inline.is_empty()
+            || records.values().any(|r| r.block.parent_id == Some(id)) || records.len() <= 1
+            || (!forward && block.parent_id.is_some() && expected_task.is_none())
+        {
+            return unchanged;
+        }
+        let ids = siblings(conn, page, block.parent_id)?;
+        let index = ids.iter().position(|s| s == &id.to_string()).expect("original sibling");
+        let target = if *forward { ids.get(index + 1) }
+            else { index.checked_sub(1).and_then(|i| ids.get(i)).or_else(|| {
+                if block.parent_id.is_none() { ids.get(index + 1) } else { None }
+            }) };
+        let focus = target.map(|s| parse_id(s)).transpose()?.or(if *forward { None } else { block.parent_id });
+        let Some(focus) = focus else { return unchanged; };
+        delete_rows(conn, records, &[id])?;
+        return Ok((Some(id), Some(focus)));
+    }
     let id = match &action {
         EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } | EditAction::ReorderSiblings { .. }
-        | EditAction::MoveSubtrees { .. } => unreachable!(),
+        | EditAction::MoveSubtrees { .. } | EditAction::DeleteEmptyLeaf { .. } => unreachable!(),
         EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::SetTaskPriority { id, .. } | EditAction::Split { id, .. } | EditAction::Indent { id }
         | EditAction::Outdent { id } | EditAction::InsertAfter { id } | EditAction::InsertBefore { id }
         | EditAction::Reorder { id, .. } | EditAction::RemoveEmpty { id } | EditAction::Delete { id, .. } => *id,
@@ -696,7 +759,7 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
     let mut focus = id;
     match action {
         EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } | EditAction::ReorderSiblings { .. }
-        | EditAction::MoveSubtrees { .. } => unreachable!(),
+        | EditAction::MoveSubtrees { .. } | EditAction::DeleteEmptyLeaf { .. } => unreachable!(),
         EditAction::Delete { .. } => {
             let ids = subtree_ids(records, id)?;
             let roots = siblings(conn, page, original.parent_id)?;

@@ -53,6 +53,7 @@
     <string name="discard_and_reload">حذف و بارگیری دوباره</string>
     <string name="error_storage">دسترسی به فضای ذخیره‌سازی ممکن نبود. دوباره تلاش کنید.</string>
     <string name="error_migration">ارتقای گراف انجام نشد.</string>
+    <string name="error_legacy_desktop_schema">این گراف قدیمی دسکتاپ سازگار نیست. فایل اصلی را بدون تغییر نگه دارید.</string>
     <string name="error_invalid">درخواست پذیرفته نشد.</string>
     <string name="error_conflict">یادداشت ذخیره‌شده تغییر کرده است. قبل از ذخیره دوباره آن را بارگیری کنید.</string>
     <string name="error_not_found">یادداشت ذخیره‌شده پیدا نشد.</string>

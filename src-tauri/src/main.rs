@@ -87,7 +87,7 @@ fn app_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<
             registry::graph_registry_load, registry::graph_registry_settings, registry::graph_registry_forget, registry::graph_registry_record,
             switching::graph_pick, switching::graph_prepare, switching::graph_activate, switching::graph_cancel, switching::graph_reconcile,
             startup::graph_first_run,
-            recovery::recovery_put, recovery::recovery_list, recovery::recovery_remove, recovery::recovery_clear, recovery::recovery_inventory])
+            recovery::recovery_put, recovery::recovery_list, recovery::recovery_remove, recovery::recovery_clear, recovery::recovery_inventory, recovery::recovery_apply])
 }
 
 fn main() {

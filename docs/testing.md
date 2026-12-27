@@ -6,6 +6,71 @@ are historical execution evidence, not a competing current-status queue.
 
 ## Automated checks
 
+### Canonical schema 12 candidate (`CORE-12`)
+
+Candidate only (2026-12-27; Ubuntu 24.04, Rust 1.99.1, WebKitGTK 2.52.6):
+this evidence applies to the candidate commit containing this record, based on Android `e4c62c020fd9ae925181448629fedb8c4f73962b`
+and the desktop feature changes through `ef6bf76`. The existing Android,
+desktop and integration branches are not advanced. Android migrations 1–11
+matched the base byte-for-byte; migration 12 matches the legacy desktop
+substring index SQL byte-for-byte. The legacy desktop history is rejected,
+not an alternate accepted prefix. Graph upgrade and the separate private
+recovery store upgrade were tested only with disposable data.
+
+The candidate test coverage includes late DDL/backfill rollback at v11,
+closed Android graph and recovery backup copies, preservation of identity,
+links, tasks and tracker receipts, enabled extension documents, v10 managed
+and non-managed fixture upgrades, fresh graph creation, search indexing and
+Tauri/Android adapter boundaries. The production Android Studio/Gradle and
+native UI review gates are separate from host suite results. See
+[`CORE-12-M01` / `CORE-12-M02`](manual-acceptance.md#canonical-schema-12-candidate--review-gate).
+
+`python3 -B tests/core12_history.py` built the actual historical Android Rust
+sources `b6de9c8` and `e4c62c0` in independent Cargo target directories. Each
+generated five pages (two dated journals), seven blocks including a
+three-level outline and TODO/Done, three resolved references, mixed
+Persian/English text, a habit/event, extension state, one activity, two
+intervals with three request receipts, and two pending drafts. Only closed
+copies were opened by the candidate Android `GraphLibrary`.
+
+For **each** source, every original row across **42 graph tables** and
+**3 recovery tables** matched on upgrade and again after reopen (graph
+history compared through v11; original columns compared for private v2/v3
+→ v5). Both copies passed integrity and foreign-key checks. The host Android
+adapter rediscovered and applied both draft types, preserved plain versus
+TODO intent, rejected a concurrent library owner, and reopened without
+duplicate first-note blocks or stale acknowledged drafts. Both search APIs
+found backfilled results; an update removed the old substring posting and
+added the new one. SHA-256 of both historical originals stayed unchanged.
+No device or personal graph files were used.
+
+Separate Rust fixtures inject a late graph backfill failure and a recovery
+table-rebuild failure, then verify rollback and retry after correcting the
+injected fault. A legacy desktop WAL-mode fixture is rejected with a typed
+error and unchanged main-file bytes/no new WAL frames. SQLite may create
+empty coordination sidecars during read-only inspection; no legacy desktop
+conversion is supported.
+
+The locked/offline host suites passed 182 `graph-core` tests (one existing
+developer-only benchmark ignored), 58 `graph-ffi` tests, and 48 desktop Rust
+tests under Xvfb (including mock Tauri IPC for substring search and shared
+tracker data). Desktop Svelte check (zero errors/warnings), 240 Node editor
+tests, 49 Python/SQLite checks, and the Vite production build passed.
+
+A native desktop debug-profile build with `tauri/custom-protocol` and embedded
+production assets passed the automated `--editor-batch4` and `--m12-1` WebKitGTK
+smokes on isolated Ubuntu/Xvfb. These covered search-to-source, editing,
+private capture under a SQLite writer lock, restart/recovery, and history.
+An initial M12.1 run pasted before the new row was ready; the fixture now
+waits for the persisted row before sending the next input. A retest failed
+while writing a screenshot on a full disk and passed after regenerable build
+cache cleanup. This is not manual desktop/Wayland/IME acceptance.
+
+Android Gradle exited before starting (`JAVA_HOME` unset, no `java` on `PATH`);
+Android JVM, app/instrumentation assembly, instrumentation execution, and a
+disposable native device upgrade were not run. No previously recorded APK
+evidence applies here. These are blocking for final integration approval.
+
 For the latest verified build containing Batch 1–4, see
 [v25 preparation](#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).
 The per-batch records below preserve the local validation actually performed

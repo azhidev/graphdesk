@@ -162,7 +162,6 @@ with tempfile.TemporaryFile(mode='w+') as log:
         check('A/B/A graph navigation retains A draft without cross-graph leakage',"return document.querySelector('[data-block-id=t0] .block-content').textContent.endsWith(' across graph')&&writeP1.stored('B','target')[0].content!=='A linked page, not a different editor. retained on departure across graph';")
         js("document.querySelector('.recovery-notice button').click();return true;")
         ready('document.querySelector(".recovery-review").open')
-        js("document.querySelector('.recovery-list button').click();return true;")
         ready('document.querySelector(".comparison textarea")')
         check('Real Recovery UI compares retained IPC fixtures without replacing text',"const fields=document.querySelectorAll('.comparison textarea');return fields.length===2&&fields[0].readOnly&&fields[1].value.includes('Older retained')&&writeP1.snapshots.length===1;")
         keys('Escape')

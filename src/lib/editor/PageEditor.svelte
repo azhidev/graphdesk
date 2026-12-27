@@ -3,6 +3,7 @@
   import BlockActions from './BlockActions.svelte';
   import PageHeader from './PageHeader.svelte';
   import type { BlockMenuItem } from './blockMenu';
+  import type { Row } from './outline';
   import type { EditorController } from './controller';
   import type { Page, DeletePreview, TaskState } from './types';
   import { tick } from 'svelte';
@@ -12,23 +13,25 @@
   import { busyControl } from '../busyControl';
   import { textDirection } from '../textDirection';
   let { editor, revision, rowsRevision, disabled = false, pages, references, referencesBusy = false, onReference,
-    title = 'Page', journalDay = null, onJournal, onRename, recoveryCount = 0, onRecovery }: {
+    title = 'Page', journalDay = null, onJournal, onRename }: {
     editor: EditorController; revision: number; rowsRevision: number; disabled?: boolean; pages: Page[];
     references: InlineReference[]; referencesBusy?: boolean; onReference: (reference: InlineReference) => void;
-    title?: string; journalDay?: string | null; onJournal?: (day: string) => void; onRename?: () => void; recoveryCount?: number; onRecovery?: () => void;
+    title?: string; journalDay?: string | null; onJournal?: (day: string) => void; onRename?: () => void;
   } = $props();
   const view = $derived.by(() => { revision; return {
     busy: editor.working || disabled, status: editor.status, error: editor.error,
-    canUndo: editor.canUndo || editor.dirty, canRedo: editor.canRedo,
+    canUndo: !editor.pendingNote && (editor.canUndo || editor.dirty), canRedo: !editor.pendingNote && editor.canRedo,
     protection: editor.protection, protectionError: editor.protectionError, conflicts: editor.conflicts,
     dirty: editor.dirty,
-    composing: editor.composing,
+    composing: editor.composing, pending: editor.pendingNote,
+    readOnly: editor.awaitingQuickTask || !!editor.pendingNote?.submitted,
     session: editor.session, pageId: editor.pageId,
   }; });
   const rowsView = $derived.by(() => { rowsRevision; return {
     rows: editor.rows(), active: editor.activeId, focus: editor.focus,
     busy: editor.working || disabled,
   }; });
+  const emptyPage: Row = { block: { id:'empty-page', page_id:'', parent_id:null, position:0, content:'', task_status:null }, depth:0, hasChildren:false };
   let previousActive: string | null = null;
   $effect(() => {
     if (view.busy) return;
@@ -61,7 +64,6 @@
       {key:'undo',label:`${$tr('Undo')} · Ctrl/Cmd Z`,disabled:!view.canUndo},
       {key:'redo',label:`${$tr('Redo')} · Ctrl/Cmd Shift Z`,disabled:!view.canRedo},
     ];
-    if (recoveryCount) items.push({key:'recovery',label:`${$tr('Review recovery drafts')} (${recoveryCount})`});
     items.push({key:'shortcuts',label:$tr('Keyboard shortcuts'),separated:true});
     return items;
   });
@@ -70,7 +72,6 @@
     if (!item || item.disabled || disabled || editor.working || editor.composing) return;
     if (key==='undo'||key==='redo') run(editor.action({kind:key}));
     else if(key==='rename') onRename?.();
-    else if(key==='recovery') onRecovery?.();
     else if(key==='shortcuts') shortcuts.showModal();
   }
   const contextId = $props.id();
@@ -89,12 +90,15 @@
     if (block.task_status === 'cancelled') taskItems.push({ key:'legacy', label:$tr('CANCELLED'), checked:true, disabled:true });
     const current = taskItems.find(item => item.checked)!.label;
     const result: BlockMenuItem[] = [{ key:'task-status', label:`${$tr('Task status')}: ${current}`, children:taskItems }];
-    if (menuRow.hasChildren) result.push({ key:'collapse', label:$tr(editor.collapsed.has(block.id) ? 'Expand children' : 'Collapse children'), separated:true });
+    if (menuRow.hasChildren) {
+      const collapsed = editor.collapsed.has(block.id);
+      result.push({ key:'collapse', label:`${$tr(collapsed ? 'Expand children' : 'Collapse children')} · Ctrl+Shift+${collapsed ? ']' : '['}`, separated:true });
+    }
     result.push(
       { key:'indent', label:$tr('Indent'), disabled:index <= 0, separated:true },
       { key:'outdent', label:$tr('Outdent'), disabled:!block.parent_id },
-      { key:'up', label:$tr('Move up'), disabled:index <= 0 },
-      { key:'down', label:$tr('Move down'), disabled:index === siblings.length - 1 },
+      { key:'up', label:`${$tr('Move up')} · Alt+↑`, disabled:index <= 0 },
+      { key:'down', label:`${$tr('Move down')} · Alt+↓`, disabled:index === siblings.length - 1 },
     );
     for (const reference of references.filter(r => r.source_block_id === block.id)) result.push({
       key:`reference:${reference.title_key}`, label:`${$tr(reference.target_page_id ? 'Open referenced page' : 'Create referenced page')} [[${reference.label}]]`,
@@ -122,7 +126,7 @@
     } else if (key === 'collapse') run(editor.toggle(id));
     else if (key === 'delete') run(remove(id));
     else if (key === 'indent' || key === 'outdent') run(editor.action({ kind:key, id }, selection));
-    else if (key === 'up' || key === 'down') run(editor.action({ kind:'reorder', id, direction:key === 'up' ? -1 : 1 }, selection));
+    else if (key === 'up' || key === 'down') run(editor.moveSibling(id, key === 'up' ? -1 : 1, selection));
     else if (key.startsWith('reference:') && !view.dirty && !referencesBusy) {
       const reference = references.find(r => r.source_block_id === id && `reference:${r.title_key}` === key);
       if (reference) onReference(reference);
@@ -134,7 +138,7 @@
 </script>
 
 <PageHeader {title} day={journalDay} context={`${view.session}:${view.pageId}`} busy={view.busy || view.composing} items={pageItems} onAction={pageAction} {onJournal} />
-<dialog bind:this={shortcuts} aria-label={$tr('Keyboard shortcuts')}><h3>{$tr('Keyboard shortcuts')}</h3><p>{$tr('Enter: split · Shift+Enter: newline · Tab / Shift+Tab: nest · Alt+Shift+↑/↓: reorder · Escape: leave text editor. Changes autosave.')}</p><button onclick={()=>shortcuts.close()}>{$tr('Done')}</button></dialog>
+<dialog bind:this={shortcuts} aria-label={$tr('Keyboard shortcuts')}><h3>{$tr('Keyboard shortcuts')}</h3><p>{$tr('Enter: split · Shift+Enter: newline · Tab / Shift+Tab: nest · Alt+↑/↓: reorder · Ctrl+Enter: cycle task status · Escape: leave text editor. Changes autosave.')}</p><button onclick={()=>shortcuts.close()}>{$tr('Done')}</button></dialog>
 <BlockActions bind:this={blockMenu} id={contextId} items={menuItems} busy={view.busy || view.composing}
   onChoose={chooseAction} onClose={() => menuTarget = null} />
 {#if view.error || view.protectionError || view.conflicts.length}
@@ -143,7 +147,7 @@
   {#if view.error}<section class="save-problem" aria-label={$tr('Current save')}>
     <ErrorNotice message={view.error} />
     <button class="safe-action" use:busyControl={view.busy || view.composing} onclick={() => run(editor.retry())}>{$tr('Retry saves / clear error')}</button>
-    <details><summary>{$tr('Destructive actions')}</summary><button class="danger" use:busyControl={view.busy || view.composing} onclick={() => discardDrafts.showModal()}>{$tr('Discard unsaved drafts and reload')}</button></details>
+    {#if !view.readOnly && !view.pending}<details><summary>{$tr('Destructive actions')}</summary><button class="danger" use:busyControl={view.busy || view.composing} onclick={() => discardDrafts.showModal()}>{$tr('Discard unsaved drafts and reload')}</button></details>{/if}
   </section>{/if}
   {#if view.protectionError}<section aria-label={$tr('Recovery failed')}>
     <ErrorNotice message={view.protectionError} />
@@ -170,13 +174,15 @@
   <button onclick={() => answer(false)}>{$tr('Cancel')}</button>
   <button onclick={() => answer(true)}>{$tr('Delete {count} block(s)', { count: confirmation?.count ?? 0 })}</button>
 </dialog>
-{#if !rowsView.rows.length}
-  <button disabled={view.busy} onclick={() => run(editor.action({ kind: 'append' }))}>{$tr('Add first block')}</button>
-{:else}
   <div class="outline" role="group" aria-label={$tr('Page blocks')} aria-busy={view.busy}>
+    {#if !rowsView.rows.length}
+      <BlockRow row={emptyPage} {editor} {pages} text="" active={false} busy={view.busy} composing={view.composing} collapsed={false} focus={null}
+        provisional onActivate={() => run(editor.action({ kind:'append' }))} />
+    {/if}
     {#each rowsView.rows as row (row.block.id)}
       <BlockRow {row} {editor} {pages} text={editor.text(row.block.id)} active={rowsView.active === row.block.id}
         busy={rowsView.busy} composing={view.composing} collapsed={editor.collapsed.has(row.block.id)} focus={rowsView.focus}
+        provisional={view.pending?.blockId === row.block.id} readOnly={view.readOnly}
         onActions={showActions} {contextId} contextExpanded={menuTarget?.id === row.block.id} />
       <div class="block-references" style:--depth={Math.min(row.depth, 20)}>
         {#each references.filter(r => r.source_block_id === row.block.id) as reference (reference.title_key)}
@@ -186,7 +192,6 @@
       </div>
     {/each}
   </div>
-{/if}
 
 <style>
   button { font: inherit; padding: 5px 8px; cursor: pointer; }

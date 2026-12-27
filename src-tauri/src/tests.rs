@@ -282,12 +282,15 @@ fn m5_notes_search_preferences_and_stale_sessions_ipc() {
     app.state::<crate::recovery::RecoveryState>().0.lock().unwrap().root = Some(directory.path().join("recovery"));
     app.state::<crate::preferences::PreferencesState>().0.lock().unwrap().replace(directory.path().join("config"));
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
-    let defaults = json!({"language":"en","calendar":"gregorian","search_mode":"original","theme":"system","habit_timezone":null});
+    let defaults = json!({"language":"en","calendar":"gregorian","search_mode":"original","theme":"system","habit_timezone":null,
+        "habit_notification_names":false,"habit_notification_policy":"always"});
     assert_eq!(invoke(&window,"preferences_load",json!({})).unwrap(), json!({"preferences":defaults,"warning":false}));
     let legacy = json!({"language":"fa","calendar":"jalali","search_mode":"persian"});
     invoke(&window,"preferences_save",json!({"preferences":legacy})).unwrap();
-    assert_eq!(invoke(&window,"preferences_load",json!({})).unwrap()["preferences"],json!({"language":"fa","calendar":"jalali","search_mode":"persian","theme":"system","habit_timezone":null}));
-    let prefs = json!({"language":"fa","calendar":"jalali","search_mode":"persian","theme":"dark","habit_timezone":null});
+    assert_eq!(invoke(&window,"preferences_load",json!({})).unwrap()["preferences"],json!({"language":"fa","calendar":"jalali","search_mode":"persian","theme":"system","habit_timezone":null,
+        "habit_notification_names":false,"habit_notification_policy":"always"}));
+    let prefs = json!({"language":"fa","calendar":"jalali","search_mode":"persian","theme":"dark","habit_timezone":null,
+        "habit_notification_names":true,"habit_notification_policy":"unfocused"});
     invoke(&window,"preferences_save",json!({"preferences":prefs})).unwrap();
     assert_eq!(invoke(&window,"preferences_load",json!({})).unwrap(), json!({"preferences":prefs,"warning":false}));
     assert!(invoke(&window,"preferences_save",json!({"preferences":{"language":"unknown","calendar":"gregorian","search_mode":"original"}})).is_err());
@@ -318,6 +321,23 @@ fn m5_notes_search_preferences_and_stale_sessions_ipc() {
     let page = &submitted["page"]["id"];
     let hits = invoke(&window,"editor_search",json!({"session":token,"text":"کتاب می روم 123","persian":true})).unwrap();
     assert_eq!(hits[0]["text"],raw);
+    let substrings = invoke(&window,"editor_search",json!({"session":token,"text":"وم 12","persian":true})).unwrap();
+    assert_eq!(substrings[0]["id"], block.to_string());
+    {
+        use graph_core::time_tracking::TimeTrackingChange;
+        let state = app.state::<crate::AppState>();
+        let mut active = state.0.lock().unwrap();
+        let editor = &mut active.as_mut().unwrap().editor;
+        let activity = Uuid::new_v4();
+        let add = || TimeTrackingChange::AddActivity { name: "Shared schema tracker".into() };
+        editor.write_time_tracking(activity, add()).unwrap();
+        editor.write_time_tracking(Uuid::new_v4(), TimeTrackingChange::AddInterval {
+            activity_id: activity, start_ms: 100, end_ms: Some(200),
+        }).unwrap();
+        editor.write_time_tracking(activity, add()).unwrap();
+        assert_eq!(editor.graph().read_tracked_day(0, 1000, true).unwrap().total_ms, 100);
+        assert_eq!(editor.graph().read_time_tracking(0).unwrap().activities.len(), 1);
+    }
     assert_eq!(invoke(&window,"editor_search",json!({"session":token,"text":"کتاب"})).unwrap(),json!([]));
     assert_eq!(invoke(&window,"editor_search",json!({"session":token,"text":"کتاب","persian":false})).unwrap(),json!([]));
     let outline = invoke(&window,"editor_page",json!({"session":token,"pageId":page})).unwrap();
@@ -602,7 +622,7 @@ fn editor_session_transactions_and_structured_errors() {
 }
 
 #[test]
-fn private_recovery_ipc_reopen_conflicts_cleanup_and_stale_sessions() {
+fn private_recovery_ipc_streams_cleanup_exact_removal_and_stale_sessions() {
     use tauri::Manager;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("recovery-graph.sqlite3");
@@ -610,26 +630,108 @@ fn private_recovery_ipc_reopen_conflicts_cleanup_and_stale_sessions() {
     app.state::<crate::recovery::RecoveryState>().0.lock().unwrap().root = Some(directory.path().join("private"));
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
     let session = invoke(&window,"editor_open",json!({"path":path,"create":true})).unwrap();
+    let first = &session["token"];
+    let page = invoke(&window, "editor_create_page", json!({"session":first,"title":"Recovery"})).unwrap()["id"].clone();
+    let block = invoke(&window, "editor_apply", json!({"session":first,"pageId":page,"action":{"kind":"append"}})).unwrap()["focus_id"].clone();
+    let put = |token: &serde_json::Value, generation: i64, base: &str, revision: i64, content: &str| {
+        invoke(&window, "recovery_put", json!({"session":token,"pageId":page,"blockId":block,
+            "base":base,"revision":revision,"content":content,"generation":generation}))
+    };
+    let clear = |token: &serde_json::Value, generation: i64| {
+        invoke(&window, "recovery_clear", json!({"session":token,"blockId":block,"generation":generation}))
+    };
+    let list = |token: &serde_json::Value| invoke(&window, "recovery_list", json!({"session":token}));
+    let remove = |token: &serde_json::Value, ids: serde_json::Value| {
+        invoke(&window, "recovery_remove", json!({"session":token,"blockId":block,"ids":ids}))
+    };
+    let apply = |token: &serde_json::Value, expected: &str, revision: i64, content: &str| {
+        invoke(&window, "editor_apply", json!({"session":token,"pageId":page,
+            "action":{"kind":"save_text","id":block,"expected":expected,"revision":revision,"content":content}}))
+    };
+    assert!(invoke(&window, "recovery_put", json!({"session":first,"pageId":page,"blockId":block,
+        "base":"","revision":0,"content":"missing generation"})).is_err());
+    assert!(put(first, 0, "", 0, "invalid generation").is_err());
+    let prior = put(first, 1, "", 0, "بازیابی 😀").unwrap();
+    assert!(prior.get("stream_id").is_none());
+    assert_eq!(prior["generation"], 1);
+    assert_eq!(invoke(&window, "recovery_inventory", json!({})).unwrap(), 1);
+
+    let reopened = invoke(&window, "editor_open", json!({"path":path,"create":false})).unwrap();
+    assert_eq!(session["graph_id"], reopened["graph_id"]);
+    let token = &reopened["token"];
+    assert_ne!(first, token);
+    let shown = put(token, 1, "", 0, "بازیابی 😀").unwrap();
+    assert_ne!(shown["id"], prior["id"]);
+    assert_eq!(list(token).unwrap().as_array().unwrap().len(), 2);
+    for result in [list(first), put(first, 9, "", 0, "stale"), clear(first, 9), remove(first, json!([prior["id"]]))] {
+        assert_eq!(result.unwrap_err()["code"], "stale_session");
+    }
+
+    assert_eq!(apply(token, "", 0, "persisted").unwrap()["revisions"][block.as_str().unwrap()], 1);
+    assert_eq!(apply(token, "persisted", 0, "stale recovery").unwrap_err()["code"], "conflict");
+    let newer = put(token, 3, "persisted", 1, "بازیابی 😀").unwrap();
+    assert_ne!(newer["id"], shown["id"]);
+    assert_eq!(put(token, 3, "", 0, "retry").unwrap(), newer);
+    assert_eq!(put(token, 2, "", 0, "late").unwrap(), newer);
+    assert!(invoke(&window, "recovery_clear", json!({"session":token,"blockId":block,"content":"بازیابی 😀"})).is_err());
+    clear(token, 2).unwrap();
+    assert!(remove(token, json!([prior["id"], "invalid id"])).is_err());
+    let rows = list(token).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert!(rows.as_array().unwrap().iter().any(|row| row["id"] == newer["id"]));
+    assert!(rows.as_array().unwrap().iter().any(|row| row["id"] == prior["id"]));
+
+    // Exact cleanup of the reviewed IDs leaves the intervening capture alone.
+    remove(token, json!([prior["id"], shown["id"]])).unwrap();
+    remove(token, json!([prior["id"], shown["id"]])).unwrap();
+    assert_eq!(list(token).unwrap(), json!([newer]));
+    let retained = invoke(&window, "editor_open", json!({"path":path,"create":false})).unwrap();
+    let token = &retained["token"];
+    assert_eq!(list(token).unwrap(), json!([newer]));
+    clear(token, 10).unwrap(); // A fresh session cannot clear a prior stream.
+    assert_eq!(list(token).unwrap(), json!([newer]));
+    apply(token, "persisted", 1, "بازیابی 😀").unwrap();
+    remove(token, json!([newer["id"]])).unwrap();
+    let obsolete = put(token, 1, "بازیابی 😀", 2, "superseded draft").unwrap();
+    assert_ne!(obsolete["id"], newer["id"]);
+    clear(token, 2).unwrap();
+    assert_eq!(list(token).unwrap(), json!([]));
+    assert_eq!(invoke(&window, "recovery_inventory", json!({})).unwrap(), 0);
+}
+
+#[test]
+fn m12_recovery_apply_guards_revision_and_preserves_both_versions() {
+    use tauri::Manager;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("graph.sqlite3");
+    let app = app_builder(mock_builder()).build(tauri::generate_context!()).unwrap();
+    app.state::<crate::recovery::RecoveryState>().0.lock().unwrap().root = Some(dir.path().join("private"));
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let session = invoke(&window,"editor_open",json!({"path":path,"create":true})).unwrap();
     let token = &session["token"];
+    let graph = &session["graph_id"];
     let page = invoke(&window,"editor_create_page",json!({"session":token,"title":"Recovery"})).unwrap()["id"].clone();
     let block = invoke(&window,"editor_apply",json!({"session":token,"pageId":page,"action":{"kind":"append"}})).unwrap()["focus_id"].clone();
-    let put = |content: &str| invoke(&window,"recovery_put",json!({"session":token,"pageId":page,"blockId":block,"base":"","revision":0,"content":content}));
-    let original = put("بازیابی 😀").unwrap();
-    assert_eq!(invoke(&window,"recovery_inventory",json!({})).unwrap(),1);
-    let fresh = put("newer").unwrap();
-    assert!(invoke(&window,"recovery_remove",json!({"session":token,"id":original["id"],"content":original["content"],"updatedAt":original["updated_at"]})).is_err());
-    let apply = |expected: &str, revision: i64, content: &str| invoke(&window,"editor_apply",json!({"session":token,"pageId":page,
-        "action":{"kind":"save_text","id":block,"expected":expected,"revision":revision,"content":content}}));
-    assert_eq!(apply("",0,"persisted").unwrap()["revisions"][block.as_str().unwrap()],1);
-    assert_eq!(apply("",0,"stale recovery").unwrap_err()["code"],"conflict");
-    assert_eq!(invoke(&window,"recovery_list",json!({"session":token})).unwrap()[0]["content"],"newer");
+    let capture = invoke(&window,"recovery_put",json!({"session":token,"pageId":page,"blockId":block,
+        "base":"","revision":0,"content":"بازیابی","generation":1})).unwrap();
+    let apply = |session: &serde_json::Value, graph_id: &serde_json::Value, id: &serde_json::Value, expected: &str, revision: i64| {
+        invoke(&window,"recovery_apply",json!({"session":session,"choice":{"graph_id":graph_id,"page_id":page,
+            "block_id":block,"snapshot_id":id,"expected":expected,"revision":revision}}))
+    };
+    assert_eq!(apply(token, graph, &capture["id"], "", 10).unwrap_err()["code"], "conflict");
+    assert_eq!(invoke(&window,"recovery_list",json!({"session":token})).unwrap(), json!([capture]));
+    let applied = apply(token, graph, &capture["id"], "", 0).unwrap();
+    assert_eq!(applied["revision"], 1);
+    let other = invoke(&window,"editor_open",json!({"path":dir.path().join("other.sqlite3"),"create":true})).unwrap();
+    assert_eq!(apply(token, graph, &applied["backup_id"], "بازیابی", 1).unwrap_err()["code"], "stale_session");
+    assert_eq!(invoke(&window,"recovery_list",json!({"session":other["token"]})).unwrap(), json!([]));
     let reopened = invoke(&window,"editor_open",json!({"path":path,"create":false})).unwrap();
-    assert_eq!(session["graph_id"], reopened["graph_id"]);
-    assert!(invoke(&window,"recovery_list",json!({"session":token})).is_err());
-    let token = &reopened["token"];
-    assert_eq!(invoke(&window,"recovery_list",json!({"session":token})).unwrap()[0]["id"],fresh["id"]);
-    invoke(&window,"editor_apply",json!({"session":token,"pageId":page,"action":{"kind":"save_text","id":block,"expected":"persisted","revision":1,"content":"newer"}})).unwrap();
-    invoke(&window,"recovery_clear",json!({"session":token,"blockId":block,"content":"newer"})).unwrap();
-    assert_eq!(invoke(&window,"recovery_list",json!({"session":token})).unwrap(),json!([]));
-    assert_eq!(invoke(&window,"recovery_inventory",json!({})).unwrap(),0);
+    let next = &reopened["token"];
+    assert_eq!(apply(token, graph, &applied["backup_id"], "بازیابی", 1).unwrap_err()["code"], "stale_session");
+    assert_eq!(apply(next, &json!(Uuid::new_v4()), &applied["backup_id"], "بازیابی", 1).unwrap_err()["code"], "stale_session");
+    let rows = invoke(&window,"recovery_list",json!({"session":next})).unwrap();
+    assert!(rows.as_array().unwrap().iter().all(|r| r["retained"] == true));
+    assert!(rows.as_array().unwrap().iter().any(|r| r["id"] == applied["backup_id"] && r["content"] == ""));
+    assert_eq!(apply(next, graph, &applied["backup_id"], "بازیابی", 1).unwrap()["revision"], 2);
+    assert_eq!(apply(next, graph, &capture["id"], "", 0).unwrap_err()["code"], "conflict");
 }

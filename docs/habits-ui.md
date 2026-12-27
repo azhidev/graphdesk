@@ -207,15 +207,42 @@ an acknowledged local mutation. Obsolete reads cannot install results after a
 period, view, graph, or lease change. No scheduler is added; use Refresh insights
 to update live elapsed times or catch external edits.
 
-The [Rust core](habits-analytics.md) remains authoritative. Individual analytics,
-activity calendars, lapse timelines, and visible timeliness entry/correction
-are deferred. An unavailable on-time streak is not applicable; a zero streak
-is displayed as zero, and unanswered completions remain Unknown, not On time.
+## Individual analytics and timeliness — M10.4.3
 
-Presentation follow-ups: distinguish historical period metrics more clearly
-from current delay and time since the last recorded lapse, and explain why
-both scheduling modes can appear when a definition changes within the period.
-The optional On-time/Late question after completion is also deferred.
+Choose a habit name in Insights to open its analytics. Back to Insights returns
+to the same page and focuses the habit if it is still there; changing the
+period in detail instead returns to the first overview page with the new period.
+Archived habits are supported. An inaccessible habit or incomplete result
+shows no totals; use Retry, a narrower range, or Back. Opening and returning
+refresh the visible read; Journal and hidden views do not poll.
+
+The positive Activity Calendar separates finalized completed and missed Fixed
+occurrences, the live occurrence (open or completed), future civil dates, and
+dates with no eligible activity. After Completion shows completed cycle counts
+without inventing missed dates. Days can have multiple states and counts; use a
+date button to read the details. The calendar pages through 35 civil dates at a
+time. The negative timeline lists recorded lapses with zoned dates and times,
+20 at a time; unreported days are not successes. Current delay and elapsed time
+since the latest lapse are measured at refresh, not at the selected end date.
+If both historical modes were active during the selection, separate groups and
+a schedule-change note explain the difference.
+
+In the positive habit form, **Explicit due clock** is optional; it never changes
+recurrence or reminders. Once a completion is acknowledged, an inline question
+appears only when Rust confirms the recorded definition had an explicit clock
+and the event is still eligible and unanswered. The prompt identifies the habit
+and shows when the completion occurred, not when it was saved. On time or Late
+saves a separate answer; Skip, closing, or leaving without an answer does not
+write one. To inspect or change an answer, choose **Timeliness** on the
+completion in History. An
+explicit Set Unknown advances the answer revision; an unanswered event remains
+at revision zero. Voided events retain any saved answer for inspection but cannot
+be edited or contribute; restore makes a previously eligible answer count again.
+If a save is not confirmed, the last confirmed answer and unconfirmed attempt
+are labeled separately; reload before trying again. The completion itself is
+already saved independently. An unavailable streak shows Not applicable, while
+zero remains visible and Unknown is never inferred to be On time. See the
+[authoritative metric and query definitions](habits-analytics.md).
 
 ## Boundaries and recovery
 

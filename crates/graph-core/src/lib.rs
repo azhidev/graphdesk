@@ -34,6 +34,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("migration: {0}")]
     Migration(String),
+    #[error("This graph uses the incompatible legacy desktop schema 11 (substring search). Keep the original file and create a fresh graph for this client.")]
+    LegacyDesktopSchema,
     #[error("invalid input: {0}")]
     Invalid(String),
     #[error("edit conflict: {0}")]
@@ -82,16 +84,9 @@ impl Graph {
             let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?
         };
-        if history.len() < 4 || history.len() > migrations::MIGRATIONS.len()
-            || (current_only && history.len() != migrations::MIGRATIONS.len()) {
+        migrations::validate_history(&history)?;
+        if history.len() < 4 || (current_only && history.len() != migrations::MIGRATIONS.len()) {
             return Err(Error::Migration("remembered graph has an unsupported schema".into()));
-        }
-        for (index, (version, name, source)) in history.iter().enumerate() {
-            let expected = migrations::MIGRATIONS[index];
-            if *version != index as i64 + 1 || name != expected.0
-                || source.replace("\r\n", "\n") != expected.1.replace("\r\n", "\n") {
-                return Err(Error::Migration("migration history has gaps or modified source".into()));
-            }
         }
         let id: String = tx.query_row("SELECT id FROM graph_identity WHERE singleton=1", [], |r| r.get(0))?;
         let id = parse_id(&id)?;
@@ -124,7 +119,7 @@ impl Graph {
 
     /// Open an existing database, applying pending migrations before returning.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::configure(Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?)
+        Self::open_file(path.as_ref(), None)
     }
 
     /// Guard remembered identity/history on the writable connection inside the
@@ -136,10 +131,20 @@ impl Graph {
     /// Open a recognized graph at or above a caller's upgrade floor. Validate
     /// the complete migration prefix and identity before applying any changes.
     pub fn open_expected_at_least(path: impl AsRef<Path>, expected: Uuid, minimum_version: usize) -> Result<Self> {
-        Self::configure_expected(Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?, Some((expected, minimum_version)))
+        Self::open_file(path.as_ref(), Some((expected, minimum_version)))
     }
 
     pub fn in_memory() -> Result<Self> { Self::configure(Connection::open_in_memory()?) }
+
+    fn open_file(path: &Path, expected: Option<(Uuid, usize)>) -> Result<Self> {
+        // Avoid opening a known incompatible graph for writing: even closing
+        // a writer can checkpoint a legacy WAL. Do not rely on the preflight
+        // to accept anything; the writer still checks history and identity.
+        if matches!(Self::inspect_identity(path, false), Err(Error::LegacyDesktopSchema)) {
+            return Err(Error::LegacyDesktopSchema);
+        }
+        Self::configure_expected(Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?, expected)
+    }
 
     fn configure(conn: Connection) -> Result<Self> { Self::configure_expected(conn, None) }
 

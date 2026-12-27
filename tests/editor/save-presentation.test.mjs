@@ -62,7 +62,7 @@ function cleanupFixture() {
     ['a','b'].map((id,position)=>({id,page_id:page,parent_id:null,position,content:'base',task_status:null}))]))]));
   const snapshots=new Map(), calls=[], staleSessions=new Set();
   let fail=true;
-  const snapshotKey=(s,id,content)=>JSON.stringify([s,id,content]);
+  const snapshotKey=(s,id)=>JSON.stringify([s,id]);
   const transport={
     page:async(s,p)=>({blocks:structuredClone(stores.get(s).get(p)),revisions:{a:0,b:0},can_undo:false,can_redo:false}),
     apply:async(s,p,action)=>{
@@ -71,8 +71,8 @@ function cleanupFixture() {
     },
   };
   const controller=new EditorController(transport,()=>{}, {debounce:10000,maxWait:20000,groupGap:1000},{
-    put:async(s,p,id,base,revision,content)=>{const record={id:snapshotKey(s,id,content),base,revision,content,updated_at:1};snapshots.set(record.id,record);return record;},
-    clear:async(s,id,content)=>{calls.push([s,id,content]);if(fail||staleSessions.has(s))throw Error('cleanup unavailable');snapshots.delete(snapshotKey(s,id,content));},
+    put:async(s,p,id,base,revision,content,generation)=>{const record={id:snapshotKey(s,id),base,revision,content,generation,updated_at:1};snapshots.set(record.id,record);return record;},
+    clear:async(s,id,generation)=>{calls.push([s,id,generation]);if(fail||staleSessions.has(s))throw Error('cleanup unavailable');const key=snapshotKey(s,id);if(snapshots.get(key)?.generation<=generation)snapshots.delete(key);},
   });
   return {controller,snapshots,calls,snapshotKey,staleSessions,allowCleanup:()=>{fail=false;}};
 }
@@ -82,20 +82,18 @@ test('only matching successful cleanup resolves failures; captures and other cle
   c.setDraft('a','first');await c.flush();
   c.setDraft('a','second');await c.flush();
   assert.equal(f.calls.length,2);
-  const first=structuredClone(f.snapshots.get(f.snapshotKey('g','a','first')));
+  const latest=structuredClone(f.snapshots.get(f.snapshotKey('g','a')));
   f.allowCleanup();
   c.setDraft('b','unrelated');await c.capture();
   assert.match(c.protectionError,/cleanup failed/,'successful unrelated put is not cleanup');
   await c.flush();
   assert.match(c.protectionError,/cleanup failed/,'successful cleanup of another block is not resolution');
-  c.setDraft('a','second');await c.flush();
-  assert.match(c.protectionError,/cleanup failed/,'same block with different content cannot clear first failure');
-  assert.deepEqual(f.snapshots.get(first.id),first,'unresolved snapshot identity/revision/text are preserved');
+  assert.deepEqual(f.snapshots.get(latest.id),latest,'unresolved snapshot identity/revision/text are preserved');
   const count=f.calls.length;
   await c.capture();await c.capture();await c.flush();
   assert.equal(f.calls.length,count,'empty operations never retry cleanup');
   await c.retryRecovery();
-  assert.deepEqual(f.calls.at(-1),['g','a','first']);
+  assert.deepEqual(f.calls.at(-1),['g','a',2]);
   assert.equal(c.protectionError,'');assert.equal(f.snapshots.size,0);
   await c.retryRecovery();await c.flush();assert.equal(f.calls.length,count+1,'resolved failures are not replayed');
 });
@@ -108,9 +106,9 @@ test('page/date and graph transitions retain unresolved cleanup with original se
   c.reset('other');await c.load('p');
   f.allowCleanup();c.setDraft('a','retained');await c.flush();
   assert.match(c.protectionError,/cleanup failed/,'same block/content in another session cannot resolve it');
-  assert.ok(f.snapshots.has(f.snapshotKey('g','a','retained')));
+  assert.ok(f.snapshots.has(f.snapshotKey('g','a')));
   await c.retryRecovery();
-  assert.deepEqual(f.calls.at(-1),['g','a','retained'],'explicit retry never substitutes the active graph token');
+  assert.deepEqual(f.calls.at(-1),['g','a',1],'explicit retry never substitutes the active graph token');
   assert.equal(c.protectionError,'');assert.equal(c.text('a'),'retained');
 });
 
@@ -128,7 +126,7 @@ test('stale-session cleanup is never retargeted or reported resolved', async () 
   c.setDraft('a','retained');await c.flush();
   f.staleSessions.add('g');c.reset('other');await c.load('p');f.allowCleanup();
   await c.retryRecovery();
-  assert.deepEqual(f.calls,[['g','a','retained'],['g','a','retained']]);
+  assert.deepEqual(f.calls,[['g','a',1],['g','a',1]]);
   assert.match(c.protectionError,/cleanup failed/);assert.equal(f.snapshots.size,1);
   assert.equal(c.text('a'),'base');
   c.composition(true);await assert.rejects(c.retryRecovery(),/composition/);c.composition(false);

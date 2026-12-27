@@ -69,6 +69,31 @@ test('empty and final-newline resting text preserve a display line without chang
   } finally { await vite.close(); }
 });
 
+test('empty documents and blocks have accessible names but no visible placeholder', async () => {
+  const vite = await server();
+  try {
+    const { default: PageEditor } = await vite.ssrLoadModule('/src/lib/editor/PageEditor.svelte');
+    const { render } = await vite.ssrLoadModule('svelte/server');
+    const editor = new EditorController({});
+    const block = { id:'a', page_id:'page', parent_id:null, position:0, content:'', task_status:null };
+    const props = { editor, revision:0, rowsRevision:0, pages:[], references:[], onReference() {} };
+    let body = render(PageEditor, { props }).body;
+    assert.match(body, /data-block-id="empty-page"/);
+    assert.match(body, /aria-label="Empty block — click to edit"/);
+    assert.doesNotMatch(body, /placeholder|Write a note/);
+    const populated = new EditorController({}); populated.blocks = [block]; populated.activeId = 'a';
+    body = render(PageEditor, { props:{...props,editor:populated} }).body;
+    assert.match(body, /<textarea\b[^>]*aria-label="Block text"[^>]*><\/textarea>/);
+    assert.doesNotMatch(body, /placeholder|Write a note/);
+    assert.equal(populated.text('a'), '');
+    const multi = new EditorController({}); multi.blocks = [block, { ...block, id:'b', position:1, content:'Existing note' }];
+    body = render(PageEditor, { props:{ ...props, editor:multi } }).body;
+    assert.match(body, /aria-label="Empty block — click to edit"/);
+    assert.doesNotMatch(body, /writing-placeholder|Write a note…/);
+    assert.equal(multi.text('a'), '');
+  } finally { await vite.close(); }
+});
+
 test('collapse arrows never acquire native disabled styling; only deeper rows have guides', async () => {
   const vite = await server();
   try {

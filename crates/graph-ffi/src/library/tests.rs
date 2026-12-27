@@ -498,6 +498,75 @@ fn tracker_upgrade_failure_rolls_back_and_keeps_current_graph() {
 }
 
 #[test]
+fn upgrades_android_v11_backup_and_retains_v11_rows_and_recovery() {
+    use rusqlite::{Connection, params};
+    let original = tempfile::tempdir().unwrap();
+    let backup = tempfile::tempdir().unwrap();
+    let path = original.path().join(FILE_NAME);
+    let before = android_v10(&path);
+    let conn = Connection::open(&path).unwrap();
+    let activity = Uuid::new_v4().to_string();
+    let interval = Uuid::new_v4().to_string();
+    let journal = Uuid::new_v4().to_string();
+    let block = Uuid::new_v4().to_string();
+    let draft_id = Uuid::new_v4();
+    let date = "2026-03-21";
+    let sql = include_str!("../../../graph-core/migrations/011_time_tracking.sql");
+    conn.create_scalar_function("persian_normalize", 1, rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(graph_core::normalize_persian(ctx.get_raw(0).as_str()?))).unwrap();
+    conn.execute_batch(sql).unwrap();
+    conn.execute("INSERT INTO schema_migrations(version,name,source) VALUES(11,'time_tracking',?1)", [sql]).unwrap();
+    conn.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,?2,?2)", params![journal, date]).unwrap();
+    conn.execute("INSERT INTO journals VALUES(?1,?2)", params![journal, date]).unwrap();
+    conn.execute("INSERT INTO blocks(id,page_id,position,content,task_status) VALUES(?1,?2,0,'Development [[Android Foundation]]','todo')", params![block, journal]).unwrap();
+    conn.execute("INSERT INTO inline_references VALUES(?1,'android foundation','Android Foundation',?2)", params![block, before.page_id.value]).unwrap();
+    conn.execute("INSERT INTO time_activities VALUES(?1,'Writing')", [&activity]).unwrap();
+    conn.execute("INSERT INTO time_intervals(id,activity_id,start_ms,end_ms) VALUES(?1,?2,100,200)", params![interval,activity]).unwrap();
+    conn.execute("INSERT INTO time_requests VALUES(?1,'retained receipt')", [&interval]).unwrap();
+    conn.execute("INSERT INTO extensions VALUES(?1,'graphdesk.tally',1,3,'{\"schema\":1,\"count\":4}')", [&before.graph_id.value]).unwrap();
+    drop(conn);
+
+    let mut drafts = DraftScope::new(original.path(), SessionId { value: Uuid::new_v4().to_string() }, &before).unwrap();
+    // Both stores are closed before copying; never copy live WAL-backed files.
+    drafts.put_journal(draft_id, date, "Pending today", true).unwrap();
+    drop(drafts);
+    fs::create_dir(backup.path().join("recovery")).unwrap();
+    let sources = [FILE_NAME.to_owned(), format!("recovery/{}.sqlite3", before.graph_id.value)];
+    let backups = sources.each_ref().map(|file| {
+        let source = original.path().join(file);
+        let bytes = fs::read(&source).unwrap();
+        fs::copy(source, backup.path().join(file)).unwrap();
+        bytes
+    });
+    let lib = library(&backup);
+    let active = lib.open_graph(None, before.graph_id.clone()).unwrap().active.unwrap();
+    assert_eq!(active.note, before);
+    let session = active.session_id;
+    let outline = lib.workspace_journal(session.clone(), date.into()).unwrap().unwrap();
+    assert_eq!(outline.page.id, journal);
+    assert_eq!(outline.blocks[0].id, block);
+    assert_eq!(outline.blocks[0].task_status.as_deref(), Some("todo"));
+    assert_eq!(outline.blocks[0].links[0].page_id, before.page_id.value);
+    assert_eq!(lib.workspace_block_search(session.clone(), "Development".into()).unwrap()[0].block_id, block);
+    assert_eq!(lib.read_tracked_day(session.clone(), 0, 1000, true).unwrap().total_ms, 100);
+    let draft = lib.list_journal_drafts(session).unwrap().pop().unwrap();
+    assert!(draft.todo);
+    assert_eq!(draft.content, "Pending today");
+    drop(lib);
+    let graph = Graph::open(backup.path().join(FILE_NAME)).unwrap();
+    assert_eq!(graph.search_partial("velop", false).unwrap()[0].id.to_string(), block);
+    assert_eq!(graph.extension_read("graphdesk.tally").unwrap().revision, 3);
+    drop(graph);
+    let conn = Connection::open(backup.path().join(FILE_NAME)).unwrap();
+    assert_eq!(conn.query_row("SELECT payload FROM time_requests WHERE id=?1", [&interval], |row| row.get::<_, String>(0)).unwrap(), "retained receipt");
+    assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations", [], |row| row.get::<_, i64>(0)).unwrap(), 12);
+    assert_eq!(conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
+    for (file, bytes) in sources.into_iter().zip(backups) {
+        assert_eq!(fs::read(original.path().join(file)).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn journal_keyboard_actions_use_existing_task_and_reference_storage() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

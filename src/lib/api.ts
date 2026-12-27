@@ -5,6 +5,7 @@ import type { Links } from './references';
 import type { TaskHit, TaskFilter } from './tasks';
 import type { Preferences } from './preferences';
 import type { PendingNote, NoteState, NoteSubmission } from './firstNote';
+import type { RecoveryChoice, RecoveryApplied } from './editor/recoveryReview';
 export type { Page, Block } from './editor/types';
 
 export const api = {
@@ -32,15 +33,17 @@ export const noteApi = {
 };
 
 export const recoveryApi: RecoveryTransport & {
-  list(session: string): Promise<RecoveryDraft[]>;
-  remove(session: string, id: string, content: string, updatedAt: number): Promise<void>;
+  list(session: string, reconcile?: boolean): Promise<RecoveryDraft[]>;
+  remove(session: string, blockId: string, ids: string[]): Promise<void>;
   inventory(): Promise<number>;
+  apply(session: string, choice: RecoveryChoice): Promise<RecoveryApplied>;
 } = {
-  put: (session, pageId, blockId, base, revision, content) => invoke('recovery_put', { session, pageId, blockId, base, revision, content }),
-  clear: (session, blockId, content) => invoke('recovery_clear', { session, blockId, content }),
-  list: session => invoke('recovery_list', { session }),
-  remove: (session, id, content, updatedAt) => invoke('recovery_remove', { session, id, content, updatedAt }),
+  put: (session, pageId, blockId, base, revision, content, generation) => invoke('recovery_put', { session, pageId, blockId, base, revision, content, generation }),
+  clear: (session, blockId, generation) => invoke('recovery_clear', { session, blockId, generation }),
+  list: (session, reconcile = false) => invoke('recovery_list', { session, reconcile }),
+  remove: (session, blockId, ids) => invoke('recovery_remove', { session, blockId, ids }),
   inventory: () => invoke('recovery_inventory'),
+  apply: (session, choice) => invoke('recovery_apply', { session, choice }),
 };
 
 export const editorApi: EditorTransport = {

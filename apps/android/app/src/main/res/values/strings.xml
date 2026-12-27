@@ -53,6 +53,7 @@
     <string name="discard_and_reload">Discard and reload</string>
     <string name="error_storage">Private storage could not be accessed. Try again.</string>
     <string name="error_migration">The private graph could not be upgraded.</string>
+    <string name="error_legacy_desktop_schema">This legacy desktop graph is incompatible. Keep the original file unchanged.</string>
     <string name="error_invalid">The graph could not accept this request.</string>
     <string name="error_conflict">The saved note changed. Reload it before saving again.</string>
     <string name="error_not_found">The saved note could not be found.</string>

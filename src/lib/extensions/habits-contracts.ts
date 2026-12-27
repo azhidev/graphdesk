@@ -70,15 +70,20 @@ export interface AfterCompletionAnalytics {
 }
 export interface ActivityDay { date: string; fixed_completed: number; fixed_missed: number; completed_cycles: number }
 export interface PositiveInsight {
-  window: AnalyticsWindow; fixed: FixedAnalytics | null; after_completion: AfterCompletionAnalytics | null;
+  window: AnalyticsWindow; fixed: FixedAnalytics | null; after_completion: AfterCompletionAnalytics | null; mixed_modes: boolean;
 }
-export interface PositiveAnalytics extends PositiveInsight { habit_id: string; activity: ActivityDay[] }
+export interface PositiveAnalytics extends PositiveInsight {
+  habit_id: string; name: string; archived: boolean; today: string; open_date: string | null;
+  activity: ActivityDay[];
+}
 export type LastLapse =
   | { status: 'no_lapse_recorded' }
   | { status: 'recorded'; event_id: string; occurred_at: number; elapsed_seconds: number };
 export interface NegativeInsight { window: AnalyticsWindow; last_lapse: LastLapse; lapses_in_range: number }
 export interface NegativeAnalytics {
-  habit_id: string; window: AnalyticsWindow; last_lapse: LastLapse; timeline: { date: string; count: number }[];
+  habit_id: string; name: string; archived: boolean; window: AnalyticsWindow; last_lapse: LastLapse;
+  timeline: { date: string; count: number }[];
+  lapses: { event_id: string; occurred_at: number }[];
 }
 export interface InsightRow {
   habit_id: string; name: string; archived: boolean;

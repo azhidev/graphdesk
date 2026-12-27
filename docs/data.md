@@ -29,6 +29,24 @@ Schema 10 adds independent, graph-local [completion timeliness answers](habits-a
 It does not rewrite or infer answers for existing events and has no stored
 analytics aggregates. Older binaries cannot open upgraded schema 10 graphs.
 
+The shared-core candidate retains Android schema 11 (time tracking and request
+receipts) and adds only derived FTS5 substring postings at schema 12. The
+normal explicit-open upgrade backfills the index transactionally without
+rewriting text, graph identity, or private recovery files. Older binaries
+cannot open schema 12. Keep a closed pre-upgrade graph backup **and** the separate
+Android app-private recovery/settings backup; rollback means restoring the
+backup, not editing migration rows or opening the upgraded file in an old client.
+
+Separately, opening an existing app-private recovery store can upgrade it to
+private schema 5. This keeps Android Todo intent and desktop recovery history;
+old notes without an intent remain ordinary notes. Earlier clients cannot open
+the upgraded recovery store, so save its pre-upgrade backup as well.
+
+Legacy desktop graph schema 11 used a different migration for substring search. The
+new client rejects that history; leave the old file untouched and create a fresh
+graph at a different path. There is no legacy desktop conversion. See
+[Batch 4](editor-batch4.md) for the original search storage measurements.
+
 M9 schema 6 stores bundled-extension enablement and bounded JSON documents inside
 each graph, namespaced by graph UUID and extension ID. Disabling retains data;
 copies/backups include it. Older binaries reject schema 6. Extension storage is
@@ -207,24 +225,36 @@ app open, copy important text, and retry. Composition/preedit is deliberately no
 captured or saved until finalized. The one-second capture target assumes a responsive
 event loop and healthy local recovery storage, not a hard durability deadline.
 
-On reopening, choose **Compare / Recover** to see persisted and recovery text.
-**Recover this text** explicitly replaces the displayed block text under both
-expected-content and revision guards. If it changed after comparison, read/compare
-again; neither version is silently overwritten. Equal text is reconciled without a
-duplicate content write. A successful acknowledgement clears only exact matching
-recovery content. A failed cleanup leaves the copy available again. Discarding a
-recovery copy requires confirmation and rejects a stale capture rather than deleting
-a newer one. **Review local recovery drafts** refreshes the list during a session.
+On reopening, a header icon appears only for unresolved versions, grouped by
+block, or pending first notes. Closing review leaves the copies untouched.
+**Keep current version** requires confirmation before deleting the reviewed copies.
+**Restore selected recovery version** checks the displayed text and revision and
+durably saves the displaced text in the private store before committing the graph
+write. It does not discard other versions. Undo in the ten-second toast is an
+independent, revision-guarded restore; it cannot overwrite an intervening text edit.
+After expiry or restart, both versions remain reviewable via **Recovery history**
+in the sidebar. Identical unresolved versions do not prompt. A tracked capture
+is retired only when its exact text is already persisted on the same block and
+page at the next revision, checked under the graph writer lock. Legacy or otherwise
+ambiguous copies are not deleted based on the comparison read. Failed or uncertain application never
+authorizes deletion. Refresh and compare again before retrying.
 Text-save responses time out after ten seconds; timeout does not cancel a running
 SQLite operation or automatically replay it. Retry reads actual persisted text and
 revision, preserves newer drafts and reconciles an already-committed save without
 another content write. For a live save conflict, compare both versions before choosing to replace the
 displayed persisted text with the retained local draft. No automatic structural
-replay, persistent undo, or background export is performed.
+replay, persistent structural undo, or background export is performed.
 
-Snapshots of one base/revision coalesce to its latest text; other unresolved base
-versions are retained for review. They expire at age 14 days according to local
-wall-clock time since capture. Listing/capture/startup performs expiry; reads do not
+Private store schema 4 adds explicit recovery history without rewriting captures.
+The existing capture table still keeps one current capture
+per graph/block/session stream. Save acknowledgement clears only captures in
+that stream through the acknowledged edit generation. Older rows with unknown
+lineage are preserved for review regardless of length or base revision. Older
+desktop builds that only understand private schema 3 cannot read the upgraded
+store; the canonical graph schema is unchanged. Do not delete the private file
+to downgrade. Explicit recovery history is retained until reviewed and discarded.
+Unresolved drafts expire at age 14 days according to local wall-clock time
+since capture. Listing prunes expired copies; reads do not
 extend retention. No daemon runs while the app is closed, so expired bytes in unused
 files remain until the next cleanup. SQLite `secure_delete` is enabled, but removal
 is not a forensic secure-erasure guarantee for WAL, filesystems, backups or snapshots.

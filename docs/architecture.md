@@ -87,6 +87,21 @@ from today's preferences. Test simultaneous first writes, same-ID retry,
 failure between child inserts, stale sessions, undo/redo after config change,
 cleared days, disabled mode, Jalali midnight and cross-graph isolation.
 
+### Canonical schema 12 integration candidate
+
+Android migrations 1–11 are the only canonical history. Migration 12 adds the
+desktop trigram search index and its write triggers. Both adapters use
+`graph-core`, while desktop ranked prefix/substring search and Android's bounded
+phrase previews keep their respective APIs. The explicit Android graph-open
+path retains catalog identity guards; the desktop candidate/activation gate is
+unchanged. Core history checks identify and reject the legacy desktop v11 fork
+without treating it as a valid prefix. The clients retain separate builds and UI.
+
+Only existing Android graphs require an upgrade. Test with disposable copies,
+retain closed backups and verify rollback before adoption. Keep Daily Templates
+and canonical journal-day lifecycle design separate from this integration; a
+search migration does not restore missing legacy day provenance. No Sync work.
+
 **2026-12-19 source update (v18 CI built; device validation pending):**
 No persistence or FFI contract changed. The shared row shell now exposes one
 block type scale for every depth, `JournalBlockGeometry` for row/gutter/frame

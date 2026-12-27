@@ -13,7 +13,27 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("habit_notifications", include_str!("../migrations/009_habit_notifications.sql")),
     ("habit_timeliness", include_str!("../migrations/010_habit_timeliness.sql")),
     ("time_tracking", include_str!("../migrations/011_time_tracking.sql")),
+    ("substring_search", include_str!("../migrations/012_substring_search.sql")),
 ];
+
+pub(crate) fn validate_history(history: &[(i64, String, String)]) -> Result<()> {
+    for (index, (version, name, source)) in history.iter().enumerate() {
+        if *version > MIGRATIONS.len() as i64 {
+            return Err(Error::Migration(format!("unsupported future schema version {version}")));
+        }
+        // Classify the known incompatible fork for the caller; never accept it.
+        if index == 10 && *version == 11 && name == "substring_search"
+            && source.replace("\r\n", "\n") == MIGRATIONS[11].1.replace("\r\n", "\n") {
+            return Err(Error::LegacyDesktopSchema);
+        }
+        // Git checkouts may use CRLF on Windows; line endings are not schema drift.
+        if *version != index as i64 + 1 || MIGRATIONS[index].0 != name.as_str()
+            || MIGRATIONS[index].1.replace("\r\n", "\n") != source.replace("\r\n", "\n") {
+            return Err(Error::Migration("migration history has gaps or modified source".into()));
+        }
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
@@ -44,16 +64,7 @@ pub(crate) fn migrate_expected(conn: &mut Connection, expected: Option<(uuid::Uu
         let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
     };
-    for (index, (version, name, source)) in history.iter().enumerate() {
-        if *version > MIGRATIONS.len() as i64 {
-            return Err(Error::Migration(format!("unsupported future schema version {version}")));
-        }
-        // Git checkouts may use CRLF on Windows; line endings are not schema drift.
-        if *version != index as i64 + 1 || MIGRATIONS[index].0 != name.as_str()
-            || MIGRATIONS[index].1.replace("\r\n", "\n") != source.replace("\r\n", "\n") {
-            return Err(Error::Migration("migration history has gaps or modified source".into()));
-        }
-    }
+    validate_history(&history)?;
     if let Some((expected, minimum_version)) = expected {
         if history.len() < minimum_version.max(4) {
             return Err(Error::Migration("remembered graph requires an explicit upgrade".into()));
