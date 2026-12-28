@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 from zipfile import ZipFile
+from xml.etree import ElementTree
 
 from core12_history import GRAPH, HISTORY, ROOT, compare, sql
 
@@ -119,6 +120,19 @@ def native(apk):
             assert header[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", header, 18) == (62,), library
 
 
+def window(path, diagnose=False):
+    nodes = ElementTree.parse(path).iter("node")
+    values = [node.get(field, "") for node in nodes if node.get("package") == PACKAGE
+              for field in ("text", "content-desc") if node.get(field)]
+    # Compose actions may merge the title into contentDescription. For b6de9c8
+    # the fixture's legacy note text is also direct evidence of a successful open.
+    found = any("Android Foundation" in value or "Foundation — untouched" in value for value in values)
+    if diagnose and not found:
+        notice("CORE-12 MainActivity window", "; ".join(dict.fromkeys(values))[:600] or "No GraphDesk accessibility text")
+    if not found:
+        raise SystemExit(1)
+
+
 def results(phase, path, exit_code):
     lines = path.read_text(errors="replace").splitlines()
     fields = {}
@@ -169,6 +183,8 @@ def main(args):
             compare_sandbox(phase, Path(original), Path(snapshot), graph_id)
         case ["native", apk]:
             native(Path(apk))
+        case ["window", path, *flags]:
+            window(Path(path), diagnose="--diagnose" in flags)
         case ["results", phase, path, code]:
             results(phase, Path(path), int(code))
         case _:

@@ -158,8 +158,12 @@ combined build-and-execute step (exit 1). The public checks did not identify
 the failing command and downloading detailed logs required repository access
 not available to the guest. The gate now annotates the failed phase, successful
 APK and upgrade checkpoints, and actual test outcomes, without attaching APKs
-or disposable databases. A successful ARM64 build still does not establish an
-emulator result.
+or disposable databases. The `b6de9c8` leg assembled its historical APK and
+loaded the synthetic files into its sandbox, but the launch check did not find
+an exact title text node; it did not reach `adb install -r`. The launch check
+now looks for the fixture title or note in GraphDesk's accessibility text and
+content descriptions and reports the visible GraphDesk labels on failure. A
+successful ARM64 build still does not establish an emulator result.
 A future emulator
 pass does not accept physical-device upgrade/rollback, real-keyboard IME/caret,
 RTL/TalkBack, or tall-day touch performance; see the

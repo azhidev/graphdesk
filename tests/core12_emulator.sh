@@ -146,13 +146,16 @@ launch() {
     for ((attempt=1; attempt<=10; attempt++)); do
         adb shell rm -f "$ui"
         if timeout 12 adb shell uiautomator dump "$ui" && \
-            adb shell cat "$ui" | grep -F 'text="Android Foundation"' > /dev/null; then
-            echo "$label: MainActivity displayed the historical graph title"
-            adb shell rm -f "$ui"
-            return 0
+            adb exec-out cat "$ui" > "$work/window.xml"; then
+            if "${checks[@]}" window "$work/window.xml"; then
+                echo "$label: MainActivity exposed the historical graph title or note"
+                adb shell rm -f "$ui"
+                return 0
+            fi
         fi
     done
-    echo "::error::$label: MainActivity did not display the historical graph title" >&2
+    echo "::error::$label: MainActivity did not expose the historical graph title or note" >&2
+    if [[ -s "$work/window.xml" ]]; then "${checks[@]}" window "$work/window.xml" --diagnose || true; fi
     return 1
 }
 
