@@ -1902,7 +1902,7 @@ private fun outlineSection(
             } else item("heading:$sectionId", contentType = "heading") { header() }
             if (belowHeading != null) item("details:$sectionId", contentType = "details") {
                 Column(
-                    measured("details").padding(
+                    measured("details").testTag("day-details:$sectionId").padding(
                         start = metrics.rowShift, end = metrics.rowShift, top = if (journalHeading) 0.dp else listTop,
                     ),
                 ) { belowHeading() }
@@ -2154,7 +2154,7 @@ private fun outlineSection(
             if (showReadyLine) {
                 item("journal-ready-line:$sectionId", contentType = "journal-ready-line") {
                     Box(
-                        measured("ready").padding(
+                        measured("ready").testTag("journal-ready-line:$sectionId").padding(
                             top = if ((journalHeading || belowHeading == null) && rows.isEmpty()) listTop else 0.dp,
                             start = metrics.rowShift, end = metrics.rowShift,
                         ),

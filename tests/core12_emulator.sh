@@ -18,6 +18,11 @@ export ANDROID_USER_HOME="$work/android-user" ANDROID_AVD_HOME="$work/avd"
 mkdir "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 emulator_pid=
 stage=initialization
+annotate() {
+    local level=$1 title=$2 text=${3-}
+    "${checks[@]}" announce "$level" "$title" <<<"$text" || \
+        printf '::%s title=%s::%s\n' "$level" "${title//[:\r\n]/ }" "${text:0:800}"
+}
 cleanup() {
     code=$?
     trap - EXIT
@@ -65,14 +70,24 @@ fingerprint() {
     "$tools/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
 }
 check_app() {
-    local apk=$1 version=$2 badging
+    local apk=$1 version=$2 badging summary
     "${checks[@]}" native "$apk"
     badging=$("$tools/aapt2" dump badging "$apk")
-    grep -E '^package: |^native-code: ' <<< "$badging"
+    summary=$(grep -E '^package: |^native-code: ' <<< "$badging")
+    printf '%s\n' "$summary"
     if ! grep -Fq "package: name='$pkg' versionCode='$version' " <<< "$badging" || \
        ! grep -Fxq "native-code: 'x86_64'" <<< "$badging"; then
-        echo '::error::Unexpected app package, versionCode or native ABI in aapt2 badging.'
+        annotate error "CORE-12 APK verification" "Unexpected app package, versionCode or native ABI for $apk (expected $pkg versionCode=$version x86_64): $summary"
         return 1
+    fi
+}
+install_apk() {
+    local label=$1 rc=0 out
+    shift
+    out=$(adb install "$@" 2>&1) || rc=$?
+    if (( rc != 0 )) || grep -Eq '^(Failure|Error)' <<<"$out"; then
+        annotate error "CORE-12 install" "$label: adb install failed (exit $rc): $out"
+        return $(( rc != 0 ? rc : 1 ))
     fi
 }
 stage='candidate Gradle assembly'
@@ -150,8 +165,8 @@ adb shell ime list -s
 
 if [[ $CASE == suite ]]; then
     stage='suite APK installation'
-    adb install "$app"
-    adb install -t "$test_apk"
+    install_apk "suite app APK" "$app"
+    install_apk "suite test APK" -t "$test_apk"
     stage='focused suite instrumentation'
     suite_dir="$work/suite"
     mkdir "$suite_dir"
@@ -200,57 +215,101 @@ snapshot() {
     mkdir "$work/$name"
     adb exec-out run-as "$pkg" tar -cf - no_backup | tar -xf - -C "$work/$name"
 }
+last_dump=
+dump_window() {
+    local ui=/data/local/tmp/core12-window.xml dump_out cat_err rc=0 cat_rc=0
+    adb shell rm -f "$ui" >/dev/null 2>&1 || true
+    dump_out=$(timeout 12 adb shell uiautomator dump "$ui" 2>&1 | tr -d '\r') || rc=$?
+    : > "$work/window.xml"
+    if (( rc == 0 )); then
+        cat_err=$(adb exec-out cat "$ui" 2>&1 > "$work/window.xml") || cat_rc=$?
+    else
+        cat_err="skipped because uiautomator dump failed"
+    fi
+    last_dump="uiautomator dump exit $rc: ${dump_out:-<no output>}; cat exit $cat_rc: ${cat_err:-<no error>}; window.xml bytes $(wc -c < "$work/window.xml" | tr -d ' ')"
+    (( rc == 0 && cat_rc == 0 ))
+}
+diagnose_window() {
+    local label=$1
+    shift
+    if [[ -s "$work/window.xml" ]]; then
+        "${checks[@]}" window "$work/window.xml" "$@" --diagnose || true
+    else
+        annotate notice "CORE-12 MainActivity window" "$label: window.xml is empty after dump/cat. Last dump: ${last_dump:-none}"
+    fi
+}
+start_activity() {
+    local label=$1 rc=0 start
+    start=$(adb shell am start -W -n "$pkg/.MainActivity" 2>&1 | tr -d '\r') || rc=$?
+    if (( rc != 0 )) || grep -Eq '^(Error|Exception)|^Status: (error|timeout)' <<<"$start"; then
+        annotate error "CORE-12 launch" "$label: am start -W failed (exit $rc): $start"
+        return 1
+    fi
+    printf '%s\n' "$start"
+    LAST_START_STATUS="exit $rc: $start"
+}
 launch() {
-    local label=$1 ui=/data/local/tmp/core12-window.xml
-    adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
+    local label=$1 attempt dump_log="" ui=/data/local/tmp/core12-window.xml
+    start_activity "$label" >/dev/null || return 1
     for ((attempt=1; attempt<=10; attempt++)); do
-        adb shell rm -f "$ui"
-        if timeout 12 adb shell uiautomator dump "$ui" && \
-            adb exec-out cat "$ui" > "$work/window.xml"; then
+        if dump_window; then
             if "${checks[@]}" window "$work/window.xml"; then
                 echo "$label: MainActivity exposed the historical graph title or note"
-                adb shell rm -f "$ui"
+                adb shell rm -f "$ui" >/dev/null 2>&1 || true
                 return 0
             fi
         fi
+        dump_log+="attempt $attempt: $last_dump"$'\n'
     done
-    echo "::error::$label: MainActivity did not expose the historical graph title or note" >&2
-    if [[ -s "$work/window.xml" ]]; then "${checks[@]}" window "$work/window.xml" --diagnose || true; fi
+    annotate error "CORE-12 launch" "$label: MainActivity did not expose the historical graph title or note; am start -W ${LAST_START_STATUS:-unavailable}; $dump_log"
+    diagnose_window "$label"
     return 1
 }
 launch_failure() {
-    local label=$1 ui=/data/local/tmp/core12-window.xml
-    adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
+    local label=$1 attempt dump_log="" ui=/data/local/tmp/core12-window.xml
+    start_activity "$label" >/dev/null || return 1
     for ((attempt=1; attempt<=10; attempt++)); do
-        adb shell rm -f "$ui"
-        if timeout 12 adb shell uiautomator dump "$ui" && \
-            adb exec-out cat "$ui" > "$work/window.xml"; then
+        if dump_window; then
             if "${checks[@]}" window "$work/window.xml" --failure; then
                 echo "$label: exact OpenFailed/Conflict labels observed"
-                adb shell rm -f "$ui"
+                adb shell rm -f "$ui" >/dev/null 2>&1 || true
                 return 0
             fi
         fi
+        dump_log+="attempt $attempt: $last_dump"$'\n'
     done
-    echo "::error::$label: expected exact b6de9c8 OpenFailed/Conflict labels were not observed" >&2
-    if [[ -s "$work/window.xml" ]]; then
-        "${checks[@]}" window "$work/window.xml" --failure --diagnose || true
-    fi
+    annotate error "CORE-12 launch" "$label: expected exact b6de9c8 OpenFailed/Conflict labels were not observed; am start -W ${LAST_START_STATUS:-unavailable}; $dump_log"
+    diagnose_window "$label" --failure
     return 1
 }
 inject_fixture() {
-    adb shell run-as "$pkg" mkdir -p no_backup/recovery
+    local out rc=0
+    out=$(adb shell run-as "$pkg" mkdir -p no_backup/recovery 2>&1) || rc=$?
+    if (( rc != 0 )); then
+        annotate error "CORE-12 fixture" "Could not create the app-private fixture directory during $stage (exit $rc): $out"
+        return 1
+    fi
     local graph=graphdesk-foundation.sqlite3 recovery="recovery/$graph_id.sqlite3"
     for file in "$graph" "$recovery"; do
         # Binary data goes through stdin, not an external/shared Android directory.
-        adb shell -T "run-as $pkg sh -c 'cat > no_backup/$file'" < "$work/original/$file"
+        rc=0
+        out=$(adb shell -T "run-as $pkg sh -c 'cat > no_backup/$file'" < "$work/original/$file" 2>&1) || rc=$?
+        if (( rc != 0 )); then
+            annotate error "CORE-12 fixture" "Could not inject $file into the app sandbox during $stage (exit $rc): $out"
+            return 1
+        fi
     done
-    printf '%s\n' "$graph_id" | adb shell -T "run-as $pkg sh -c 'cat > no_backup/core12-emulator-fixture'"
+    rc=0
+    out=$(printf '%s\n' "$graph_id" | adb shell -T "run-as $pkg sh -c 'cat > no_backup/core12-emulator-fixture'" 2>&1) || rc=$?
+    if (( rc != 0 )); then
+        annotate error "CORE-12 fixture" "Could not record the fixture graph ID in the app sandbox during $stage (exit $rc): $out"
+        return 1
+    fi
 }
 
 if [[ $CASE == b6-incompatible ]]; then
     stage='b6de9c8 incompatible fixture installation'
-    adb install "$old_apk"
+    install_apk "historical b6de9c8 APK" "$old_apk"
     inject_fixture
     stage='b6de9c8 rich fixture activation failure proof'
     launch_failure "b6de9c8 rich fixture"
@@ -262,7 +321,7 @@ fi
 
 if [[ $CASE == b6-open ]]; then
     stage='b6de9c8 compatible fixture installation'
-    adb install "$old_apk"
+    install_apk "historical b6de9c8 APK" "$old_apk"
     inject_fixture
     stage='b6de9c8 compatible fixture open proof'
     launch "b6de9c8 compatible fixture"
@@ -272,17 +331,21 @@ if [[ $CASE == b6-open ]]; then
     exit
 fi
 
-stage='baseline APK installation and fixture load'
-adb install "$old_apk"
+stage='baseline APK installation'
+install_apk "baseline APK" "$old_apk"
+stage='baseline fixture injection'
 inject_fixture
-stage='baseline app launch and database comparison'
+stage='baseline app launch'
 launch baseline
+stage='baseline snapshot'
 snapshot baseline
+stage='baseline database comparison'
 "${checks[@]}" compare baseline "$work/original" "$work/baseline/no_backup" "$graph_id"
 
 # Real Package Manager update. Never uninstall, clear data, or allow a downgrade.
-stage='in-place Android package update and sandbox retention'
-adb install -r "$app"
+stage='in-place Android package update'
+install_apk "candidate update APK" -r "$app"
+stage='in-place package update sandbox retention'
 snapshot retained
 for file in graphdesk-foundation.sqlite3 "recovery/$graph_id.sqlite3" graph-library.json core12-emulator-fixture; do
     cmp "$work/baseline/no_backup/$file" "$work/retained/no_backup/$file"
@@ -290,19 +353,22 @@ done
 echo 'Package Manager in-place update retained graph, recovery store and catalog bytes before first candidate open.' \
     >> "$GITHUB_STEP_SUMMARY"
 echo '::notice::Package Manager in-place update retained graph, recovery and catalog bytes before candidate open.'
+stage='candidate test APK installation'
+install_apk "candidate test APK" -t "$test_apk"
 stage='candidate app launch after update'
-adb install -t "$test_apk"
 launch candidate
 adb shell am force-stop "$pkg"
 for phase in upgrade reopen; do
     instrument "$phase" -e class "$pkg.Core12UpgradeTest#inspectHistoricalUpgrade" \
         -e graphId "$graph_id" -e todo "$fixture_todo"
-    stage="database comparison ($phase)"
+    stage="snapshot ($phase)"
     snapshot "$phase"
+    stage="database comparison ($phase)"
     "${checks[@]}" compare "$phase" "$work/original" "$work/$phase/no_backup" "$graph_id"
 done
 instrument recovery -e class "$pkg.Core12UpgradeTest#exerciseHistoricalUpgrade" \
     -e graphId "$graph_id" -e todo "$fixture_todo"
-stage='post-recovery integrity and search verification'
+stage='post-recovery snapshot'
 snapshot post-recovery
+stage='post-recovery integrity and search verification'
 "${checks[@]}" compare post-recovery "$work/original" "$work/post-recovery/no_backup" "$graph_id"

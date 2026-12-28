@@ -721,8 +721,14 @@ class JournalDayBoundaryTest {
             fun position() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
             fun <T> probe(block: () -> T): String = runCatching(block).fold(
                 onSuccess = { it.toString() },
-                onFailure = { "error(${it.javaClass.simpleName})" },
+                onFailure = { "error(${it.javaClass.simpleName}: ${it.message?.replace('\n', ' ')?.take(180)})" },
             )
+            fun nodeInfo(tag: String): String = probe {
+                val node = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+                val bounds = runCatching { node.boundsInRoot }.getOrNull()
+                val placed = runCatching { node.layoutInfo.isPlaced }.getOrNull()
+                "$tag[placed=$placed, bounds=$bounds, pos=${node.positionInRoot}, size=${node.size}]"
+            }
             fun diagnostics(stage: String): String {
                 val viewport = probe { scroll.getUnclippedBoundsInRoot() }
                 val settings = probe {
@@ -744,12 +750,47 @@ class JournalDayBoundaryTest {
                             compose.onNodeWithTag("day-end:$day", useUnmergedTree = true)
                                 .getUnclippedBoundsInRoot()
                         }
-                        "$day[index=$index, aligned=$aligned, heading=$headingBounds, footer=$footerBounds]"
+                        val offset = today.toEpochDay() - day.toEpochDay()
+                        val rowNodes = if (offset in 1..4) probe {
+                            compose.onAllNodesWithText("day $offset", useUnmergedTree = true)
+                                .fetchSemanticsNodes().joinToString("+") { node ->
+                                    val bounds = runCatching { node.boundsInRoot }.getOrNull()
+                                    "placed=${runCatching { node.layoutInfo.isPlaced }.getOrNull()},bounds=$bounds"
+                                }
+                        } else "none"
+                        "$day[index=$index, aligned=$aligned, heading=$headingBounds, footer=$footerBounds, " +
+                            "details=${nodeInfo("day-details:$day")}, ready=${nodeInfo("journal-ready-line:$day")}, " +
+                            "write=${nodeInfo("journal-write-area:$day")}, row=$rowNodes]"
                     }
+                val nodeSummary = probe {
+                    val nodes = compose.onAllNodes(
+                        SemanticsMatcher("all semantics nodes") { true },
+                        useUnmergedTree = true,
+                    ).fetchSemanticsNodes()
+                    val described = nodes.mapNotNull { node ->
+                        val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+                        val text = node.config.getOrNull(SemanticsProperties.Text)
+                            ?.joinToString("|") { it.text }
+                        val description = node.config.getOrNull(SemanticsProperties.ContentDescription)
+                            ?.joinToString("|")
+                        if (tag == null && text.isNullOrEmpty() && description.isNullOrEmpty()) return@mapNotNull null
+                        val bounds = runCatching { node.boundsInRoot }.getOrNull()
+                        val placed = runCatching { node.layoutInfo.isPlaced }.getOrNull()
+                        listOfNotNull(
+                            tag?.let { "tag=$it" },
+                            text?.takeIf { it.isNotEmpty() }?.let { "text=$it" },
+                            description?.takeIf { it.isNotEmpty() }?.let { "desc=$it" },
+                            "top=${bounds?.top}",
+                            "bottom=${bounds?.bottom}",
+                            "placed=$placed",
+                        ).joinToString(",")
+                    }
+                    "count=${nodes.size}; " + described.take(80).joinToString("; ")
+                }
                 return "$stage: position=${probe { position() }}, viewport=$viewport, " +
                     "preference.continuous=${probe { JournalPreferences(app).read(graph).continuous }}, " +
                     "settingsButtons=$settings, continuousMenuItems=$continuousChoices, " +
-                    "dayByDayMenuItems=$dayByDayChoices, days=[$days]"
+                    "dayByDayMenuItems=$dayByDayChoices, days=[$days], nodes=[$nodeSummary]"
             }
             fun await(stage: String, condition: () -> Boolean) {
                 try {
@@ -1113,10 +1154,12 @@ class JournalDayBoundaryTest {
             fun dragTowardEnd() {
                 val origin = blockB.fetchSemanticsNode().boundsInRoot.topLeft
                 val rowE = compose.onNodeWithText("E").fetchSemanticsNode().boundsInRoot
-                blockB.performTouchInput { down(center) }
-                android.os.SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 100)
                 blockB.performTouchInput {
-                    moveTo(androidx.compose.ui.geometry.Offset(rowE.center.x, rowE.bottom - 2f) - origin)
+                    down(center)
+                    moveTo(
+                        Offset(rowE.center.x, rowE.bottom - 2f) - origin,
+                        delayMillis = ViewConfiguration.getLongPressTimeout().toLong() + 100L,
+                    )
                 }
             }
             dragTowardEnd()
@@ -1166,9 +1209,10 @@ class JournalDayBoundaryTest {
                 val origin = feed.fetchSemanticsNode().boundsInRoot.topLeft
                 val from = first.fetchSemanticsNode().boundsInRoot.center - origin
                 val to = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.center - origin
-                feed.performTouchInput { down(from) }
-                android.os.SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong() + 100L)
-                feed.performTouchInput { moveTo(to) }
+                feed.performTouchInput {
+                    down(from)
+                    moveTo(to, delayMillis = ViewConfiguration.getLongPressTimeout().toLong() + 100L)
+                }
                 val preview = compose.onNodeWithTag("journal-drag-preview").assertIsDisplayed().getUnclippedBoundsInRoot()
                 val viewport = feed.getUnclippedBoundsInRoot()
                 assertTrue(preview.left >= viewport.left - 1.dp && preview.right <= viewport.right + 1.dp)

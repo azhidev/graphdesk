@@ -9,6 +9,7 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import traceback
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
@@ -54,9 +55,39 @@ def summary(message):
         print(message, file=output)
 
 
+def _escape_command(value):
+    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def workflow(level, title, message):
+    if level not in {"notice", "error"}:
+        raise ValueError(f"unsupported workflow command level: {level}")
+    safe_title = title.replace("%", "").replace("\r", " ").replace("\n", " ").strip()
+    raw = message if message is not None else ""
+    chunks = []
+    remaining = raw
+    limit = 900
+    while remaining:
+        size = min(len(remaining), limit)
+        while size > 0 and len(_escape_command(remaining[:size])) > limit:
+            size -= 1
+        if size == 0:
+            size = 1
+        newline = remaining.rfind("\n", 0, size + 1)
+        if newline >= 0 and newline + 1 >= max(1, size // 2):
+            size = newline + 1
+        chunks.append(remaining[:size])
+        remaining = remaining[size:]
+    if not chunks:
+        chunks = [""]
+    total = len(chunks)
+    for index, chunk in enumerate(chunks, 1):
+        suffix = f" ({index}/{total})" if total > 1 else ""
+        print(f"::{level} title={safe_title}{suffix}::{_escape_command(chunk)}", flush=True)
+
+
 def notice(title, message):
-    escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    print(f"::notice title={title}::{escaped}", flush=True)
+    workflow("notice", title, message)
 
 
 def seed(checkout, revision, original):
@@ -233,11 +264,17 @@ def window(path, diagnose=False, failure=False):
         # the fixture's legacy note text is also direct evidence of a successful open.
         found = any("Android Foundation" in value or "Foundation — untouched" in value for value in values)
     if diagnose and not found:
-        notice("CORE-12 MainActivity window", "; ".join(dict.fromkeys(values))[:600] or "No GraphDesk accessibility text")
+        notice("CORE-12 MainActivity window", "; ".join(dict.fromkeys(values)) or "No GraphDesk accessibility text")
     if not found:
         if failure:
-            raise SystemExit("b6de9c8 rich-fixture OpenFailed/Conflict labels were not observed")
-        raise SystemExit(1)
+            raise SystemExit(
+                f"b6de9c8 rich-fixture OpenFailed/Conflict labels were not observed; "
+                f"window values: {'; '.join(dict.fromkeys(values)) or 'none'}"
+            )
+        raise SystemExit(
+            f"historical graph title or note was not observed; "
+            f"window values: {'; '.join(dict.fromkeys(values)) or 'none'}"
+        )
     if failure:
         notice("CORE-12 b6de9c8 rich fixture", f"Observed exact OpenFailed/Conflict labels: {OPEN_FAILED} {OPEN_CONFLICT}")
 
@@ -318,7 +355,7 @@ def results(phase, path, exit_code, logcat=None):
     notice(f"CORE-12 {phase} methods", "\n".join([
         f"{passed}/{len(outcomes)} passed; adb/timeout exit {exit_code}; instrumentation completion {final}.",
         *(f"{outcome}: {name}" for outcome, name, _ in outcomes),
-        *([f"Failure details:"] + [f"{name}: {detail[:1400]}" for name, detail in failures] if failures else []),
+        *([f"Failure details:"] + [f"{name}: {detail}" for name, detail in failures] if failures else []),
     ]))
     assert exit_code == 0 and final == [-1] and passed > 0 and passed == len(outcomes) and rollup == [passed], (
         "instrumentation did not report a complete passing run; see raw test log"
@@ -392,7 +429,7 @@ def suite_results(directory):
     notice("CORE-12 suite methods", "\n".join([
         f"{passed}/{len(outcomes)} passed; {len(rows)} per-method invocations; complete={complete}.",
         *(f"{outcome}: {name}" for outcome, name, _ in outcomes),
-        *([f"Failure details:"] + [f"{name}: {detail[:1400]}" for name, detail in failures] if failures else []),
+        *([f"Failure details:"] + [f"{name}: {detail}" for name, detail in failures] if failures else []),
     ]))
     names = [name for _, name, _ in outcomes]
     assert len(names) == len(set(names)), "duplicate method outcomes"
@@ -426,9 +463,25 @@ def main(args):
                 print(test)
         case ["suite-results", directory]:
             suite_results(Path(directory))
+        case ["announce", level, title]:
+            workflow(level, title, sys.stdin.read().rstrip("\n"))
         case _:
-            raise SystemExit("expected seed, seed-compatible, compare, native, window, results, suite-tests or suite-results")
+            raise SystemExit(
+                "expected seed, seed-compatible, compare, native, window, results, suite-tests, "
+                "suite-results or announce"
+            )
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except SystemExit as stopped:
+        code = stopped.code
+        if code not in (0, None):
+            command = sys.argv[1] if len(sys.argv) > 1 else "check"
+            reason = str(stopped) if not isinstance(code, int) else ""
+            workflow("error", "CORE-12 check", f"{command}: exit {code}" + (f": {reason}" if reason else ""))
+        raise
+    except BaseException as error:
+        workflow("error", "CORE-12 check", f"{type(error).__name__}: {error}\n{traceback.format_exc()}")
+        raise

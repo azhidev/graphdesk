@@ -2,7 +2,6 @@ package org.graphdesk.android
 
 import android.content.Context
 import android.content.ContextWrapper
-import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -187,9 +186,11 @@ class JournalToolbarAndroidTest {
         val to = compose.onNodeWithTag("journal-shortcut-Indent").fetchSemanticsNode().boundsInRoot.let {
             Offset(it.center.x, it.bottom - 3f) - origin
         }
-        list.performTouchInput { down(from) }
-        SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong() + 100L)
-        list.performTouchInput { moveTo(to); up() }
+        list.performTouchInput {
+            down(from)
+            moveTo(to, delayMillis = ViewConfiguration.getLongPressTimeout().toLong() + 100L)
+            up()
+        }
         compose.onNodeWithText(context.getString(R.string.journal_toolbar_done)).performClick()
         field.assertIsFocused().assertTextContains("یادداشت Draft")
         assertEquals(listOf(JournalShortcut.Indent, JournalShortcut.Outdent), JournalToolbarPreferences(context).read().order.take(2))
