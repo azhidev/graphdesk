@@ -2180,8 +2180,10 @@ private fun outlineSection(
                 } else viewport
                 val fits = measure && content <= viewport
                 SideEffect { dayFits.value = fits }
-                val footerHeight = journalDayRemainder(viewport, content, itemCount, spacing)
-                    .coerceAtLeast(32.dp.roundToPx())
+                val footerHeight = with(density) {
+                    journalDayRemainder(viewport, content, itemCount, spacing)
+                        .coerceAtLeast(32.dp.roundToPx())
+                }
                 Spacer(
                     Modifier.fillMaxWidth().testTag("day-end:$sectionId")
                         .height(with(density) { footerHeight.toDp() }),
