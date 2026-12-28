@@ -145,6 +145,11 @@ at `4daf0926ac1f94985badc88f6cbf3dc5a8e60072` confirmed the exact blocker in all
 three jobs: `emulator -version` could not load `libpulse.so.0` in
 `qemu-system-x86_64`. No APK assembly or Android tests ran. The owner approved
 installing `libpulse0` on the disposable hosted runner only for the retry.
+A separate [ARM64 Full CI run `52224560882`](https://github.com/azhidev/graphdesk/actions/runs/52224560882)
+at `0dc645075a8b23d1ddc570fcc098e9c9d47f5af6` caught unresolved rectangle height
+references in the new Enter-positioning test during instrumentation compilation.
+The test now derives the same dimensions from its existing top/bottom bounds;
+its assertions and the ARM64 workflow are unchanged.
 A future emulator
 pass does not accept physical-device upgrade/rollback, real-keyboard IME/caret,
 RTL/TalkBack, or tall-day touch performance; see the

@@ -459,8 +459,9 @@ class JournalDayBoundaryTest {
             val before = sourceField.getUnclippedBoundsInRoot()
             val viewport = feed.getUnclippedBoundsInRoot()
             val gap = viewport.bottom - before.bottom
+            val sourceHeight = before.bottom - before.top
             assertTrue("Setup must leave the source visible within one line of the bottom (gap=$gap)",
-                gap >= 0.dp && gap < before.height)
+                gap >= 0.dp && gap < sourceHeight)
 
             sourceField.performKeyInput { pressKey(Key.Enter) }
             compose.waitUntil(10_000) {
@@ -474,10 +475,11 @@ class JournalDayBoundaryTest {
             val afterViewport = feed.getUnclippedBoundsInRoot()
             // Enter reveals the caret line; some of the field's decorative bottom padding may still be clipped.
             assertTrue("Enter should reveal the new editor near the bottom, not align it to the top: $after",
-                after.top > afterViewport.top + afterViewport.height / 2 && after.bottom <= afterViewport.bottom + 10.dp)
+                after.top > afterViewport.top + (afterViewport.bottom - afterViewport.top) / 2f &&
+                    after.bottom <= afterViewport.bottom + 10.dp)
             val restingSource = compose.onNodeWithText(prefix).getUnclippedBoundsInRoot()
             assertTrue("The source should move no more than needed to fit the next line",
-                before.top - restingSource.top in (-10).dp..(before.height * 2))
+                before.top - restingSource.top in (-10).dp..(sourceHeight * 2f))
 
             val persisted = blocks()
             val inserted = persisted.single { it.content == suffix }
