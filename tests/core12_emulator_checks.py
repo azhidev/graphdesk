@@ -66,7 +66,9 @@ def workflow(level, title, message):
     raw = message if message is not None else ""
     chunks = []
     remaining = raw
-    limit = 900
+    # GitHub caps annotations per step; keep each chunk well under the 4096
+    # character annotation limit so one diagnostics message uses few chunks.
+    limit = 3500
     while remaining:
         size = min(len(remaining), limit)
         while size > 0 and len(_escape_command(remaining[:size])) > limit:

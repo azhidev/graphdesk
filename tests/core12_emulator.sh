@@ -13,7 +13,7 @@ v25=12d5a9931cbda094ee23014cee2f7fd70b58731b
 e4=e4c62c020fd9ae925181448629fedb8c4f73962b
 work=$(mktemp -d "${RUNNER_TEMP:?}/core12.XXXXXX")
 old="$work/historical"
-baseline="$work/baseline"
+baseline_src="$work/baseline-src"
 export ANDROID_USER_HOME="$work/android-user" ANDROID_AVD_HOME="$work/avd"
 mkdir "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 emulator_pid=
@@ -38,7 +38,7 @@ cleanup() {
         kill "$emulator_pid" 2>/dev/null || true
         wait "$emulator_pid" || true
     fi
-    for tree in "$old" "$baseline"; do
+    for tree in "$old" "$baseline_src"; do
         if [[ -d "$tree" ]]; then
             git worktree remove --force "$tree" || true
         fi
@@ -115,8 +115,8 @@ if [[ $CASE != suite ]]; then
     esac
     git worktree add --detach "$old" "$fixture_sha"
     if [[ -n "$baseline_sha" ]]; then
-        git worktree add --detach "$baseline" "$baseline_sha"
-        app_src=$baseline
+        git worktree add --detach "$baseline_src" "$baseline_sha"
+        app_src=$baseline_src
     else
         app_src=$old
     fi
@@ -210,10 +210,21 @@ instrument() {
     fi
 }
 snapshot() {
-    local name=$1
-    adb shell am force-stop "$pkg"
-    mkdir "$work/$name"
-    adb exec-out run-as "$pkg" tar -cf - no_backup | tar -xf - -C "$work/$name"
+    local name=$1 rc=0 out
+    out=$(adb shell am force-stop "$pkg" 2>&1) || rc=$?
+    if (( rc != 0 )); then
+        annotate error "CORE-12 snapshot" "$name: am force-stop failed during $stage (exit $rc): $out"
+        return 1
+    fi
+    if ! mkdir "$work/$name"; then
+        annotate error "CORE-12 snapshot" "$name: could not create snapshot directory $work/$name during $stage"
+        return 1
+    fi
+    : > "$work/snapshot.err"
+    if ! adb exec-out run-as "$pkg" tar -cf - no_backup 2>"$work/snapshot.err" | tar -xf - -C "$work/$name" 2>>"$work/snapshot.err"; then
+        annotate error "CORE-12 snapshot" "$name: app sandbox snapshot failed during $stage: $(head -c 2000 "$work/snapshot.err")"
+        return 1
+    fi
 }
 last_dump=
 dump_window() {

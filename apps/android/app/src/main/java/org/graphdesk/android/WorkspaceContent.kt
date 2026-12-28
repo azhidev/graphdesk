@@ -2180,12 +2180,12 @@ private fun outlineSection(
                 } else viewport
                 val fits = measure && content <= viewport
                 SideEffect { dayFits.value = fits }
-                Spacer(Modifier.fillMaxWidth().testTag("day-end:$sectionId").layout { _, constraints ->
-                    // Read height changes only while measuring this footer, never during scrolling composition.
-                    val height = journalDayRemainder(viewport, content, itemCount, spacing)
-                        .coerceAtLeast(32.dp.roundToPx())
-                    layout(constraints.minWidth, height) {}
-                })
+                val footerHeight = journalDayRemainder(viewport, content, itemCount, spacing)
+                    .coerceAtLeast(32.dp.roundToPx())
+                Spacer(
+                    Modifier.fillMaxWidth().testTag("day-end:$sectionId")
+                        .height(with(density) { footerHeight.toDp() }),
+                )
             }
         },
         selectionBar = {

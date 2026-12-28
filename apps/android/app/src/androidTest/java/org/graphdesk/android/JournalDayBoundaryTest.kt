@@ -759,6 +759,7 @@ class JournalDayBoundaryTest {
                                 }
                         } else "none"
                         "$day[index=$index, aligned=$aligned, heading=$headingBounds, footer=$footerBounds, " +
+                            "footerNode=${nodeInfo("day-end:$day")}, " +
                             "details=${nodeInfo("day-details:$day")}, ready=${nodeInfo("journal-ready-line:$day")}, " +
                             "write=${nodeInfo("journal-write-area:$day")}, row=$rowNodes]"
                     }
