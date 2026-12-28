@@ -162,8 +162,12 @@ or disposable databases. The `b6de9c8` leg assembled its historical APK and
 loaded the synthetic files into its sandbox, but the launch check did not find
 an exact title text node; it did not reach `adb install -r`. The launch check
 now looks for the fixture title or note in GraphDesk's accessibility text and
-content descriptions and reports the visible GraphDesk labels on failure. A
-successful ARM64 build still does not establish an emulator result.
+content descriptions and reports the visible GraphDesk labels on failure. The
+suite leg also finished with exit 1; public Checks did not establish its method
+outcomes. The next [emulator run `52228256664`](https://github.com/azhidev/graphdesk/actions/runs/52228256664)
+and passing [ARM64 Full CI `52228256618`](https://github.com/azhidev/graphdesk/actions/runs/52228256618)
+are at `39e56a1b6da9921bbf2c4accf379243f80513e3b`. A successful ARM64 build
+still does not establish an emulator result.
 A future emulator
 pass does not accept physical-device upgrade/rollback, real-keyboard IME/caret,
 RTL/TalkBack, or tall-day touch performance; see the

@@ -4707,6 +4707,10 @@ reported in Checks. The `b6de9c8` leg reached fixture loading but stopped at the
 historical activity launch assertion, before any candidate package update.
 [ARM64 Full CI `52225904682`](https://github.com/azhidev/graphdesk/actions/runs/52225904682)
 passed at the same `66fb17151ca79e3291108b86545504d150de4298` revision.
+The next [emulator run `52228256664`](https://github.com/azhidev/graphdesk/actions/runs/52228256664)
+at `39e56a1b6da9921bbf2c4accf379243f80513e3b` includes the revised historical
+launch check and class/method reporting; the prior suite leg failed without
+public method outcomes. No emulator approval has been established.
 The pending gate includes both historical v11 graph/private recovery fixtures,
 an in-place package update with fixtures loaded into the historical install,
 and Batch 5A instrumentation. Physical-device backup/restore and upgrade,
