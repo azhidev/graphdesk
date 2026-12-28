@@ -8,8 +8,14 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val graphAbi = "arm64-v8a"
+// Test-only opt-in. Never produce Profile or release artifacts on this path.
+val emulatorAbi = providers.gradleProperty("graphdeskEmulatorAbi").orNull
+require(emulatorAbi == null || emulatorAbi == "x86_64") {
+    "graphdeskEmulatorAbi only accepts x86_64 (Debug/instrumentation only)"
+}
+val graphAbi = emulatorAbi ?: "arm64-v8a"
 val graphMinSdk = 26
+if (emulatorAbi != null) layout.buildDirectory.set(layout.projectDirectory.dir("build/emulator-$graphAbi"))
 
 android {
     namespace = "org.graphdesk.android"
@@ -77,6 +83,7 @@ abstract class BuildGraphNative : DefaultTask() {
     @get:Internal abstract val ndk: DirectoryProperty
     @get:Input abstract val abi: Property<String>
     @get:Input abstract val minSdk: Property<Int>
+    @get:Internal abstract val cargoTarget: DirectoryProperty
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
 
     @TaskAction
@@ -87,6 +94,8 @@ abstract class BuildGraphNative : DefaultTask() {
             // Honor AGP's exact side-by-side version instead of finding the newest NDK.
             environment(listOf("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "ANDROID_NDK_PATH", "NDK_HOME")
                 .associateWith { ndkPath })
+            cargoTarget.orNull?.let { environment("CARGO_TARGET_DIR", it.asFile.absolutePath) }
+            // cargo-ndk maps x86_64 to the Rust target x86_64-linux-android.
             commandLine(
                 "cargo", "ndk", "--target", abi.get(), "--platform", minSdk.get().toString(),
                 "-o", outputDirectory.get().asFile.absolutePath,
@@ -100,6 +109,7 @@ abstract class GenerateGraphBindings : DefaultTask() {
     @get:Inject abstract val exec: ExecOperations
     @get:Inject abstract val files: FileSystemOperations
     @get:Internal abstract val repository: DirectoryProperty
+    @get:Internal abstract val cargoTarget: DirectoryProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val library: RegularFileProperty
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val generatorInputs: ConfigurableFileCollection
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val bindingConfig: RegularFileProperty
@@ -113,6 +123,7 @@ abstract class GenerateGraphBindings : DefaultTask() {
             workingDir(repository.get().asFile)
             // The host generator does not need full debug symbols.
             environment("CARGO_PROFILE_DEV_DEBUG", "0")
+            cargoTarget.orNull?.let { environment("CARGO_TARGET_DIR", it.asFile.absolutePath) }
             commandLine(
                 "cargo", "run", "--locked", "--jobs", "1", "-p", "graph-ffi", "--features", "bindgen",
                 "--bin", "graphdesk-bindgen", "--", "generate", "--language", "kotlin", "--no-format",
@@ -124,11 +135,13 @@ abstract class GenerateGraphBindings : DefaultTask() {
 }
 
 val repo = layout.projectDirectory.dir("../../..")
+val emulatorCargoTarget = emulatorAbi?.let { repo.dir("target/android-emulator-$it") }
 val native = tasks.register<BuildGraphNative>("buildGraphNative") {
     repository.set(repo)
     ndk.set(androidComponents.sdkComponents.ndkDirectory)
     abi.set(graphAbi)
     minSdk.set(graphMinSdk)
+    emulatorCargoTarget?.let { cargoTarget.set(it) }
     outputDirectory.set(layout.buildDirectory.dir("generated/graphdesk/jniLibs"))
     // Cargo tracks Rust/SQLite inputs, toolchain and compiler env; let it do
     // its own incremental check instead of partially duplicating it in Gradle.
@@ -136,6 +149,7 @@ val native = tasks.register<BuildGraphNative>("buildGraphNative") {
 }
 val bindings = tasks.register<GenerateGraphBindings>("generateGraphBindings") {
     repository.set(repo)
+    emulatorCargoTarget?.let { cargoTarget.set(it) }
     library.set(native.flatMap { it.outputDirectory.file("$graphAbi/libgraph_ffi.so") })
     generatorInputs.from(
         listOf("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/graph-ffi/Cargo.toml",
@@ -148,6 +162,10 @@ val bindings = tasks.register<GenerateGraphBindings>("generateGraphBindings") {
 // The Kotlin Android plugin compiles these generated sources for both variants.
 kotlin.sourceSets.named("main") {
     kotlin.srcDir(bindings.flatMap { it.outputDirectory })
+}
+
+androidComponents.beforeVariants { variant ->
+    if (emulatorAbi != null && variant.buildType != "debug") variant.enable = false
 }
 
 androidComponents.onVariants { variant ->

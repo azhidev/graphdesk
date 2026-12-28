@@ -363,6 +363,134 @@ class JournalDayBoundaryTest {
     }
 
     @Test
+    fun rtlKeyboardReorderRevealsTheSameFocusedBlockAtBothEndsOfATallDay() {
+        val marker = "یادداشت GraphDesk"
+        val fillers = (1..28).map { "Reorder row $it" }
+        val entries = (fillers + marker).map { today to it }
+        val shortcuts = setOf(JournalShortcut.MoveFirst, JournalShortcut.MoveBottom)
+        withJournal(
+            entries,
+            keyboard = Configuration.KEYBOARD_QWERTY,
+            toolbarSettings = JournalToolbarSettings(hidden = JournalShortcut.entries.toSet() - shortcuts),
+        ) { _, model, session ->
+            fun blocks() = (runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok)
+                .value!!.blocks
+            val originalOrder = blocks().map { it.id }
+            val id = originalOrder.last()
+            val feed = compose.onNode(hasScrollToIndexAction())
+            val field = compose.onNode(hasSetTextAction() and isFocused() and hasText(marker))
+            fun move(shortcut: JournalShortcut) = compose.onNode(
+                hasAnyAncestor(hasTestTag("journal-keyboard-tools")) and hasContentDescription(label(shortcut.label)),
+            )
+
+            compose.waitUntil(10_000) { compose.onNodeWithText(fillers.first()).isDisplayed() }
+            feed.performScrollToNode(hasText(marker))
+            compose.onNodeWithText(marker).assertIsDisplayed().performClick()
+            field.assertIsDisplayed()
+            val fieldNodeId = field.fetchSemanticsNode().id
+            val caret = TextRange(4)
+            compose.runOnIdle { model.journalEdits.change(session, id, TextFieldValue(marker, caret)) }
+            assertTrue("The first sibling must start offscreen", !compose.onNodeWithText(fillers.first()).isDisplayed())
+
+            fun assertMoved(shortcut: JournalShortcut, order: List<String>, neighbor: String) {
+                move(shortcut).assertIsDisplayed().assertIsEnabled().performClick()
+                compose.waitUntil(10_000) { blocks().map { it.id } == order }
+                compose.waitUntil(10_000) {
+                    model.journalEdits.state.value?.structureTarget == null && field.isDisplayed() &&
+                        compose.onNodeWithText(neighbor).isDisplayed()
+                }
+                val viewport = feed.getUnclippedBoundsInRoot()
+                val bounds = field.getUnclippedBoundsInRoot()
+                assertTrue("${shortcut.name} should reveal the editor below the sticky date and above the keyboard tools",
+                    bounds.top >= heading(today).getUnclippedBoundsInRoot().bottom - 1.dp &&
+                        bounds.bottom <= viewport.bottom + 1.dp)
+                assertEquals("Reorder must not remount the active text field", fieldNodeId, field.fetchSemanticsNode().id)
+                assertEquals(id, model.journalEdits.state.value?.focus)
+                assertEquals(caret, model.journalEdits.state.value?.edits?.get(id)?.value?.selection)
+                move(shortcut).assertIsNotEnabled()
+            }
+
+            assertMoved(JournalShortcut.MoveFirst, listOf(id) + originalOrder.dropLast(1), fillers.first())
+            assertTrue("The bottom destination must start offscreen", !compose.onNodeWithText(fillers.last()).isDisplayed())
+            assertMoved(JournalShortcut.MoveBottom, originalOrder, fillers.last())
+
+            field.performTextInput("X")
+            val expected = marker.substring(0, caret.start) + "X" + marker.substring(caret.start)
+            compose.waitUntil(10_000) { blocks().last().let { it.id == id && it.content == expected } }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun enterNearTheBottomOfATallDayRevealsTheNestedSplitWithoutTopAligningIt() {
+        val prefix = "Split"
+        val suffix = "continued"
+        val source = prefix + suffix
+        val parent = "Split parent"
+        val fillers = (1..28).map { "Anchor row $it" }
+        val entries = (fillers.take(12) + listOf(parent, source) + fillers.drop(12)).map { today to it }
+        withJournal(
+            entries,
+            parents = mapOf(source to parent),
+            keyboard = Configuration.KEYBOARD_QWERTY,
+            locale = Locale.US,
+            calendar = WorkspaceCalendar.Gregorian,
+        ) { _, model, session ->
+            fun blocks() = (runBlocking { model.workspaceJournal(session, today.toString()) } as GraphResult.Ok)
+                .value!!.blocks
+            val initial = blocks()
+            val original = initial.single { it.content == source }
+            val feed = compose.onNode(hasScrollToIndexAction())
+            val focused = hasSetTextAction() and isFocused()
+            val sourceField = compose.onNode(focused and hasText(source))
+            val targetField = compose.onNode(focused and hasText(suffix))
+            compose.waitUntil(10_000) { compose.onNodeWithText(fillers.first()).isDisplayed() }
+            feed.performScrollToNode(hasText(source))
+            compose.onNodeWithText(source).assertIsDisplayed().performClick()
+            sourceField.assertIsDisplayed()
+            compose.runOnIdle {
+                model.journalEdits.change(session, original.id, TextFieldValue(source, TextRange(prefix.length)))
+            }
+            val startBounds = sourceField.getUnclippedBoundsInRoot()
+            val bottom = feed.getUnclippedBoundsInRoot().bottom
+            // Leave room for the visible source's caret, but not a second line below it.
+            val scroll = with(compose.density) { (startBounds.bottom - bottom + 6.dp).toPx() }
+            feed.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, scroll) }
+            val before = sourceField.getUnclippedBoundsInRoot()
+            val viewport = feed.getUnclippedBoundsInRoot()
+            val gap = viewport.bottom - before.bottom
+            assertTrue("Setup must leave the source visible within one line of the bottom (gap=$gap)",
+                gap >= 0.dp && gap < before.height)
+
+            sourceField.performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntil(10_000) {
+                val state = model.journalEdits.state.value
+                state != null && state.enteringId == null && state.structureTarget == null &&
+                    state.structureResult?.outline?.blocks?.any { it.id == state.focus && it.content == suffix } == true &&
+                    targetField.isDisplayed()
+            }
+
+            val after = targetField.getUnclippedBoundsInRoot()
+            val afterViewport = feed.getUnclippedBoundsInRoot()
+            // Enter reveals the caret line; some of the field's decorative bottom padding may still be clipped.
+            assertTrue("Enter should reveal the new editor near the bottom, not align it to the top: $after",
+                after.top > afterViewport.top + afterViewport.height / 2 && after.bottom <= afterViewport.bottom + 10.dp)
+            val restingSource = compose.onNodeWithText(prefix).getUnclippedBoundsInRoot()
+            assertTrue("The source should move no more than needed to fit the next line",
+                before.top - restingSource.top in (-10).dp..(before.height * 2))
+
+            val persisted = blocks()
+            val inserted = persisted.single { it.content == suffix }
+            assertEquals(initial.map { it.id }, persisted.filterNot { it.id == inserted.id }.map { it.id })
+            assertEquals(prefix, persisted.single { it.id == original.id }.content)
+            assertEquals(initial.single { it.content == parent }.id, inserted.parentId)
+            assertEquals(persisted.indexOfFirst { it.id == original.id } + 1, persisted.indexOf(inserted))
+            assertEquals(inserted.id, model.journalEdits.state.value?.focus)
+            assertEquals(TextRange.Zero, model.journalEdits.state.value?.edits?.get(inserted.id)?.value?.selection)
+        }
+    }
+
+    @Test
     fun keyboardSelectBlocksTogglesActiveEditingBlockAndCopyPreservesSelectedOrder() {
         val entries = listOf("Parent", "Child", "Grandchild", "Second", "Third").map { today to it }
         val parents = mapOf("Child" to "Parent", "Grandchild" to "Child")
@@ -1795,6 +1923,7 @@ class JournalDayBoundaryTest {
         calendar: WorkspaceCalendar = this.calendar,
         direction: LayoutDirection = if (locale.language == "fa") LayoutDirection.Rtl else LayoutDirection.Ltr,
         seed: suspend (AndroidGraph, SessionId, ZoneId) -> Unit = { _, _, _ -> },
+        toolbarSettings: JournalToolbarSettings? = null,
         test: (MutableState<Dp>, NoteViewModel, SessionId) -> Unit,
     ) {
         val app = ApplicationProvider.getApplicationContext<Context>()
@@ -1807,6 +1936,7 @@ class JournalDayBoundaryTest {
         }
         val store = ViewModelStore()
         val preferencesStore = app.getSharedPreferences("journal_presentation", Context.MODE_PRIVATE)
+        val toolbarKey = toolbarSettings?.let { "journal-toolbar-test-${UUID.randomUUID()}" }
         var graphPreferenceKey: String? = null
         try {
             val graph = AndroidGraph(fixture)
@@ -1857,7 +1987,14 @@ class JournalDayBoundaryTest {
             }
             val configuration = Configuration(app.resources.configuration).apply { setLocale(locale) }
             keyboard?.let { configuration.keyboard = it }
-            val context = app.createConfigurationContext(configuration)
+            val localized = app.createConfigurationContext(configuration)
+            val context = if (toolbarKey == null || toolbarSettings == null) localized else {
+                object : ContextWrapper(localized) {
+                    override fun getApplicationContext(): Context = this
+                    override fun getSharedPreferences(name: String, mode: Int) =
+                        super.getSharedPreferences(if (name == "journal_toolbar") toolbarKey else name, mode)
+                }.also { JournalToolbarPreferences(it).save(toolbarSettings) }
+            }
             val height = mutableStateOf(320.dp)
             compose.setContent {
                 CompositionLocalProvider(
@@ -1879,6 +2016,7 @@ class JournalDayBoundaryTest {
             test(height, model, editor.key.sessionId)
             compose.onNodeWithText(label(R.string.workspace_loading, locale)).assertDoesNotExist()
         } finally {
+            toolbarKey?.let { app.deleteSharedPreferences(it) }
             graphPreferenceKey?.let { key ->
                 preferencesStore.edit().remove("continuous:$key").remove("related:$key")
                     .remove("tracked:$key").remove("habits:$key").apply()

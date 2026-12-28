@@ -4636,7 +4636,8 @@ until requested).
 ### Batch 5A — six v25 owner follow-ups
 
 Implemented locally on `feature/android-native` above docs-only `2e67d4fad2c6f78f49547a05f082373197190013`.
-Android build and device validation are pending; none of these tasks are closed.
+ARM64 assembly now passes on the isolated CORE-12 review branch; emulator and
+device execution are pending, and none of these tasks are closed.
 The owner's observations apply to v25, not to the Batch 5A patch. Full CI run
 `51956135731` applies only to `12d5a9931cbda094ee23014cee2f7fd70b58731b`.
 See [regression coverage](../testing.md#batch-5a--local-implementation) and
@@ -4684,11 +4685,18 @@ migration 12. Reject legacy desktop v11 safely; use a fresh path for a compatibl
 desktop graph. See [architecture](../architecture.md#canonical-schema-12-integration-candidate)
 and [backup/rollback](../data.md). Keep the candidate isolated until independent
 adapter and data preservation checks are reviewed. Host fixture upgrades and
-draft recovery passed for both historical Android revisions; Android Gradle,
-instrumentation and a real disposable device upgrade remain blocking checks.
-The isolated review branch was pushed; its first Full CI run failed Android
-compilation on a stale focused-row helper call. The focused fix is pending CI
-revalidation; no CORE-12 Android APK artifact or runtime evidence exists.
+draft recovery passed for both historical Android revisions. After the first
+Full CI compile failure on the isolated branch, the focused reveal fix passed
+[Full CI `52218407115`](https://github.com/azhidev/graphdesk/actions/runs/52218407115)
+at `b8eb11a227f40f51ec133d44c400cf7ca5c3b6a9` (ARM64 JVM tests, app and
+instrumentation assembly, and app signing, not instrumentation execution).
+The dedicated review-only API 35 x86_64 gate is prepared but not yet pushed or
+executed. The local guest has no Android SDK and cannot open `/dev/kvm`.
+The pending gate includes both historical v11 graph/private recovery fixtures,
+an in-place package update with fixtures loaded into the historical install,
+and Batch 5A instrumentation. Physical-device backup/restore and upgrade,
+real IME/RTL/TalkBack and gesture performance are still separate acceptance
+requirements. CORE-12 remains open for owner review.
 See [executed evidence](../testing.md#canonical-schema-12-candidate-core-12) and
 [`CORE-12-M01`](../manual-acceptance.md#canonical-schema-12-candidate--review-gate).
 `AND-TEMPLATE-01` and durable journal-day lifecycle work follow only after this

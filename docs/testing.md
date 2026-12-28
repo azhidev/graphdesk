@@ -93,6 +93,48 @@ JVM/instrumentation, signing and upload did not complete; the run published
 no APKs. No fixture injection or in-place Android upgrade has run. The host
 fixture results above do not substitute for device or emulator checks.
 
+**Full CI revalidation.** [Run `52218407115`](https://github.com/azhidev/graphdesk/actions/runs/52218407115)
+passed for `b8eb11a227f40f51ec133d44c400cf7ca5c3b6a9`: ARM64 JVM tests,
+Debug/Profile and instrumentation APK assembly, and the existing app signing
+workflow. This was not an instrumentation run.
+
+**Disposable emulator gate (prepared, not executed).** The separate review-only
+workflow uses a standard Ubuntu 24.04 GitHub-hosted runner, requires accessible
+`/dev/kvm` and usable emulator acceleration, and boots a disposable API 35 x86_64
+image (min SDK 26, target SDK 35). `-PgraphdeskEmulatorAbi=x86_64` enables only
+Debug and its instrumentation, with separate Gradle, native and binding outputs
+from ARM64. The gate uses the existing pinned project toolchain, a disposable
+Debug signer, and no production signing secrets or APK uploads.
+
+The suite leg runs the existing instrumentation tests and explicitly checks that
+the reorder focus reveal, Enter positioning, long-day inertia, RTL toolbar and
+IME handoff regressions ran. The two upgrade legs build historical APKs for
+`b6de9c8d072821cfd12c56bc9cce4633ea19d981` (versionCode 1, plain first-note draft)
+and `e4c62c020fd9ae925181448629fedb8c4f73962b` (versionCode 25, TODO draft).
+The proposed path **injects host-generated fixtures from those exact historical
+sources into the historical installation**, launches it, then performs an actual
+same-package, same-signer `adb install -r` with no data clear. It does not create
+the original fixture through the historical Android UI. Case results are to
+include retained sandbox data, `MainActivity` open, Kotlin/UniFFI calls through
+JNA and `graph_ffi`, logical snapshots and SQLite integrity/FKs before and after
+reopen, and search, conflict, draft recovery and replay checks. The workflow
+summary records actual instrumentation class/method outcomes, not assembly.
+
+Local helper checks applied the ABI patch in check-only mode against both
+historical Gradle files and compared newly generated disposable host snapshots:
+both matched 42 graph tables and 3 recovery tables before and after the host
+upgrade, with integrity, FKs and v12 trigram backfill verified. A synthetic
+instrumentation log exercised the report parser's accept and wrong-method reject
+paths; it is not Android test output.
+
+At preparation, the local guest had no Java/Android SDK and opening `/dev/kvm`
+as the session user returned `Permission denied`. The workflow is not yet on
+the remote review branch. There is no emulator run link, test outcome, device
+fixture injection, or Package Manager upgrade evidence yet. A future emulator
+pass does not accept physical-device upgrade/rollback, real-keyboard IME/caret,
+RTL/TalkBack, or tall-day touch performance; see the
+[manual registry](manual-acceptance.md#android-batch-5a--v25-owner-follow-ups).
+
 For the latest verified build containing Batch 1–4, see
 [v25 preparation](#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).
 The per-batch records below preserve the local validation actually performed
