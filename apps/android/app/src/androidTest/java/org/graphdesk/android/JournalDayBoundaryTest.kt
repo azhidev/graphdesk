@@ -716,24 +716,102 @@ class JournalDayBoundaryTest {
         val entries = (1L..4L).map { today.minusDays(it) to "day $it" }
         withJournal(entries) { _, model, _ ->
             val graph = checkNotNull((model.state.value as NoteScreenState.Available).editor).note.graphId.value
+            val app = ApplicationProvider.getApplicationContext<Context>()
             val scroll = compose.onNode(hasScrollToIndexAction())
             fun position() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-            fun revealTools() {
-                scroll.performScrollToIndex(0)
-                compose.waitForIdle()
-                scroll.performTouchInput {
-                    swipeDown(startY = height * 0.35f, endY = height * 0.65f, durationMillis = 200)
+            fun <T> probe(block: () -> T): String = runCatching(block).fold(
+                onSuccess = { it.toString() },
+                onFailure = { "error(${it.javaClass.simpleName})" },
+            )
+            fun diagnostics(stage: String): String {
+                val viewport = probe { scroll.getUnclippedBoundsInRoot() }
+                val settings = probe {
+                    compose.onAllNodesWithContentDescription(label(R.string.journal_settings))
+                        .fetchSemanticsNodes().size
                 }
-                compose.waitUntil(10_000) {
+                val continuousChoices = probe {
+                    compose.onAllNodesWithText(label(R.string.journal_continuous)).fetchSemanticsNodes().size
+                }
+                val dayByDayChoices = probe {
+                    compose.onAllNodesWithText(label(R.string.journal_day_by_day)).fetchSemanticsNodes().size
+                }
+                val days = listOf(today, today.minusDays(1), today.minusDays(2), today.minusDays(3), today.minusDays(4))
+                    .joinToString(", ") { day ->
+                        val index = probe { dayIndex(day) }
+                        val aligned = probe { dayAligned(day) }
+                        val headingBounds = probe { heading(day).getUnclippedBoundsInRoot() }
+                        val footerBounds = probe {
+                            compose.onNodeWithTag("day-end:$day", useUnmergedTree = true)
+                                .getUnclippedBoundsInRoot()
+                        }
+                        "$day[index=$index, aligned=$aligned, heading=$headingBounds, footer=$footerBounds]"
+                    }
+                return "$stage: position=${probe { position() }}, viewport=$viewport, " +
+                    "preference.continuous=${probe { JournalPreferences(app).read(graph).continuous }}, " +
+                    "settingsButtons=$settings, continuousMenuItems=$continuousChoices, " +
+                    "dayByDayMenuItems=$dayByDayChoices, days=[$days]"
+            }
+            fun await(stage: String, condition: () -> Boolean) {
+                try {
+                    compose.waitUntil(10_000, condition)
+                } catch (error: Throwable) {
+                    throw AssertionError("Timed out waiting for $stage; ${diagnostics(stage)}", error)
+                }
+            }
+            fun scrollToDay(day: LocalDate, stage: String) {
+                try {
+                    scroll.performScrollToIndex(dayIndex(day))
+                } catch (error: Throwable) {
+                    throw AssertionError("$stage: could not scroll to $day; ${diagnostics(stage)}", error)
+                }
+            }
+            fun footerBounds(day: LocalDate, stage: String) = try {
+                compose.onNodeWithTag("day-end:$day", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            } catch (error: Throwable) {
+                throw AssertionError("$stage: missing day-end:$day; ${diagnostics(stage)}", error)
+            }
+            fun assertHeadingDisplayed(day: LocalDate, stage: String) {
+                try {
+                    heading(day).assertIsDisplayed()
+                } catch (error: Throwable) {
+                    throw AssertionError("$stage: heading $day is not displayed; ${diagnostics(stage)}", error)
+                }
+            }
+            fun assertStage(stage: String, condition: () -> Boolean) {
+                val met = try {
+                    condition()
+                } catch (error: Throwable) {
+                    throw AssertionError("$stage; ${diagnostics(stage)}", error)
+                }
+                assertTrue("$stage; ${diagnostics(stage)}", met)
+            }
+            fun revealTools() {
+                try {
+                    scroll.performScrollToIndex(0)
+                    compose.waitForIdle()
+                    scroll.performTouchInput {
+                        swipeDown(startY = height * 0.35f, endY = height * 0.65f, durationMillis = 200)
+                    }
+                } catch (error: Throwable) {
+                    throw AssertionError("revealTools gesture failed; ${diagnostics("revealTools")}", error)
+                }
+                await("journal settings button after revealTools") {
                     compose.onAllNodesWithContentDescription(label(R.string.journal_settings))
                         .fetchSemanticsNodes().isNotEmpty()
                 }
                 compose.waitForIdle()
             }
             fun choose(choice: Int) {
-                compose.onNodeWithContentDescription(label(R.string.journal_settings)).performClick()
-                compose.onNodeWithText(label(choice)).performClick()
-                compose.waitForIdle()
+                try {
+                    compose.onNodeWithContentDescription(label(R.string.journal_settings)).performClick()
+                    compose.onNodeWithText(label(choice)).performClick()
+                    compose.waitForIdle()
+                } catch (error: Throwable) {
+                    throw AssertionError(
+                        "Could not choose ${label(choice)}; ${diagnostics("choose mode")}",
+                        error,
+                    )
+                }
             }
             fun partialSwipeUp() = scroll.performTouchInput {
                 swipeUp(startY = height * 0.60f, endY = height * 0.50f, durationMillis = 900)
@@ -742,45 +820,81 @@ class JournalDayBoundaryTest {
             revealTools()
             val before = position()
             choose(R.string.journal_continuous)
-            assertTrue(JournalPreferences(ApplicationProvider.getApplicationContext<Context>()).read(graph).continuous)
-            heading(today).assertIsDisplayed()
-            assertTrue(abs(position() - before) <= 1f)
+            assertStage("Continuous preference was not saved") {
+                JournalPreferences(app).read(graph).continuous
+            }
+            assertHeadingDisplayed(today, "after switching to Continuous")
+            assertStage("Switching to Continuous moved the scroll position") {
+                abs(position() - before) <= 1f
+            }
 
-            revealThrough(today.minusDays(2))
-            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
-            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+            try {
+                revealThrough(today.minusDays(2))
+            } catch (error: Throwable) {
+                throw AssertionError(
+                    "Could not reveal ${today.minusDays(2)}; ${diagnostics("revealThrough")}",
+                    error,
+                )
+            }
+            scrollToDay(today.minusDays(1), "Continuous before partial swipe")
+            await("day ${today.minusDays(1)} aligned in Continuous") { dayAligned(today.minusDays(1)) }
             val continuousStart = position()
             partialSwipeUp()
             compose.waitForIdle()
-            assertTrue(position() > continuousStart)
-            val continuousFooter = compose.onNodeWithTag("day-end:${today.minusDays(1)}", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
-            assertTrue(continuousFooter.bottom < scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
-            assertTrue(!dayAligned(today.minusDays(2)))
+            assertStage("Partial swipe in Continuous did not move toward history") {
+                position() > continuousStart
+            }
+            val continuousFooter = footerBounds(today.minusDays(1), "Continuous footer")
+            assertStage("Continuous footer did not rise above the viewport bottom") {
+                continuousFooter.bottom < scroll.getUnclippedBoundsInRoot().bottom - 1.dp
+            }
+            assertStage("Continuous partial swipe already aligned the next day") {
+                !dayAligned(today.minusDays(2))
+            }
 
             revealTools()
             choose(R.string.journal_day_by_day)
-            assertTrue(!JournalPreferences(ApplicationProvider.getApplicationContext<Context>()).read(graph).continuous)
-            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
-            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
-            scroll.performTouchInput {
-                swipeUp(startY = height * 0.60f, endY = height * 0.42f, durationMillis = 250)
+            assertStage("Day-by-day preference was not saved") {
+                !JournalPreferences(app).read(graph).continuous
             }
-            compose.waitUntil(10_000) { dayAligned(today.minusDays(2)) }
+            scrollToDay(today.minusDays(1), "Day-by-day before swipe")
+            await("day ${today.minusDays(1)} aligned in Day-by-day") { dayAligned(today.minusDays(1)) }
+            try {
+                scroll.performTouchInput {
+                    swipeUp(startY = height * 0.60f, endY = height * 0.42f, durationMillis = 250)
+                }
+                await("day ${today.minusDays(2)} aligned after Day-by-day swipe") {
+                    dayAligned(today.minusDays(2))
+                }
+            } catch (error: Throwable) {
+                throw AssertionError(
+                    "Day-by-day swipe did not align ${today.minusDays(2)}; ${diagnostics("Day-by-day swipe")}",
+                    error,
+                )
+            }
 
             revealTools()
             choose(R.string.journal_continuous)
-            assertTrue(JournalPreferences(ApplicationProvider.getApplicationContext<Context>()).read(graph).continuous)
-            scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
-            compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+            assertStage("Continuous preference was not saved after switching back") {
+                JournalPreferences(app).read(graph).continuous
+            }
+            scrollToDay(today.minusDays(1), "switched Continuous before partial swipe")
+            await("day ${today.minusDays(1)} aligned in switched Continuous") {
+                dayAligned(today.minusDays(1))
+            }
             val switchedStart = position()
             partialSwipeUp()
             compose.waitForIdle()
-            assertTrue(position() > switchedStart)
-            val switchedFooter = compose.onNodeWithTag("day-end:${today.minusDays(1)}", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
-            assertTrue(switchedFooter.bottom < scroll.getUnclippedBoundsInRoot().bottom - 1.dp)
-            assertTrue(!dayAligned(today.minusDays(2)))
+            assertStage("Partial swipe in switched Continuous did not move toward history") {
+                position() > switchedStart
+            }
+            val switchedFooter = footerBounds(today.minusDays(1), "switched Continuous footer")
+            assertStage("Switched Continuous footer did not rise above the viewport bottom") {
+                switchedFooter.bottom < scroll.getUnclippedBoundsInRoot().bottom - 1.dp
+            }
+            assertStage("Switched Continuous partial swipe already aligned the next day") {
+                !dayAligned(today.minusDays(2))
+            }
         }
     }
 

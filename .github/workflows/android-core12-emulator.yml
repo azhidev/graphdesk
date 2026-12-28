@@ -9,10 +9,24 @@ on:
       - 'crates/**'
       - 'tests/core12*'
       - 'tests/fixtures/core12_seed.rs'
+      - 'tests/fixtures/core12_b6de9c8_seed.rs'
       - 'Cargo.*'
       - '.cargo/config.toml'
       - 'rust-toolchain.toml'
   workflow_dispatch:
+    inputs:
+      case:
+        description: 'Focused case to run (all runs the full matrix)'
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - suite
+          - v25-b6
+          - v25-e4
+          - b6-open
+          - b6-incompatible
 
 permissions:
   contents: read
@@ -33,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [suite, b6de9c8, e4c62c0]
+        case: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.case != 'all' && format('["{0}"]', inputs.case) || '["suite","v25-b6","v25-e4","b6-open","b6-incompatible"]') }}
     env:
       CASE: ${{ matrix.case }}
       ANDROID_SERIAL: emulator-5554

@@ -121,6 +121,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -1743,17 +1744,27 @@ private fun outlineSection(
         val edge = with(density) { 54.dp.toPx() }
         val step = with(density) { 10.dp.toPx() }
         val margin = with(density) { rowEdge.toPx() }
-        while (true) {
-            withFrameNanos { }
-            val point = reorder.point ?: break
+        fun proximityAt(point: Offset): Float {
             val viewport = list.layoutInfo.viewportSize
-            if (point.x < margin || point.x >= viewport.width - margin || point.y !in 0f..viewport.height.toFloat()) continue
-            val proximity = when {
+            if (point.x < margin || point.x >= viewport.width - margin || point.y !in 0f..viewport.height.toFloat()) return 0f
+            return when {
                 point.y < edge -> (point.y - edge) / edge
                 point.y > viewport.height - edge -> (point.y - viewport.height + edge) / edge
                 else -> 0f
             }
-            if (proximity != 0f && list.scrollBy(step * proximity) != 0f) reorder.drop = currentDropAt(point)
+        }
+        snapshotFlow {
+            val point = reorder.point
+            if (!reorder.dragging || point == null) 0f else proximityAt(point)
+        }.distinctUntilChanged().collectLatest { initial ->
+            if (initial == 0f) return@collectLatest
+            while (reorder.dragging) {
+                withFrameNanos { }
+                val point = reorder.point ?: break
+                val proximity = proximityAt(point)
+                if (proximity == 0f || list.scrollBy(step * proximity) == 0f) break
+                reorder.drop = currentDropAt(point)
+            }
         }
     }
 

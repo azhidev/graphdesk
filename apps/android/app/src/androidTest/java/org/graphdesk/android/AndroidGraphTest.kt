@@ -264,10 +264,35 @@ class AndroidGraphTest {
             }
             val cleanup = AndroidGraph(fixture)
             try {
-                withTimeout(15_000) {
+                withTimeout(30_000) {
+                    suspend fun awaitEditor(notSession: SessionId? = null) = model.state
+                        .filterIsInstance<NoteScreenState.Available>()
+                        .first { state ->
+                            val editor = state.editor
+                            editor != null && !state.changingGraph && editor.key.sessionId != notSession
+                        }
+                        .editor!!
+
+                    suspend fun openTracking(editor: NoteEditor): TimeTrackingState {
+                        val route = checkNotNull(withContext(Dispatchers.Main) {
+                            model.openTimeTracking(editor.key)
+                            model.timeTracking.state.value
+                        }) { "Time tracking did not open for ${editor.key.sessionId}" }
+                        check(route.key.session == editor.key.sessionId) {
+                            "Time tracking opened for another session: ${route.key.session}"
+                        }
+                        val routeKey = route.key
+                        val settled = model.timeTracking.state.filterNotNull().first {
+                            it.key == routeKey && (it.snapshot != null || it.readProblem != null)
+                        }
+                        checkNotNull(settled.snapshot) { "Time tracking failed to load: ${settled.readProblem}" }
+                        return settled
+                    }
+
                     model.state.filterIsInstance<NoteScreenState.Available>().first()
                     withContext(Dispatchers.Main) { model.createGraph("First workspace graph") }
-                    val first = model.timeTracking.state.filterNotNull().first { it.snapshot != null }
+                    val firstEditor = awaitEditor()
+                    val first = openTracking(firstEditor)
                     withContext(Dispatchers.Main) {
                         model.timeTracking.addActivity(first.key)
                         val draft = checkNotNull(model.timeTracking.state.value?.draft)
@@ -277,9 +302,8 @@ class AndroidGraphTest {
                         model.timeTracking.cancelDraft(first.key, draft.id)
                         model.createGraph("Second workspace graph")
                     }
-                    val second = model.timeTracking.state.filterNotNull().first {
-                        it.key.session != first.key.session && it.snapshot != null
-                    }
+                    val secondEditor = awaitEditor(firstEditor.key.sessionId)
+                    val second = openTracking(secondEditor)
                     withContext(Dispatchers.Main) {
                         model.closeTimeTracking(second.key, null)
                         assertNull(model.timeTracking.state.value)

@@ -37,7 +37,7 @@ def quote(name):
     return '"' + name.replace('"', '""') + '"'
 
 
-def compare(original, upgraded, graph, *, historical=False):
+def compare(original, upgraded, graph, *, historical=False, recovery_version=None):
     with sql(original) as before, sql(upgraded) as after:
         tables = before.execute("SELECT name FROM sqlite_schema WHERE type='table'").fetchall()
         for (table,) in tables:
@@ -52,7 +52,12 @@ def compare(original, upgraded, graph, *, historical=False):
             else:
                 assert after.execute("SELECT version,name FROM schema_migrations ORDER BY version DESC LIMIT 1").fetchone() == (12, "substring_search")
         else:
-            expected = before.execute("PRAGMA user_version").fetchone() if historical else (5,)
+            if recovery_version is not None:
+                expected = (recovery_version,)
+            elif historical:
+                expected = before.execute("PRAGMA user_version").fetchone()
+            else:
+                expected = (5,)
             assert after.execute("PRAGMA user_version").fetchone() == expected
         for db in (before, after):
             assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
