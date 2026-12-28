@@ -79,9 +79,19 @@ usable GitHub authentication. The remote review ref was still absent; there
 is no CI run or APK artifact. The internal build workflow is absent from the
 default branch, so an exact review-branch push trigger is prepared locally to
 run the same Full CI job without using the tagged release workflow. No local
-JDK, Android SDK/ADB, or usable KVM was available. Android compilation,
-JVM/instrumentation, fixture injection and in-place upgrade are all **not run**;
-the host fixture results above do not substitute for them.
+JDK, Android SDK/ADB, or usable KVM was available.
+
+After Git access was restored, the isolated branch was pushed at
+`5926b7153c14ec799032b85b8086e4d520d0eed9`. Full CI
+[run `52174537722`](https://github.com/azhidev/graphdesk/actions/runs/52174537722)
+failed in `:app:compileDebugKotlin`: `WorkspaceContent.kt:1733` still called
+`revealFocused` after the Batch 5A Enter change inlined the implementation.
+The focused follow-up shares the existing reveal logic with the reorder
+path and reads the latest displayed-row index after layout; it does not
+change the Enter-specific viewport policy. The fix is pending CI revalidation.
+JVM/instrumentation, signing and upload did not complete; the run published
+no APKs. No fixture injection or in-place Android upgrade has run. The host
+fixture results above do not substitute for device or emulator checks.
 
 For the latest verified build containing Batch 1–4, see
 [v25 preparation](#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).

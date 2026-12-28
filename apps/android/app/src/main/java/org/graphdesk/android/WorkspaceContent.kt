@@ -1539,15 +1539,7 @@ private fun outlineSection(
     })
     val blockLineHeight = journalBlockTextStyle().lineHeight
     val caretLineHeight = with(LocalDensity.current) { blockLineHeight.roundToPx() }
-    LaunchedEffect(focused, focusRow != null) {
-        val id = focused ?: return@LaunchedEffect
-        if (focusRow == null) return@LaunchedEffect
-        val entered = transfer?.byEnter == true && transfer.row.block.id != id
-        // Let the new keyed outline measure before deciding it is off-screen.
-        // Treating an old index as identity here used to align an already visible
-        // row to the top during the native focus handoff.
-        if (entered) withFrameNanos { }
-        val index = focusItemIndex ?: return@LaunchedEffect
+    suspend fun revealFocused(id: String, index: Int, entered: Boolean = false) {
         val layout = list.layoutInfo
         val visible = layout.visibleItemsInfo
         val headerBottom = if (journalHeading) visible.firstOrNull { it.key == "heading:$sectionId" }
@@ -1573,6 +1565,17 @@ private fun outlineSection(
         } else if (current == null || current.offset + current.size <= top) {
             list.scrollToItem(index, -top)
         }
+    }
+    LaunchedEffect(focused, focusRow != null) {
+        val id = focused ?: return@LaunchedEffect
+        if (focusRow == null) return@LaunchedEffect
+        val entered = transfer?.byEnter == true && transfer.row.block.id != id
+        // Let the new keyed outline measure before deciding it is off-screen.
+        // Treating an old index as identity here used to align an already visible
+        // row to the top during the native focus handoff.
+        if (entered) withFrameNanos { }
+        val index = focusItemIndex ?: return@LaunchedEffect
+        revealFocused(id, index, entered)
     }
     var highlightedBlock by remember(sectionId) { mutableStateOf<OutlineHighlight?>(null) }
     var highlightToken by remember(sectionId) { mutableLongStateOf(0L) }
@@ -1726,11 +1729,10 @@ private fun outlineSection(
             return@LaunchedEffect
         }
         if (sectionBlocks.map { it.id } != moved.outline.blocks.map { it.id }) return@LaunchedEffect
-        val index = rowIndex[focused]?.plus(offset + prefixSize)
         // Keep the text field mounted through the LazyColumn's new placement.
         withFrameNanos { }
         withFrameNanos { }
-        if (index != null) revealFocused(index)
+        focusItemIndex?.let { revealFocused(moved.focusId, it) }
         keepFocusedAt = null
         reorder.releaseFocusPin()
     }

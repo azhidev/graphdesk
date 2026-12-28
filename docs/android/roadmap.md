@@ -4686,8 +4686,9 @@ and [backup/rollback](../data.md). Keep the candidate isolated until independent
 adapter and data preservation checks are reviewed. Host fixture upgrades and
 draft recovery passed for both historical Android revisions; Android Gradle,
 instrumentation and a real disposable device upgrade remain blocking checks.
-The isolated review branch is local only: the push was blocked by GitHub
-authentication, so no Android CI run or artifact exists for CORE-12.
+The isolated review branch was pushed; its first Full CI run failed Android
+compilation on a stale focused-row helper call. The focused fix is pending CI
+revalidation; no CORE-12 Android APK artifact or runtime evidence exists.
 See [executed evidence](../testing.md#canonical-schema-12-candidate-core-12) and
 [`CORE-12-M01`](../manual-acceptance.md#canonical-schema-12-candidate--review-gate).
 `AND-TEMPLATE-01` and durable journal-day lifecycle work follow only after this
