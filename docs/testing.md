@@ -136,7 +136,12 @@ the build. The standard runner image does not list a preinstalled emulator;
 the follow-up explicitly installs the official stable SDK `emulator` package
 and reports package installation and acceleration as separate steps. There is
 no instrumentation outcome, device fixture injection, or Package Manager
-upgrade evidence from the first run. A future emulator
+upgrade evidence from the first run.
+[Run `52224899750`](https://github.com/azhidev/graphdesk/actions/runs/52224899750)
+at `c920221837a8a935ed6c3bd0e40369a99fa33ca9` passed KVM device access and SDK
+emulator/image installation in all three jobs but failed at emulator preflight
+(exit 127). No APK assembly or Android tests ran. The next preflight reports
+the failing emulator command and stderr explicitly in Checks. A future emulator
 pass does not accept physical-device upgrade/rollback, real-keyboard IME/caret,
 RTL/TalkBack, or tall-day touch performance; see the
 [manual registry](manual-acceptance.md#android-batch-5a--v25-owner-follow-ups).

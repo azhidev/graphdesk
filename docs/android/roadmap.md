@@ -4692,9 +4692,12 @@ at `b8eb11a227f40f51ec133d44c400cf7ca5c3b6a9` (ARM64 JVM tests, app and
 instrumentation assembly, and app signing, not instrumentation execution).
 The dedicated review-only API 35 x86_64 gate reached hosted KVM access
 preflight in [run `52224561099`](https://github.com/azhidev/graphdesk/actions/runs/52224561099)
-but failed before assembly at emulator setup (exit 127). Explicit SDK emulator
-installation has been added for the next run. The local guest has no Android
-SDK and cannot open `/dev/kvm`.
+but failed before assembly at emulator setup (exit 127). The explicit SDK
+emulator/image installation then succeeded in
+[run `52224899750`](https://github.com/azhidev/graphdesk/actions/runs/52224899750),
+but the emulator preflight still exited 127 before assembly; the next run
+surfaces the exact command and stderr in Checks. The local guest has no
+Android SDK and cannot open `/dev/kvm`.
 The pending gate includes both historical v11 graph/private recovery fixtures,
 an in-place package update with fixtures loaded into the historical install,
 and Batch 5A instrumentation. Physical-device backup/restore and upgrade,

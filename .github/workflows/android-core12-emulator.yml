@@ -82,9 +82,25 @@ jobs:
             echo '::error::Android SDK emulator package did not provide an executable emulator binary.'
             exit 1
           fi
-          "$emulator" -version
-          "$emulator" -accel-check | tee "$RUNNER_TEMP/core12-accel.log"
-          grep -Eiq 'KVM .*installed and usable' "$RUNNER_TEMP/core12-accel.log"
+          check_emulator() {
+            local option=$1 result log="$RUNNER_TEMP/core12-${1#-}.log"
+            if "$emulator" "$option" > "$log" 2>&1; then
+              cat "$log"
+            else
+              result=$?
+              cat "$log"
+              # Keep this preflight failure visible even without Actions log download access.
+              printf '::error::Android emulator %s exited %s: %s\n' "$option" "$result" \
+                "$(head -n 3 "$log" | tr '\r\n' ' ' | cut -c 1-400)"
+              return "$result"
+            fi
+          }
+          check_emulator -version
+          check_emulator -accel-check
+          if ! grep -Eiq 'KVM .*installed and usable' "$RUNNER_TEMP/core12-accel-check.log"; then
+            echo '::error::Emulator preflight did not report usable KVM acceleration.'
+            exit 1
+          fi
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-disabled: true
