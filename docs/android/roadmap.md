@@ -4700,6 +4700,11 @@ but emulator preflight still exited 127 before assembly.
 confirmed that QEMU could not load `libpulse.so.0`. The owner approved adding
 `libpulse0` on the disposable hosted runner only. The local guest has no
 Android SDK and cannot open `/dev/kvm`.
+[Emulator run `52225904687`](https://github.com/azhidev/graphdesk/actions/runs/52225904687)
+then passed the hosted acceleration check in all three legs. Its `e4c62c0` leg
+failed later in the combined build-and-execute step; phase diagnostics are now
+reported in Checks. [ARM64 Full CI `52225904682`](https://github.com/azhidev/graphdesk/actions/runs/52225904682)
+passed at the same `66fb17151ca79e3291108b86545504d150de4298` revision.
 The pending gate includes both historical v11 graph/private recovery fixtures,
 an in-place package update with fixtures loaded into the historical install,
 and Batch 5A instrumentation. Physical-device backup/restore and upgrade,

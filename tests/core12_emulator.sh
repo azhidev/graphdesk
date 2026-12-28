@@ -13,9 +13,13 @@ old="$work/historical"
 export ANDROID_USER_HOME="$work/android-user" ANDROID_AVD_HOME="$work/avd"
 mkdir "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 emulator_pid=
+stage=initialization
 cleanup() {
     code=$?
     trap - EXIT
+    if (( code != 0 )); then
+        printf '::error::CORE-12 %s failed during %s (exit %s).\n' "$CASE" "$stage" "$code"
+    fi
     if [[ -n "$emulator_pid" ]]; then
         if (( code != 0 )); then
             tail -n 50 "$work/emulator.log" >&2 || true
@@ -37,8 +41,13 @@ printf '### CORE-12 %s (%s)\n\n' "$CASE" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 build() {
     local src=$1
     shift
-    (cd "$src/apps/android"; ./gradlew --no-daemon --no-build-cache --console=plain \
-        -PgraphdeskEmulatorAbi=x86_64 "$@")
+    if ! (cd "$src/apps/android"; ./gradlew --no-daemon --no-build-cache --console=plain \
+        -PgraphdeskEmulatorAbi=x86_64 "$@") 2>&1 | tee "$work/gradle.log"; then
+        awk '/^e: |^error(\[E[0-9]+\])?: |^Execution failed for task |^> Could not |^> Process / {
+            gsub(/%/, "%25"); gsub(/\r/, ""); print "::error::" substr($0,1,400); if (++n == 5) exit
+        }' "$work/gradle.log"
+        return 1
+    fi
 }
 apk_path=apps/android/app/build/emulator-x86_64/outputs/apk
 app="$repo/$apk_path/debug/app-debug.apk"
@@ -51,15 +60,23 @@ check_app() {
     local apk=$1 version=$2 badging
     "${checks[@]}" native "$apk"
     badging=$("$tools/aapt2" dump badging "$apk")
-    grep -F "package: name='$pkg' versionCode='$version' " <<< "$badging"
-    grep -Fx "native-code: 'x86_64'" <<< "$badging"
+    grep -E '^package: |^native-code: ' <<< "$badging"
+    if ! grep -Fq "package: name='$pkg' versionCode='$version' " <<< "$badging" || \
+       ! grep -Fxq "native-code: 'x86_64'" <<< "$badging"; then
+        echo '::error::Unexpected app package, versionCode or native ABI in aapt2 badging.'
+        return 1
+    fi
 }
+stage='candidate Gradle assembly'
 build "$repo" :app:assembleDebug :app:assembleDebugAndroidTest
+stage='candidate APK verification'
 check_app "$app" 25
 signer=$(fingerprint "$app")
 [[ $signer =~ ^[0-9a-f]{64}$ && $signer == "$(fingerprint "$test_apk")" ]]
+echo '::notice::Candidate and instrumentation APKs assembled; app verified x86_64 with both native libraries and both APKs share the Debug signer.'
 
 if [[ $CASE != suite ]]; then
+    stage='historical checkout and ABI patch'
     case "$CASE" in
         b6de9c8) sha=b6de9c8d072821cfd12c56bc9cce4633ea19d981; version=1; todo=false ;;
         e4c62c0) sha=e4c62c020fd9ae925181448629fedb8c4f73962b; version=25; todo=true ;;
@@ -70,16 +87,20 @@ if [[ $CASE != suite ]]; then
     git diff "$base" HEAD -- apps/android/app/build.gradle.kts > "$work/abi.patch"
     git -C "$old" apply --check "$work/abi.patch"
     git -C "$old" apply "$work/abi.patch"
+    stage='historical Gradle assembly'
     build "$old" :app:assembleDebug
+    stage='historical APK verification'
     old_apk="$old/$apk_path/debug/app-debug.apk"
     check_app "$old_apk" "$version"
     [[ $signer == "$(fingerprint "$old_apk")" ]]
+    stage='historical fixture generation'
     mkdir "$work/original"
     graph_id=$("${checks[@]}" seed "$old" "$sha" "$work/original")
     printf 'Historical build: `%s` (versionCode `%s`); candidate versionCode `25`; matching disposable Debug signer `%s`.\n\n' \
         "$sha" "$version" "$signer" >> "$GITHUB_STEP_SUMMARY"
 fi
 
+stage='emulator creation and boot'
 printf 'no\n' | avdmanager create avd --name core12 --package "$SYSTEM_IMAGE" --abi x86_64
 "$ANDROID_HOME/emulator/emulator" @core12 -port 5554 -accel on -no-window -no-audio \
     -gpu swiftshader_indirect -no-snapshot -no-boot-anim > "$work/emulator.log" 2>&1 &
@@ -99,12 +120,14 @@ adb shell ime list -s
 instrument() {
     local phase=$1 code=0
     shift
+    stage="instrumentation ($phase)"
     timeout 900 adb shell am instrument -w -r "$@" "$runner" \
         | tee "$work/$phase.log" || code=$?
     "${checks[@]}" results "$phase" "$work/$phase.log" "$code"
 }
 
 if [[ $CASE == suite ]]; then
+    stage='suite APK installation'
     adb install "$app"
     adb install -t "$test_apk"
     instrument suite -e notClass "$pkg.Core12UpgradeTest"
@@ -133,6 +156,7 @@ launch() {
     return 1
 }
 
+stage='historical APK installation and fixture load'
 adb install "$old_apk"
 adb shell run-as "$pkg" mkdir -p no_backup/recovery
 graph=graphdesk-foundation.sqlite3
@@ -142,11 +166,13 @@ for file in "$graph" "$recovery"; do
     adb shell -T "run-as $pkg sh -c 'cat > no_backup/$file'" < "$work/original/$file"
 done
 printf '%s\n' "$graph_id" | adb shell -T "run-as $pkg sh -c 'cat > no_backup/core12-emulator-fixture'"
+stage='historical app launch and database comparison'
 launch historical
 snapshot historical
 "${checks[@]}" compare historical "$work/original" "$work/historical/no_backup" "$graph_id"
 
 # Real Package Manager update. Never uninstall, clear data, or allow a downgrade.
+stage='in-place Android package update and sandbox retention'
 adb install -r "$app"
 snapshot retained
 for file in "$graph" "$recovery" graph-library.json core12-emulator-fixture; do
@@ -154,16 +180,20 @@ for file in "$graph" "$recovery" graph-library.json core12-emulator-fixture; do
 done
 echo 'Package Manager in-place update retained graph, recovery store and catalog bytes before first candidate open.' \
     >> "$GITHUB_STEP_SUMMARY"
+echo '::notice::Package Manager in-place update retained graph, recovery and catalog bytes before candidate open.'
+stage='candidate app launch after update'
 adb install -t "$test_apk"
 launch candidate
 adb shell am force-stop "$pkg"
 for phase in upgrade reopen; do
     instrument "$phase" -e class "$pkg.Core12UpgradeTest#inspectHistoricalUpgrade" \
         -e graphId "$graph_id" -e todo "$todo"
+    stage="database comparison ($phase)"
     snapshot "$phase"
     "${checks[@]}" compare "$phase" "$work/original" "$work/$phase/no_backup" "$graph_id"
 done
 instrument recovery -e class "$pkg.Core12UpgradeTest#exerciseHistoricalUpgrade" \
     -e graphId "$graph_id" -e todo "$todo"
+stage='post-recovery integrity and search verification'
 snapshot post-recovery
 "${checks[@]}" compare post-recovery "$work/original" "$work/post-recovery/no_backup" "$graph_id"

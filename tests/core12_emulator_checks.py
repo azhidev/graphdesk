@@ -35,6 +35,11 @@ def summary(message):
         print(message, file=output)
 
 
+def notice(title, message):
+    escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::notice title={title}::{escaped}", flush=True)
+
+
 def seed(checkout, revision, original):
     todo, version = next((todo, version) for sha, todo, version in HISTORY if revision == sha)
     assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip() == revision
@@ -96,10 +101,12 @@ def compare_sandbox(phase, original, snapshot, graph_id):
             with sql(consistent) as db:
                 trigrams(db, edited=False)
     if phase == "post-recovery":
-        summary("- Post-recovery integrity and FK checks passed on both databases; old trigram hits removed and new hits found on the same block.")
+        message = "Post-recovery integrity and FK checks passed on both databases; old trigram hits removed and new hits found on the same block."
     else:
         note = " v12 trigram backfill verified by original row IDs." if phase != "historical" else ""
-        summary(f"- {phase}: {counts[0]} graph tables and {counts[1]} recovery tables match; integrity and FK checks passed.{note}")
+        message = f"{counts[0]} graph tables and {counts[1]} recovery tables match; integrity and FK checks passed.{note}"
+    summary(f"- {phase}: {message}")
+    notice(f"CORE-12 {phase} databases", message)
 
 
 def native(apk):
@@ -136,6 +143,10 @@ def results(phase, path, exit_code):
         summary(f"- {outcome}: `{test}`")
     passed = sum(outcome == "PASS" for outcome, _ in outcomes)
     summary(f"\n{passed}/{len(outcomes)} passed; adb/timeout exit `{exit_code}`, instrumentation completion `{final}`.\n")
+    notice(f"CORE-12 {phase} methods", "\n".join([
+        f"{passed}/{len(outcomes)} passed; adb/timeout exit {exit_code}; instrumentation completion {final}.",
+        *(f"{outcome}: {name}" for outcome, name in outcomes),
+    ]))
     rollup = [int(match[1]) for line in lines if (match := re.fullmatch(r"OK \((\d+) tests?\)", line.strip()))]
     assert exit_code == 0 and final == [-1] and passed > 0 and passed == len(outcomes) and rollup == [passed], (
         "instrumentation did not report a complete passing run; see raw test log"

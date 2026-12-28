@@ -150,6 +150,16 @@ at `0dc645075a8b23d1ddc570fcc098e9c9d47f5af6` caught unresolved rectangle height
 references in the new Enter-positioning test during instrumentation compilation.
 The test now derives the same dimensions from its existing top/bottom bounds;
 its assertions and the ARM64 workflow are unchanged.
+[ARM64 Full CI `52225904682`](https://github.com/azhidev/graphdesk/actions/runs/52225904682)
+passed with the fix at `66fb17151ca79e3291108b86545504d150de4298`. On the same
+SHA all three legs of [emulator run `52225904687`](https://github.com/azhidev/graphdesk/actions/runs/52225904687)
+passed the acceleration preflight. The `e4c62c0` leg subsequently failed in the
+combined build-and-execute step (exit 1). The public checks did not identify
+the failing command and downloading detailed logs required repository access
+not available to the guest. The gate now annotates the failed phase, successful
+APK and upgrade checkpoints, and actual test outcomes, without attaching APKs
+or disposable databases. A successful ARM64 build still does not establish an
+emulator result.
 A future emulator
 pass does not accept physical-device upgrade/rollback, real-keyboard IME/caret,
 RTL/TalkBack, or tall-day touch performance; see the
