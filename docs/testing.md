@@ -98,7 +98,7 @@ passed for `b8eb11a227f40f51ec133d44c400cf7ca5c3b6a9`: ARM64 JVM tests,
 Debug/Profile and instrumentation APK assembly, and the existing app signing
 workflow. This was not an instrumentation run.
 
-**Disposable emulator gate (prepared, not executed).** The separate review-only
+**Disposable emulator gate (instrumentation not yet executed).** The separate review-only
 workflow uses a standard Ubuntu 24.04 GitHub-hosted runner, requires accessible
 `/dev/kvm` and usable emulator acceleration, and boots a disposable API 35 x86_64
 image (min SDK 26, target SDK 35). `-PgraphdeskEmulatorAbi=x86_64` enables only
@@ -127,10 +127,16 @@ upgrade, with integrity, FKs and v12 trigram backfill verified. A synthetic
 instrumentation log exercised the report parser's accept and wrong-method reject
 paths; it is not Android test output.
 
-At preparation, the local guest had no Java/Android SDK and opening `/dev/kvm`
-as the session user returned `Permission denied`. The workflow is not yet on
-the remote review branch. There is no emulator run link, test outcome, device
-fixture injection, or Package Manager upgrade evidence yet. A future emulator
+The local guest had no Java/Android SDK and opening `/dev/kvm` as the session
+user returned `Permission denied`. In the first hosted
+[emulator run `52224561099`](https://github.com/azhidev/graphdesk/actions/runs/52224561099)
+at `0dc645075a8b23d1ddc570fcc098e9c9d47f5af6`, all three jobs passed the runner
+KVM access preflight, then the combined emulator/image step exited 127 before
+the build. The standard runner image does not list a preinstalled emulator;
+the follow-up explicitly installs the official stable SDK `emulator` package
+and reports package installation and acceleration as separate steps. There is
+no instrumentation outcome, device fixture injection, or Package Manager
+upgrade evidence from the first run. A future emulator
 pass does not accept physical-device upgrade/rollback, real-keyboard IME/caret,
 RTL/TalkBack, or tall-day touch performance; see the
 [manual registry](manual-acceptance.md#android-batch-5a--v25-owner-follow-ups).
