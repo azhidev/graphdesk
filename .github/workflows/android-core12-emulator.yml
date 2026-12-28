@@ -75,6 +75,15 @@ jobs:
         run: |
           sdkmanager --channel=0 emulator "$SYSTEM_IMAGE"
           sdkmanager --list_installed
+      - name: Provide the emulator's PulseAudio runtime library
+        run: |
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          # QEMU links libpulse even when the emulator is started with -no-audio.
+          if ! ldconfig -p | grep -F 'libpulse.so.0' > /dev/null; then
+            sudo -n apt-get update
+            sudo -n apt-get install -y --no-install-recommends libpulse0
+          fi
+          dpkg-query -W libpulse0
       - name: Check emulator hardware acceleration
         run: |
           emulator="$ANDROID_HOME/emulator/emulator"

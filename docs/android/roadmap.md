@@ -4695,8 +4695,10 @@ preflight in [run `52224561099`](https://github.com/azhidev/graphdesk/actions/ru
 but failed before assembly at emulator setup (exit 127). The explicit SDK
 emulator/image installation then succeeded in
 [run `52224899750`](https://github.com/azhidev/graphdesk/actions/runs/52224899750),
-but the emulator preflight still exited 127 before assembly; the next run
-surfaces the exact command and stderr in Checks. The local guest has no
+but emulator preflight still exited 127 before assembly.
+[Diagnostic run `52225252734`](https://github.com/azhidev/graphdesk/actions/runs/52225252734)
+confirmed that QEMU could not load `libpulse.so.0`. The owner approved adding
+`libpulse0` on the disposable hosted runner only. The local guest has no
 Android SDK and cannot open `/dev/kvm`.
 The pending gate includes both historical v11 graph/private recovery fixtures,
 an in-place package update with fixtures loaded into the historical install,

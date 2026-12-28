@@ -140,8 +140,12 @@ upgrade evidence from the first run.
 [Run `52224899750`](https://github.com/azhidev/graphdesk/actions/runs/52224899750)
 at `c920221837a8a935ed6c3bd0e40369a99fa33ca9` passed KVM device access and SDK
 emulator/image installation in all three jobs but failed at emulator preflight
-(exit 127). No APK assembly or Android tests ran. The next preflight reports
-the failing emulator command and stderr explicitly in Checks. A future emulator
+(exit 127). [Diagnostic run `52225252734`](https://github.com/azhidev/graphdesk/actions/runs/52225252734)
+at `4daf0926ac1f94985badc88f6cbf3dc5a8e60072` confirmed the exact blocker in all
+three jobs: `emulator -version` could not load `libpulse.so.0` in
+`qemu-system-x86_64`. No APK assembly or Android tests ran. The owner approved
+installing `libpulse0` on the disposable hosted runner only for the retry.
+A future emulator
 pass does not accept physical-device upgrade/rollback, real-keyboard IME/caret,
 RTL/TalkBack, or tall-day touch performance; see the
 [manual registry](manual-acceptance.md#android-batch-5a--v25-owner-follow-ups).
