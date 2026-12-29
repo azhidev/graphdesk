@@ -2,7 +2,8 @@ package org.graphdesk.android
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -59,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import kotlin.math.abs
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun JournalToolbarCustomizationButton(settings: JournalToolbarSettings, onChange: (JournalToolbarSettings) -> Unit) {
@@ -156,20 +161,20 @@ private fun JournalToolbarCustomization(
                 TextButton(onClick = onClose) { Text(stringResource(R.string.journal_toolbar_done), color = palette.accent) }
             }
             LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).fillMaxWidth().pointerInput(list) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { point ->
+                detectToolbarDragAfterLongPress(
+                    onStart = { point ->
                         pointer = point
                         target = null
                         source = hit(point)?.target
                     },
-                    onDragEnd = { finish(true) },
-                    onDragCancel = { finish(false) },
-                ) { change, _ ->
-                    if (source != null) {
-                        pointer = change.position
-                        target = hit(pointer)?.takeUnless { it.target == source }
-                    }
-                }
+                    onDrag = { point ->
+                        if (source != null) {
+                            pointer = point
+                            target = hit(point)?.takeUnless { it.target == source }
+                        }
+                    },
+                    onEnd = { apply -> finish(apply) },
+                )
             }) {
                 items(settings.order.size, key = { settings.order[it].name }) { index ->
                     val shortcut = settings.order[index]
@@ -220,6 +225,55 @@ private fun JournalToolbarCustomization(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Observe the Initial pass so a held drag consumes movement before the list's
+ * inner scrollable handler can claim the same vertical gesture.
+ */
+private suspend fun PointerInputScope.detectToolbarDragAfterLongPress(
+    onStart: (Offset) -> Unit,
+    onDrag: (Offset) -> Unit,
+    onEnd: (Boolean) -> Unit,
+) {
+    val slop = viewConfiguration.touchSlop
+    val timeout = viewConfiguration.longPressTimeoutMillis
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+        if (down.isConsumed) return@awaitEachGesture
+        val held = withTimeoutOrNull(timeout) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed || change.isConsumed) break
+                val delta = change.position - down.position
+                if (maxOf(abs(delta.x), abs(delta.y)) >= slop) break
+                val settled = awaitPointerEvent(PointerEventPass.Final)
+                if (settled.changes.any { it.isConsumed }) break
+            }
+            false
+        } ?: true
+        if (!held) return@awaitEachGesture
+        onStart(down.position)
+        var completed = false
+        try {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    change.consume()
+                    completed = true
+                    onEnd(true)
+                    break
+                }
+                if (change.isConsumed) break
+                onDrag(change.position)
+                change.consume()
+            }
+        } finally {
+            if (!completed) onEnd(false)
         }
     }
 }
