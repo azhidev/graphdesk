@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn journal_creation_paths_share_identity_without_seed_blocks() -> Result<()> {
+    let mut e = Editor::new(Graph::in_memory()?);
+    let date = "2024-02-28";
+    assert!(e.find_journal(date)?.is_none());
+    let explicit = e.journal(date)?;
+    assert!(e.graph.page_blocks(explicit.id)?.is_empty());
+    let first = e.submit_note(date, Uuid::new_v4(), "first")?;
+    assert_eq!(first.page, explicit);
+    assert_eq!(e.graph.page_blocks(explicit.id)?.len(), 1);
+
+    let other = "2024-02-29";
+    assert!(e.find_journal(other)?.is_none());
+    let id = Uuid::new_v4();
+    let second = e.submit_note(other, id, "second")?;
+    assert_eq!(e.journal(other)?, second.page);
+    assert_eq!(e.submit_note(other, id, "second")?.block, second.block);
+    assert_eq!(e.graph.page_blocks(second.page.id)?.len(), 1);
+    assert_eq!(e.graph.pages()?.iter().filter(|p| p.journal_date.is_some()).count(), 2);
+    Ok(())
+}
+
+#[test]
 fn oversized_initial_note_saves_like_other_nondestructive_edits() -> Result<()> {
     let mut e = Editor::new(Graph::in_memory()?);
     let id = Uuid::new_v4();

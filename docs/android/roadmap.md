@@ -938,6 +938,24 @@ template tree per eligible creation, zero partial trees or duplicate inserts,
 no changes to existing content on template edits. Local-first only; no storage
 or FFI change before [architecture review](../architecture.md#android-writing-first-review-scope).
 
+**2026-12-29 isolated lifecycle pilot:** a minimal shared absent-day insertion
+helper and focused regression are drafted on a separate local worktree, based on
+`caf52af`. No template initialization, storage/API, migration or UI change; Rust
+compilation and test execution are pending. CORE-12 review and durable lifecycle
+design remain gates; AND-TEMPLATE-01 remains not implemented.
+
+
+**2026-12-29 Schema 13 isolated follow-up:** owner approved the first deliberate
+persisted block write (including explicit blank line) as the initialization
+boundary; ensure/view/link/draft stays pending. The earlier helper-only
+candidate passed Core CI at a695f8e (183 passed, 1 ignored). A separate local
+Schema 13 disabled-only Core candidate now records durable legacy/skipped/
+deleted per-date outcomes; first-write rollback is atomic. New Core regressions
+passed locally (190 passed, 0 failed, 1 ignored after fixture correction).
+Template settings/seeding, FFI/Android/desktop
+integration, real-file migration, release and CORE-12 manual gate remain open.
+AND-TEMPLATE-01 remains not implemented.
+
 ### AND-EDIT-01 — Unified block geometry (P0)
 
 **Description:** Keep a block's text in the exact visual position when entering

@@ -2465,3 +2465,39 @@ Use disposable graphs for failure injection.
   packaging exists) upgrade/uninstall preserving notes.
 - Measure startup, idle CPU/RSS and representative edit/search latency before
   claiming performance targets or adding optimization infrastructure.
+
+## Daily Template lifecycle pilot
+
+2026-12-29, local-only Runflare worktree based on `caf52af`. The proposed
+behavior-preserving extraction shares absent journal insertion; no migration,
+public API, seed blocks, or UI change. New regression
+`journal_creation_paths_share_identity_without_seed_blocks` exercises explicit
+creation then note, note then explicit creation, and retry identity. Existing
+atomic note submission, rollback, read-only lookup and tombstone regressions
+remain relevant. Rust compiler/Cargo unavailable on the pilot; none ran. This is
+not a validated implementation, native acceptance, or a release. No CI triggered.
+
+2026-12-29 update: the isolated lifecycle-only candidate a695f8e passed hosted
+Core CI (183 passed, 1 intentionally ignored; run 52584336357). This verifies
+that earlier revision only. New Schema 13 local-only candidate extends the
+suite with first-write, date-reference, migration 11/12, rollback/retry,
+invalid FK and bypass, undo/delete/recreate, and two-connection tests in
+journal_template_tests.rs. Rust execution subsequently completed locally on Runflare (Rust 1.99.1,
+offline locked dependencies, one job, disposable checkout). Initial focused
+Core tests: 7 passed; initial full run: 189 passed, 1 failed, 1 ignored.
+The sole failure was a synthetic schema-9 fixture that retained the new
+schema-13 table and two triggers; corrected only fixture teardown and
+asserted version 9 and absence of those objects. Production migration 013
+was unchanged. Retest: exact regression passed (1/1); full Core passed
+190 tests, 0 failures, 1 intentionally ignored; doc-tests: 0. Completed
+2026-12-29 20:39:42 UTC. Regression/full elapsed 25.8/90.5 s, average CPU
+89.4/97.8% of the 0.34-core quota; peak working RAM 856.3 MiB, scratch
+950.4 MiB, zero OOM/kill delta. No real-graph upgrade or native acceptance;
+CORE-12 manual gate remains open. This is local candidate evidence, not
+new hosted CI, release, or activation of Daily Template.
+
+Direct SQLite smoke (Runflare, disposable DB): 8/8 passed with original
+001 schema, actual 013 SQL and the exact marker statement extracted from Rust.
+Legacy empty/populated, pending bypass, FK rollback, disabled first write,
+clear/delete/recreate, pending deletion, two writers, integrity/FK checks.
+This did not run migrations 2–12, Rust wrappers, FTS, or native clients.

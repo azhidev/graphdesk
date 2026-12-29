@@ -87,6 +87,33 @@ from today's preferences. Test simultaneous first writes, same-ID retry,
 failure between child inserts, stale sessions, undo/redo after config change,
 cleared days, disabled mode, Jalali midnight and cross-graph isolation.
 
+**2026-12-29 isolated lifecycle pilot (uncommitted, not validated):** extract only
+absent journal page/row insertion into a private transaction-local helper used by
+both writers. Preserve their existing validation, lookup, history and retry checks,
+reference resolution, transaction ownership and commit order. This does not seed
+templates, establish durable day provenance, approve storage/API, or close CORE-12.
+The focused regression covers both creation orders and retry identity; compilation
+and execution are pending. See [testing](testing.md#daily-template-lifecycle-pilot).
+
+
+**2026-12-29 Schema 13 isolated Core candidate (owner-approved design):**
+The trigger is the first deliberate persisted block write, not creation of an
+empty day by ensure/open/date link. Migration 013 records all existing days as
+legacy; absent state means pending. The graph-local date-keyed terminal state
+survives deletion and clear; a deletion of a pending day is terminal. First
+write while disabled records skipped in the same IMMEDIATE transaction as the
+requested insert. Existing terminal outcomes are never changed by later writes.
+Guard pending block insertion at SQL level even on an already-open stale writer;
+this is not full stale-client exclusion. Close older clients before migration.
+Previously deleted dates absent from pre-13 databases cannot be reconstructed.
+No seeding, config, FFI, UI, release or real graph upgrade is approved here.
+The earlier lifecycle-only candidate passed Core CI at a695f8e (183 passed,
+1 ignored, run 52584336357). Schema 13 local Core retest passed 190 tests,
+0 failures, 1 ignored after correcting the artificial schema-9 fixture.
+See [testing](testing.md#daily-template-lifecycle-pilot); native integration,
+real-file migration and CORE-12 manual acceptance remain open.
+CORE-12 manual acceptance and full template implementation remain open.
+
 ### Canonical schema 12 integration candidate
 
 Android migrations 1–11 are the only canonical history. Migration 12 adds the

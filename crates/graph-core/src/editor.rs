@@ -307,13 +307,11 @@ impl Editor {
             Some(page) => page,
             None => {
                 let LineTarget::Journal(date) = target else { return Err(Error::NotFound); };
-                let page_id = Uuid::new_v4();
-                tx.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,?2,?2)", params![page_id.to_string(), date])?;
-                tx.execute("INSERT INTO journals(page_id,date) VALUES(?1,?2)", params![page_id.to_string(), date])?;
-                crate::Page { id: page_id, title: date.into(), journal_date: Some(date.into()) }
+                crate::insert_journal_page(&tx, date)?
             }
         };
         if matches!(target, LineTarget::Journal(_)) { crate::references::resolve(&tx)?; }
+        crate::finish_disabled_daily_template(&tx, page.id)?;
         tx.execute("INSERT INTO blocks(id,page_id,position,content,task_status)
             SELECT ?1,?2,coalesce(max(position)+1,0),?3,?4 FROM blocks WHERE page_id=?2 AND parent_id IS NULL",
             params![id.to_string(), page.id.to_string(), content, todo.then_some(crate::TaskStatus::Todo.as_str())])?;
@@ -434,6 +432,9 @@ impl Editor {
             EditAction::Split { id, .. } => before.get(id).map(|r| r.inline.clone()),
             _ => None,
         };
+        if matches!(&action, EditAction::Append) {
+            crate::finish_disabled_daily_template(&tx, page_id)?;
+        }
         let (focus_before, focus_after) = apply_action(&tx, page_id, &before, action)?;
         let interim = snapshot_scope(&tx, page_id, scope)?;
         for (id, record) in &interim {

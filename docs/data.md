@@ -271,3 +271,17 @@ failed recovery writes, and on disk/full I/O, forced termination or power/hardwa
 failure. Only acknowledged captures are recovery-protected; **Saved** separately
 means the graph write was acknowledged. This is best-effort local text recovery,
 not a zero-data-loss promise or a graph backup.
+
+### Isolated Schema 13 Daily Template lifecycle candidate (not released)
+
+The approved Core candidate adds a journal-date keyed terminal record, not
+user template content. Existing journals (even empty) migrate as legacy;
+new journals are pending until the first persisted user block. Disabled mode
+records skipped; deletion preserves a terminal date record. Old clients must
+be closed before upgrading; an older binary cannot reopen a future schema.
+The pending-insert guard does not prevent every kind of already-open old-client
+write. A previously deleted date absent from the older graph has no recoverable
+provenance. No existing graph should be migrated for this candidate; use only
+disposable copies. The table is part of the graph database and must be retained
+with its backup/restoration. Real upgrade, platform compatibility and recovery
+validation remain pending.
