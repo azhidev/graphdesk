@@ -4718,6 +4718,30 @@ real IME/RTL/TalkBack and gesture performance are still separate acceptance
 requirements. CORE-12 remains open for owner review.
 See [executed evidence](../testing.md#canonical-schema-12-candidate-core-12) and
 [`CORE-12-M01`](../manual-acceptance.md#canonical-schema-12-candidate--review-gate).
+
+**Hosted emulator recovery update (2026-12-29, source
+`4ef4660fc57b227289bd4ef15b98dc6f63fb2301`):** the isolated review branch passed
+the Android internal test build
+[run `52473302702`](https://github.com/azhidev/graphdesk/actions/runs/52473302702)
+and all five disposable API 35 x86_64 emulator legs in
+[run `52473302666`](https://github.com/azhidev/graphdesk/actions/runs/52473302666):
+`suite` (`18/18` focused instrumentation methods), `v25-b6`, `v25-e4`,
+`b6-open`, and `b6-incompatible`. The shipped v25 baseline
+`12d5a9931cbda094ee23014cee2f7fd70b58731b` was exercised with exact `b6de9c8`
+(v2 recovery) and `e4c62c0` (v3 recovery) fixtures through real in-place package
+updates; candidate graph v11→v12 and recovery v2/v3→v5 upgrade/reopen/recovery,
+42 graph and 3 recovery table comparisons, integrity/FKs, time records,
+receipts, drafts/notes and search backfill all passed. The compatible b6
+single-page fixture injection and rich-fixture OpenFailed/Conflict proof also
+passed. The exact `e4c62c0` source cannot build unmodified (`revealFocused`
+unresolved at `WorkspaceContent.kt:1733`) and was never assembled/executed; its
+exact fixture is covered through v25 baseline plus candidate upgrade, while the
+b6 open proof is separately labeled fixture injection. Android runtime
+migration/recovery are automatically verified only on this hosted x86_64
+emulator with synthetic fixtures, not on a physical ARM64 device or manual
+acceptance; `CORE-12-M01` remains **Not run on device** and CORE-12 remains open
+for owner review. See
+[executed evidence](../testing.md#canonical-schema-12-candidate-core-12).
 `AND-TEMPLATE-01` and durable journal-day lifecycle work follow only after this
 gate; `SYNC-01` stays deferred.
 

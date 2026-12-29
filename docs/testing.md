@@ -173,6 +173,78 @@ pass does not accept physical-device upgrade/rollback, real-keyboard IME/caret,
 RTL/TalkBack, or tall-day touch performance; see the
 [manual registry](manual-acceptance.md#android-batch-5a--v25-owner-follow-ups).
 
+**Hosted disposable emulator recovery evidence (2026-12-29, source
+`4ef4660fc57b227289bd4ef15b98dc6f63fb2301`).** The isolated
+`review/core-12-candidate` push passed the Android internal test build
+[run `52473302702`](https://github.com/azhidev/graphdesk/actions/runs/52473302702)
+(build job `162329934490`: app/instrumentation assembly plus signed Debug/Profile
+APKs, versionCode 25; Debug SHA-256
+`4c61c7ae9e86e29b732f869677387cecb6ceb325625cc26abaebbb1c492961ef`, Profile
+SHA-256 `ffd586500421d20ac90c9df1e2d3ca8946fa56d6011f61f2bd09a86c3ab0a3ae`)
+and all five CORE-12 disposable emulator jobs in
+[run `52473302666`](https://github.com/azhidev/graphdesk/actions/runs/52473302666):
+`suite` job `162329934775`, `v25-b6` job `162329934686`, `v25-e4` job
+`162329934580`, `b6-open` job `162329934249`, and `b6-incompatible` job
+`162329934691`. The gate used GitHub-hosted Ubuntu runners, accessible KVM, a
+fresh API 35 x86_64 disposable emulator, the reviewed test-only x86_64 Debug
+ABI/signing adjustments, and synthetic fixtures only; package ID
+`org.graphdesk.android`, versionCode 25, ARM64 default packaging and the pinned
+signer were unchanged. Public Checks annotations were emitted in bounded chunks
+so full results and failure details stayed visible.
+
+- **`suite`**: all 18 required methods passed with `complete=True` (11
+  `AndroidGraphTest`, 4 `JournalDayBoundaryTest` including scroll-mode/body-hold
+  reorder, 1 `JournalHistoryScrollTest`, 1 `JournalRemovalFocusTest`, and 1
+  `JournalToolbarAndroidTest` customization/RTL drag method). Per-method
+  invocations reported no timeout or failure. The day-footer geometry now uses
+  a measured height modifier instead of a custom empty layout, and the toolbar
+  held-drag detector observes the Initial pointer pass so list scrolling does
+  not claim the reorder movement.
+- **`v25-b6`**: shipped v25
+  `12d5a9931cbda094ee23014cee2f7fd70b58731b` opened the rich fixture generated
+  from exact `b6de9c8d072821cfd12c56bc9cce4633ea19d981` (plain note, recovery v2)
+  and migrated recovery to user_version 3 with the pending note at `todo=0`;
+  42 graph tables and 3 recovery tables matched original rows with graph history
+  at v11 and integrity/FKs OK. A real same-package/same-signer Package Manager
+  `adb install -r` retained graph, recovery and catalog bytes before the first
+  candidate open. Candidate `Core12UpgradeTest#inspectHistoricalUpgrade` passed
+  for upgrade and reopen (`42 graph tables and 3 recovery tables match`; graph
+  migrated to v12 with trigram backfill verified by original block IDs; recovery
+  user_version 5), `exerciseHistoricalUpgrade` passed, and post-recovery
+  integrity/FKs passed with the old trigram hit removed and the new hit found.
+- **`v25-e4`**: the same shipped v25 baseline opened the exact `e4c62c0` fixture
+  (TODO intent, recovery v3), preserved `v3 pending TODO`, passed the in-place
+  update byte-retention check, and passed candidate upgrade, reopen, recovery
+  exercise and post-recovery integrity/search checks with the same table/row
+  counts and versions as `v25-b6`.
+- **`b6-open`**: historical b6de9c8 APK (versionCode 1) opened the separately
+  labeled compatible single-page fixture injection, preserving graph title/note,
+  pending draft and pending note with all 42 graph and 3 recovery tables
+  unchanged and integrity/FKs OK.
+- **`b6-incompatible`**: historical b6de9c8 APK on the rich fixture observed the
+  exact `Could not open the local graph library.` and `The saved note changed.
+  Reload it before saving again.` labels, leaving all 42 graph and 3 recovery
+  tables unchanged with integrity/FKs OK.
+
+**Limitations and verification boundary.** The exact historical `e4c62c0`
+source cannot build unmodified at
+`apps/android/app/src/main/java/org/graphdesk/android/WorkspaceContent.kt:1733`
+(`Unresolved reference 'revealFocused'`), so no `e4c62c0` APK was assembled or
+executed; its exact v3/TODO fixture is covered through the shipped v25 baseline
+and candidate upgrade instead. When opened by the historical b6de9c8 APK, the
+rich b6 fixture is incompatible and activates only the exact OpenFailed/Conflict
+state; the b6 open proof is therefore the separate compatible single-page
+fixture-injection test, not a direct historical rich-graph open. Android runtime
+migration/recovery are verified on this disposable x86_64 emulator with
+synthetic fixtures (candidate graph v11→v12, recovery v2/v3→v5, reopen/retry,
+drafts, time records/receipts, search and integrity/FKs); they are **not**
+verified on a physical ARM64 device, real user data, manual IME/RTL/TalkBack or
+performance acceptance. `CORE-12-M01` remains **Not run on device**. An
+intermediate push at `f53ed51` passed four emulator legs and had `v25-e4`
+canceled at the 45-minute job limit after an unbounded adb read stalled; timeout
+bounds and robust incomplete-window handling in the final gate resolved that
+without changing product behavior.
+
 For the latest verified build containing Batch 1–4, see
 [v25 preparation](#v25-preparation--batch-14-full-ci-build-artifact-verification-and-signed-profile-apk).
 The per-batch records below preserve the local validation actually performed
