@@ -307,10 +307,7 @@ impl Editor {
             Some(page) => page,
             None => {
                 let LineTarget::Journal(date) = target else { return Err(Error::NotFound); };
-                let page_id = Uuid::new_v4();
-                tx.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,?2,?2)", params![page_id.to_string(), date])?;
-                tx.execute("INSERT INTO journals(page_id,date) VALUES(?1,?2)", params![page_id.to_string(), date])?;
-                crate::Page { id: page_id, title: date.into(), journal_date: Some(date.into()) }
+                crate::insert_journal_page(&tx, date)?
             }
         };
         if matches!(target, LineTarget::Journal(_)) { crate::references::resolve(&tx)?; }

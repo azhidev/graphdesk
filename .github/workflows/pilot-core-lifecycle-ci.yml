@@ -1,0 +1,38 @@
+name: Pilot GraphDesk Core lifecycle tests
+
+on:
+  push:
+    branches: [pilot/core-lifecycle-ci-20261229]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pilot-core-lifecycle-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Runner resources before tests
+        run: |
+          nproc
+          free -h
+          df -h .
+      - name: Install repository-pinned Rust
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          rustc --version
+          cargo --version
+      - name: Locked Core test suite
+        run: /usr/bin/time -v cargo test --locked -p graph-core
+      - name: Runner resources after tests
+        if: always()
+        run: |
+          free -h
+          df -h .

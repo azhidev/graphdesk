@@ -2465,3 +2465,14 @@ Use disposable graphs for failure injection.
   packaging exists) upgrade/uninstall preserving notes.
 - Measure startup, idle CPU/RSS and representative edit/search latency before
   claiming performance targets or adding optimization infrastructure.
+
+## Daily Template lifecycle pilot
+
+2026-12-29, local-only Runflare worktree based on `caf52af`. The proposed
+behavior-preserving extraction shares absent journal insertion; no migration,
+public API, seed blocks, or UI change. New regression
+`journal_creation_paths_share_identity_without_seed_blocks` exercises explicit
+creation then note, note then explicit creation, and retry identity. Existing
+atomic note submission, rollback, read-only lookup and tombstone regressions
+remain relevant. Rust compiler/Cargo unavailable on the pilot; none ran. This is
+not a validated implementation, native acceptance, or a release. No CI triggered.

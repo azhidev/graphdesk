@@ -87,6 +87,14 @@ from today's preferences. Test simultaneous first writes, same-ID retry,
 failure between child inserts, stale sessions, undo/redo after config change,
 cleared days, disabled mode, Jalali midnight and cross-graph isolation.
 
+**2026-12-29 isolated lifecycle pilot (uncommitted, not validated):** extract only
+absent journal page/row insertion into a private transaction-local helper used by
+both writers. Preserve their existing validation, lookup, history and retry checks,
+reference resolution, transaction ownership and commit order. This does not seed
+templates, establish durable day provenance, approve storage/API, or close CORE-12.
+The focused regression covers both creation orders and retry identity; compilation
+and execution are pending. See [testing](testing.md#daily-template-lifecycle-pilot).
+
 ### Canonical schema 12 integration candidate
 
 Android migrations 1–11 are the only canonical history. Migration 12 adds the

@@ -1390,6 +1390,12 @@ acceptance here.
 | `CORE-12-M01` | On Android, open a disposable v11 app/library backup with nested pages, journals, tasks, mixed-script references, time records and receipts, habits, settings, and pending drafts. Verify upgrade, restart, graph switching and recovery; verify rollback from the untouched pre-upgrade backup. | Not run on device |
 | `CORE-12-M02` | On desktop, reject a disposable legacy desktop v11 graph without changing files or active graph. Create a fresh v12 graph in a different path, exercise mixed-language substring search, editor and recovery. Confirm tracker data on a shared-schema disposable test graph survives reads/writes. | Full manual scenario not run |
 
+**2026-12-29 owner observation (partial, not full M01):** after receiving the
+ARM64 Profile APK link for source `4ef4660`, the owner reported data was present
+and no particular problem was observed. Device model, exact upgrade path, graph
+fixture, draft recovery and rollback checks were not established; the full M01
+and M02 scenarios remain open. No retest or acceptance inferred.
+
 ## M10.4 — Habits analytics
 
 | ID / priority | Scenario | Expected result | Status |

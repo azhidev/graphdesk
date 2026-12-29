@@ -413,11 +413,7 @@ impl Graph {
         let page = if let Some(page) = lookup_journal(&tx, date)? {
             page
         } else {
-            let id = Uuid::new_v4();
-            // An ordinary page with the same title is not silently converted.
-            tx.execute("INSERT INTO pages(id, title, title_key) VALUES (?1, ?2, ?2)", params![id.to_string(), date])?;
-            tx.execute("INSERT INTO journals(page_id, date) VALUES (?1, ?2)", params![id.to_string(), date])?;
-            Page { id, title: date.into(), journal_date: Some(date.into()) }
+            insert_journal_page(&tx, date)?
         };
         references::resolve(&tx)?;
         tx.commit()?;
@@ -636,6 +632,15 @@ fn lookup_page(conn: &Connection, id: Uuid) -> Result<Option<Page>> {
     conn.query_row("SELECT p.id,p.title,j.date FROM pages p LEFT JOIN journals j ON j.page_id=p.id WHERE p.id=?1",
         [id.to_string()], read_page).optional()?.map(decode_page).transpose()
 }
+// Only called for a validated, absent journal under the caller's immediate transaction.
+// An ordinary page with the same title is not silently converted.
+fn insert_journal_page(tx: &rusqlite::Transaction<'_>, date: &str) -> Result<Page> {
+    let id = Uuid::new_v4();
+    tx.execute("INSERT INTO pages(id, title, title_key) VALUES (?1, ?2, ?2)", params![id.to_string(), date])?;
+    tx.execute("INSERT INTO journals(page_id, date) VALUES (?1, ?2)", params![id.to_string(), date])?;
+    Ok(Page { id, title: date.into(), journal_date: Some(date.into()) })
+}
+
 fn lookup_journal(conn: &Connection, date: &str) -> Result<Option<Page>> {
     conn.query_row("SELECT p.id,p.title,j.date FROM journals j JOIN pages p ON p.id=j.page_id WHERE j.date=?1",
         [date], read_page).optional()?.map(decode_page).transpose()
