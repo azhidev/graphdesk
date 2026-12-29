@@ -84,7 +84,7 @@ check_app() {
 install_apk() {
     local label=$1 rc=0 out
     shift
-    out=$(adb install "$@" 2>&1) || rc=$?
+    out=$(timeout 120 adb install "$@" 2>&1) || rc=$?
     if (( rc != 0 )) || grep -Eq '^(Failure|Error)' <<<"$out"; then
         annotate error "CORE-12 install" "$label: adb install failed (exit $rc): $out"
         return $(( rc != 0 ? rc : 1 ))
@@ -212,7 +212,7 @@ instrument() {
 snapshot() {
     local name=$1 attempt rc=0 out
     for attempt in 1 2 3; do
-        out=$(adb shell am force-stop "$pkg" 2>&1) || rc=$?
+        out=$(timeout 30 adb shell am force-stop "$pkg" 2>&1) || rc=$?
         if (( rc != 0 )); then
             annotate error "CORE-12 snapshot" "$name: am force-stop failed during $stage (exit $rc): $out"
             return 1
@@ -238,11 +238,11 @@ snapshot() {
 last_dump=
 dump_window() {
     local ui=/data/local/tmp/core12-window.xml dump_out cat_err rc=0 cat_rc=0
-    adb shell rm -f "$ui" >/dev/null 2>&1 || true
+    timeout 10 adb shell rm -f "$ui" >/dev/null 2>&1 || true
     dump_out=$(timeout 12 adb shell uiautomator dump "$ui" 2>&1 | tr -d '\r') || rc=$?
     : > "$work/window.xml"
     if (( rc == 0 )); then
-        cat_err=$(adb exec-out cat "$ui" 2>&1 > "$work/window.xml") || cat_rc=$?
+        cat_err=$(timeout 12 adb exec-out cat "$ui" 2>&1 > "$work/window.xml") || cat_rc=$?
     else
         cat_err="skipped because uiautomator dump failed"
     fi
@@ -260,7 +260,7 @@ diagnose_window() {
 }
 start_activity() {
     local label=$1 rc=0 start
-    start=$(adb shell am start -W -n "$pkg/.MainActivity" 2>&1 | tr -d '\r') || rc=$?
+    start=$(timeout 60 adb shell am start -W -n "$pkg/.MainActivity" 2>&1 | tr -d '\r') || rc=$?
     if (( rc != 0 )) || grep -Eq '^(Error|Exception)|^Status: (error|timeout)' <<<"$start"; then
         annotate error "CORE-12 launch" "$label: am start -W failed (exit $rc): $start"
         return 1
@@ -275,7 +275,7 @@ launch() {
         if dump_window; then
             if "${checks[@]}" window "$work/window.xml"; then
                 echo "$label: MainActivity exposed the historical graph title or note"
-                adb shell rm -f "$ui" >/dev/null 2>&1 || true
+                timeout 10 adb shell rm -f "$ui" >/dev/null 2>&1 || true
                 return 0
             fi
         fi
@@ -292,7 +292,7 @@ launch_failure() {
         if dump_window; then
             if "${checks[@]}" window "$work/window.xml" --failure; then
                 echo "$label: exact OpenFailed/Conflict labels observed"
-                adb shell rm -f "$ui" >/dev/null 2>&1 || true
+                timeout 10 adb shell rm -f "$ui" >/dev/null 2>&1 || true
                 return 0
             fi
         fi
@@ -304,7 +304,7 @@ launch_failure() {
 }
 inject_fixture() {
     local out rc=0
-    out=$(adb shell run-as "$pkg" mkdir -p no_backup/recovery 2>&1) || rc=$?
+    out=$(timeout 30 adb shell run-as "$pkg" mkdir -p no_backup/recovery 2>&1) || rc=$?
     if (( rc != 0 )); then
         annotate error "CORE-12 fixture" "Could not create the app-private fixture directory during $stage (exit $rc): $out"
         return 1
@@ -313,20 +313,20 @@ inject_fixture() {
     for file in "$graph" "$recovery"; do
         # Binary data goes through stdin, not an external/shared Android directory.
         rc=0
-        out=$(adb shell -T "run-as $pkg sh -c 'cat > no_backup/$file'" < "$work/original/$file" 2>&1) || rc=$?
+        out=$(timeout 30 adb shell -T "run-as $pkg sh -c 'cat > no_backup/$file'" < "$work/original/$file" 2>&1) || rc=$?
         if (( rc != 0 )); then
             annotate error "CORE-12 fixture" "Could not inject $file into the app sandbox during $stage (exit $rc): $out"
             return 1
         fi
     done
     rc=0
-    out=$(printf '%s\n' "$graph_id" | adb shell -T "run-as $pkg sh -c 'cat > no_backup/core12-emulator-fixture'" 2>&1) || rc=$?
+    out=$(printf '%s\n' "$graph_id" | timeout 30 adb shell -T "run-as $pkg sh -c 'cat > no_backup/core12-emulator-fixture'" 2>&1) || rc=$?
     if (( rc != 0 )); then
         annotate error "CORE-12 fixture" "Could not record the fixture graph ID in the app sandbox during $stage (exit $rc): $out"
         return 1
     fi
     rc=0
-    out=$(adb shell run-as "$pkg" chmod 600 "no_backup/$graph" "no_backup/$recovery" "no_backup/core12-emulator-fixture" 2>&1) || rc=$?
+    out=$(timeout 30 adb shell run-as "$pkg" chmod 600 "no_backup/$graph" "no_backup/$recovery" "no_backup/core12-emulator-fixture" 2>&1) || rc=$?
     if (( rc != 0 )); then
         annotate error "CORE-12 fixture" "Could not enforce private fixture file modes during $stage (exit $rc): $out"
         return 1
@@ -383,7 +383,7 @@ stage='candidate test APK installation'
 install_apk "candidate test APK" -t "$test_apk"
 stage='candidate app launch after update'
 launch candidate
-adb shell am force-stop "$pkg"
+timeout 30 adb shell am force-stop "$pkg" || true
 for phase in upgrade reopen; do
     instrument "$phase" -e class "$pkg.Core12UpgradeTest#inspectHistoricalUpgrade" \
         -e graphId "$graph_id" -e todo "$fixture_todo"
