@@ -79,6 +79,12 @@ impl Editor {
 
     pub fn graph(&self) -> &Graph { &self.graph }
 
+    pub fn daily_template(&self) -> Result<crate::DailyTemplateConfig> { self.graph.daily_template() }
+
+    pub fn set_daily_template(&mut self, expected_revision: i64, enabled: bool, today: &str, nodes: Vec<crate::DailyTemplateNode>) -> Result<crate::DailyTemplateConfig> {
+        self.graph.set_daily_template(expected_revision, enabled, today, nodes)
+    }
+
     /// Extension-only mutations cannot touch block replay preconditions. Do not
     /// expose general mutable graph access here: graph_mut intentionally clears undo.
     pub fn extension_configure(&mut self, id: &str, enabled: bool) -> Result<()> {
@@ -311,7 +317,7 @@ impl Editor {
             }
         };
         if matches!(target, LineTarget::Journal(_)) { crate::references::resolve(&tx)?; }
-        crate::finish_disabled_daily_template(&tx, page.id)?;
+        crate::daily_template::initialize(&tx, page.id)?;
         tx.execute("INSERT INTO blocks(id,page_id,position,content,task_status)
             SELECT ?1,?2,coalesce(max(position)+1,0),?3,?4 FROM blocks WHERE page_id=?2 AND parent_id IS NULL",
             params![id.to_string(), page.id.to_string(), content, todo.then_some(crate::TaskStatus::Todo.as_str())])?;
@@ -417,7 +423,10 @@ impl Editor {
         // Debounced text saves read/retain only the touched row and its metadata.
         // Structural actions may need the complete page to compute ordering deltas.
         let scope = match &action { EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::SetTaskPriority { id, .. } => Some(*id), _ => None };
-        let before = snapshot_scope(&tx, page_id, scope)?;
+        let mut before = snapshot_scope(&tx, page_id, scope)?;
+        let visible_before_seed = if matches!(&action, EditAction::Append) && crate::daily_template::initialize(&tx, page_id)? {
+            Some(std::mem::replace(&mut before, snapshot_scope(&tx, page_id, scope)?))
+        } else { None };
         if let EditAction::Delete { id, token } = &action {
             let plan = self.deletion.take().ok_or_else(|| Error::Conflict("prepare deletion again".into()))?;
             if plan.token != *token || plan.page != page_id || plan.id != *id || plan.before != before {
@@ -432,9 +441,6 @@ impl Editor {
             EditAction::Split { id, .. } => before.get(id).map(|r| r.inline.clone()),
             _ => None,
         };
-        if matches!(&action, EditAction::Append) {
-            crate::finish_disabled_daily_template(&tx, page_id)?;
-        }
         let (focus_before, focus_after) = apply_action(&tx, page_id, &before, action)?;
         let interim = snapshot_scope(&tx, page_id, scope)?;
         for (id, record) in &interim {
@@ -445,9 +451,10 @@ impl Editor {
         }
         let after = snapshot_scope(&tx, page_id, scope)?;
         let delta = differences(&before, &after);
-        let mut result = result_diff(&before, &after, focus_after);
+        let visible_before = visible_before_seed.as_ref().unwrap_or(&before);
+        let mut result = result_diff(visible_before, &after, focus_after);
         for record in after.values() {
-            if scope.is_some() || before.get(&record.block.id) != Some(record) {
+            if scope.is_some() || visible_before.get(&record.block.id) != Some(record) {
                 result.revisions.insert(record.block.id, tx.query_row("SELECT revision FROM block_revisions WHERE block_id=?1", [record.block.id.to_string()], |r| r.get(0))?);
             }
         }

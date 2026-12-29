@@ -2501,3 +2501,17 @@ Direct SQLite smoke (Runflare, disposable DB): 8/8 passed with original
 Legacy empty/populated, pending bypass, FK rollback, disabled first write,
 clear/delete/recreate, pending deletion, two writers, integrity/FK checks.
 This did not run migrations 2–12, Rust wrappers, FTS, or native clients.
+
+
+## Daily Template Core MVP (Schema 14)
+
+2026-12-29 Runflare local disposable candidate, based on c7f9059: four
+new targeted tests passed, zero failures, 191 filtered. Covers config validation,
+revision conflicts, persistence and activation/disable/re-enable, graph isolation,
+three deliberate writer paths, visible Append and undo baseline, capture retry,
+reference reservation, atomic rollback after seed inserts, stale skip guard,
+and concurrent enabled first writers. Rust 1.99.1, offline locked one job,
+27.3 s including compilation (test 0.50 s), peak working RAM 929.3 MiB,
+957.8 MiB scratch, 89.5% CPU quota, no OOM or kill. This is not a full Core
+rerun, native build or acceptance. Full Core CI once at final integration;
+CORE-12-M01/M02 remain open and no existing Graph was migrated.

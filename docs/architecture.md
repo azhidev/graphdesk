@@ -114,6 +114,26 @@ See [testing](testing.md#daily-template-lifecycle-pilot); native integration,
 real-file migration and CORE-12 manual acceptance remain open.
 CORE-12 manual acceptance and full template implementation remain open.
 
+#### Daily Template Core MVP (isolated Schema 14 candidate)
+
+Graph-owned revisioned configuration is stored in migration 014, disabled by
+default, with an ordered parent-first tree (64 nodes, depth 8, 16 KiB compact
+JSON). Editing a template preserves existing journal blocks and activation
+boundary. Enabling or re-enabling starts no earlier than the day after the
+explicit client civil date; it never retroactively seeds earlier dates. The
+cutoff does not reconstruct unknowable pre-13 deletion history. Migration 013
+terminal outcomes remain unchanged. The three first-write paths atomically
+record applied/skipped, create fresh seed UUIDs with reference/revision
+maintenance, and persist the user block. Append returns seed rows in its
+visible diff but keeps seed rows outside user undo; capture UI must refresh
+its page on first initialization. A stale schema-13 skip cannot consume a
+pending eligible day; all old clients must still close before upgrade.
+
+Four targeted Core tests passed (2026-12-29, Runflare); full Core CI, FFI and
+native settings/preview integration, real upgrade and CORE-12 manual acceptance
+remain pending. Development may proceed in parallel; the manual gate is a
+release prerequisite. See [testing](testing.md#daily-template-core-mvp-schema-14).
+
 ### Canonical schema 12 integration candidate
 
 Android migrations 1–11 are the only canonical history. Migration 12 adds the

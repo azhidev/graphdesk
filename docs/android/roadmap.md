@@ -954,7 +954,11 @@ deleted per-date outcomes; first-write rollback is atomic. New Core regressions
 passed locally (190 passed, 0 failed, 1 ignored after fixture correction).
 Template settings/seeding, FFI/Android/desktop
 integration, real-file migration, release and CORE-12 manual gate remain open.
-AND-TEMPLATE-01 remains not implemented.
+AND-TEMPLATE-01 remains unimplemented on Android. A separate local Core MVP
+now supports graph-local configurable templates, disabled by default, activation
+from tomorrow and atomic first-write seeding; 4 targeted tests passed. FFI,
+native editor/settings and release acceptance remain open. CORE-12 is a release
+gate, not a blocker for isolated development.
 
 ### AND-EDIT-01 — Unified block geometry (P0)
 

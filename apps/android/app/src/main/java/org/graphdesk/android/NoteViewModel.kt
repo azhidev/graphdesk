@@ -119,6 +119,11 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    suspend fun dailyTemplate(session: SessionId) = graph.dailyTemplate(session)
+    suspend fun saveDailyTemplate(session: SessionId, revision: Long, enabled: Boolean,
+        today: String, nodes: List<org.graphdesk.ffi.MobileDailyTemplateNode>) =
+        graph.saveDailyTemplate(session, revision, enabled, today, nodes)
+
     suspend fun workspacePages(session: SessionId): GraphResult<List<WorkspacePage>> {
         val result = graph.workspacePages(session)
         // Never write a late result into a session that is no longer active.

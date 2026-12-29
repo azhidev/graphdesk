@@ -131,7 +131,8 @@ fn timeliness_migration_upgrades_version_nine_without_backfill() -> Result<()> {
     let habit = g.habit_create(positive(RecurrenceMode::Fixed, None))?;
     let old = g.habit_record(completion(habit.id), 10)?;
     // Remove the unused v10 and later additions to construct a disposable v9 graph.
-    g.conn.execute_batch("DROP TRIGGER journal_template_require_outcome; DROP TRIGGER journal_template_remember_delete;
+    g.conn.execute_batch("DROP TRIGGER daily_template_require_eligible_apply; DROP TABLE daily_template_config;
+        DROP TRIGGER journal_template_require_outcome; DROP TRIGGER journal_template_remember_delete;
         DROP TABLE journal_template_state;
         DROP TABLE time_requests; DROP TABLE time_intervals; DROP TABLE time_activities;
         DROP TRIGGER pages_trigram_insert; DROP TRIGGER pages_trigram_update; DROP TRIGGER pages_trigram_delete;
@@ -139,7 +140,7 @@ fn timeliness_migration_upgrades_version_nine_without_backfill() -> Result<()> {
         DROP TABLE pages_trigram; DROP TABLE blocks_trigram;
         DROP TABLE habit_timeliness; DELETE FROM schema_migrations WHERE version>=10;")?;
     assert_eq!(g.conn.query_row("SELECT max(version) FROM schema_migrations", [], |r| r.get::<_, i64>(0))?, 9);
-    assert_eq!(g.conn.query_row("SELECT count(*) FROM sqlite_master WHERE name IN ('journal_template_state','journal_template_require_outcome','journal_template_remember_delete')", [], |r| r.get::<_, i64>(0))?, 0);
+    assert_eq!(g.conn.query_row("SELECT count(*) FROM sqlite_master WHERE name IN ('daily_template_config','daily_template_require_eligible_apply','journal_template_state','journal_template_require_outcome','journal_template_remember_delete')", [], |r| r.get::<_, i64>(0))?, 0);
     drop(g);
 
     assert!(Graph::inspect_identity(&path, true).is_err());

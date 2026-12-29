@@ -285,3 +285,15 @@ provenance. No existing graph should be migrated for this candidate; use only
 disposable copies. The table is part of the graph database and must be retained
 with its backup/restoration. Real upgrade, platform compatibility and recovery
 validation remain pending.
+
+
+### Isolated Schema 14 Daily Template Core MVP (not released)
+
+Migration 014 adds graph-local configurable templates with enabled state,
+revision, canonical activation date, and bounded ordered node JSON. Backups
+must include the whole closed graph database and separate recovery store.
+The template starts no earlier than tomorrow after explicit enablement,
+never alters terminal days, and cannot reconstruct legacy deletion history.
+Close all old clients before upgrade; restoration uses a separate untouched
+closed pre-upgrade backup, not opening a migrated file with an older client.
+Native acceptance remains pending; no actual user graph upgrade authorized.

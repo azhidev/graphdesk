@@ -1,5 +1,7 @@
 //! Tauri-independent graph storage. Every Graph owns one SQLite connection.
 mod migrations;
+mod daily_template;
+pub use daily_template::{DailyTemplateConfig,DailyTemplateNode};
 mod model;
 mod editor;
 mod references;
@@ -439,7 +441,7 @@ impl Graph {
 
     pub fn create_block(&mut self, page: Uuid, parent: Option<Uuid>, content: &str) -> Result<Block> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        finish_disabled_daily_template(&tx, page)?;
+        daily_template::initialize(&tx, page)?;
         let position: i64 = tx.query_row(
             "SELECT coalesce(max(position)+1, 0) FROM blocks WHERE page_id=?1 AND parent_id IS ?2",
             params![page.to_string(), parent.map(|p| p.to_string())], |r| r.get(0))?;
@@ -635,16 +637,6 @@ fn lookup_page(conn: &Connection, id: Uuid) -> Result<Option<Page>> {
 }
 // Only called for a validated, absent journal under the caller's immediate transaction.
 // An ordinary page with the same title is not silently converted.
-/// First deliberate block insertion in a journal. The feature is disabled in this
-/// candidate: record a terminal skip, never create seed content. Call only in the
-/// same immediate transaction as the user write, not ensure, lookup or replay.
-fn finish_disabled_daily_template(tx: &rusqlite::Transaction<'_>, page: Uuid) -> Result<()> {
-    tx.execute("INSERT INTO journal_template_state(date,outcome)
-        SELECT date,'skipped' FROM journals WHERE page_id=?1
-        ON CONFLICT(date) DO NOTHING", [page.to_string()])?;
-    Ok(())
-}
-
 fn insert_journal_page(tx: &rusqlite::Transaction<'_>, date: &str) -> Result<Page> {
     let id = Uuid::new_v4();
     tx.execute("INSERT INTO pages(id, title, title_key) VALUES (?1, ?2, ?2)", params![id.to_string(), date])?;
@@ -895,3 +887,6 @@ mod remembered_identity_tests {
         assert_eq!(std::fs::read(&corrupt).unwrap(), b"not sqlite");
     }
 }
+
+#[cfg(test)]
+mod daily_template_mvp_tests;

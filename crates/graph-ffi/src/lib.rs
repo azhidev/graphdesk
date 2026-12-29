@@ -1,6 +1,8 @@
 //! Private local graphs and a disposable one-note workflow; no arbitrary file
 //! picker or SQL API. The host supplies its trusted, app-private directory.
 
+mod daily_template;
+pub use daily_template::{MobileDailyTemplateConfig,MobileDailyTemplateNode};
 mod catalog;
 mod library;
 mod drafts;

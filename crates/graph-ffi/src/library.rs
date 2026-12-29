@@ -210,6 +210,20 @@ impl GraphLibrary {
         state.take();
     }
 
+    pub fn read_daily_template(&self, session: SessionId) -> Result<crate::MobileDailyTemplateConfig> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.daily_template()?.into())
+        }))
+    }
+
+    pub fn save_daily_template(&self, session: SessionId, expected_revision: i64, enabled: bool,
+        today: String, nodes: Vec<crate::MobileDailyTemplateNode>) -> Result<crate::MobileDailyTemplateConfig> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let nodes = nodes.into_iter().map(TryInto::try_into).collect::<Result<Vec<_>>>()?;
+            Ok(open.editor.set_daily_template(expected_revision, enabled, &today, nodes)?.into())
+        }))
+    }
+
     pub fn workspace_pages(&self, session: SessionId) -> Result<Vec<WorkspacePage>> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.graph().pages()?.into_iter().map(Into::into).collect())

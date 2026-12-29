@@ -99,6 +99,15 @@ internal class AndroidGraph(
     suspend fun changeHabit(session: SessionId, change: org.graphdesk.ffi.MobileHabitChange) =
         withLibrary { changeMobileHabit(session.native(), change) }
 
+    suspend fun dailyTemplate(session: SessionId) = withLibrary {
+        readDailyTemplate(session.native())
+    }
+
+    suspend fun saveDailyTemplate(session: SessionId, revision: Long, enabled: Boolean,
+        today: String, nodes: List<org.graphdesk.ffi.MobileDailyTemplateNode>) = withLibrary {
+        saveDailyTemplate(session.native(), revision, enabled, today, nodes)
+    }
+
     suspend fun workspacePages(session: SessionId) = withLibrary { workspacePages(session.native()) }
 
     suspend fun workspaceBlockSearch(session: SessionId, phrase: String) = withLibrary {

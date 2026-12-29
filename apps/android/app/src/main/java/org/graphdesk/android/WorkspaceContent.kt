@@ -160,6 +160,8 @@ internal fun JournalScreen(
         }
     }
     val session = editor.key.sessionId
+    var showDailyTemplate by remember(session) { mutableStateOf(false) }
+    if (showDailyTemplate) DailyTemplateSettingsDialog(model, session) { showDailyTemplate = false }
     val recoveredDraftRevision by remember(model, session) {
         model.journal.state.map { it?.takeIf { state -> state.session == session }?.let { state -> state.revision } }
             .distinctUntilChanged()
@@ -366,6 +368,7 @@ internal fun JournalScreen(
                                 },
                                 compact = compact,
                                 onCompactChange = onCompactChange,
+                                onDailyTemplate = { finishEditing(); showDailyTemplate = true },
                             )
                         }
                     }) else null,
