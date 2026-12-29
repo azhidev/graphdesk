@@ -210,21 +210,30 @@ instrument() {
     fi
 }
 snapshot() {
-    local name=$1 rc=0 out
-    out=$(adb shell am force-stop "$pkg" 2>&1) || rc=$?
-    if (( rc != 0 )); then
-        annotate error "CORE-12 snapshot" "$name: am force-stop failed during $stage (exit $rc): $out"
-        return 1
-    fi
-    if ! mkdir "$work/$name"; then
-        annotate error "CORE-12 snapshot" "$name: could not create snapshot directory $work/$name during $stage"
-        return 1
-    fi
-    : > "$work/snapshot.err"
-    if ! adb exec-out run-as "$pkg" tar -cf - no_backup 2>"$work/snapshot.err" | tar -xf - -C "$work/$name" 2>>"$work/snapshot.err"; then
-        annotate error "CORE-12 snapshot" "$name: app sandbox snapshot failed during $stage: $(head -c 2000 "$work/snapshot.err")"
-        return 1
-    fi
+    local name=$1 attempt rc=0 out
+    for attempt in 1 2 3; do
+        out=$(adb shell am force-stop "$pkg" 2>&1) || rc=$?
+        if (( rc != 0 )); then
+            annotate error "CORE-12 snapshot" "$name: am force-stop failed during $stage (exit $rc): $out"
+            return 1
+        fi
+        rm -rf -- "$work/$name"
+        if ! mkdir "$work/$name"; then
+            annotate error "CORE-12 snapshot" "$name: could not create snapshot directory $work/$name during $stage"
+            return 1
+        fi
+        : > "$work/snapshot.tar"
+        : > "$work/snapshot.err"
+        rc=0
+        timeout 60 adb exec-out run-as "$pkg" tar -cf - no_backup > "$work/snapshot.tar" 2>"$work/snapshot.err" || rc=$?
+        if (( rc == 0 )) && [[ -s "$work/snapshot.tar" ]] && \
+           tar -xf "$work/snapshot.tar" -C "$work/$name" 2>>"$work/snapshot.err"; then
+            return 0
+        fi
+        annotate notice "CORE-12 snapshot retry" "$name attempt $attempt/3 during $stage: adb exit $rc, bytes $(wc -c < "$work/snapshot.tar" | tr -d ' '), $(head -c 1200 "$work/snapshot.err")"
+    done
+    annotate error "CORE-12 snapshot" "$name: app sandbox snapshot failed during $stage after 3 attempts (last exit $rc): $(head -c 2000 "$work/snapshot.err")"
+    return 1
 }
 last_dump=
 dump_window() {

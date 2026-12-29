@@ -186,14 +186,18 @@ class JournalToolbarAndroidTest {
         // above it so the drag source and destination are both on screen.
         list.performScrollToIndex(0)
         compose.waitForIdle()
-        val origin = list.fetchSemanticsNode().boundsInRoot.topLeft
+        val viewport = list.fetchSemanticsNode().boundsInRoot
+        val origin = viewport.topLeft
         val from = compose.onNodeWithTag("journal-shortcut-Outdent").fetchSemanticsNode().boundsInRoot.center - origin
         val to = compose.onNodeWithTag("journal-shortcut-Indent").fetchSemanticsNode().boundsInRoot.let {
-            Offset(it.center.x, it.bottom - 3f) - origin
+            val y = minOf(it.top + it.height * 0.65f, viewport.bottom - 4f)
+            Offset(it.center.x, y) - origin
         }
         list.performTouchInput {
             down(from)
-            moveTo(to, delayMillis = ViewConfiguration.getLongPressTimeout().toLong() + 100L)
+            advanceEventTime(ViewConfiguration.getLongPressTimeout().toLong() + 100L)
+            moveTo(to)
+            advanceEventTime(16L)
             up()
         }
         compose.onNodeWithText(context.getString(R.string.journal_toolbar_done)).performClick()
