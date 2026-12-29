@@ -58,7 +58,8 @@ def compare(original, upgraded, graph, *, historical=False, recovery_version=Non
                 expected = before.execute("PRAGMA user_version").fetchone()
             else:
                 expected = (5,)
-            assert after.execute("PRAGMA user_version").fetchone() == expected
+            actual = after.execute("PRAGMA user_version").fetchone()
+            assert actual == expected, f"{upgraded.name}: recovery user_version {actual} expected {expected}"
         for db in (before, after):
             assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []

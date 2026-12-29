@@ -316,6 +316,12 @@ inject_fixture() {
         annotate error "CORE-12 fixture" "Could not record the fixture graph ID in the app sandbox during $stage (exit $rc): $out"
         return 1
     fi
+    rc=0
+    out=$(adb shell run-as "$pkg" chmod 600 "no_backup/$graph" "no_backup/$recovery" "no_backup/core12-emulator-fixture" 2>&1) || rc=$?
+    if (( rc != 0 )); then
+        annotate error "CORE-12 fixture" "Could not enforce private fixture file modes during $stage (exit $rc): $out"
+        return 1
+    fi
 }
 
 if [[ $CASE == b6-incompatible ]]; then

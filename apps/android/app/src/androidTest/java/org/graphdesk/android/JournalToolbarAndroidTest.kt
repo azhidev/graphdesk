@@ -181,6 +181,11 @@ class JournalToolbarAndroidTest {
         assertEquals(listOf(JournalShortcut.Outdent, JournalShortcut.Indent), settings.value.order.take(2))
 
         val list = compose.onNode(hasScrollToIndexAction())
+        compose.waitForIdle()
+        // Reordering keyed rows keeps the moved row visible; reveal the row now
+        // above it so the drag source and destination are both on screen.
+        list.performScrollToIndex(0)
+        compose.waitForIdle()
         val origin = list.fetchSemanticsNode().boundsInRoot.topLeft
         val from = compose.onNodeWithTag("journal-shortcut-Outdent").fetchSemanticsNode().boundsInRoot.center - origin
         val to = compose.onNodeWithTag("journal-shortcut-Indent").fetchSemanticsNode().boundsInRoot.let {

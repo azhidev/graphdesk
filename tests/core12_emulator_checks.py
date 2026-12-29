@@ -188,24 +188,30 @@ def compare_sandbox(phase, original, snapshot, graph_id):
                 with sql(consistent) as db:
                     trigrams(db, edited=False)
         elif phase == "baseline":
-            counts.append(compare(original / path, consistent, graph=False, recovery_version=3))
+            # The shipped v25 baseline opens the catalog/workspace without
+            # touching the unused recovery store: preserve its original schema
+            # and rows before the candidate's first open migrates it.
+            counts.append(compare(original / path, consistent, graph=False, historical=True))
             with sql(original / path) as before, sql(consistent) as after:
-                assert after.execute("PRAGMA user_version").fetchone() == (3,)
-                if before.execute("PRAGMA user_version").fetchone() == (2,):
-                    note_count, = before.execute("SELECT count(*) FROM pending_journal_notes").fetchone()
-                    assert after.execute("SELECT count(*) FROM pending_journal_notes").fetchone() == (note_count,)
-                    assert after.execute("SELECT count(*) FROM pending_journal_notes WHERE todo=0").fetchone() == (note_count,)
+                assert after.execute("PRAGMA user_version").fetchone() == before.execute("PRAGMA user_version").fetchone()
         else:
             counts.append(compare(original / path, consistent, graph=False,
                                   historical=phase == "incompatible"))
+            if phase in {"upgrade", "reopen"}:
+                with sql(original / path) as before, sql(consistent) as after:
+                    if before.execute("PRAGMA user_version").fetchone() == (2,):
+                        note_count, = before.execute("SELECT count(*) FROM pending_journal_notes").fetchone()
+                        assert after.execute("SELECT count(*) FROM pending_journal_notes").fetchone() == (note_count,)
+                        assert after.execute("SELECT count(*) FROM pending_journal_notes WHERE todo=0").fetchone() == (note_count,)
     if phase == "post-recovery":
         message = "Post-recovery integrity and FK checks passed on both databases; old trigram hits removed and new hits found on the same block."
     elif phase == "baseline":
         with sql(original / f"recovery/{graph_id}.sqlite3") as db:
             original_version, = db.execute("PRAGMA user_version").fetchone()
-        migrated = "v2 pending note migrated to todo=0" if original_version == 2 else "v3 pending TODO preserved"
+        preserved = ("v2 pending note preserved before candidate migration" if original_version == 2
+                     else "v3 pending TODO preserved")
         message = (f"{counts[0]} graph tables and {counts[1]} recovery tables match original rows; "
-                   f"graph history remains v11; recovery user_version=3 ({migrated}); integrity/FK OK.")
+                   f"graph history remains v11; recovery user_version={original_version} ({preserved}); integrity/FK OK.")
     elif phase == "incompatible":
         message = (f"{counts[0]} graph tables and {counts[1]} recovery tables remain unchanged after the "
                    f"historical OpenFailed/Conflict activation; integrity/FK OK.")
