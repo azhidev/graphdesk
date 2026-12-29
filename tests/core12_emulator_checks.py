@@ -262,9 +262,15 @@ def native(apk):
 
 
 def window(path, diagnose=False, failure=False):
-    nodes = ElementTree.parse(path).iter("node")
-    values = [node.get(field, "") for node in nodes if node.get("package") == PACKAGE
-              for field in ("text", "content-desc") if node.get(field)]
+    try:
+        nodes = ElementTree.parse(path).iter("node")
+        values = [node.get(field, "") for node in nodes if node.get("package") == PACKAGE
+                  for field in ("text", "content-desc") if node.get(field)]
+    except ElementTree.ParseError as error:
+        if diagnose:
+            notice("CORE-12 MainActivity window",
+                   f"invalid window XML in {path.name} ({path.stat().st_size if path.exists() else 0} bytes): {error}")
+        raise SystemExit(1)
     if failure:
         found = any(OPEN_FAILED in value for value in values) and any(OPEN_CONFLICT in value for value in values)
     else:
@@ -485,8 +491,8 @@ if __name__ == "__main__":
         main(sys.argv[1:])
     except SystemExit as stopped:
         code = stopped.code
-        if code not in (0, None):
-            command = sys.argv[1] if len(sys.argv) > 1 else "check"
+        command = sys.argv[1] if len(sys.argv) > 1 else "check"
+        if code not in (0, None) and command != "window":
             reason = str(stopped) if not isinstance(code, int) else ""
             workflow("error", "CORE-12 check", f"{command}: exit {code}" + (f": {reason}" if reason else ""))
         raise
