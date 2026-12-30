@@ -165,7 +165,7 @@ fn scheduled_habits_exposes_real_deadlines_on_matching_day_without_duplicates() 
         instant("UTC", "2024-03-10T00:00:00"),
         instant("UTC", "2024-03-11T00:00:00"),
     );
-    let occurrence_day = graph.habit_scheduled_day(occurrence_start, occurrence_end, deadline + 60).unwrap();
+    let occurrence_day = graph.habit_scheduled_day(occurrence_start, occurrence_end, occurrence_end - 1).unwrap();
     assert_eq!(occurrence_day.rows.len(), 1);
     assert_eq!((occurrence_day.rows[0].id, occurrence_day.rows[0].occurrence, occurrence_day.rows[0].deadline),
         (id, anchor, None));
