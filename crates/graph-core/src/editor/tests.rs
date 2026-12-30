@@ -1248,7 +1248,7 @@ fn history_preserves_todo_conversion_date_and_created_at_through_replay() -> Res
 #[test]
 fn explicit_todo_date_lifecycle_cas_demotion_reconversion_and_history() -> Result<()> {
     use crate::TaskStatus;
-    let (mut e, page, id) = setup("Task");
+    let (mut e, page, id) = setup("Task")?;
     let date_of = |e: &Editor| -> Result<Option<String>> {
         Ok(e.graph.conn.query_row(
             "SELECT todo_conversion_date FROM blocks WHERE id=?1",
