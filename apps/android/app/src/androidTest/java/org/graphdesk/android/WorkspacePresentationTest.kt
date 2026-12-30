@@ -69,10 +69,11 @@ class WorkspacePresentationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val current = mutableStateOf(WorkspaceDestination.Journal)
         var settings = 0
+        var template = 0
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MaterialTheme {
-                    WorkspaceMenu(current.value, { true }, { current.value = it }, { settings++ }) { open ->
+                    WorkspaceMenu(current.value, { true }, { current.value = it }, { settings++ }, onDailyTemplate = { template++ }) { open ->
                         androidx.compose.material3.TextButton(onClick = open) {
                             androidx.compose.material3.Text("Open drawer")
                         }
@@ -86,6 +87,50 @@ class WorkspacePresentationTest {
         compose.onNodeWithText("Open drawer").performClick()
         compose.onNodeWithText(context.getString(R.string.workspace_appearance)).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, settings) }
+        compose.onNodeWithText("Open drawer").performClick()
+        compose.onNodeWithText(context.getString(R.string.daily_template_title)).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, template) }
+    }
+
+    @Test
+    fun dailyTemplateSettingsPreviewIsReadOnlyAndExplicitSavePersistsDraft() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val original = org.graphdesk.ffi.MobileDailyTemplateConfig(3L, true, "2026-12-31", listOf(
+            org.graphdesk.ffi.MobileDailyTemplateNode(1u, null, "Original", null, null),
+        ))
+        var saved: org.graphdesk.ffi.MobileDailyTemplateConfig? = null
+        var closed = 0
+        compose.setContent {
+            MaterialTheme {
+                DailyTemplateSettingsContent(SessionId("test"), { closed++ },
+                    read = { GraphResult.Ok(original) },
+                    save = { revision, enabled, _, nodes ->
+                        assertEquals(3L, revision)
+                        val next = original.copy(revision = revision + 1, enabled = enabled, nodes = nodes)
+                        saved = next
+                        GraphResult.Ok(next)
+                    })
+            }
+        }
+        compose.onNodeWithTag("daily-template-settings-screen").assertExists()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Customized")
+        compose.onNodeWithText(context.getString(R.string.template_heading_normal)).performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.template_heading_2)).performClick()
+        compose.onNodeWithText(context.getString(R.string.template_icon_none)).performScrollTo().performClick()
+        compose.onNodeWithText("📝 ${context.getString(R.string.template_icon_notes)}").performClick()
+        compose.onNodeWithText(context.getString(R.string.daily_template_preview)).performClick()
+        compose.onNodeWithText("Customized").assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.template_icon_notes)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(null, saved) }
+        compose.onNodeWithText(context.getString(R.string.daily_template_save)).performClick()
+        compose.runOnIdle {
+            assertEquals("Customized", saved?.nodes?.single()?.text)
+            assertEquals(4L, saved?.revision)
+            assertEquals(org.graphdesk.ffi.MobileBlockPresentation("h2", "notes"), saved?.nodes?.single()?.presentation)
+            assertEquals(0, closed)
+        }
+        compose.onNodeWithText(context.getString(R.string.workspace_back)).performClick()
+        compose.runOnIdle { assertEquals(1, closed) }
     }
 
     @OptIn(ExperimentalTestApi::class)

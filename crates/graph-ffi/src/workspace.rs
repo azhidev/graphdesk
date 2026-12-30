@@ -54,6 +54,7 @@ pub struct WorkspaceBlock {
     pub links: Vec<WorkspaceLink>,
     pub task_status: Option<String>,
     pub task_priority: Option<JournalTaskPriority>,
+    pub presentation: Option<crate::MobileBlockPresentation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -150,6 +151,7 @@ pub(super) fn outline(editor: &Editor, page: Page) -> Result<WorkspaceOutline> {
     }
     let (blocks, revisions) = graph.text_outline(page.id)?;
     let priorities = graph.task_priorities(page.id)?;
+    let presentations = graph.block_presentations(page.id)?;
     let blocks = blocks.into_iter().map(|block| {
         let mut links = Vec::new();
         if let Some(targets) = bindings.get(&block.id) {
@@ -178,6 +180,7 @@ pub(super) fn outline(editor: &Editor, page: Page) -> Result<WorkspaceOutline> {
             links,
             task_status: block.task_status,
             task_priority: priorities.get(&block.id).copied().map(Into::into),
+            presentation: presentations.get(&block.id).copied().map(Into::into),
         })
     }).collect::<Result<_>>()?;
     let (can_undo, can_redo) = editor.history_state(page.id);

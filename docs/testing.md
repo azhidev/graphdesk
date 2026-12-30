@@ -2515,3 +2515,21 @@ and concurrent enabled first writers. Rust 1.99.1, offline locked one job,
 957.8 MiB scratch, 89.5% CPU quota, no OOM or kill. This is not a full Core
 rerun, native build or acceptance. Full Core CI once at final integration;
 CORE-12-M01/M02 remain open and no existing Graph was migrated.
+
+
+### Daily Template v2 — dedicated settings candidate
+
+2026-12-30, isolated checkout of `9d98220`: menu route, full-page outline editor,
+read-only preview, explicit save/discard and session-owned/restorable draft with
+revision check. Added/extended focused Compose cases in WorkspacePresentationTest
+for RTL menu routing and preview followed by explicit save. `git diff --check`
+and resource/reference audit passed; Android SDK/toolchain unavailable in this
+checkout, so no compilation, instrumentation, signed APK or native acceptance
+claimed for the UI-only draft. The later isolated Schema 15 candidate adds
+presentation metadata and old-writer guards. Focused Core cases now include the
+exact Schema 14 prefix upgrade, unchanged prior content/configuration, stale SQL
+writer refusal, styled first write, edit/undo/reopen and template-disable
+preservation. FFI covers style round trip and invalid icon rejection. Static
+resource/link and icon allowlist parity checks passed; the new focused Core/FFI
+run and signed Android Profile build remain pending. A real old binary has not
+been tested; do not infer byte-identical database or WAL files from refusal.

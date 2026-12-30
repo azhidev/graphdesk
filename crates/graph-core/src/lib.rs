@@ -1,7 +1,7 @@
 //! Tauri-independent graph storage. Every Graph owns one SQLite connection.
 mod migrations;
 mod daily_template;
-pub use daily_template::{DailyTemplateConfig,DailyTemplateNode};
+pub use daily_template::{BlockHeading, BlockIcon, BlockPresentation, DailyTemplateConfig, DailyTemplateNode};
 mod model;
 mod editor;
 mod references;

@@ -1,8 +1,8 @@
 use super::*;
 
 fn nodes(prefix: &str) -> Vec<DailyTemplateNode> {
-    vec![DailyTemplateNode{id:1,parent:None,text:format!("{prefix} tasks"),task_status:None},
-        DailyTemplateNode{id:2,parent:Some(1),text:format!("{prefix} child [[2027-02-01]]"),task_status:Some(TaskStatus::Todo)}]
+    vec![DailyTemplateNode{id:1,parent:None,text:format!("{prefix} tasks"),task_status:None,presentation:None},
+        DailyTemplateNode{id:2,parent:Some(1),text:format!("{prefix} child [[2027-02-01]]"),task_status:Some(TaskStatus::Todo),presentation:None}]
 }
 fn outcome(g: &Graph, date: &str) -> Result<Option<String>> {
     Ok(g.conn.query_row("SELECT outcome FROM journal_template_state WHERE date=?1",[date],|r|r.get(0)).optional()?)
@@ -91,5 +91,72 @@ fn enabled_concurrent_first_writers_seed_once() -> Result<()> {
     let handles:Vec<_>=[first,second].into_iter().map(|g|{let b=barrier.clone();std::thread::spawn(move || {let mut e=Editor::new(g);b.wait();e.submit_note("2026-12-30",Uuid::new_v4(),"writer").unwrap().page.id})}).collect();
     let ids:Vec<_>=handles.into_iter().map(|h|h.join().unwrap()).collect(); assert_eq!(ids[0],ids[1]);
     let g=Graph::open(&path)?; assert_eq!(outcome(&g,"2026-12-30")?.as_deref(),Some("applied"));assert_eq!(g.page_blocks(ids[0])?.len(),4);
+    Ok(())
+}
+
+#[test]
+fn styled_template_schema15_guard_and_roundtrip() -> Result<()> {
+    // Build an exact Schema 14 prefix, never alter an applied migration or a real graph.
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("template-v14.db");
+    let old = Connection::open(&path)?;
+    old.execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT NOT NULL,source TEXT NOT NULL,applied_at INTEGER NOT NULL DEFAULT (unixepoch())) STRICT;")?;
+    crate::search::register(&old)?;
+    let identity = Uuid::new_v4();
+    for (index, (name, source)) in migrations::MIGRATIONS.iter().take(14).enumerate() {
+        old.execute_batch(source)?;
+        if *name == "reliability" { old.execute("INSERT INTO graph_identity VALUES(1,?1)", [identity.to_string()])?; }
+        old.execute("INSERT INTO schema_migrations(version,name,source) VALUES(?1,?2,?3)", params![index as i64+1,name,source.replace("\r\n","\n")])?;
+    }
+    let original = r#"[{"id":1,"parent":null,"text":"Original","task_status":null}]"#;
+    old.execute("UPDATE daily_template_config SET revision=7,enabled=1,eligible_from='2026-12-30',nodes_json=?1",[original])?;
+    let legacy_page=Uuid::new_v4(); let legacy_block=Uuid::new_v4();
+    old.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'2026-12-28','2026-12-28')",[legacy_page.to_string()])?;
+    old.execute("INSERT INTO journals(page_id,date) VALUES(?1,'2026-12-28')",[legacy_page.to_string()])?;
+    old.execute("INSERT INTO journal_template_state(date,outcome) VALUES('2026-12-28','skipped')",[])?;
+    old.execute("INSERT INTO blocks(id,page_id,position,content) VALUES(?1,?2,0,'Preserved')",params![legacy_block.to_string(),legacy_page.to_string()])?;
+    let mut g = Graph::open(&path)?;
+    assert_eq!(g.page_blocks(legacy_page)?[0].id,legacy_block);
+    assert_eq!(g.page_blocks(legacy_page)?[0].content,"Preserved");
+    assert_eq!(outcome(&g,"2026-12-28")?.as_deref(),Some("skipped"));
+    assert_eq!(g.id()?, identity);
+    let before = g.daily_template()?;
+    assert_eq!(before.revision,7);
+    assert_eq!(before.nodes[0].text,"Original");
+    assert_eq!(before.nodes[0].presentation,None);
+    let style = BlockPresentation { heading:Some(BlockHeading::H1), icon:Some(BlockIcon::Focus) };
+    let mut custom = nodes("Styled"); custom[0].presentation=Some(style);
+    g.set_daily_template(7,true,"2026-12-29",custom)?;
+    // A real old connection can neither drop style by rewriting config nor seed a
+    // plain Journal from JSON it no longer understands.
+    assert!(old.execute("UPDATE daily_template_config SET revision=9,nodes_json=?1 WHERE revision=8",[original]).is_err());
+    assert!(old.execute("INSERT INTO journal_template_state(date,outcome) VALUES('2026-12-30','applied')",[]).is_err());
+    assert_eq!(outcome(&g,"2026-12-30")?,None);
+    assert_eq!(g.daily_template()?.nodes[0].presentation,Some(style));
+    drop(old);
+    let mut editor = Editor::new(g);
+    let page = editor.journal("2026-12-30")?;
+    // Browsing alone never materializes the template.
+    assert!(editor.graph().page_blocks(page.id)?.is_empty());
+    editor.apply(page.id,EditAction::Append,None)?;
+    let rows=editor.graph().page_blocks(page.id)?;
+    let root=rows.iter().find(|block|block.content=="Styled tasks").unwrap();
+    let root_id=root.id;
+    assert_eq!(editor.graph().block_presentations(page.id)?.get(&root_id),Some(&style));
+    assert_eq!(editor.graph().block_presentations(page.id)?.len(),1);
+    editor.history(page.id,false)?;
+    assert_eq!(editor.graph().block_presentations(page.id)?.get(&root_id),Some(&style));
+    editor.history(page.id,true)?;
+    editor.apply(page.id,EditAction::Save{id:root_id,expected:"Styled tasks".into(),content:"Edited heading".into()},None)?;
+    assert_eq!(editor.graph().block_presentations(page.id)?.get(&root_id),Some(&style));
+    editor.history(page.id,false)?;
+    assert_eq!(editor.graph().page_blocks(page.id)?.iter().find(|block|block.id==root_id).unwrap().content,"Styled tasks");
+    assert_eq!(editor.graph().block_presentations(page.id)?.get(&root_id),Some(&style));
+    editor.set_daily_template(8,false,"2026-12-30",nodes("Plain"))?;
+    assert_eq!(editor.graph().block_presentations(page.id)?.get(&root_id),Some(&style));
+    drop(editor);
+    let g=Graph::open(&path)?;
+    assert_eq!(g.block_presentations(page.id)?.get(&root_id),Some(&style));
+    assert_eq!(g.conn.query_row("SELECT count(*) FROM pragma_foreign_key_check",[],|r|r.get::<_,i64>(0))?,0);
     Ok(())
 }

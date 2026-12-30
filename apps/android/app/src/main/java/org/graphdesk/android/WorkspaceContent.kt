@@ -146,6 +146,7 @@ internal fun JournalScreen(
     onOpenHabits: (() -> Unit)? = null,
     compact: Boolean = false,
     onCompactChange: ((Boolean) -> Unit)? = null,
+    onDailyTemplate: (() -> Unit)? = null,
 ) {
     var habitZone by remember { mutableStateOf(ZoneId.systemDefault()) }
     var today by remember { mutableStateOf(LocalDate.now(habitZone)) }
@@ -160,8 +161,6 @@ internal fun JournalScreen(
         }
     }
     val session = editor.key.sessionId
-    var showDailyTemplate by remember(session) { mutableStateOf(false) }
-    if (showDailyTemplate) DailyTemplateSettingsDialog(model, session) { showDailyTemplate = false }
     val recoveredDraftRevision by remember(model, session) {
         model.journal.state.map { it?.takeIf { state -> state.session == session }?.let { state -> state.revision } }
             .distinctUntilChanged()
@@ -368,7 +367,7 @@ internal fun JournalScreen(
                                 },
                                 compact = compact,
                                 onCompactChange = onCompactChange,
-                                onDailyTemplate = { finishEditing(); showDailyTemplate = true },
+                                onDailyTemplate = onDailyTemplate?.let { open -> { finishEditing(); open() } },
                             )
                         }
                     }) else null,
@@ -1401,7 +1400,7 @@ private fun outlineSection(
     val sectionBlocks = remember(blocks, pendingIds) {
         val pending = pendingIds.filterTo(linkedSetOf()) { id -> blocks.none { it.id == id } }
         if (pending.isEmpty()) blocks
-        else blocks + pending.map { WorkspaceBlock(it, null, "", 0, emptyList(), null, null) }
+        else blocks + pending.map { WorkspaceBlock(it, null, "", 0, emptyList(), null, null, null) }
     }
     val readyBlock = remember(sectionBlocks) {
         sectionBlocks.lastOrNull { it.parentId == null }
@@ -2034,9 +2033,10 @@ private fun outlineSection(
                                     completed = block.taskStatus == "done",
                                     modifier = Modifier.weight(1f),
                                     priority = block.taskPriority,
+                                    presentation = block.presentation,
                                     done = block.taskStatus == "done",
                                     canRemoveEmpty = fieldEdit.value.text.isEmpty() &&
-                                        block.taskPriority == null && block.links.isEmpty() &&
+                                        block.taskPriority == null && block.presentation == null && block.links.isEmpty() &&
                                         sectionBlocks.none { it.parentId == block.id } &&
                                         (block.taskStatus == "todo" ||
                                             (block.taskStatus == null && sectionBlocks.size > 1)),
@@ -2094,7 +2094,7 @@ private fun outlineSection(
                                     JournalReadingText(
                                         if (pagePrompt) stringResource(R.string.journal_capture) else content, metrics,
                                         done = block.taskStatus == "done", muted = pagePrompt || block.id in projection.context,
-                                        selected = isSelected, annotated = linked,
+                                        selected = isSelected, annotated = linked, presentation = block.presentation,
                                     )
                                     block.taskPriority?.let { priority ->
                                         JournalPriority(priority)

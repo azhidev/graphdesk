@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class JournalSiblingOrderTest {
-    private fun block(id: String, parent: String? = null) = WorkspaceBlock(id, parent, id, 0, emptyList(), null, null)
+    private fun block(id: String, parent: String? = null) = WorkspaceBlock(id, parent, id, 0, emptyList(), null, null, null)
     private val blocks = listOf(block("A"), block("B"), block("C"), block("D"), block("E"))
 
     @Test

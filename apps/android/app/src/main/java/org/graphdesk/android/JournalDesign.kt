@@ -407,17 +407,17 @@ internal fun JournalBlockTextFrame(
  * One typography scale for every outline depth and every block state. Root and
  * nested blocks deliberately share size, line height and weight so entering or
  * leaving edit mode, selecting a row, or changing nesting never changes the
- * measured text frame. Visual hierarchy comes from the bullet/rail, not from a
- * different type scale.
+ * measured text frame. Deliberately styled template headings are the only
+ * exception to the default scale, and use the same style in both states.
  */
 @Composable
-internal fun journalBlockTextStyle(done: Boolean = false): TextStyle {
+internal fun journalBlockTextStyle(done: Boolean = false, presentation: org.graphdesk.ffi.MobileBlockPresentation? = null): TextStyle {
     val palette = LocalJournalColors.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     return journalStyle(
-        size = 16.sp,
-        lineHeight = 25.sp,
-        weight = FontWeight(400),
+        size = when (presentation?.heading) { "h1" -> 24.sp; "h2" -> 21.sp; "h3" -> 18.sp; else -> 16.sp },
+        lineHeight = when (presentation?.heading) { "h1" -> 34.sp; "h2" -> 30.sp; "h3" -> 27.sp; else -> 25.sp },
+        weight = when (presentation?.heading) { "h1", "h2" -> FontWeight(700); "h3" -> FontWeight(600); else -> FontWeight(400) },
         letterSpacing = 0.sp,
         color = if (done) palette.doneCopy else palette.bodyText,
         rtl = rtl,

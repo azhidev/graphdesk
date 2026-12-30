@@ -960,6 +960,28 @@ from tomorrow and atomic first-write seeding; 4 targeted tests passed. FFI,
 native editor/settings and release acceptance remain open. CORE-12 is a release
 gate, not a blocker for isolated development.
 
+**2026-12-30 native follow-up — Issue [#3](https://github.com/azhidev/graphdesk/issues/3):**
+The Schema 14 candidate `9d98220` passed the focused FFI test and signed Profile
+build in [CI 52630478389](https://github.com/azhidev/graphdesk/actions/runs/52630478389).
+Owner reports existing data visible after installing, not complete native acceptance.
+Next isolated UI slice replaces the limited modal with a dedicated session-owned
+settings route available from the workspace drawer and Journal gear. Edit and
+read-only Preview views share a draft; row actions appear only for the selected
+block. Save remains explicit and revision-guarded; Back/Cancel and stale reload
+require confirmation before discarding changes. No Core, FFI, migration, or graph
+content changes in this UI slice. Two focused instrumentation cases cover route
+access and edit/preview/save behavior; compilation and execution remain pending.
+Owner approved H1/H2/H3 and 12 semantic icon choices editable only in Daily
+Template, but preserved in generated Journal blocks. The isolated Schema 15
+candidate uses optional presentation metadata in template JSON, existing
+block_properties for materialized blocks, and current-writer guards for template
+configuration and first initialization. Android read/edit/preview use the same
+heading and icon choices. Existing ordinary blocks keep their original style.
+Desktop presentation rendering and generic style editing are deferred; data
+preservation remains required. Focused Core/FFI CI and one signed Profile APK are
+pending, as is native acceptance on a disposable graph. CORE-12 remains a release
+gate; do not install this candidate over the real graph.
+
 ### AND-EDIT-01 — Unified block geometry (P0)
 
 **Description:** Keep a block's text in the exact visual position when entering

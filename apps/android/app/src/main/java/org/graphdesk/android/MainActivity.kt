@@ -346,6 +346,23 @@ private fun GraphWorkspace(
             }
         }
     }
+    // Full-page settings is a session-owned route, not a dialog layered over the editor.
+    var showDailyTemplate by rememberSaveable(session.value) { mutableStateOf(false) }
+    val openDailyTemplate: (() -> Unit)? = if (route == null && canLeavePage &&
+        !state.changingGraph && !state.editorFrozen) ({
+        exitEdit()
+        menuOpen = false
+        showDailyTemplate = true
+    }) else null
+    if (showDailyTemplate) {
+        Surface(Modifier.fillMaxSize(), color = palette.pageBackground, contentColor = palette.bodyText) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+                DailyTemplateSettingsScreen(model, session, onClose = { showDailyTemplate = false },
+                    modifier = Modifier.widthIn(max = 784.dp).fillMaxSize())
+            }
+        }
+        return
+    }
     WorkspaceMenu(
         destination, enabled, select, onAppearance,
         graphName = graph?.displayName,
@@ -368,6 +385,7 @@ private fun GraphWorkspace(
             if (!state.changingGraph && !state.editorFrozen) model.prefetchWorkspacePages(session)
         },
         onMenuClosed = { menuOpen = false },
+        onDailyTemplate = openDailyTemplate,
     ) { openMenu ->
     CompositionLocalProvider(
         LocalJournalCompact provides (compact && writing),
@@ -482,6 +500,7 @@ private fun GraphWorkspace(
                                     WorkspaceScreen.Journal -> screens.SaveableStateProvider("journal") {
                                         JournalScreen(editor, model, openPage, openBlock, compact = compact,
                                             onCompactChange = onCompactChange,
+                                            onDailyTemplate = openDailyTemplate,
                                             onOpenHabits = { select(WorkspaceDestination.Habits) }, onMenuSwipe = {
                                             val edits = model.journalEdits.state.value
                                             if (!keyboardOpen && !state.editorFrozen && edits?.session == session &&

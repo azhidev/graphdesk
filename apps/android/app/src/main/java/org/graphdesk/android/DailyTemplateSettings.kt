@@ -1,15 +1,23 @@
 package org.graphdesk.android
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
+
 import kotlinx.coroutines.launch
+import org.graphdesk.ffi.MobileBlockPresentation
 import org.graphdesk.ffi.MobileDailyTemplateConfig
 import org.graphdesk.ffi.MobileDailyTemplateNode
 import java.time.LocalDate
@@ -46,58 +54,159 @@ private fun moveTemplateSibling(nodes: List<MobileDailyTemplateNode>, node: Mobi
     return templateOrder(copy)
 }
 
+// Save only the local editable draft across configuration changes. The server
+// revision is always re-read, never restored as the authoritative config.
+private val templateNodesSaver = listSaver<List<MobileDailyTemplateNode>, Any>(
+    save = { nodes -> listOf("v2") + nodes.flatMap {
+        listOf(it.id.toLong(), it.parent?.toLong() ?: -1L, it.text, it.taskStatus.orEmpty(),
+            it.presentation?.heading.orEmpty(), it.presentation?.icon.orEmpty())
+    } },
+    restore = { values ->
+        val v2 = values.firstOrNull() == "v2"
+        val records = if (v2) values.drop(1).chunked(6) else values.chunked(4)
+        records.map { row ->
+            MobileDailyTemplateNode((row[0] as Long).toUInt(), (row[1] as Long).takeIf { it >= 0 }?.toUInt(),
+                row[2] as String, (row[3] as String).takeUnless { it.isEmpty() },
+                if (v2) templatePresentation((row[4] as String).takeUnless { it.isEmpty() },
+                    (row[5] as String).takeUnless { it.isEmpty() }) else null)
+        }
+    },
+)
+
+@Composable
+internal fun DailyTemplateSettingsScreen(
+    model: NoteViewModel, session: SessionId, onClose: () -> Unit, modifier: Modifier = Modifier,
+) {
+    key(model, session) {
+        DailyTemplateSettingsContent(session, onClose, modifier,
+            read = { model.dailyTemplate(session) },
+            save = { revision, enabled, today, nodes -> model.saveDailyTemplate(session, revision, enabled, today, nodes) })
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DailyTemplateSettingsDialog(model: NoteViewModel, session: SessionId, onClose: () -> Unit) {
-    var config by remember(model, session) { mutableStateOf<MobileDailyTemplateConfig?>(null) }
-    var nodes by remember(model, session) { mutableStateOf<List<MobileDailyTemplateNode>>(emptyList()) }
-    var enabled by remember(model, session) { mutableStateOf(false) }
-    var busy by remember(model, session) { mutableStateOf(true) }
-    var problem by remember(model, session) { mutableStateOf<GraphProblem?>(null) }
-    var reload by remember(model, session) { mutableIntStateOf(0) }
+internal fun DailyTemplateSettingsContent(
+    session: SessionId, onClose: () -> Unit, modifier: Modifier = Modifier,
+    read: suspend () -> GraphResult<MobileDailyTemplateConfig>,
+    save: suspend (Long, Boolean, String, List<MobileDailyTemplateNode>) -> GraphResult<MobileDailyTemplateConfig>,
+) {
+    var config by remember(session) { mutableStateOf<MobileDailyTemplateConfig?>(null) }
+    var editRevision by rememberSaveable(session.value) { mutableStateOf<Long?>(null) }
+    var nodes by rememberSaveable(session.value, stateSaver = templateNodesSaver) {
+        mutableStateOf<List<MobileDailyTemplateNode>>(emptyList())
+    }
+    var enabled by rememberSaveable(session.value) { mutableStateOf(false) }
+    var preview by rememberSaveable(session.value) { mutableStateOf(false) }
+    var selected by remember(session) { mutableStateOf<UInt?>(null) }
+    var busy by remember(session) { mutableStateOf(true) }
+    var problem by remember(session) { mutableStateOf<GraphProblem?>(null) }
+    var reload by remember(session) { mutableIntStateOf(0) }
+    var confirmDiscard by remember(session) { mutableStateOf(false) }
+    var confirmReload by remember(session) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(model, session, reload) {
+    LaunchedEffect(session, reload) {
         busy = true
         problem = null
-        when (val result = model.dailyTemplate(session)) {
-            is GraphResult.Ok -> { config = result.value; nodes = result.value.nodes; enabled = result.value.enabled }
+        config = null
+        when (val result = read()) {
+            is GraphResult.Ok -> {
+                config = result.value
+                if (editRevision == null) {
+                    editRevision = result.value.revision
+                    nodes = result.value.nodes
+                    enabled = result.value.enabled
+                }
+            }
             is GraphResult.Failed -> problem = result.problem
         }
         busy = false
     }
     val current = config
-    val dirty = current != null && (enabled != current.enabled || nodes != current.nodes)
+    val stale = current != null && editRevision != null && editRevision != current.revision
+    val dirty = editRevision != null && (current == null || stale || enabled != current.enabled || nodes != current.nodes)
+    val editable = !busy && current != null && editRevision != null && !stale
+    val valid = !enabled || nodes.isNotEmpty()
+    fun requestClose() { if (!busy) { if (dirty) confirmDiscard = true else onClose() } }
+    fun requestReload() {
+        if (dirty) confirmReload = true
+        else { editRevision = null; reload++ }
+    }
     fun update(node: MobileDailyTemplateNode) { nodes = nodes.map { if (it.id == node.id) node else it } }
     fun addNode(parent: UInt?) {
         if (nodes.size >= 64) return
         val id = (1u..65u).first { candidate -> nodes.none { it.id == candidate } }
-        nodes = templateOrder(nodes + MobileDailyTemplateNode(id, parent, "", null))
+        nodes = templateOrder(nodes + MobileDailyTemplateNode(id, parent, "", null, null))
+        selected = id
     }
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     val tasks = stringResource(R.string.daily_template_starter_tasks)
     val notes = stringResource(R.string.daily_template_starter_notes)
     val review = stringResource(R.string.daily_template_starter_review)
-    AlertDialog(
-        onDismissRequest = { if (!busy && !dirty) onClose() },
-        properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text(stringResource(R.string.daily_template_title)) },
-        text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.daily_template_help), style = MaterialTheme.typography.bodySmall)
-                problem?.let { failure ->
-                    Text(stringResource(failure.messageResource()), color = MaterialTheme.colorScheme.error)
-                    TextButton(enabled = !busy, onClick = { reload++ }) {
-                        Text(stringResource(if (dirty) R.string.daily_template_reload_discard else R.string.daily_template_reload))
+    BackHandler { requestClose() }
+    Column(modifier.testTag("daily-template-settings-screen")) {
+        Surface(tonalElevation = 2.dp) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(enabled = !busy, onClick = { requestClose() }) { Text(stringResource(R.string.workspace_back)) }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.journal_settings), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.daily_template_title), style = MaterialTheme.typography.titleLarge)
                     }
                 }
-                if (current == null) {
-                    if (busy) CircularProgressIndicator()
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.daily_template_enabled))
-                        Switch(checked = enabled, enabled = !busy, onCheckedChange = { enabled = it })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !preview, onClick = { preview = false }, label = { Text(stringResource(R.string.daily_template_edit)) })
+                    FilterChip(selected = preview, onClick = { preview = true }, label = { Text(stringResource(R.string.daily_template_preview)) })
+                }
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.daily_template_help), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (problem != null || stale) {
+                Text(if (stale) stringResource(R.string.daily_template_stale) else stringResource(problem!!.messageResource()),
+                    color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = !busy, onClick = { requestReload() }) {
+                    Text(stringResource(if (dirty) R.string.daily_template_reload_discard else R.string.daily_template_reload))
+                }
+            }
+            if (current == null) {
+                if (busy) CircularProgressIndicator()
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.daily_template_enabled), style = MaterialTheme.typography.titleMedium)
+                    Switch(checked = enabled, enabled = editable, onCheckedChange = { enabled = it })
+                }
+                if (preview) {
+                    Text(stringResource(R.string.daily_template_preview_help), style = MaterialTheme.typography.bodySmall)
+                    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (nodes.isEmpty()) Text(stringResource(R.string.daily_template_preview_empty))
+                            for (node in nodes) key(node.id) {
+                                Row(Modifier.fillMaxWidth().padding(start = (templateDepth(nodes, node)*12).dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                                    Text(when (node.taskStatus) { "todo" -> "□"; "doing" -> "◐"; "done" -> "☑"; "cancelled" -> "⊘"; else -> "•" })
+                                    Column(Modifier.weight(1f)) {
+                                        JournalReadingText(node.text.ifEmpty { stringResource(R.string.daily_template_empty_block) },
+                                            metrics, done = node.taskStatus == "done", muted = node.text.isEmpty(),
+                                            presentation = node.presentation)
+                                        if (node.taskStatus != null) Text(stringResource(templateStatusLabel(node.taskStatus)),
+                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (nodes.isEmpty()) TextButton(enabled = !busy, onClick = {
-                        nodes = listOf(MobileDailyTemplateNode(1u, null, tasks, null), MobileDailyTemplateNode(2u, 1u, "", "todo"), MobileDailyTemplateNode(3u, null, notes, null), MobileDailyTemplateNode(4u, null, review, null))
+                } else {
+                    if (nodes.isEmpty()) TextButton(enabled = editable, onClick = {
+                        nodes = listOf(MobileDailyTemplateNode(1u, null, tasks, null, MobileBlockPresentation("h2", "tasks")),
+                            MobileDailyTemplateNode(2u, 1u, "", "todo", null),
+                            MobileDailyTemplateNode(3u, null, notes, null, MobileBlockPresentation("h2", "notes")),
+                            MobileDailyTemplateNode(4u, null, review, null, MobileBlockPresentation("h2", "review")))
                     }) { Text(stringResource(R.string.daily_template_use_starter)) }
                     for (node in nodes) key(node.id) {
                         val depth = templateDepth(nodes, node)
@@ -105,58 +214,132 @@ internal fun DailyTemplateSettingsDialog(model: NoteViewModel, session: SessionI
                         val position = siblings.indexOf(node)
                         val descendants = templateSubtree(nodes, node.id)
                         val height = nodes.filter { it.id in descendants }.maxOf { templateDepth(nodes, it) } - depth
-                        Column(Modifier.padding(start = (depth * 10).dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            OutlinedTextField(value = node.text, onValueChange = { update(node.copy(text = it)) }, enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.daily_template_block)) })
-                            var statusMenu by remember { mutableStateOf(false) }
-                            Box {
-                                TextButton(enabled = !busy, onClick = { statusMenu = true }) { Text(stringResource(templateStatusLabel(node.taskStatus))) }
-                                DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
-                                    listOf(null, "todo", "doing", "done", "cancelled").forEach { status ->
-                                        DropdownMenuItem(text = { Text(stringResource(templateStatusLabel(status))) }, onClick = { statusMenu = false; update(node.copy(taskStatus = status)) })
+                        val active = selected == node.id
+                        Surface(Modifier.fillMaxWidth().padding(start = (depth * 10).dp), shape = MaterialTheme.shapes.medium,
+                            color = if (active) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                var statusMenu by remember { mutableStateOf(false) }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1f)) {
+                                        TextButton(enabled = editable, onClick = { selected = node.id; statusMenu = true }) { Text(stringResource(templateStatusLabel(node.taskStatus))) }
+                                        DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
+                                            listOf(null, "todo", "doing", "done", "cancelled").forEach { status ->
+                                                DropdownMenuItem(text = { Text(stringResource(templateStatusLabel(status))) }, onClick = { statusMenu = false; update(node.copy(taskStatus = status)) })
+                                            }
+                                        }
+                                    }
+                                    TextButton(enabled = editable, onClick = { selected = if (active) null else node.id }) {
+                                        Text(stringResource(if (active) R.string.daily_template_hide_actions else R.string.daily_template_actions))
+                                    }
+                                }
+                                val icon = templateIcon(node.presentation?.icon)
+                                val leadingIcon: (@Composable () -> Unit)? = if (icon == null) null else ({ Text(icon.glyph) })
+                                OutlinedTextField(value = node.text, textStyle = journalBlockTextStyle(presentation = node.presentation).forUserContent(node.text),
+                                    leadingIcon = leadingIcon,
+                                    onValueChange = { update(node.copy(text = it)); selected = node.id }, enabled = editable,
+                                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) selected = node.id },
+                                    label = { Text(stringResource(R.string.daily_template_block)) })
+                                if (active) {
+                                    TemplatePresentationChoices(node.presentation, editable) { presentation -> update(node.copy(presentation = presentation)) }
+                                }
+                                if (active) FlowRow {
+                                    TextButton(enabled = editable && position > 0, onClick = { nodes = moveTemplateSibling(nodes, node, -1) }) { Text(stringResource(R.string.daily_template_up)) }
+                                    TextButton(enabled = editable && position < siblings.lastIndex, onClick = { nodes = moveTemplateSibling(nodes, node, 1) }) { Text(stringResource(R.string.daily_template_down)) }
+                                    TextButton(enabled = editable && position > 0 && depth + height < 7, onClick = {
+                                        nodes = templateOrder(nodes.map { if (it.id == node.id) node.copy(parent = siblings[position - 1].id) else it })
+                                    }) { Text(stringResource(R.string.daily_template_indent)) }
+                                    TextButton(enabled = editable && node.parent != null, onClick = {
+                                        val parent = nodes.first { it.id == node.parent }
+                                        val rest = nodes.filter { it.id != node.id }.toMutableList()
+                                        val last = rest.indexOfLast { it.id in templateSubtree(nodes, parent.id) }
+                                        rest.add(last + 1, node.copy(parent = parent.parent))
+                                        nodes = templateOrder(rest)
+                                    }) { Text(stringResource(R.string.daily_template_outdent)) }
+                                    TextButton(enabled = editable && depth < 7 && nodes.size < 64, onClick = { addNode(node.id) }) { Text(stringResource(R.string.daily_template_child)) }
+                                    TextButton(enabled = editable, onClick = { nodes = nodes.filterNot { it.id in descendants }; selected = null }) {
+                                        Text(stringResource(if (descendants.size > 1) R.string.daily_template_remove_tree else R.string.daily_template_remove))
                                     }
                                 }
                             }
-                            FlowRow {
-                                TextButton(enabled = !busy && position > 0, onClick = { nodes = moveTemplateSibling(nodes, node, -1) }) { Text(stringResource(R.string.daily_template_up)) }
-                                TextButton(enabled = !busy && position < siblings.lastIndex, onClick = { nodes = moveTemplateSibling(nodes, node, 1) }) { Text(stringResource(R.string.daily_template_down)) }
-                                TextButton(enabled = !busy && position > 0 && depth + height < 7, onClick = {
-                                    nodes = templateOrder(nodes.map { if (it.id == node.id) node.copy(parent = siblings[position - 1].id) else it })
-                                }) { Text(stringResource(R.string.daily_template_indent)) }
-                                TextButton(enabled = !busy && node.parent != null, onClick = {
-                                    val parent = nodes.first { it.id == node.parent }
-                                    val rest = nodes.filter { it.id != node.id }.toMutableList()
-                                    val last = rest.indexOfLast { it.id in templateSubtree(nodes, parent.id) }
-                                    rest.add(last + 1, node.copy(parent = parent.parent))
-                                    nodes = templateOrder(rest)
-                                }) { Text(stringResource(R.string.daily_template_outdent)) }
-                                TextButton(enabled = !busy && depth < 7 && nodes.size < 64, onClick = { addNode(node.id) }) { Text(stringResource(R.string.daily_template_child)) }
-                                TextButton(enabled = !busy, onClick = { nodes = nodes.filterNot { it.id in descendants } }) {
-                                    Text(stringResource(if (descendants.size > 1) R.string.daily_template_remove_tree else R.string.daily_template_remove))
-                                }
-                            }
                         }
-                        HorizontalDivider()
                     }
-                    TextButton(enabled = !busy && nodes.size < 64, onClick = { addNode(null) }) { Text(stringResource(R.string.daily_template_add)) }
+                    OutlinedButton(enabled = editable && nodes.size < 64, onClick = { addNode(null) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.daily_template_add))
+                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !busy && current != null && dirty && (!enabled || nodes.isNotEmpty()), onClick = {
-                val revision = current?.revision ?: return@TextButton
-                busy = true; problem = null
-                scope.launch {
-                    when (val result = model.saveDailyTemplate(session, revision, enabled, LocalDate.now().toString(), nodes)) {
-                        is GraphResult.Ok -> { config = result.value; onClose() }
-                        is GraphResult.Failed -> problem = result.problem
+        }
+        Surface(tonalElevation = 2.dp) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (dirty) stringResource(R.string.unsaved) else if (current != null) stringResource(R.string.daily_template_saved) else "",
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                TextButton(enabled = !busy, onClick = { requestClose() }) { Text(stringResource(R.string.daily_template_cancel)) }
+                Button(enabled = editable && dirty && valid, onClick = {
+                    val revision = editRevision ?: return@Button
+                    busy = true; problem = null
+                    scope.launch {
+                        when (val result = save(revision, enabled, LocalDate.now().toString(), nodes)) {
+                            is GraphResult.Ok -> {
+                                config = result.value; editRevision = result.value.revision
+                                enabled = result.value.enabled; nodes = result.value.nodes
+                            }
+                            is GraphResult.Failed -> problem = result.problem
+                        }
+                        busy = false
                     }
-                    busy = false
-                }
-            }) { Text(stringResource(R.string.daily_template_save)) }
+                }) { Text(stringResource(R.string.daily_template_save)) }
+            }
+        }
+    }
+    if (confirmDiscard || confirmReload) AlertDialog(
+        onDismissRequest = { confirmDiscard = false; confirmReload = false },
+        title = { Text(stringResource(R.string.daily_template_discard_title)) },
+        text = { Text(stringResource(R.string.daily_template_discard_message)) },
+        confirmButton = {
+            TextButton(onClick = {
+                val doReload = confirmReload
+                confirmDiscard = false; confirmReload = false
+                if (doReload) { editRevision = null; reload++ } else onClose()
+            }) { Text(stringResource(R.string.daily_template_discard)) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.daily_template_cancel)) } },
+        dismissButton = { TextButton(onClick = { confirmDiscard = false; confirmReload = false }) { Text(stringResource(R.string.daily_template_cancel)) } },
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TemplatePresentationChoices(style: MobileBlockPresentation?, enabled: Boolean, onChange: (MobileBlockPresentation?) -> Unit) {
+    var headingMenu by remember { mutableStateOf(false) }
+    var iconMenu by remember { mutableStateOf(false) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box {
+            OutlinedButton(enabled = enabled, onClick = { headingMenu = true }) {
+                Text(stringResource(templateHeadingLabel(style?.heading)))
+            }
+            DropdownMenu(expanded = headingMenu, onDismissRequest = { headingMenu = false }) {
+                listOf(null, "h1", "h2", "h3").forEach { heading ->
+                    DropdownMenuItem(text = { Text(stringResource(templateHeadingLabel(heading)),
+                        style = journalBlockTextStyle(presentation = templatePresentation(heading, null))) },
+                        onClick = { headingMenu = false; onChange(templatePresentation(heading, style?.icon)) })
+                }
+            }
+        }
+        Box {
+            OutlinedButton(enabled = enabled, onClick = { iconMenu = true }) {
+                val icon = templateIcon(style?.icon)
+                Text(if (icon == null) stringResource(R.string.template_icon_none) else "${icon.glyph} ${stringResource(icon.label)}")
+            }
+            DropdownMenu(expanded = iconMenu, onDismissRequest = { iconMenu = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.template_icon_none)) },
+                    onClick = { iconMenu = false; onChange(templatePresentation(style?.heading, null)) })
+                templateIcons.forEach { icon ->
+                    DropdownMenuItem(text = { Text("${icon.glyph} ${stringResource(icon.label)}") },
+                        onClick = { iconMenu = false; onChange(templatePresentation(style?.heading, icon.id)) })
+                }
+            }
+        }
+    }
 }
 
 private fun templateStatusLabel(status: String?): Int = when (status) {

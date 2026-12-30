@@ -34,7 +34,7 @@ class JournalBlockEditorTest {
     private val session = SessionId("session")
     private val page = "journal"
     private val date = "2026-12-04"
-    private val block = WorkspaceBlock("block", null, "before", 0, emptyList(), null, null)
+    private val block = WorkspaceBlock("block", null, "before", 0, emptyList(), null, null, null)
 
     @Test
     fun leavingAComposingBlockCapturesAndSavesTheVisibleText() = runBlocking {
@@ -167,7 +167,7 @@ class JournalBlockEditorTest {
     fun addingBelowFlushesCurrentTextAndLeavesUnrelatedRowsQuiet() = runBlocking {
         withTimeout(5_000) {
             val repository = FakeRepository()
-            val next = WorkspaceBlock("new", null, "", 0, emptyList(), null, null)
+            val next = WorkspaceBlock("new", null, "", 0, emptyList(), null, null, null)
             repository.structureResponse = JournalStructureResult(
                 WorkspaceOutline(WorkspacePage(page, date, date), listOf(block.copy(content = "new text", revision = 1), next), false, false),
                 next.id,
@@ -239,8 +239,8 @@ class JournalBlockEditorTest {
                 WorkspaceOutline(
                     WorkspacePage(page, date, date),
                     listOf(
-                        WorkspaceBlock(id, null, "hello", 1, emptyList(), null, null),
-                        WorkspaceBlock(newId, null, " world", 0, emptyList(), null, null),
+                        WorkspaceBlock(id, null, "hello", 1, emptyList(), null, null, null),
+                        WorkspaceBlock(newId, null, " world", 0, emptyList(), null, null, null),
                     ),
                     true, false,
                 ),
@@ -334,8 +334,8 @@ class JournalBlockEditorTest {
                 WorkspaceOutline(
                     day,
                     listOf(
-                        WorkspaceBlock(id, null, "", 0, emptyList(), null, null),
-                        WorkspaceBlock(newId, null, "", 0, emptyList(), null, null),
+                        WorkspaceBlock(id, null, "", 0, emptyList(), null, null, null),
+                        WorkspaceBlock(newId, null, "", 0, emptyList(), null, null, null),
                     ),
                     true, false,
                 ),
@@ -374,7 +374,7 @@ class JournalBlockEditorTest {
 
             // Undo removes only the sibling; redo restores it with the same stable ID.
             val undoneOutline = JournalStructureResult(
-                WorkspaceOutline(day, listOf(WorkspaceBlock(id, null, "", 0, emptyList(), null, null)), true, true),
+                WorkspaceOutline(day, listOf(WorkspaceBlock(id, null, "", 0, emptyList(), null, null, null)), true, true),
                 id,
             )
             repository.structureResponse = undoneOutline
@@ -409,7 +409,7 @@ class JournalBlockEditorTest {
             val id = checkNotNull(states.first { it.focus != null && it.edits[it.focus]?.newBlock == true }.focus)
             val day = WorkspacePage("journal", date, date)
             val started = JournalStructureResult(
-                WorkspaceOutline(day, listOf(WorkspaceBlock(id, null, "", 0, emptyList(), null, null)), false, false),
+                WorkspaceOutline(day, listOf(WorkspaceBlock(id, null, "", 0, emptyList(), null, null, null)), false, false),
                 id,
             )
             val newId = "next"
@@ -417,8 +417,8 @@ class JournalBlockEditorTest {
                 WorkspaceOutline(
                     day,
                     listOf(
-                        WorkspaceBlock(id, null, "", 0, emptyList(), null, null),
-                        WorkspaceBlock(newId, null, "", 0, emptyList(), null, null),
+                        WorkspaceBlock(id, null, "", 0, emptyList(), null, null, null),
+                        WorkspaceBlock(newId, null, "", 0, emptyList(), null, null, null),
                     ),
                     true, false,
                 ),
@@ -475,8 +475,8 @@ class JournalBlockEditorTest {
                 WorkspaceOutline(
                     day,
                     listOf(
-                        WorkspaceBlock(id, null, "", 0, emptyList(), null, null),
-                        WorkspaceBlock(newId, null, "", 0, emptyList(), null, null),
+                        WorkspaceBlock(id, null, "", 0, emptyList(), null, null, null),
+                        WorkspaceBlock(newId, null, "", 0, emptyList(), null, null, null),
                     ),
                     true, false,
                 ),
@@ -527,8 +527,8 @@ class JournalBlockEditorTest {
                 WorkspaceOutline(
                     day,
                     listOf(
-                        WorkspaceBlock(id, null, "", 0, emptyList(), null, null),
-                        WorkspaceBlock(newId, null, "", 0, emptyList(), null, null),
+                        WorkspaceBlock(id, null, "", 0, emptyList(), null, null, null),
+                        WorkspaceBlock(newId, null, "", 0, emptyList(), null, null, null),
                     ),
                     true, false,
                 ),
@@ -564,7 +564,7 @@ class JournalBlockEditorTest {
                 repository.structureResponse = JournalStructureResult(
                     WorkspaceOutline(
                         WorkspacePage(page, date, date),
-                        listOf(WorkspaceBlock(newId, null, "", 0, emptyList(), null, null), existing),
+                        listOf(WorkspaceBlock(newId, null, "", 0, emptyList(), null, null, null), existing),
                         true, false,
                     ),
                     newId,
@@ -597,7 +597,7 @@ class JournalBlockEditorTest {
             repository.structureResponse = JournalStructureResult(
                 WorkspaceOutline(
                     WorkspacePage(page, date, date),
-                    listOf(empty, WorkspaceBlock(newId, null, "", 0, emptyList(), null, null)),
+                    listOf(empty, WorkspaceBlock(newId, null, "", 0, emptyList(), null, null, null)),
                     true, false,
                 ),
                 newId,
@@ -637,8 +637,8 @@ class JournalBlockEditorTest {
                 WorkspaceOutline(
                     WorkspacePage(page, date, date),
                     listOf(
-                        WorkspaceBlock(original.id, null, "he", 1, emptyList(), null, null),
-                        WorkspaceBlock(suffixId, null, " world", 0, emptyList(), null, null),
+                        WorkspaceBlock(original.id, null, "he", 1, emptyList(), null, null, null),
+                        WorkspaceBlock(suffixId, null, " world", 0, emptyList(), null, null, null),
                         sibling,
                     ),
                     true, false,
@@ -707,8 +707,8 @@ class JournalBlockEditorTest {
                         WorkspaceOutline(
                             WorkspacePage(page, date, date),
                             listOf(
-                                WorkspaceBlock(existing.id, null, "hello", 1, emptyList(), null, null),
-                                WorkspaceBlock(newId, null, "", 0, emptyList(), null, null),
+                                WorkspaceBlock(existing.id, null, "hello", 1, emptyList(), null, null, null),
+                                WorkspaceBlock(newId, null, "", 0, emptyList(), null, null, null),
                             ),
                             true, false,
                         ),
@@ -983,7 +983,7 @@ class JournalBlockEditorTest {
             val repository = FakeRepository()
             val editor = JournalBlockEditor(repository, this)
             val states = editor.state.filterNotNull()
-            val todo = WorkspaceBlock("todo", null, "", 0, emptyList(), "todo", null)
+            val todo = WorkspaceBlock("todo", null, "", 0, emptyList(), "todo", null, null)
             val cleared = todo.copy(taskStatus = null)
             val day = WorkspacePage(page, date, date)
             val field = Any()
@@ -1017,7 +1017,7 @@ class JournalBlockEditorTest {
             val repository = FakeRepository()
             val editor = JournalBlockEditor(repository, this)
             val states = editor.state.filterNotNull()
-            val todo = WorkspaceBlock("todo", null, "", 0, emptyList(), "todo", null)
+            val todo = WorkspaceBlock("todo", null, "", 0, emptyList(), "todo", null, null)
             val cleared = todo.copy(taskStatus = null)
             val day = WorkspacePage(page, date, date)
             editor.enter(session)
@@ -1049,7 +1049,7 @@ class JournalBlockEditorTest {
             val repository = FakeRepository()
             val editor = JournalBlockEditor(repository, this)
             val states = editor.state.filterNotNull()
-            val next = WorkspaceBlock("next", null, "", 0, emptyList(), null, null)
+            val next = WorkspaceBlock("next", null, "", 0, emptyList(), null, null, null)
             val day = WorkspacePage(page, date, date)
             editor.enter(session)
             states.first { it.ready }
@@ -1584,7 +1584,7 @@ class JournalBlockEditorTest {
             assertTrue(repository.captures.isEmpty())
             assertTrue(repository.saves.isEmpty())
 
-            editor.observeOutline(session, page, listOf(WorkspaceBlock(id, null, "سلام", 0, emptyList(), null, null)))
+            editor.observeOutline(session, page, listOf(WorkspaceBlock(id, null, "سلام", 0, emptyList(), null, null, null)))
             val observed = states.first { it.edits[id]?.awaitingOutline == false }
             assertEquals(id, observed.focus)
             assertTrue(editor.pendingBlockIds(session, date).first().isEmpty())
@@ -1926,7 +1926,7 @@ class JournalBlockEditorTest {
             lineStarted.complete(Unit)
             pendingLine?.let { return it.await() }
             if (!openLine) return GraphResult.Failed(GraphProblem.Storage)
-            val newLine = WorkspaceBlock(id, null, "", 0, emptyList(), null, null)
+            val newLine = WorkspaceBlock(id, null, "", 0, emptyList(), null, null, null)
             return GraphResult.Ok(JournalStructureResult(WorkspaceOutline(WorkspacePage("journal", date, date), listOf(newLine), false, false), id))
         }
 

@@ -2063,13 +2063,16 @@ fn rename_workspace_page_rebases_history_preserves_drafts_and_rolls_back() {
 fn daily_template_ffi_active_session_and_outline() {
     let dir = tempfile::tempdir().unwrap(); let lib = library(&dir);
     let first = lib.create_graph(None, "Template A".into()).unwrap().active.unwrap();
-    let nodes = vec![crate::MobileDailyTemplateNode { id:1, parent:None, text:"Custom".into(), task_status:Some("todo".into()) }];
+    let nodes = vec![crate::MobileDailyTemplateNode { id:1, parent:None, text:"Custom".into(), task_status:Some("todo".into()), presentation:Some(crate::MobileBlockPresentation { heading:Some("h2".into()),icon:Some("notes".into()) }) }];
     assert!(!lib.read_daily_template(first.session_id.clone()).unwrap().enabled);
     let saved=lib.save_daily_template(first.session_id.clone(),0,true,"2026-12-29".into(),nodes.clone()).unwrap();
     assert_eq!(saved.eligible_from.as_deref(),Some("2026-12-30"));
     let result=lib.start_journal_line(first.session_id.clone(),"2026-12-30".into(),Uuid::new_v4().to_string()).unwrap();
     assert_eq!(result.outline.blocks.len(),2);
-    assert!(result.outline.blocks.iter().any(|b|b.content=="Custom"));
+    assert_eq!(result.outline.blocks.iter().find(|b|b.content=="Custom").unwrap().presentation,nodes[0].presentation);
+    assert_eq!(saved.nodes, nodes);
+    let mut invalid=nodes.clone(); invalid[0].presentation.as_mut().unwrap().icon=Some("unknown".into());
+    assert!(matches!(lib.save_daily_template(first.session_id.clone(),1,true,"2026-12-30".into(),invalid), Err(GraphError::Invalid)));
     assert!(lib.save_daily_template(first.session_id.clone(),0,false,"2026-12-30".into(),nodes.clone()).is_err());
     let second=lib.create_graph(Some(first.session_id.clone()),"Template B".into()).unwrap().active.unwrap();
     assert!(!lib.read_daily_template(second.session_id).unwrap().enabled);

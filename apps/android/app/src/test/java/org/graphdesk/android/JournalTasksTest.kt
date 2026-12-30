@@ -52,7 +52,7 @@ class JournalTasksTest {
     @Test
     fun filterKeepsTheAncestryOfAnActiveChildAndCanShowAllAgain() {
         fun row(id: String, parent: String? = null, status: String? = null) =
-            WorkspaceBlock(id, parent, id, 0, emptyList(), status, null)
+            WorkspaceBlock(id, parent, id, 0, emptyList(), status, null, null)
         val all = listOf(row("parent", status = "done"), row("path", "parent", "done"), row("active", "path", "todo"),
             row("finished", "parent", "done"), row("other", status = "done"), row("note"))
         assertEquals(listOf("parent", "path", "active", "note"), journalWithoutCompleted(all).map { it.id })
@@ -63,7 +63,7 @@ class JournalTasksTest {
     @Test
     fun projectionsKeepOnlyMatchingTasksAndReadOnlyContextInOriginalOrder() {
         fun row(id: String, parent: String? = null, status: String? = null) =
-            WorkspaceBlock(id, parent, id, 0, emptyList(), status, null)
+            WorkspaceBlock(id, parent, id, 0, emptyList(), status, null, null)
         val input = listOf(row("note"), row("done", "note", "done"), row("open", "done", "todo"),
             row("private-note"), row("future", status = "waiting"), row("other-done", status = "done"))
         val tasks = journalProject(input, JournalFilter(JournalTaskFilter.Tasks), emptySet())

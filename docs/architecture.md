@@ -134,6 +134,23 @@ native settings/preview integration, real upgrade and CORE-12 manual acceptance
 remain pending. Development may proceed in parallel; the manual gate is a
 release prerequisite. See [testing](testing.md#daily-template-core-mvp-schema-14).
 
+#### Daily Template v2 presentation (isolated Schema 15 candidate)
+
+The full-page Android settings editor is the only style-editing surface in
+this slice. Optional typed `h1/h2/h3` and an allowlisted icon ID live in the
+revisioned template JSON and seed `graphdesk.template_presentation` in existing
+`block_properties` in the same first-write transaction. Plain blocks use no
+presentation property. One page-scoped read projects style through UniFFI;
+Android reading and inline editing reserve matching geometry. No historical
+restyling or duplication. Existing schema-14 JSON decodes with no presentation.
+Migration 015 adds current-writer guards to configuration and initialization,
+preventing old already-open template writers from dropping metadata or seeding
+an unstyled day. Close older clients before migration: the guards are not a
+general mixed-version lock. Existing migration history rejects a future schema;
+that refusal does not establish byte-for-byte unchanged DB/WAL sidecars.
+CORE-12 manual acceptance, exact revision CI and native testing on disposable
+data remain release gates. Desktop style rendering is not implemented in this slice.
+
 ### Canonical schema 12 integration candidate
 
 Android migrations 1–11 are the only canonical history. Migration 12 adds the

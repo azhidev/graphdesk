@@ -91,6 +91,7 @@ internal fun WorkspaceMenu(
     onManageGraphs: (() -> Unit)? = null,
     onMenuOpened: () -> Unit = {},
     onMenuClosed: () -> Unit = {},
+    onDailyTemplate: (() -> Unit)? = null,
     content: @Composable (openMenu: () -> Unit) -> Unit,
 ) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -181,6 +182,18 @@ internal fun WorkspaceMenu(
                     }
                 }
                 HorizontalDivider()
+                if (onDailyTemplate != null) {
+                    Text(stringResource(R.string.journal_settings),
+                        Modifier.padding(horizontal = 24.dp, vertical = 6.dp).semantics { heading() },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.daily_template_title)) }, selected = false,
+                        icon = { Icon(painterResource(R.drawable.workspace_journal), null) },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        onClick = { close(); onDailyTemplate() },
+                    )
+                }
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.workspace_appearance)) }, selected = false,
                     icon = { Icon(painterResource(R.drawable.workspace_settings), null) },

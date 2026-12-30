@@ -305,7 +305,7 @@ class PagePathsTest {
 
 class RelatedBreadcrumbsTest {
     private fun outlineBlock(id: String, parent: String? = null, content: String = id) =
-        WorkspaceBlock(id, parent, content, 0, emptyList(), null, null)
+        WorkspaceBlock(id, parent, content, 0, emptyList(), null, null, null)
 
     private fun relatedBlock(id: String, parent: String? = null) =
         WorkspaceRelatedBlock(id, "link:$id", parent, false)

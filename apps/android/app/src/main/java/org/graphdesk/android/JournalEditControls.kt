@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.graphdesk.ffi.JournalTaskPriority
+import org.graphdesk.ffi.MobileBlockPresentation
 import org.graphdesk.ffi.StoredJournalEdit
 
 internal data class JournalOutlineEditor(
@@ -140,16 +142,18 @@ internal fun JournalReadingText(
     selected: Boolean = false,
     annotated: AnnotatedString? = null,
     modifier: Modifier = Modifier,
+    presentation: MobileBlockPresentation? = null,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val palette = LocalJournalColors.current
-    val style = journalBlockTextStyle(done).forUserContent(annotated?.text ?: text)
+    val style = journalBlockTextStyle(done, presentation).forUserContent(annotated?.text ?: text)
     val color = when {
         muted -> palette.bulletDot
         selected && !done -> palette.accent
         else -> style.color
     }
-    JournalBlockTextFrame(metrics, modifier) {
+    val frameModifier = if (presentation?.heading != null) modifier.semantics { heading() } else modifier
+    JournalPresentationFrame(metrics, presentation, frameModifier) {
         val paragraphStyle = style.copy(color = color)
         if (annotated == null) {
             BasicText(text, Modifier.fillMaxWidth(), style = paragraphStyle, onTextLayout = onTextLayout)
@@ -174,11 +178,12 @@ internal fun JournalTextBox(
     canRemoveEmpty: Boolean = false,
     onRemoveEmpty: () -> Unit = {},
     onNext: () -> Unit,
+    presentation: MobileBlockPresentation? = null,
     onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
-    val style = journalBlockTextStyle(done = done || completed).forUserContent(value.text)
+    val style = journalBlockTextStyle(done = done || completed, presentation = presentation).forUserContent(value.text)
     BasicTextField(
         value = value,
         onValueChange = { next ->
@@ -209,13 +214,13 @@ internal fun JournalTextBox(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { if (!readOnly) onNext() }),
         decorationBox = { field ->
-            JournalBlockTextFrame(metrics) {
+            JournalPresentationFrame(metrics, presentation) {
                 if (placeholder && value.text.isEmpty() && value.composition == null) {
                     val prompt = placeholderText ?: label
                     BasicText(
                         prompt,
                         Modifier.fillMaxWidth(),
-                        style = journalBlockTextStyle(done || completed).forUserContent(prompt)
+                        style = journalBlockTextStyle(done || completed, presentation).forUserContent(prompt)
                             .copy(color = palette.bulletDot),
                     )
                 }
@@ -237,6 +242,7 @@ internal fun EditingJournalBlock(
     completed: Boolean = false,
     modifier: Modifier = Modifier,
     priority: JournalTaskPriority? = null,
+    presentation: MobileBlockPresentation? = null,
     done: Boolean = false,
     canRemoveEmpty: Boolean = false,
     transferOutgoing: Boolean = false,
@@ -322,6 +328,7 @@ internal fun EditingJournalBlock(
             canRemoveEmpty = canRemoveEmpty && canStructure,
             onRemoveEmpty = ::removeEmpty,
             onNext = ::enter,
+            presentation = presentation,
         )
         if (priority != null) JournalPriority(priority)
         if (state?.problem != null && edit.saveProblem == null && edit.recoveryProblem == null) {

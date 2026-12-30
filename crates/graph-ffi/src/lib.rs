@@ -2,7 +2,7 @@
 //! picker or SQL API. The host supplies its trusted, app-private directory.
 
 mod daily_template;
-pub use daily_template::{MobileDailyTemplateConfig,MobileDailyTemplateNode};
+pub use daily_template::{MobileBlockPresentation, MobileDailyTemplateConfig,MobileDailyTemplateNode};
 mod catalog;
 mod library;
 mod drafts;
