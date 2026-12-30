@@ -87,6 +87,10 @@ pub struct ScheduledHabit {
     /// True only for the selected current occurrence when due at the cutoff.
     /// A caller should only show a Due label for its own Today.
     pub due: bool,
+    /// Actual deadline instant when known: the outstanding After Completion
+    /// deadline, or a Fixed occurrence's explicit due clock in the schedule
+    /// timezone. Independent from occurrence and never inferred from an anchor.
+    pub deadline: Option<i64>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

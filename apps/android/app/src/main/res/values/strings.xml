@@ -196,6 +196,7 @@
     <string name="journal_scheduled_habits">Scheduled habits</string>
     <string name="journal_habit_scheduled_at">Scheduled · %1$s</string>
     <string name="journal_habit_due_at">Due · %1$s</string>
+    <string name="journal_habit_deadline_at">Deadline · %1$s</string>
     <string name="journal_habits_limited">This list is limited. Open Habits to see the full habit list.</string>
     <string name="journal_open_habits">Open Habits</string>
     <string name="workspace_search_pages">Search pages</string>

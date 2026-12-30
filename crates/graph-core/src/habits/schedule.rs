@@ -128,6 +128,16 @@ pub(super) fn resolve_local(value: NaiveDateTime, zone: &TimeZone) -> Result<i64
     Ok(result)
 }
 
+/// Resolve an explicit local due clock in the schedule timezone on the civil
+/// date of an occurrence. Never inferred from the schedule anchor.
+pub(super) fn explicit_deadline(schedule: &Schedule, due_clock: &str, occurrence: i64) -> Result<i64> {
+    let clock = NaiveTime::parse_from_str(&explicit_clock(due_clock)?, "%H:%M:%S")
+        .map_err(|_| invalid("invalid explicit due clock"))?;
+    let tz = zone(schedule)?;
+    let local = local_time(occurrence, &tz)?;
+    resolve_local(local.date().and_time(clock), &tz)
+}
+
 /// Same Jiff compatible policy as recurrence. Instant input is never resolved
 /// again through civil time: this preserves seconds and the later fold side.
 pub fn convert_time(timezone: &str, input: TimeInput) -> Result<TimeConversion> {

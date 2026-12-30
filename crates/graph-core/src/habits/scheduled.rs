@@ -70,14 +70,38 @@ impl Graph {
 
                 let state = due_state(&schedule, completion, evaluated_at)?;
                 let day = start..end;
-                let (occurrence, due) = if day.contains(&state.occurrence) {
-                    (state.occurrence, state.due)
-                } else if day.contains(&state.next_occurrence) {
-                    (state.next_occurrence, false)
+                let explicit_clock = if schedule.mode == RecurrenceMode::Fixed {
+                    definition.due_clock.as_deref()
                 } else {
-                    continue;
+                    None
                 };
-                result.rows.push(ScheduledHabit { id, name: definition.name, occurrence, due });
+                let current_deadline = match (schedule.mode, explicit_clock) {
+                    (RecurrenceMode::Fixed, Some(clock)) => {
+                        Some(super::super::schedule::explicit_deadline(&schedule, clock, state.occurrence)?)
+                    }
+                    (RecurrenceMode::AfterCompletion, _) => Some(state.next_occurrence),
+                    _ => None,
+                };
+                let next_deadline = match (schedule.mode, explicit_clock) {
+                    (RecurrenceMode::Fixed, Some(clock)) => {
+                        Some(super::super::schedule::explicit_deadline(&schedule, clock, state.next_occurrence)?)
+                    }
+                    (RecurrenceMode::AfterCompletion, _) => Some(state.next_occurrence),
+                    _ => None,
+                };
+                let (occurrence, due, deadline) =
+                    if current_deadline.is_some_and(|deadline| day.contains(&deadline)) {
+                        (state.occurrence, state.due, current_deadline)
+                    } else if next_deadline.is_some_and(|deadline| day.contains(&deadline)) {
+                        (state.next_occurrence, false, next_deadline)
+                    } else if day.contains(&state.occurrence) {
+                        (state.occurrence, state.due, None)
+                    } else if day.contains(&state.next_occurrence) {
+                        (state.next_occurrence, false, None)
+                    } else {
+                        continue;
+                    };
+                result.rows.push(ScheduledHabit { id, name: definition.name, occurrence, due, deadline });
             }
         }
         result.rows.sort_unstable_by_key(|row| (row.occurrence, row.id));

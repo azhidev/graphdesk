@@ -136,6 +136,66 @@ fn scheduled_habits_bounds_sparse_candidates_results_and_backfilled_history() {
 }
 
 #[test]
+fn scheduled_habits_exposes_real_deadlines_on_matching_day_without_duplicates() {
+    let mut graph = enabled_graph();
+    let instant = |zone, local: &str| convert_time(zone, TimeInput::Civil { local: local.into() }).unwrap().instant;
+    let la = "America/Los_Angeles";
+    let anchor = instant(la, "2024-03-10T15:00:00");
+    let id = Uuid::from_u128(1);
+    graph.habit_create(HabitCreate { id, definition: HabitDefinition {
+        name: "Explicit deadline".into(), kind: HabitKind::Positive,
+        schedule: Some(Schedule { timezone: Some(la.into()), ..daily(anchor, RecurrenceMode::Fixed) }),
+        archived: false, native_notifications: false, due_clock: Some("23:00".into()), negative_timezone: None,
+    }}).unwrap();
+    let deadline = instant(la, "2024-03-10T23:00:00");
+
+    // The UTC deadline day contains the deadline but not its occurrence; the
+    // next occurrence is also in that day and must not replace or duplicate it.
+    let (day_start, day_end) = (
+        instant("UTC", "2024-03-11T00:00:00"),
+        instant("UTC", "2024-03-12T00:00:00"),
+    );
+    let result = graph.habit_scheduled_day(day_start, day_end, deadline + 60).unwrap();
+    assert_eq!(result.rows.len(), 1);
+    assert_eq!((result.rows[0].id, result.rows[0].occurrence, result.rows[0].deadline),
+        (id, anchor, Some(deadline)));
+
+    // The UTC occurrence day contains the occurrence but not its next-day deadline.
+    let (occurrence_start, occurrence_end) = (
+        instant("UTC", "2024-03-10T00:00:00"),
+        instant("UTC", "2024-03-11T00:00:00"),
+    );
+    let occurrence_day = graph.habit_scheduled_day(occurrence_start, occurrence_end, deadline + 60).unwrap();
+    assert_eq!(occurrence_day.rows.len(), 1);
+    assert_eq!((occurrence_day.rows[0].id, occurrence_day.rows[0].occurrence, occurrence_day.rows[0].deadline),
+        (id, anchor, None));
+
+    // When occurrence and deadline share a displayed civil date, keep one row.
+    let (la_start, la_end) = (
+        instant(la, "2024-03-10T00:00:00"),
+        instant(la, "2024-03-11T00:00:00"),
+    );
+    let same_day = graph.habit_scheduled_day(la_start, la_end, deadline + 60).unwrap();
+    assert_eq!(same_day.rows.len(), 1);
+    assert_eq!((same_day.rows[0].occurrence, same_day.rows[0].deadline), (anchor, Some(deadline)));
+
+    // After Completion carries its actual outstanding deadline, not a shifted one.
+    let after_id = Uuid::from_u128(2);
+    graph.habit_create(HabitCreate { id: after_id, definition: HabitDefinition {
+        name: "Outstanding deadline".into(), kind: HabitKind::Positive,
+        schedule: Some(daily(anchor, RecurrenceMode::AfterCompletion)),
+        archived: false, native_notifications: false, due_clock: None, negative_timezone: None,
+    }}).unwrap();
+    let completed = instant(la, "2024-03-10T20:00:00");
+    report(&mut graph, after_id, completed, completed);
+    let outstanding = instant(la, "2024-03-11T20:00:00");
+    let row = graph.habit_scheduled_day(instant(la, "2024-03-11T00:00:00"),
+        instant(la, "2024-03-12T00:00:00"), outstanding + 60).unwrap().rows
+        .into_iter().find(|row| row.id == after_id).unwrap();
+    assert_eq!((row.occurrence, row.deadline, row.due), (outstanding, Some(outstanding), true));
+}
+
+#[test]
 fn scheduled_habits_completion_query_uses_status_index_without_sorting() {
     let graph = enabled_graph();
     let sql = format!("EXPLAIN QUERY PLAN {}", completion_candidates_sql());

@@ -34,6 +34,29 @@ import org.graphdesk.ffi.MobileScheduledHabits
 
 internal data class JournalHabitDay(val start: Long, val end: Long, val evaluatedAt: Long)
 
+internal data class JournalHabitRowDisplay(
+    val showOccurrence: Boolean,
+    val occurrenceDue: Boolean,
+    val deadline: Long?,
+)
+
+internal fun journalHabitDisplay(
+    occurrence: Long,
+    due: Boolean,
+    deadline: Long?,
+    dayStart: Long,
+    dayEnd: Long,
+    today: Boolean,
+): JournalHabitRowDisplay {
+    val occurrenceOnDay = occurrence >= dayStart && occurrence < dayEnd
+    val deadlineOnDay = deadline != null && deadline >= dayStart && deadline < dayEnd
+    return JournalHabitRowDisplay(
+        showOccurrence = !deadlineOnDay || occurrenceOnDay,
+        occurrenceDue = today && due && occurrenceOnDay,
+        deadline = deadline.takeIf { deadlineOnDay },
+    )
+}
+
 internal fun journalHabitDay(day: LocalDate, zone: ZoneId, now: Instant): JournalHabitDay? {
     val start = day.atStartOfDay(zone).toEpochSecond()
     val end = day.plusDays(1).atStartOfDay(zone).toEpochSecond()
@@ -46,6 +69,7 @@ internal fun JournalScheduledHabits(
     result: GraphResult<MobileScheduledHabits>?,
     zone: ZoneId,
     locale: Locale,
+    day: LocalDate,
     today: Boolean,
     onRetry: () -> Unit,
     onOpenHabits: (() -> Unit)?,
@@ -73,11 +97,21 @@ internal fun JournalScheduledHabits(
     if (!expanded) return
     val calendar = LocalWorkspaceCalendar.current
     val clock = remember(calendar, locale, zone) { calendar.formatter("jm", locale, zone) }
+    val dayStart = remember(zone, day) { day.atStartOfDay(zone).toEpochSecond() }
+    val dayEnd = remember(zone, day) { day.plusDays(1).atStartOfDay(zone).toEpochSecond() }
     for (habit in habits.rows) {
-        val time = clock.format(Date.from(Instant.ofEpochSecond(habit.occurrence)))
+        val display = journalHabitDisplay(habit.occurrence, habit.due, habit.deadline, dayStart, dayEnd, today)
         Text(habit.name, style = journalBlockTextStyle().forUserContent(habit.name))
-        Text(stringResource(if (today && habit.due) R.string.journal_habit_due_at else R.string.journal_habit_scheduled_at, time),
-            style = MaterialTheme.typography.bodySmall)
+        if (display.showOccurrence) {
+            val time = clock.format(Date.from(Instant.ofEpochSecond(habit.occurrence)))
+            Text(stringResource(if (display.occurrenceDue) R.string.journal_habit_due_at else R.string.journal_habit_scheduled_at, time),
+                style = MaterialTheme.typography.bodySmall)
+        }
+        display.deadline?.let { deadline ->
+            val deadlineTime = clock.format(Date.from(Instant.ofEpochSecond(deadline)))
+            Text(stringResource(R.string.journal_habit_deadline_at, deadlineTime),
+                style = MaterialTheme.typography.bodySmall)
+        }
     }
     if (habits.truncated) Text(stringResource(R.string.journal_habits_limited), style = MaterialTheme.typography.bodySmall)
     if (onOpenHabits != null) TextButton(onClick = onOpenHabits) { Text(stringResource(R.string.journal_open_habits)) }

@@ -54,6 +54,7 @@ pub struct MobileScheduledHabit {
     pub name: String,
     pub occurrence: i64,
     pub due: bool,
+    pub deadline: Option<i64>,
 }
 
 #[derive(Debug, uniffi::Record)]
@@ -86,6 +87,7 @@ impl GraphLibrary {
             Ok(MobileScheduledHabits {
                 rows: result.rows.into_iter().map(|row| MobileScheduledHabit {
                     id: row.id.to_string(), name: row.name, occurrence: row.occurrence, due: row.due,
+                    deadline: row.deadline,
                 }).collect(),
                 truncated: result.truncated,
             })

@@ -373,7 +373,7 @@ internal fun JournalScreen(
                     }) else null,
                     belowHeading = {
                         if (showTracked) JournalTrackedTime(tracked, timeZone, locale)
-                        if (settings.scheduledHabits) JournalScheduledHabits(scheduled, habitZone, locale, localDate == today,
+                        if (settings.scheduledHabits) JournalScheduledHabits(scheduled, habitZone, locale, localDate, localDate == today,
                             onRetry = { habitRetry++ }, onOpenHabits = onOpenHabits)
                         if (day == anchor) {
                             JournalEditRecovery(session, model.journalEdits, onOpenPage)

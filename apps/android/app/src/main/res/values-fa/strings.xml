@@ -197,6 +197,7 @@
     <string name="journal_scheduled_habits">عادت‌های برنامه‌ریزی‌شده</string>
     <string name="journal_habit_scheduled_at">برنامه‌ریزی‌شده · %1$s</string>
     <string name="journal_habit_due_at">موعد رسیده · %1$s</string>
+    <string name="journal_habit_deadline_at">مهلت · %1$s</string>
     <string name="journal_habits_limited">این فهرست محدود است. برای دیدن همهٔ عادت‌ها، بخش عادت‌ها را باز کنید.</string>
     <string name="journal_open_habits">باز کردن عادت‌ها</string>
     <string name="workspace_no_pages">صفحه‌ای پیدا نشد.</string>
