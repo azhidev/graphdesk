@@ -13,11 +13,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.JournalDropPlacement
+import org.graphdesk.ffi.JournalTaskChangeReceipt
 import org.graphdesk.ffi.JournalTaskPriority
 import org.graphdesk.ffi.JournalTaskState
 import org.graphdesk.ffi.JournalStructureResult
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.WorkspaceBlock
+import java.time.LocalDate
 import java.util.UUID
 
 // The existing date parameter is a wire scope, never a localized title. Only
@@ -45,8 +47,12 @@ internal interface JournalEditRepository {
     suspend fun changeJournalIndent(
         session: SessionId, date: String, ids: List<String>, increase: Boolean,
     ): GraphResult<JournalStructureResult>
-    suspend fun changeJournalTaskStatus(
+    suspend fun changeJournalTaskStatusWithDateTracked(
         session: SessionId, date: String, id: String, expected: String?, status: String?,
+        conversionDate: String,
+    ): GraphResult<JournalTaskChangeReceipt>
+    suspend fun undoJournalTaskChange(
+        session: SessionId, date: String, id: String, serial: ULong,
     ): GraphResult<JournalStructureResult>
     suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?): GraphResult<JournalStructureResult>
     suspend fun undoJournalChange(session: SessionId, date: String): GraphResult<JournalStructureResult>
@@ -131,6 +137,7 @@ internal data class JournalHistoryState(
 internal data class JournalTaskChange(
     val session: SessionId, val date: String, val id: String,
     val previous: String?, val status: String?,
+    val undoSerial: ULong,
 )
 
 /** Main-confined editor. Each block serializes its own capture, CAS save and cleanup. */
@@ -138,6 +145,7 @@ internal class JournalBlockEditor(
     private val repository: JournalEditRepository,
     private val scope: CoroutineScope,
     private val pauseMs: Long = 450,
+    private val today: () -> LocalDate = { LocalDate.now() },
 ) {
     private val mutableState = MutableStateFlow<JournalBlockEditState?>(null)
     val state = mutableState.asStateFlow()
@@ -422,14 +430,28 @@ internal class JournalBlockEditor(
         preserveComposition: Boolean = false,
     ) {
         if (block.taskStatus == status) return
-        val change = JournalTaskChange(session, date, block.id, block.taskStatus, status)
+        // Capture the device-local day at the gesture, before any pending save.
+        val conversionDate = today().toString()
+        var undoSerial: ULong? = null
         runStructure(
             session, listOf(block.id), date, followFocus = false,
             preserveComposition = preserveComposition, onFinished = { saved ->
-                if (saved) mutableTaskChange.value = change
+                if (saved) {
+                    mutableTaskChange.value = undoSerial?.let { serial ->
+                        JournalTaskChange(session, date, block.id, block.taskStatus, status, serial)
+                    }
+                }
             },
         ) {
-            repository.changeJournalTaskStatus(session, date, block.id, change.previous, status)
+            when (val result = repository.changeJournalTaskStatusWithDateTracked(
+                session, date, block.id, block.taskStatus, status, conversionDate,
+            )) {
+                is GraphResult.Ok -> {
+                    undoSerial = result.value.undoSerial
+                    GraphResult.Ok(result.value.structure)
+                }
+                is GraphResult.Failed -> result
+            }
         }
     }
 
@@ -444,7 +466,7 @@ internal class JournalBlockEditor(
         }
         dismissTaskChange(change)
         runStructure(change.session, listOf(change.id), change.date, followFocus = false, onFinished = onFinished) {
-            repository.changeJournalTaskStatus(change.session, change.date, change.id, change.status, change.previous)
+            repository.undoJournalTaskChange(change.session, change.date, change.id, change.undoSerial)
         }
     }
 

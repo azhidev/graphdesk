@@ -21,6 +21,7 @@ pub enum EditAction {
     Save { id: Uuid, expected: String, content: String },
     SaveText { id: Uuid, expected: String, revision: i64, content: String },
     Task { id: Uuid, expected: Option<crate::TaskStatus>, status: Option<crate::TaskStatus> },
+    TaskWithDate { id: Uuid, expected: Option<crate::TaskStatus>, status: Option<crate::TaskStatus>, date: Option<String> },
     #[serde(skip)]
     SetTaskPriority { id: Uuid, priority: Option<crate::TaskPriority> },
     Split { id: Uuid, start: usize, end: usize },
@@ -284,6 +285,9 @@ impl Editor {
             LineTarget::Page(page) => Some(crate::lookup_page(&tx, page)?
                 .filter(|p| p.journal_date.is_none()).ok_or(Error::NotFound)?),
         };
+        // Todo captures have no explicit local civil conversion date here.
+        // The owning journal date is not a conversion date; leave the field
+        // NULL until a caller supplies an actual explicit date.
         let revision: Option<i64> = tx.query_row("SELECT revision FROM block_revisions WHERE block_id=?1", [id.to_string()], |r| r.get(0)).optional()?;
         let existing = tx.query_row("SELECT id,page_id,parent_id,position,content,task_status FROM blocks WHERE id=?1",
             [id.to_string()], read_block).optional()?.map(decode_block).transpose()?;
@@ -294,7 +298,7 @@ impl Editor {
                         match block.task_status.as_deref() {
                             Some(status) if status == crate::TaskStatus::Todo.as_str() => {}
                             None => {
-                                tx.execute("UPDATE blocks SET task_status=?2,updated_at=unixepoch() WHERE id=?1",
+                                tx.execute("UPDATE blocks SET task_status=?2,todo_conversion_date=NULL,updated_at=unixepoch() WHERE id=?1",
                                     params![id.to_string(), crate::TaskStatus::Todo.as_str()])?;
                                 block = tx.query_row("SELECT id,page_id,parent_id,position,content,task_status FROM blocks WHERE id=?1",
                                     [id.to_string()], read_block).optional()?.map(decode_block).transpose()?
@@ -379,6 +383,21 @@ impl Editor {
         self.apply_with_preservation(page_id, action, group, || Ok(()))
     }
 
+    pub fn apply_tracked_task_with_date(
+        &mut self, page_id: Uuid, id: Uuid, expected: Option<crate::TaskStatus>,
+        status: Option<crate::TaskStatus>, date: String,
+    ) -> Result<(EditResult, Option<u64>)> {
+        let previous = self.history.serial;
+        let result = self.apply(page_id, EditAction::TaskWithDate {
+            id, expected, status, date: Some(date),
+        }, None)?;
+        let serial = self.history.pages.get(&page_id).and_then(|h| h.undo.back())
+            .filter(|entry| entry.serial > previous && entry.serial == self.history.serial
+                && entry.is_task_transition(page_id, id))
+            .map(|entry| entry.serial);
+        Ok((result, serial))
+    }
+
     /// Recovery must commit its independent private backup before the graph can
     /// commit. A failed graph commit can leave an extra backup, never lost text.
     pub fn recover_text(&mut self, page: Uuid, id: Uuid, expected: String, revision: i64,
@@ -422,7 +441,8 @@ impl Editor {
         } else { action };
         // Debounced text saves read/retain only the touched row and its metadata.
         // Structural actions may need the complete page to compute ordering deltas.
-        let scope = match &action { EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::SetTaskPriority { id, .. } => Some(*id), _ => None };
+        let scope = match &action { EditAction::Save { id, .. } | EditAction::Task { id, .. }
+            | EditAction::TaskWithDate { id, .. } | EditAction::SetTaskPriority { id, .. } => Some(*id), _ => None };
         let mut before = snapshot_scope(&tx, page_id, scope)?;
         let visible_before_seed = if matches!(&action, EditAction::Append) && crate::daily_template::initialize(&tx, page_id)? {
             Some(std::mem::replace(&mut before, snapshot_scope(&tx, page_id, scope)?))
@@ -477,12 +497,26 @@ impl Editor {
     }
 
     pub fn history(&mut self, page_id: Uuid, redo: bool) -> Result<EditResult> {
+        self.history_checked(page_id, redo, None)
+    }
+
+    pub fn undo_task_change(&mut self, page_id: Uuid, id: Uuid, serial: u64) -> Result<EditResult> {
+        self.history_checked(page_id, false, Some((id, serial)))
+    }
+
+    fn history_checked(&mut self, page_id: Uuid, redo: bool,
+        task: Option<(Uuid, u64)>) -> Result<EditResult> {
         let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.history.check_version(&tx)?;
-        let before = snapshot(&tx, page_id)?;
         let entry = self.history.pages.get(&page_id).and_then(|h| {
             if redo { h.redo.last() } else { h.undo.back() }
         });
+        if let Some((id, serial)) = task {
+            if !entry.is_some_and(|e| !redo && e.serial == serial && e.is_task_transition(page_id, id)) {
+                return Err(Error::Conflict("task change is no longer the latest undo entry".into()));
+            }
+        }
+        let before = snapshot(&tx, page_id)?;
         let Some(entry) = entry else {
             tx.commit()?;
             let (can_undo, can_redo) = self.history.state(page_id);
@@ -513,6 +547,7 @@ struct Record {
     block: Block,
     created_at: i64,
     updated_at: i64,
+    todo_conversion_date: Option<String>,
     properties: Vec<(String, String)>,
     references: Vec<String>,
     inline: Vec<(String, String, Option<String>)>,
@@ -532,14 +567,14 @@ fn snapshot_scope(conn: &Connection, page: Uuid, only: Option<Uuid>) -> Result<S
     let filter = if only.is_some() { "b.page_id=?1 AND b.id=?2" } else { "b.page_id=?1 AND ?2 IS NULL" };
     let page = page.to_string();
     let only = only.map(|id| id.to_string());
-    let mut stmt = conn.prepare(&format!("SELECT b.id,b.page_id,b.parent_id,b.position,b.content,b.task_status,b.created_at,b.updated_at
+    let mut stmt = conn.prepare(&format!("SELECT b.id,b.page_id,b.parent_id,b.position,b.content,b.task_status,b.created_at,b.updated_at,b.todo_conversion_date
         FROM blocks b WHERE {filter}"))?;
-    let rows = stmt.query_map(params![page, only], |r| Ok((read_block(r)?, r.get(6)?, r.get(7)?)))?;
+    let rows = stmt.query_map(params![page, only], |r| Ok((read_block(r)?, r.get(6)?, r.get(7)?, r.get(8)?)))?;
     for row in rows {
-        let (raw, created_at, updated_at) = row?;
+        let (raw, created_at, updated_at, todo_conversion_date) = row?;
         let block = decode_block(raw)?;
         let inline = crate::references::bindings(conn, block.id)?;
-        records.insert(block.id, Record { block, created_at, updated_at, properties: vec![], references: vec![], inline });
+        records.insert(block.id, Record { block, created_at, updated_at, todo_conversion_date, properties: vec![], references: vec![], inline });
     }
     let mut stmt = conn.prepare(&format!("SELECT p.block_id,p.key,p.value_json FROM block_properties p
         JOIN blocks b ON b.id=p.block_id WHERE {filter} ORDER BY p.block_id,p.key"))?;
@@ -759,7 +794,8 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
     let id = match &action {
         EditAction::Append | EditAction::SaveText { .. } | EditAction::ChangeIndent { .. } | EditAction::ReorderSiblings { .. }
         | EditAction::MoveSubtrees { .. } | EditAction::DeleteEmptyLeaf { .. } => unreachable!(),
-        EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::SetTaskPriority { id, .. } | EditAction::Split { id, .. } | EditAction::Indent { id }
+        EditAction::Save { id, .. } | EditAction::Task { id, .. } | EditAction::TaskWithDate { id, .. }
+        | EditAction::SetTaskPriority { id, .. } | EditAction::Split { id, .. } | EditAction::Indent { id }
         | EditAction::Outdent { id } | EditAction::InsertAfter { id } | EditAction::InsertBefore { id }
         | EditAction::Reorder { id, .. } | EditAction::RemoveEmpty { id } | EditAction::Delete { id, .. } => *id,
     };
@@ -778,13 +814,10 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
             return Ok((Some(id), focus));
         }
         EditAction::Task { expected, status, .. } => {
-            if original.task_status.as_deref() != expected.map(crate::TaskStatus::as_str) {
-                return Err(Error::Conflict("task status changed".into()));
-            }
-            if original.task_status.as_deref() != status.map(crate::TaskStatus::as_str) {
-                conn.execute("UPDATE blocks SET task_status=?2,updated_at=unixepoch() WHERE id=?1",
-                    params![id.to_string(), status.map(crate::TaskStatus::as_str)])?;
-            }
+            crate::update_task_status(conn, id, Some(expected), status, None, false)?;
+        }
+        EditAction::TaskWithDate { expected, status, date, .. } => {
+            crate::update_task_status(conn, id, Some(expected), status, date.as_deref(), true)?;
         }
         EditAction::SetTaskPriority { priority, .. } => {
             if original.task_status.is_none() {
@@ -870,7 +903,7 @@ fn apply_action(conn: &Connection, page: Uuid, records: &Snapshot, action: EditA
                     // The sole empty TODO has no sibling to focus; turn it back into
                     // an ordinary empty bullet in place so undo also restores its task
                     // status without changing the block ID or focus.
-                    conn.execute("UPDATE blocks SET task_status=NULL,updated_at=unixepoch() WHERE id=?1", [id.to_string()])?;
+                    conn.execute("UPDATE blocks SET task_status=NULL,todo_conversion_date=NULL,updated_at=unixepoch() WHERE id=?1", [id.to_string()])?;
                     return Ok((Some(id), Some(id)));
                 }
                 return Err(Error::Invalid("cannot remove the only block".into()));
@@ -973,7 +1006,8 @@ fn replay(conn: &Connection, current: &Snapshot, entry: &Entry, redo: bool) -> R
         // Late resolution is derived metadata, not a conflicting external text edit.
         let equivalent = match (current.get(&delta.id), expected.as_ref()) {
             (Some(a), Some(b)) => a.block == b.block && a.created_at == b.created_at
-                && a.updated_at == b.updated_at && a.properties == b.properties && a.references == b.references,
+                && a.updated_at == b.updated_at && a.todo_conversion_date == b.todo_conversion_date
+                && a.properties == b.properties && a.references == b.references,
             (None, None) => true,
             _ => false,
         };
@@ -1002,11 +1036,11 @@ fn replay(conn: &Connection, current: &Snapshot, entry: &Entry, redo: bool) -> R
             let b = &record.block;
             if b.parent_id.is_some_and(|p| !existing.contains(&p)) { remaining.push(delta); continue; }
             if current.contains_key(&delta.id) {
-                conn.execute("UPDATE blocks SET parent_id=?2,position=?3,content=?4,task_status=?5,created_at=?6,updated_at=?7 WHERE id=?1",
-                    params![b.id.to_string(), b.parent_id.map(|p| p.to_string()), b.position, b.content, b.task_status, record.created_at, record.updated_at])?;
+                conn.execute("UPDATE blocks SET parent_id=?2,position=?3,content=?4,task_status=?5,todo_conversion_date=?6,created_at=?7,updated_at=?8 WHERE id=?1",
+                    params![b.id.to_string(), b.parent_id.map(|p| p.to_string()), b.position, b.content, b.task_status, record.todo_conversion_date, record.created_at, record.updated_at])?;
             } else {
-                conn.execute("INSERT INTO blocks(id,page_id,parent_id,position,content,task_status,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                    params![b.id.to_string(), b.page_id.to_string(), b.parent_id.map(|p| p.to_string()), b.position, b.content, b.task_status, record.created_at, record.updated_at])?;
+                conn.execute("INSERT INTO blocks(id,page_id,parent_id,position,content,task_status,todo_conversion_date,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    params![b.id.to_string(), b.page_id.to_string(), b.parent_id.map(|p| p.to_string()), b.position, b.content, b.task_status, record.todo_conversion_date, record.created_at, record.updated_at])?;
                 for (key, value) in &record.properties {
                     conn.execute("INSERT INTO block_properties(block_id,key,value_json) VALUES (?1,?2,?3)", params![b.id.to_string(), key, value])?;
                 }
@@ -1111,6 +1145,14 @@ impl History {
 }
 
 impl Entry {
+    fn is_task_transition(&self, page: Uuid, id: Uuid) -> bool {
+        let [delta] = self.delta.as_slice() else { return false; };
+        let (Some(before), Some(after)) = (&delta.before, &delta.after) else { return false; };
+        delta.id == id && before.block.id == id && after.block.id == id
+            && before.block.page_id == page && after.block.page_id == page
+            && before.block.task_status != after.block.task_status
+    }
+
     fn bytes(&self) -> usize {
         // Includes allocation capacities, fixed row/entry storage and a conservative
         // allowance for allocator and per-page container overhead.

@@ -4867,6 +4867,25 @@ supplied** under existing `AND-JOURNAL-02` and `AND-037`; the owner deferred
 investigation. Batch 1 and this documentation task do not claim a crash fix or
 close the issue.
 
+## Candidate #6 — Android Tasks
+
+**Implementation scope**
+
+- An independent Tasks page with A/B/C priority filters and chronological
+  date ordering.
+- Breadcrumbs that show task context and support navigation.
+- Inline task edits with guarded Undo.
+
+**Validation status**
+
+Static review only. CI has not run and manual acceptance is pending. The
+candidate remains unaccepted.
+
+**Integration dependency**
+
+Schema 16 is provisional. Coordinate the schema version and migration history
+with other pending changes before integration.
+
 ## Deferred and out of scope
 
 Without a new decision, defer: sync (`SYNC-01`, including desktop/Android

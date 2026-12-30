@@ -400,4 +400,26 @@
     <string name="template_icon_flag">پرچم</string>
     <string name="template_icon_heart">قلب</string>
     <string name="template_icon_calendar">تقویم</string>
+    <string name="tasks_title">کارها</string>
+    <string name="tasks_all">همه</string>
+    <string name="tasks_open">باز</string>
+    <string name="tasks_completed">انجام‌شده</string>
+    <string name="tasks_high">A · زیاد</string>
+    <string name="tasks_medium">B · متوسط</string>
+    <string name="tasks_low">C · کم</string>
+    <string name="tasks_unset">تعیین‌نشده</string>
+    <string name="tasks_priority">اولویت · %1$s ▾</string>
+    <string name="tasks_complete">علامت‌گذاری به‌عنوان انجام‌شده</string>
+    <string name="tasks_reopen">باز کردن دوبارهٔ کار</string>
+    <string name="tasks_edit">ویرایش متن کار</string>
+    <string name="tasks_finish">پایان ویرایش</string>
+    <string name="tasks_blank">کار بدون عنوان</string>
+    <string name="tasks_journal">ژورنال · %1$s</string>
+    <string name="tasks_conversion">تبدیل به کار · %1$s</string>
+    <string name="tasks_created">ایجاد بلاک · %1$s</string>
+    <string name="tasks_approximate">تقریبی · %1$s</string>
+    <string name="tasks_reload">بارگیری دوبارهٔ کارها</string>
+    <string name="tasks_more">نمایش کارهای بیشتر</string>
+    <string name="tasks_empty">کاری با این فیلترها پیدا نشد.</string>
+    <string name="tasks_busy">در حال ذخیرهٔ تغییرات…</string>
 </resources>

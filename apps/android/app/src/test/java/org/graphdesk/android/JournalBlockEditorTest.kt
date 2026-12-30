@@ -13,6 +13,7 @@ import kotlinx.coroutines.withTimeout
 import org.graphdesk.ffi.BlockId
 import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.JournalDropPlacement
+import org.graphdesk.ffi.JournalTaskChangeReceipt
 import org.graphdesk.ffi.JournalTaskPriority
 import org.graphdesk.ffi.JournalTaskState
 import org.graphdesk.ffi.JournalStructureResult
@@ -26,10 +27,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class JournalBlockEditorTest {
     private data class CreateCall(val date: String, val id: String, val content: String)
     private data class SplitCall(val date: String, val id: String, val start: Int, val end: Int)
+    private data class TaskUndoCall(
+        val session: SessionId, val date: String, val id: String, val serial: ULong,
+    )
 
     private val session = SessionId("session")
     private val page = "journal"
@@ -801,7 +806,7 @@ class JournalBlockEditorTest {
     }
 
     @Test
-    fun acknowledgedTaskChangeOffersUndoWithTheExactPreviousStatus() = runBlocking {
+    fun acknowledgedTaskChangeUsesExactUndoSerialAndRejectsStaleHistory() = runBlocking {
         withTimeout(5_000) {
             val repository = FakeRepository()
             val editor = JournalBlockEditor(repository, this)
@@ -816,15 +821,38 @@ class JournalBlockEditorTest {
             editor.setTaskState(session, date, source, JournalTaskState.DONE)
             val change = editor.taskChange.filterNotNull().first()
             assertEquals("doing", change.previous)
+            val original = checkNotNull(repository.taskUndoHead)
+            assertEquals(original.serial, change.undoSerial)
             assertEquals(source.id, editor.state.value?.focus)
 
             repository.structureResponse = receipt(source)
             val undone = CompletableDeferred<Boolean>()
             editor.undoTaskChange(change) { undone.complete(it) }
             assertTrue(undone.await())
-            assertEquals(listOf("doing" to "done", "done" to "doing"), repository.taskChanges)
+            assertEquals(listOf("doing" to "done"), repository.taskChanges)
+            assertEquals(listOf(TaskUndoCall(session, date, source.id, original.serial)), repository.taskUndos)
+            assertNull(repository.taskUndoHead)
             assertEquals(null, editor.taskChange.value)
             assertEquals(source.id, editor.state.value?.focus)
+
+            repository.structureResponse = receipt(source.copy(taskStatus = "done"))
+            editor.setTaskState(session, date, source, JournalTaskState.DONE)
+            val stale = editor.taskChange.filterNotNull().first()
+            val before = checkNotNull(editor.state.value)
+            // A newer history entry for the same block must survive the old snackbar.
+            val newer = checkNotNull(repository.taskUndoHead).copy(serial = stale.undoSerial + 1uL)
+            repository.taskUndoHead = newer
+            repository.structureResponse = receipt(source)
+            val rejected = CompletableDeferred<Boolean>()
+            editor.undoTaskChange(stale) { rejected.complete(it) }
+            assertFalse(rejected.await())
+            assertEquals(TaskUndoCall(session, date, source.id, stale.undoSerial), repository.taskUndos.last())
+            assertEquals(newer, repository.taskUndoHead)
+            val after = checkNotNull(editor.state.value)
+            assertEquals(before.revision, after.revision)
+            assertEquals(before.structureResult, after.structureResult)
+            assertNull(after.structureTarget)
+            assertEquals(source.id to GraphProblem.Conflict, after.structureProblem)
         }
     }
 
@@ -832,7 +860,8 @@ class JournalBlockEditorTest {
     fun swipeTaskTogglesMembershipAndClearsDoneTasks() = runBlocking {
         withTimeout(5_000) {
             val repository = FakeRepository()
-            val editor = JournalBlockEditor(repository, this)
+            var localDay = LocalDate.of(2026, 12, 30)
+            val editor = JournalBlockEditor(repository, this, today = { localDay })
             val states = editor.state.filterNotNull()
             editor.enter(session)
             states.first { it.ready }
@@ -842,7 +871,10 @@ class JournalBlockEditorTest {
                 block.id,
             )
             editor.swipeTask(session, date, block, JournalTaskState.TODO)
+            localDay = localDay.plusDays(1)
             states.first { it.revision == 1L && it.structureTarget == null }
+            assertEquals(date, repository.taskUndoHead?.date)
+            assertEquals("2026-12-30", repository.taskConversionDates.single())
             val done = block.copy(taskStatus = "done")
             repository.structureResponse = JournalStructureResult(
                 WorkspaceOutline(WorkspacePage(page, date, date), listOf(block), true, true),
@@ -1913,6 +1945,10 @@ class JournalBlockEditorTest {
         var structureResponse: JournalStructureResult? = null
         var lastMove: JournalSiblingMove? = null
         val taskChanges = mutableListOf<Pair<String?, String?>>()
+        val taskConversionDates = mutableListOf<String>()
+        val taskUndos = mutableListOf<TaskUndoCall>()
+        var taskUndoHead: TaskUndoCall? = null
+        private var nextTaskSerial = 41uL
         val historyCalls = mutableListOf<String>()
         val structureActions = mutableListOf<JournalBlockAction>()
         val splits = mutableListOf<SplitCall>()
@@ -1973,10 +2009,27 @@ class JournalBlockEditorTest {
             session: SessionId, date: String, ids: List<String>, target: String, placement: JournalDropPlacement,
         ) = structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
 
-        override suspend fun changeJournalTaskStatus(session: SessionId, date: String, id: String, expected: String?, status: String?)
-            : GraphResult<JournalStructureResult> {
+        override suspend fun changeJournalTaskStatusWithDateTracked(
+            session: SessionId, date: String, id: String, expected: String?, status: String?,
+            conversionDate: String,
+        ): GraphResult<JournalTaskChangeReceipt> {
             taskChanges += expected to status
-            return structureResponse?.let { GraphResult.Ok(it) } ?: GraphResult.Failed(GraphProblem.Invalid)
+            taskConversionDates += conversionDate
+            val structure = structureResponse ?: return GraphResult.Failed(GraphProblem.Invalid)
+            val serial = if (expected == status) null else nextTaskSerial++
+            if (serial != null) taskUndoHead = TaskUndoCall(session, date, id, serial)
+            return GraphResult.Ok(JournalTaskChangeReceipt(structure, serial))
+        }
+
+        override suspend fun undoJournalTaskChange(
+            session: SessionId, date: String, id: String, serial: ULong,
+        ): GraphResult<JournalStructureResult> {
+            val request = TaskUndoCall(session, date, id, serial)
+            taskUndos += request
+            if (request != taskUndoHead) return GraphResult.Failed(GraphProblem.Conflict)
+            val structure = structureResponse ?: return GraphResult.Failed(GraphProblem.Invalid)
+            taskUndoHead = null
+            return GraphResult.Ok(structure)
         }
 
         override suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?) =

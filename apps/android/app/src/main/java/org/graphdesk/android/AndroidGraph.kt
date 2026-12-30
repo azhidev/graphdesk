@@ -21,9 +21,12 @@ import org.graphdesk.ffi.NoteSnapshot as NativeNote
 import org.graphdesk.ffi.SessionId as NativeSessionId
 import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.JournalDropPlacement
+import org.graphdesk.ffi.JournalTaskChangeReceipt
 import org.graphdesk.ffi.JournalTaskPriority
 import org.graphdesk.ffi.StoredDraft
 import org.graphdesk.ffi.StoredJournalEdit
+import org.graphdesk.ffi.TaskPage
+import org.graphdesk.ffi.TaskQuery
 import org.graphdesk.ffi.TimeActivityReport
 import org.graphdesk.ffi.TimeTrackingSnapshot
 import org.graphdesk.ffi.WorkspaceRelatedBlock
@@ -109,6 +112,10 @@ internal class AndroidGraph(
     }
 
     suspend fun workspacePages(session: SessionId) = withLibrary { workspacePages(session.native()) }
+
+    suspend fun workspaceTasks(session: SessionId, query: TaskQuery): GraphResult<TaskPage> = withLibrary {
+        workspaceTasks(session.native(), query)
+    }
 
     suspend fun workspaceBlockSearch(session: SessionId, phrase: String) = withLibrary {
         workspaceBlockSearch(session.native(), phrase)
@@ -219,8 +226,16 @@ internal class AndroidGraph(
         changeJournalIndent(session.native(), date, ids, increase)
     }
 
-    override suspend fun changeJournalTaskStatus(session: SessionId, date: String, id: String, expected: String?, status: String?) =
-        withLibrary { changeJournalTaskStatus(session.native(), date, id, expected, status) }
+    override suspend fun changeJournalTaskStatusWithDateTracked(
+        session: SessionId, date: String, id: String, expected: String?, status: String?,
+        conversionDate: String,
+    ): GraphResult<JournalTaskChangeReceipt> = withLibrary {
+        changeJournalTaskStatusWithDateTracked(session.native(), date, id, expected, status, conversionDate)
+    }
+
+    override suspend fun undoJournalTaskChange(
+        session: SessionId, date: String, id: String, serial: ULong,
+    ) = withLibrary { undoJournalTaskChange(session.native(), date, id, serial) }
 
     override suspend fun setJournalTaskPriority(session: SessionId, date: String, id: String, priority: JournalTaskPriority?) =
         withLibrary { setJournalTaskPriority(session.native(), date, id, priority) }

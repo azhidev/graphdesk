@@ -230,6 +230,13 @@ impl GraphLibrary {
         }))
     }
 
+    pub fn workspace_tasks(&self, session: SessionId, query: crate::TaskQuery) -> Result<crate::TaskPage> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let query = graph_core::TaskQuery::try_from(query)?;
+            Ok(open.editor.graph().query_tasks(&query)?.into())
+        }))
+    }
+
     /// Reading an empty day leaves the graph untouched.
     pub fn workspace_journal(&self, session: SessionId, date: String) -> Result<Option<WorkspaceOutline>> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
@@ -536,15 +543,49 @@ impl GraphLibrary {
     pub fn change_journal_task_status(
         &self, session: SessionId, date: String, block_id: String, expected: Option<String>, status: Option<String>,
     ) -> Result<JournalStructureResult> {
+        self.change_task_status(session, date, block_id, expected, status, None)
+    }
+
+    /// Android supplies the local Gregorian conversion day independently of the edit scope.
+    pub fn change_journal_task_status_with_date(
+        &self, session: SessionId, scope: String, block_id: String, expected: Option<String>,
+        status: Option<String>, conversion_date: String,
+    ) -> Result<JournalStructureResult> {
+        self.change_task_status(session, scope, block_id, expected, status, Some(conversion_date))
+    }
+
+    pub fn change_journal_task_status_with_date_tracked(
+        &self, session: SessionId, scope: String, block_id: String, expected: Option<String>,
+        status: Option<String>, conversion_date: String,
+    ) -> Result<crate::JournalTaskChangeReceipt> {
         self.with_library(|library| library.active(&session)?.session.with_open(|open| {
             let id = parse_id(&block_id)?;
-            let page = open.edit_page(&date)?;
+            let page = open.edit_page(&scope)?;
             let expected = workspace::parse_task_status(expected.as_deref())?;
             let status = workspace::parse_task_status(status.as_deref())?;
-            open.editor.apply(page.id, graph_core::EditAction::Task { id, expected, status }, None)?;
+            let (_, undo_serial) = open.editor.apply_tracked_task_with_date(
+                page.id, id, expected, status, conversion_date,
+            )?;
+            Ok(crate::JournalTaskChangeReceipt {
+                structure: JournalStructureResult {
+                    outline: workspace::outline(&open.editor, page)?,
+                    focus_id: id.to_string(),
+                },
+                undo_serial,
+            })
+        }))
+    }
+
+    pub fn undo_journal_task_change(
+        &self, session: SessionId, scope: String, block_id: String, serial: u64,
+    ) -> Result<JournalStructureResult> {
+        self.with_library(|library| library.active(&session)?.session.with_open(|open| {
+            let id = parse_id(&block_id)?;
+            let page = open.edit_page(&scope)?;
+            let receipt = open.editor.undo_task_change(page.id, id, serial)?;
             Ok(JournalStructureResult {
                 outline: workspace::outline(&open.editor, page)?,
-                focus_id: id.to_string(),
+                focus_id: receipt.focus_id.unwrap_or(id).to_string(),
             })
         }))
     }
@@ -726,6 +767,28 @@ impl GraphLibrary {
         let scope = drafts.as_mut().filter(|scope| &scope.session == session)
             .ok_or(GraphError::StaleSession)?;
         f(scope)
+    }
+
+    fn change_task_status(
+        &self, session: SessionId, scope: String, block_id: String, expected: Option<String>,
+        status: Option<String>, conversion_date: Option<String>,
+    ) -> Result<JournalStructureResult> {
+        use graph_core::EditAction;
+        self.with_library(|library| library.active(&session)?.session.with_open(|open| {
+            let id = parse_id(&block_id)?;
+            let page = open.edit_page(&scope)?;
+            let expected = workspace::parse_task_status(expected.as_deref())?;
+            let status = workspace::parse_task_status(status.as_deref())?;
+            let action = match conversion_date {
+                Some(date) => EditAction::TaskWithDate { id, expected, status, date: Some(date) },
+                None => EditAction::Task { id, expected, status },
+            };
+            open.editor.apply(page.id, action, None)?;
+            Ok(JournalStructureResult {
+                outline: workspace::outline(&open.editor, page)?,
+                focus_id: id.to_string(),
+            })
+        }))
     }
 
     fn with_library<T>(&self, f: impl FnOnce(&mut Library) -> Result<T>) -> Result<T> {

@@ -34,7 +34,9 @@ fn config_roundtrip_activation_and_disable() -> Result<()> {
     let rows=g.page_blocks(pending.id)?;
     assert_eq!(rows.len(),3); assert!(rows.iter().any(|b|b.id==user.id));
     let root=rows.iter().find(|b|b.content=="Custom tasks").unwrap();
-    assert!(rows.iter().any(|b|b.parent_id==Some(root.id)&&b.task_status.as_deref()==Some("todo")));
+    let seeded_todo=rows.iter().find(|b|b.parent_id==Some(root.id)&&b.task_status.as_deref()==Some("todo")).unwrap();
+    let converted: Option<String>=g.conn.query_row("SELECT todo_conversion_date FROM blocks WHERE id=?1",[seeded_todo.id.to_string()],|r|r.get(0))?;
+    assert_eq!(converted, None);
     assert_eq!(outcome(&g,"2026-12-30")?.as_deref(),Some("applied"));
     let c=g.set_daily_template(2,false,"2026-12-30",nodes("Retained"))?; assert!(!c.enabled);
     let off=g.create_journal("2026-12-31")?; g.create_block(off.id,None,"off")?;

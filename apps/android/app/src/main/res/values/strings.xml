@@ -400,4 +400,26 @@
     <string name="template_icon_flag">Flag</string>
     <string name="template_icon_heart">Heart</string>
     <string name="template_icon_calendar">Calendar</string>
+    <string name="tasks_title">Tasks</string>
+    <string name="tasks_all">All</string>
+    <string name="tasks_open">Open</string>
+    <string name="tasks_completed">Completed</string>
+    <string name="tasks_high">A · High</string>
+    <string name="tasks_medium">B · Medium</string>
+    <string name="tasks_low">C · Low</string>
+    <string name="tasks_unset">Unset</string>
+    <string name="tasks_priority">Priority · %1$s ▾</string>
+    <string name="tasks_complete">Mark task complete</string>
+    <string name="tasks_reopen">Reopen task</string>
+    <string name="tasks_edit">Edit task text</string>
+    <string name="tasks_finish">Finish editing</string>
+    <string name="tasks_blank">Untitled task</string>
+    <string name="tasks_journal">Journal · %1$s</string>
+    <string name="tasks_conversion">Made a task · %1$s</string>
+    <string name="tasks_created">Block created · %1$s</string>
+    <string name="tasks_approximate">Approx. %1$s</string>
+    <string name="tasks_reload">Reload tasks</string>
+    <string name="tasks_more">Load more tasks</string>
+    <string name="tasks_empty">No tasks match these filters.</string>
+    <string name="tasks_busy">Saving changes…</string>
 </resources>

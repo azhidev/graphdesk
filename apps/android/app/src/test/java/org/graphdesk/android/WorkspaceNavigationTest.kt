@@ -10,6 +10,7 @@ class WorkspaceNavigationTest {
         val order = listOf(
             WorkspaceScreen.Journal,
             WorkspaceScreen.Pages,
+            WorkspaceScreen.Tasks,
             WorkspaceScreen.Habits,
             WorkspaceScreen.Time,
         )

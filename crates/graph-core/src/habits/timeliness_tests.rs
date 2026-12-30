@@ -139,7 +139,7 @@ fn timeliness_migration_upgrades_version_nine_without_backfill() -> Result<()> {
         DROP TRIGGER pages_trigram_insert; DROP TRIGGER pages_trigram_update; DROP TRIGGER pages_trigram_delete;
         DROP TRIGGER blocks_trigram_insert; DROP TRIGGER blocks_trigram_update; DROP TRIGGER blocks_trigram_delete;
         DROP TABLE pages_trigram; DROP TABLE blocks_trigram;
-        DROP TABLE habit_timeliness; DELETE FROM schema_migrations WHERE version>=10;")?;
+        DROP TABLE habit_timeliness; ALTER TABLE blocks DROP COLUMN todo_conversion_date; DELETE FROM schema_migrations WHERE version>=10;")?;
     assert_eq!(g.conn.query_row("SELECT max(version) FROM schema_migrations", [], |r| r.get::<_, i64>(0))?, 9);
     assert_eq!(g.conn.query_row("SELECT count(*) FROM sqlite_master WHERE name IN ('daily_template_config','daily_template_require_eligible_apply','journal_template_state','journal_template_require_outcome','journal_template_remember_delete')", [], |r| r.get::<_, i64>(0))?, 0);
     drop(g);

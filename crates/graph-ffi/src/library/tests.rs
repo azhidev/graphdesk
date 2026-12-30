@@ -567,6 +567,43 @@ fn upgrades_android_v11_backup_and_retains_v11_rows_and_recovery() {
 }
 
 #[test]
+fn dated_task_query_is_scoped_to_the_active_session() {
+    use crate::{PageId, TaskDateBasis, TaskPriorityFilter, TaskQuery, TaskStatusFilter};
+    let dir = tempfile::tempdir().unwrap();
+    let first = library(&dir);
+    let active = first.create_graph(None, "Tasks".into()).unwrap().active.unwrap();
+    first.close_library();
+
+    let mut graph = Graph::open(entry_path(&dir, &active.note.graph_id)).unwrap();
+    let page = graph.create_page("Project").unwrap();
+    let id = graph.create_block(page.id, None, MIXED).unwrap().id.to_string();
+    drop(graph);
+
+    let lib = library(&dir);
+    let session = lib.open_graph(None, active.note.graph_id).unwrap().active.unwrap().session_id;
+    let scope = format!("page:{}", page.id);
+    let convert = |session| lib.change_journal_task_status_with_date(
+        session, scope.clone(), id.clone(), None, Some("todo".into()), "2026-12-08".into(),
+    );
+    let query = TaskQuery {
+        status: TaskStatusFilter::Open, priority: TaskPriorityFilter::Unset,
+        page: Some(PageId { value: page.id.to_string() }), limit: 1, cursor: None,
+    };
+    assert_eq!(convert(session.clone()).unwrap().focus_id, id);
+    let result = lib.workspace_tasks(session, query.clone()).unwrap();
+    assert_eq!(result.items.len(), 1);
+    let item = &result.items[0];
+    assert_eq!(item.id.value, id);
+    assert_eq!(item.content, MIXED);
+    assert_eq!(item.basis, TaskDateBasis::TodoConversionDate);
+    assert_eq!(item.effective_date, "2026-12-08");
+    assert!(!item.approximate);
+    assert_eq!(result.next_cursor, None);
+    assert_eq!(lib.workspace_tasks(active.session_id.clone(), query), Err(GraphError::StaleSession));
+    assert!(matches!(convert(active.session_id), Err(GraphError::StaleSession)));
+}
+
+#[test]
 fn journal_keyboard_actions_use_existing_task_and_reference_storage() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

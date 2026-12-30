@@ -6,8 +6,11 @@ pub use daily_template::{MobileBlockPresentation, MobileDailyTemplateConfig,Mobi
 mod catalog;
 mod library;
 mod drafts;
+mod tasks;
 mod time_tracking;
 mod workspace;
+pub use tasks::{JournalTaskChangeReceipt, TaskAncestor, TaskDateBasis, TaskItem, TaskPage, TaskPriorityFilter,
+    TaskQuery, TaskStatusFilter};
 pub use library::habits::*;
 pub use workspace::WorkspaceBlockHit;
 pub use drafts::{StoredDraft, StoredJournalDraft, StoredJournalEdit};

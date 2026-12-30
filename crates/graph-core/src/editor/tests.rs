@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn guarded_task_undo_restores_conversion_date_only_for_the_exact_entry() -> Result<()> {
+    use crate::TaskStatus::Todo;
+
+    let mut e = Editor::new(Graph::in_memory()?);
+    let id = Uuid::new_v4();
+    let page = e.submit_note("2024-02-01", id, "task")?.page.id;
+    let other = e.journal("2024-02-02")?.id;
+    let date = "2024-02-29";
+    let (_, first) = e.apply_tracked_task_with_date(page, id, None, Some(Todo), date.into())?;
+    let (_, removed) = e.apply_tracked_task_with_date(page, id, Some(Todo), None, "2024-03-01".into())?;
+    let serial = removed.unwrap();
+    assert!(e.apply_tracked_task_with_date(page, id, None, None, "2024-03-01".into())?.1.is_none());
+    for (p, block, token) in [(other, id, serial), (page, Uuid::new_v4(), serial), (page, id, first.unwrap())] {
+        assert!(matches!(e.undo_task_change(p, block, token), Err(Error::Conflict(_))));
+    }
+
+    e.apply(page, EditAction::Save { id, expected: "task".into(), content: "edited".into() }, None)?;
+    for token in [serial, e.history.serial] {
+        assert!(matches!(e.undo_task_change(page, id, token), Err(Error::Conflict(_))));
+    }
+    e.history(page, false)?;
+    e.undo_task_change(page, id, serial)?;
+    let restored = snapshot(&e.graph.conn, page)?;
+    assert_eq!(restored[&id].block.task_status.as_deref(), Some("todo"));
+    assert_eq!(restored[&id].todo_conversion_date.as_deref(), Some(date));
+    assert!(matches!(e.undo_task_change(page, id, serial), Err(Error::Conflict(_))));
+    e.history(page, true)?;
+    assert!(snapshot(&e.graph.conn, page)?[&id].todo_conversion_date.is_none());
+    Ok(())
+}
+
+#[test]
 fn journal_creation_paths_share_identity_without_seed_blocks() -> Result<()> {
     let mut e = Editor::new(Graph::in_memory()?);
     let date = "2024-02-28";
@@ -103,18 +135,24 @@ fn todo_note_creation_is_atomic_idempotent_and_resumes_partial_initial_block() -
     use crate::TaskStatus;
 
     let mut e = Editor::new(Graph::in_memory()?);
+    let date_of = |e: &Editor, id: Uuid| -> Result<Option<String>> {
+        Ok(e.graph.conn.query_row("SELECT todo_conversion_date FROM blocks WHERE id=?1",
+            [id.to_string()], |r| r.get::<_, Option<String>>(0))?)
+    };
     let id = Uuid::new_v4();
     let first = e.submit_note_with_todo("2024-02-29", id, "کار امروز", true)?;
     assert_eq!(first.revision, 0);
     assert_eq!(first.block.id, id);
     assert_eq!(first.block.content, "کار امروز");
     assert_eq!(first.block.task_status.as_deref(), Some("todo"));
+    assert_eq!(date_of(&e, id)?, None);
     assert_eq!(e.graph.page_blocks(first.page.id)?.len(), 1);
 
     // Lost acknowledgement retry returns the same Todo block without a duplicate.
     let retry = e.submit_note_with_todo("2024-02-29", id, "کار امروز", true)?;
     assert_eq!((retry.page.clone(), retry.block.clone(), retry.revision),
         (first.page.clone(), first.block.clone(), first.revision));
+    assert_eq!(date_of(&e, id)?, None);
     assert_eq!(e.graph.page_blocks(first.page.id)?.len(), 1);
 
     // A plain note retry preserves an already assigned Todo state.
@@ -124,9 +162,11 @@ fn todo_note_creation_is_atomic_idempotent_and_resumes_partial_initial_block() -
     // Simulate an older two-step interruption: the initial block exists without Todo.
     let partial_id = Uuid::new_v4();
     e.submit_note("2024-03-01", partial_id, "ادامه")?;
+    assert_eq!(date_of(&e, partial_id)?, None);
     let resumed = e.submit_note_with_todo("2024-03-01", partial_id, "ادامه", true)?;
     assert_eq!(resumed.block.id, partial_id);
     assert_eq!(resumed.block.task_status.as_deref(), Some("todo"));
+    assert_eq!(date_of(&e, partial_id)?, None);
     assert_eq!(resumed.revision, 0);
     let page = e.find_journal("2024-03-01")?.expect("journal page");
     assert_eq!(e.graph.page_blocks(page.id)?.len(), 1);
@@ -932,7 +972,9 @@ fn remove_empty_todo_clears_sole_block_and_deletes_multi_block_reversibly() -> R
     // A sole empty metadata-free TODO stays an editable plain bullet with the
     // same block ID and focus; undo/redo restore its task status in place.
     let (mut e, page, id) = setup("")?;
-    e.graph_mut().set_task_status(id, Some(TaskStatus::Todo))?;
+    e.graph_mut().set_task_status_with_date(
+        id, None, Some(TaskStatus::Todo), Some("2024-02-29"),
+    )?;
     let before = snapshot(&e.graph.conn, page)?;
     let result = e.apply(page, EditAction::RemoveEmpty { id }, None)?;
     assert!(result.removed.is_empty());
@@ -943,10 +985,12 @@ fn remove_empty_todo_clears_sole_block_and_deletes_multi_block_reversibly() -> R
     let after = snapshot(&e.graph.conn, page)?;
     assert_eq!(ids(&e, page, None)?, vec![id]);
     assert_eq!(after[&id].block.task_status, None);
+    assert_eq!(after[&id].todo_conversion_date, None);
     assert_eq!(after[&id].block.content, "");
     e.history(page, false)?;
     assert_eq!(snapshot(&e.graph.conn, page)?, before);
     assert_eq!(snapshot(&e.graph.conn, page)?[&id].block.task_status.as_deref(), Some("todo"));
+    assert_eq!(snapshot(&e.graph.conn, page)?[&id].todo_conversion_date.as_deref(), Some("2024-02-29"));
     e.history(page, true)?;
     assert_eq!(snapshot(&e.graph.conn, page)?, after);
 
@@ -1146,6 +1190,129 @@ fn history_metadata_preconditions_and_cascade_guard_fail_without_changes() -> Re
     assert_eq!(snapshot(&e.graph.conn, page)?, before);
     assert_eq!(ids(&e, page, Some(added))?, vec![child]);
     assert_eq!(e.history.pages[&page].undo.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn history_preserves_todo_conversion_date_and_created_at_through_replay() -> Result<()> {
+    let (mut e, page, id) = setup("before")?;
+    let date = "2024-02-29";
+    let original_created = 17;
+    let original_updated = 23;
+    e.graph.conn.execute(
+        "UPDATE blocks SET todo_conversion_date=?2,created_at=?3,updated_at=?4 WHERE id=?1",
+        params![id.to_string(), date, original_created, original_updated],
+    )?;
+    let before = snapshot(&e.graph.conn, page)?;
+    assert_eq!(before[&id].todo_conversion_date.as_deref(), Some(date));
+    assert_eq!(before[&id].created_at, original_created);
+
+    // Update replay preserves the date and original created_at without clocks.
+    save(&mut e, page, id, "before", "after", None)?;
+    let after_save = snapshot(&e.graph.conn, page)?;
+    assert_eq!(after_save[&id].todo_conversion_date.as_deref(), Some(date));
+    assert_eq!(after_save[&id].created_at, original_created);
+
+    // Existing replay guards reject a stale conversion date instead of dropping it.
+    e.graph.conn.execute("UPDATE blocks SET todo_conversion_date='2000-01-01' WHERE id=?1", [id.to_string()])?;
+    let stale = snapshot(&e.graph.conn, page)?;
+    assert!(matches!(e.history(page, false), Err(Error::Conflict(_))));
+    assert_eq!(snapshot(&e.graph.conn, page)?, stale);
+    assert_eq!(e.history_state(page), (true, false));
+    e.graph.conn.execute("UPDATE blocks SET todo_conversion_date=?2 WHERE id=?1", params![id.to_string(), date])?;
+
+    e.history(page, false)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    e.history(page, true)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, after_save);
+
+    // Delete replay removes the row; undo reinsert restores exact date/timestamps.
+    let preview = e.prepare_delete(page, id)?;
+    e.apply(page, EditAction::Delete { id, token: preview.token }, None)?;
+    assert!(e.graph().page_blocks(page)?.is_empty());
+    e.history(page, false)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, after_save);
+    let restored: (Option<String>, i64, i64) = e.graph.conn.query_row(
+        "SELECT todo_conversion_date,created_at,updated_at FROM blocks WHERE id=?1",
+        [id.to_string()],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    assert_eq!(restored, (Some(date.to_owned()), original_created, after_save[&id].updated_at));
+    e.history(page, true)?;
+    assert!(e.graph().page_blocks(page)?.is_empty());
+    e.history(page, false)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, after_save);
+    Ok(())
+}
+
+#[test]
+fn explicit_todo_date_lifecycle_cas_demotion_reconversion_and_history() -> Result<()> {
+    use crate::TaskStatus;
+    let (mut e, page, id) = setup("Task");
+    let date_of = |e: &Editor| -> Result<Option<String>> {
+        Ok(e.graph.conn.query_row(
+            "SELECT todo_conversion_date FROM blocks WHERE id=?1",
+            [id.to_string()], |r| r.get::<_, Option<String>>(0),
+        )?)
+    };
+    let status_of = |e: &Editor| -> Result<Option<String>> {
+        Ok(e.graph.conn.query_row(
+            "SELECT task_status FROM blocks WHERE id=?1",
+            [id.to_string()], |r| r.get::<_, Option<String>>(0),
+        )?)
+    };
+    let action = |expected: Option<TaskStatus>, status: Option<TaskStatus>, date: Option<&str>| {
+        EditAction::TaskWithDate { id, expected, status, date: date.map(str::to_owned) }
+    };
+
+    // New explicit conversions require a canonical Gregorian civil date.
+    assert!(matches!(e.apply(page, action(None, Some(TaskStatus::Todo), None), None), Err(Error::Invalid(_))));
+    for invalid in ["2024-02-30", "2024-2-29", "2024-02-29T00:00:00"] {
+        assert!(matches!(
+            e.apply(page, action(None, Some(TaskStatus::Todo), Some(invalid)), None),
+            Err(Error::Invalid(_))
+        ));
+    }
+    assert_eq!((status_of(&e)?, date_of(&e)?), (None, None));
+    assert_eq!(e.history_state(page), (false, false));
+
+    let first = "2024-02-29";
+    e.apply(page, action(None, Some(TaskStatus::Todo), Some(first)), None)?;
+    assert_eq!((status_of(&e)?.as_deref(), date_of(&e)?.as_deref()), (Some("todo"), Some(first)));
+
+    // Same-task text/priority and Todo -> Done -> reopen preserve the stored date.
+    e.apply(page, EditAction::Save { id, expected: "Task".into(), content: "Edited".into() }, None)?;
+    e.apply(page, EditAction::SetTaskPriority { id, priority: Some(crate::TaskPriority::High) }, None)?;
+    assert_eq!(date_of(&e)?.as_deref(), Some(first));
+    e.apply(page, action(Some(TaskStatus::Todo), Some(TaskStatus::Done), Some("2024-03-01")), None)?;
+    assert_eq!(date_of(&e)?.as_deref(), Some(first));
+    e.apply(page, action(Some(TaskStatus::Done), Some(TaskStatus::Todo), Some("2024-03-02")), None)?;
+    assert_eq!(date_of(&e)?.as_deref(), Some(first));
+
+    let before_stale = snapshot(&e.graph.conn, page)?;
+    assert!(matches!(
+        e.apply(page, action(Some(TaskStatus::Done), Some(TaskStatus::Todo), Some("2024-03-03")), None),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(snapshot(&e.graph.conn, page)?, before_stale);
+    assert_eq!(e.history_state(page), (true, false));
+
+    // Explicit demotion clears the date; reconversion uses its own explicit date.
+    e.apply(page, action(Some(TaskStatus::Todo), None, None), None)?;
+    assert_eq!((status_of(&e)?, date_of(&e)?), (None, None));
+    let second = "2024-03-05";
+    e.apply(page, action(None, Some(TaskStatus::Todo), Some(second)), None)?;
+    assert_eq!(date_of(&e)?.as_deref(), Some(second));
+
+    // Undo/redo crosses both distinct conversion dates and the cleared state.
+    e.history(page, false)?;
+    assert_eq!((status_of(&e)?, date_of(&e)?), (None, None));
+    e.history(page, false)?;
+    assert_eq!((status_of(&e)?.as_deref(), date_of(&e)?.as_deref()), (Some("todo"), Some(first)));
+    e.history(page, true)?;
+    assert_eq!((status_of(&e)?, date_of(&e)?), (None, None));
+    e.history(page, true)?;
+    assert_eq!((status_of(&e)?.as_deref(), date_of(&e)?.as_deref()), (Some("todo"), Some(second)));
     Ok(())
 }
 

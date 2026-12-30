@@ -20,7 +20,7 @@ pub mod recovery;
 pub use references::{inline_title_tokens, InlineReference};
 pub use journal_dates::{classify_journal_date_label, parse_journal_date_label, JournalDateLabel};
 pub use editor::{Editor, EditAction, EditResult, DeletePreview, SubmittedNote, NoteState, SubtreePlacement};
-pub use model::{Block, Page, PageTimestamps, SearchHit, TaskFilter, TaskHit, TaskPriority, TaskStatus};
+pub use model::{Block, Page, PageTimestamps, SearchHit, TaskAncestor, TaskDateBasis, TaskDateProjection, TaskFilter, TaskHit, TaskItem, TaskPage, TaskPriority, TaskPriorityFilter, TaskQuery, TaskStatus, TaskStatusFilter, TASK_PAGE_LIMIT_MAX};
 
 use std::{fs::OpenOptions, path::Path, time::Duration};
 use chrono::NaiveDate;
@@ -525,9 +525,22 @@ impl Graph {
         changed(self.conn.execute("DELETE FROM blocks WHERE id=?1", [id.to_string()])?)
     }
 
+    /// Legacy source-compatible setter. It never invents a conversion date.
     pub fn set_task_status(&mut self, id: Uuid, status: Option<TaskStatus>) -> Result<()> {
-        changed(self.conn.execute("UPDATE blocks SET task_status=?2,updated_at=unixepoch() WHERE id=?1",
-            params![id.to_string(), status.map(TaskStatus::as_str)])?)
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        update_task_status(&tx, id, None, status, None, false)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Compare-and-set task status with an explicit civil conversion date.
+    /// A non-task -> Todo conversion requires a validated ISO Gregorian date.
+    pub fn set_task_status_with_date(&mut self, id: Uuid, expected: Option<TaskStatus>,
+        status: Option<TaskStatus>, date: Option<&str>) -> Result<()> {
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        update_task_status(&tx, id, Some(expected), status, date, true)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Cross-page task query, including journals and nested blocks. Each read returns
@@ -542,6 +555,126 @@ impl Graph {
             let (id, page_id, page_title, content, task_status) = r?;
             Ok(TaskHit { id: parse_id(&id)?, page_id: parse_id(&page_id)?, page_title, content, task_status })
         }).collect()
+    }
+
+    /// Bounded read-only task date projection in the same deterministic order as
+    /// [`Graph::tasks`]. The effective date prefers the physical journal date,
+    /// then an explicit Todo conversion date, then the block's original UTC
+    /// `created_at` calendar date marked approximate for legacy rows.
+    pub fn task_dates(&self, status: TaskFilter, page: Option<Uuid>, limit: usize, offset: usize) -> Result<Vec<TaskDateProjection>> {
+        let offset = i64::try_from(offset).map_err(|_| Error::Invalid("task offset is too large".into()))?;
+        let (first, second) = status.statuses();
+        let mut stmt = self.conn.prepare(TASK_DATES_SQL)?;
+        let rows = stmt.query_map(params![first, second, page.map(|p| p.to_string()), limit.min(100) as i64, offset],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?, r.get::<_, i64>(4)?)))?;
+        rows.map(|r| {
+            let (id, page_id, journal_date, conversion_date, created_at) = r?;
+            let (effective_date, basis, approximate) = effective_task_date(journal_date, conversion_date, created_at)?;
+            Ok(TaskDateProjection { id: parse_id(&id)?, page_id: parse_id(&page_id)?, effective_date, basis, approximate })
+        }).collect()
+    }
+
+    /// Unified Tasks screen query. Filters status/page/priority in SQL before
+    /// applying a bounded keyset page ordered newest effective date first, then
+    /// `created_at` and block id descending. The cursor is validated and the
+    /// returned page contains at most [`TASK_PAGE_LIMIT_MAX`] rows.
+    pub fn query_tasks(&self, query: &TaskQuery) -> Result<TaskPage> {
+        let cursor = query.cursor.as_deref().map(parse_task_cursor).transpose()?;
+        let limit = query.limit.min(TASK_PAGE_LIMIT_MAX);
+        if limit == 0 {
+            return Ok(TaskPage { items: Vec::new(), next_cursor: None });
+        }
+        let status_clause = match query.status {
+            TaskStatusFilter::Open => "b.task_status='todo'",
+            TaskStatusFilter::Completed => "b.task_status='done'",
+            TaskStatusFilter::All => "b.task_status IS NOT NULL",
+        };
+        let priority_sql = "CASE WHEN json_valid(prop.value_json) THEN
+            CASE json_extract(prop.value_json,'$')
+                WHEN 'high' THEN 'high' WHEN 'medium' THEN 'medium' WHEN 'low' THEN 'low'
+            END END";
+        let priority_clause = match query.priority {
+            TaskPriorityFilter::Any => "1=1".to_owned(),
+            TaskPriorityFilter::A => format!("({priority_sql})='high'"),
+            TaskPriorityFilter::B => format!("({priority_sql})='medium'"),
+            TaskPriorityFilter::C => format!("({priority_sql})='low'"),
+            TaskPriorityFilter::Unset => format!("({priority_sql}) IS NULL"),
+        };
+        let sql = format!(
+            "SELECT b.id,b.page_id,p.title,j.date,b.content,b.task_status,({priority_sql}),
+                b.todo_conversion_date,b.created_at,b.parent_id
+             FROM blocks b JOIN pages p ON p.id=b.page_id
+             LEFT JOIN journals j ON j.page_id=b.page_id
+             LEFT JOIN block_properties prop ON prop.block_id=b.id AND prop.key='priority'
+             WHERE {status_clause} AND {priority_clause}
+             AND (?1 IS NULL OR b.page_id=?1)
+             AND (?2 IS NULL OR ({EFFECTIVE_TASK_DATE_SQL}) < ?2
+                 OR (({EFFECTIVE_TASK_DATE_SQL}) = ?2
+                     AND (b.created_at < ?3 OR (b.created_at = ?3 AND b.id < ?4))))
+             ORDER BY ({EFFECTIVE_TASK_DATE_SQL}) DESC, b.created_at DESC, b.id DESC
+             LIMIT ?5"
+        );
+        let (cursor_date, cursor_created, cursor_id) = match cursor {
+            Some((date, created_at, id)) => (Some(date), Some(created_at), Some(id)),
+            None => (None, None, None),
+        };
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(
+            params![query.page.map(|page| page.to_string()), cursor_date, cursor_created, cursor_id, (limit + 1) as i64],
+            |r| Ok((
+                r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?,
+                r.get::<_, Option<String>>(6)?, r.get::<_, Option<String>>(7)?,
+                r.get::<_, i64>(8)?, r.get::<_, Option<String>>(9)?,
+            )),
+        )?;
+        let mut ancestor_stmt = self.conn.prepare(
+            "SELECT parent_id,substr(content,1,81) FROM blocks WHERE id=?1 AND page_id=?2",
+        )?;
+        let mut items = Vec::with_capacity(limit);
+        let mut has_more = false;
+        let mut last_created_at = None;
+        for row in rows {
+            let (id, page_id, page_title, journal_date, content, task_status, priority,
+                conversion_date, created_at, parent_id) = row?;
+            if items.len() == limit { has_more = true; break; }
+            last_created_at = Some(created_at);
+            let (effective_date, basis, approximate) = effective_task_date(journal_date.clone(), conversion_date, created_at)?;
+            validate_journal_date(&effective_date)?;
+            let priority = match priority.as_deref() {
+                Some("high") => Some(TaskPriority::High),
+                Some("medium") => Some(TaskPriority::Medium),
+                Some("low") => Some(TaskPriority::Low),
+                _ => None,
+            };
+            let id = parse_id(&id)?;
+            let page_id = parse_id(&page_id)?;
+            let (ancestors, ancestors_truncated) =
+                task_ancestors(&mut ancestor_stmt, id, page_id, parent_id.clone())?;
+            items.push(TaskItem {
+                id,
+                page_id,
+                page_title,
+                journal_date,
+                content,
+                task_status,
+                priority,
+                effective_date,
+                basis,
+                approximate,
+                parent_id: parent_id.as_deref().and_then(|raw| parse_id(raw).ok()),
+                ancestors,
+                ancestors_truncated,
+            });
+        }
+        let next_cursor = if has_more {
+            let last = items.last().expect("non-empty truncated task page");
+            Some(format_task_cursor(&last.effective_date, last_created_at.expect("raw task row"), last.id))
+        } else {
+            None
+        };
+        Ok(TaskPage { items, next_cursor })
     }
 
     pub fn add_reference(&mut self, source: Uuid, target: Uuid) -> Result<()> {
@@ -614,6 +747,81 @@ const TASKS_SQL: &str = "SELECT b.id,b.page_id,p.title,b.content,b.task_status F
     JOIN pages p ON p.id=b.page_id WHERE b.task_status IN (?1,?2) AND (?3 IS NULL OR b.page_id=?3)
     ORDER BY p.title_key,p.id,b.id LIMIT ?4 OFFSET ?5";
 
+const TASK_DATES_SQL: &str = "SELECT b.id,b.page_id,j.date,b.todo_conversion_date,b.created_at
+    FROM blocks b JOIN pages p ON p.id=b.page_id
+    LEFT JOIN journals j ON j.page_id=b.page_id
+    WHERE b.task_status IN (?1,?2) AND (?3 IS NULL OR b.page_id=?3)
+    ORDER BY p.title_key,p.id,b.id LIMIT ?4 OFFSET ?5";
+
+const EFFECTIVE_TASK_DATE_SQL: &str = "CASE WHEN j.date IS NOT NULL THEN j.date
+    WHEN b.todo_conversion_date IS NOT NULL THEN b.todo_conversion_date
+    ELSE date(b.created_at,'unixepoch') END";
+
+fn parse_task_cursor(cursor: &str) -> Result<(String, i64, String)> {
+    let mut parts = cursor.split('|');
+    let invalid = || Error::Invalid("invalid task cursor".into());
+    let date = parts.next().ok_or_else(invalid)?.to_owned();
+    validate_journal_date(&date).map_err(|_| invalid())?;
+    let raw_created = parts.next().ok_or_else(invalid)?;
+    let created_at = raw_created.parse::<i64>().map_err(|_| invalid())?;
+    if created_at.to_string() != raw_created { return Err(invalid()); }
+    let raw_id = parts.next().ok_or_else(invalid)?;
+    let id = parse_id(raw_id).map_err(|_| invalid())?;
+    let id = id.to_string();
+    if id != raw_id || parts.next().is_some() { return Err(invalid()); }
+    Ok((date, created_at, id))
+}
+
+fn format_task_cursor(effective_date: &str, created_at: i64, id: Uuid) -> String {
+    format!("{effective_date}|{created_at}|{id}")
+}
+
+fn task_ancestors(
+    stmt: &mut rusqlite::Statement<'_>,
+    task_id: Uuid,
+    page_id: Uuid,
+    mut next: Option<String>,
+) -> Result<(Vec<TaskAncestor>, bool)> {
+    const MAX_DEPTH: usize = 16;
+    let mut seen = std::collections::HashSet::from([task_id]);
+    let mut path = Vec::new();
+    while let Some(raw) = next.as_deref() {
+        let Ok(id) = parse_id(raw) else { break; };
+        if path.len() == MAX_DEPTH || !seen.insert(id) { break; }
+        let parent = stmt.query_row(
+            params![raw, page_id.to_string()],
+            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?)),
+        ).optional()?;
+        let Some((parent_id, content)) = parent else { break; };
+        let mut chars = content.chars();
+        let mut text: String = chars.by_ref().take(80).collect();
+        if chars.next().is_some() { text.push('…'); }
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        path.push(TaskAncestor { id, text });
+        next = parent_id;
+    }
+    path.reverse();
+    Ok((path, next.is_some()))
+}
+
+fn effective_task_date(journal_date: Option<String>, conversion_date: Option<String>, created_at: i64)
+    -> Result<(String, TaskDateBasis, bool)> {
+    if let Some(date) = journal_date {
+        return Ok((date, TaskDateBasis::JournalDate, false));
+    }
+    if let Some(date) = conversion_date {
+        return Ok((date, TaskDateBasis::TodoConversionDate, false));
+    }
+    // Legacy rows without an explicit date use their original creation instant
+    // as a deterministic UTC civil-day fallback, never a fabricated conversion.
+    let days = i32::try_from(created_at.div_euclid(86_400))
+        .ok()
+        .and_then(|days| 719_163_i32.checked_add(days))
+        .and_then(NaiveDate::from_num_days_from_ce_opt)
+        .ok_or_else(|| Error::Invalid("block created_at is outside the supported UTC date range".into()))?;
+    Ok((days.format("%Y-%m-%d").to_string(), TaskDateBasis::BlockCreatedAt, true))
+}
+
 pub fn validate_journal_date(date: &str) -> Result<()> {
     if date.len() != 10 { return Err(Error::Invalid("expected canonical ISO date YYYY-MM-DD".into())); }
     let parsed = NaiveDate::parse_from_str(date, "%Y-%m-%d")
@@ -621,6 +829,40 @@ pub fn validate_journal_date(date: &str) -> Result<()> {
     if parsed.format("%Y-%m-%d").to_string() != date {
         return Err(Error::Invalid("expected canonical ISO date".into()));
     }
+    Ok(())
+}
+
+/// Shared transactional task-status transition for direct setters and editor actions.
+/// `expected` is `Some` for compare-and-set (where `Some(None)` means non-task).
+pub(crate) fn update_task_status(conn: &Connection, id: Uuid,
+    expected: Option<Option<TaskStatus>>, status: Option<TaskStatus>, date: Option<&str>,
+    require_date: bool) -> Result<()> {
+    if let Some(date) = date { validate_journal_date(date)?; }
+    let current = conn.query_row(
+        "SELECT task_status,todo_conversion_date FROM blocks WHERE id=?1",
+        [id.to_string()], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+    ).optional()?;
+    let Some((current_status, current_date)) = current else { return Err(Error::NotFound); };
+    if let Some(expected) = expected {
+        if current_status.as_deref() != expected.map(TaskStatus::as_str) {
+            return Err(Error::Conflict("task status changed".into()));
+        }
+    }
+    let next_status = status.map(TaskStatus::as_str);
+    let converting_to_todo = current_status.is_none() && matches!(status, Some(TaskStatus::Todo));
+    if require_date && converting_to_todo && date.is_none() {
+        return Err(Error::Invalid("todo conversion requires an explicit ISO date".into()));
+    }
+    let next_date = if status.is_none() {
+        None
+    } else if current_status.is_none() {
+        if matches!(status, Some(TaskStatus::Todo)) { date.map(str::to_owned) } else { None }
+    } else {
+        current_date.clone()
+    };
+    if current_status.as_deref() == next_status && current_date == next_date { return Ok(()); }
+    conn.execute("UPDATE blocks SET task_status=?2,todo_conversion_date=?3,updated_at=unixepoch() WHERE id=?1",
+        params![id.to_string(), next_status, next_date])?;
     Ok(())
 }
 

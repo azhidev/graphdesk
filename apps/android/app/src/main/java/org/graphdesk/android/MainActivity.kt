@@ -179,6 +179,7 @@ class MainActivity : ComponentActivity() {
 internal enum class WorkspaceDestination(val label: Int, val icon: Int) {
     Journal(R.string.journal, R.drawable.workspace_journal),
     Pages(R.string.workspace_pages, R.drawable.workspace_pages),
+    Tasks(R.string.tasks_title, R.drawable.workspace_check),
     Habits(R.string.habits_title, R.drawable.workspace_habits),
     Time(R.string.nav_time, R.drawable.workspace_time),
 }
@@ -197,13 +198,18 @@ internal sealed interface WorkspaceScreen {
         override val animates: Boolean get() = true
     }
 
-    data object Habits : WorkspaceScreen {
+    data object Tasks : WorkspaceScreen {
         override val order: Int get() = 2
         override val animates: Boolean get() = true
     }
 
-    data object Time : WorkspaceScreen {
+    data object Habits : WorkspaceScreen {
         override val order: Int get() = 3
+        override val animates: Boolean get() = true
+    }
+
+    data object Time : WorkspaceScreen {
+        override val order: Int get() = 4
         override val animates: Boolean get() = true
     }
 
@@ -291,6 +297,7 @@ private fun GraphWorkspace(
         editingLegacyNote -> WorkspaceScreen.LegacyNote(editor.note.pageId)
         currentPage != null -> WorkspaceScreen.Page(pageStack.size, currentPage)
         home == WorkspaceDestination.Pages -> WorkspaceScreen.Pages
+        home == WorkspaceDestination.Tasks -> WorkspaceScreen.Tasks
         home == WorkspaceDestination.Habits -> WorkspaceScreen.Habits
         else -> WorkspaceScreen.Journal
     }
@@ -300,7 +307,8 @@ private fun GraphWorkspace(
     val ime = WindowInsets.ime
     val density = LocalDensity.current
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
-    val writing = route == null && !editingLegacyNote && (home == WorkspaceDestination.Journal || currentPage != null)
+    val writing = route == null && !editingLegacyNote &&
+        (home == WorkspaceDestination.Journal || home == WorkspaceDestination.Tasks || currentPage != null)
     val openPage: (String) -> Unit = { id ->
         pendingBlock = null
         if (id != currentPage) {
@@ -424,9 +432,7 @@ private fun GraphWorkspace(
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (route == null && !editingLegacyNote &&
-                                    (destination == WorkspaceDestination.Journal || currentPage != null)
-                                ) {
+                                if (writing) {
                                     // Permanent history controls live outside the customizable toolbar.
                                     JournalHistoryButtons(
                                         canUndo = journalHistory?.canUndo == true,
@@ -510,6 +516,17 @@ private fun GraphWorkspace(
                                     }
                                     WorkspaceScreen.Pages -> screens.SaveableStateProvider("pages") {
                                         WorkspacePagesScreen(session, model, openPage, openBlock)
+                                    }
+                                    WorkspaceScreen.Tasks -> key(session, editor.note.graphId) {
+                                        screens.SaveableStateProvider("tasks:${session.value}:${editor.note.graphId.value}") {
+                                            val enabled = screen == WorkspaceScreen.Tasks && !state.editorFrozen
+                                            TasksScreen(session, model, enabled = enabled) { pageId, blockId ->
+                                                if (enabled && canLeavePage) {
+                                                    if (blockId.isEmpty()) openPage(pageId)
+                                                    else openBlock(pageId, blockId)
+                                                }
+                                            }
+                                        }
                                     }
                                     WorkspaceScreen.Habits -> key(editor.key.sessionId) {
                                         HabitsScreen(editor.key.sessionId, model.habits)

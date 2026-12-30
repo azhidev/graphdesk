@@ -17,6 +17,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("journal_template_state", include_str!("../migrations/013_journal_template_state.sql")),
     ("daily_template_config", include_str!("../migrations/014_daily_template_config.sql")),
     ("daily_template_presentation", include_str!("../migrations/015_daily_template_presentation.sql")),
+    ("todo_conversion_date", include_str!("../migrations/016_todo_conversion_date.sql")),
 ];
 
 pub(crate) fn validate_history(history: &[(i64, String, String)]) -> Result<()> {

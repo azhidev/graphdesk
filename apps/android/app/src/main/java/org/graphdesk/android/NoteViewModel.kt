@@ -131,6 +131,9 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         return result
     }
 
+    suspend fun workspaceTasks(session: SessionId, query: org.graphdesk.ffi.TaskQuery): GraphResult<org.graphdesk.ffi.TaskPage> =
+        graph.workspaceTasks(session, query)
+
     suspend fun workspaceBlockSearch(session: SessionId, phrase: String) = graph.workspaceBlockSearch(session, phrase)
     suspend fun workspaceHasRelatedPages(session: SessionId, id: String) = graph.workspaceHasRelatedPages(session, id)
     suspend fun workspacePage(session: SessionId, id: String) = graph.workspacePage(session, id)

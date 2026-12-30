@@ -112,6 +112,235 @@ fn task_queries_include_journals_nested_blocks_and_only_selected_statuses() -> R
 }
 
 #[test]
+fn direct_task_setters_validate_date_preserve_cas_and_clear_on_demotion() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let page = g.create_page("Direct tasks")?;
+    let id = g.create_block(page.id, None, "ordinary")?.id;
+    let date_of = |g: &Graph| -> Result<Option<String>> {
+        Ok(g.conn.query_row(
+            "SELECT todo_conversion_date FROM blocks WHERE id=?1",
+            [id.to_string()], |r| r.get::<_, Option<String>>(0),
+        )?)
+    };
+
+    // Legacy setter stays source-compatible and never fabricates a date.
+    g.set_task_status(id, Some(TaskStatus::Todo))?;
+    assert_eq!(date_of(&g)?, None);
+    g.set_task_status(id, None)?;
+    assert_eq!(date_of(&g)?, None);
+
+    assert!(matches!(
+        g.set_task_status_with_date(id, None, Some(TaskStatus::Todo), Some("2024-02-30")),
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        g.set_task_status_with_date(id, None, Some(TaskStatus::Todo), None),
+        Err(Error::Invalid(_))
+    ));
+    g.set_task_status_with_date(id, None, Some(TaskStatus::Todo), Some("2024-02-29"))?;
+    assert_eq!(date_of(&g)?.as_deref(), Some("2024-02-29"));
+    assert!(matches!(
+        g.set_task_status_with_date(id, Some(TaskStatus::Done), None, None),
+        Err(Error::Conflict(_))
+    ));
+    g.set_task_status_with_date(id, Some(TaskStatus::Todo), Some(TaskStatus::Done), None)?;
+    assert_eq!(date_of(&g)?.as_deref(), Some("2024-02-29"));
+    g.set_task_status_with_date(id, Some(TaskStatus::Done), Some(TaskStatus::Todo), None)?;
+    assert_eq!(date_of(&g)?.as_deref(), Some("2024-02-29"));
+    g.set_task_status_with_date(id, Some(TaskStatus::Todo), None, None)?;
+    assert_eq!(date_of(&g)?, None);
+    assert!(matches!(
+        g.set_task_status_with_date(id, Some(TaskStatus::Todo), None, None),
+        Err(Error::Conflict(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn task_date_projection_prefers_journal_then_conversion_then_utc_created_at_fallback() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let journal = g.create_journal("2026-12-30")?;
+    let ordinary = g.create_page("Ordinary")?;
+    let journal_task = g.create_block(journal.id, None, "journal task")?;
+    let converted = g.create_block(ordinary.id, None, "converted task")?;
+    let legacy = g.create_block(ordinary.id, None, "legacy task")?;
+    g.set_task_status_with_date(journal_task.id, None, Some(TaskStatus::Todo), Some("2026-12-25"))?;
+    g.set_task_status_with_date(converted.id, None, Some(TaskStatus::Todo), Some("2026-12-24"))?;
+    g.set_task_status(legacy.id, Some(TaskStatus::Todo))?;
+    g.conn.execute("UPDATE blocks SET created_at=86400 WHERE id=?1", [legacy.id.to_string()])?;
+    let stored_legacy: Option<String> = g.conn.query_row(
+        "SELECT todo_conversion_date FROM blocks WHERE id=?1", [legacy.id.to_string()], |r| r.get(0),
+    )?;
+    assert_eq!(stored_legacy, None);
+
+    let projections = g.task_dates(TaskFilter::Active, None, 100, 0)?;
+    assert_eq!(projections.len(), 3);
+    let by_id = |id: Uuid| projections.iter().find(|p| p.id == id).unwrap();
+    let journal_date = by_id(journal_task.id);
+    assert_eq!((journal_date.effective_date.as_str(), journal_date.basis, journal_date.approximate),
+        ("2026-12-30", TaskDateBasis::JournalDate, false));
+    let converted_date = by_id(converted.id);
+    assert_eq!((converted_date.effective_date.as_str(), converted_date.basis, converted_date.approximate),
+        ("2026-12-24", TaskDateBasis::TodoConversionDate, false));
+    let legacy_date = by_id(legacy.id);
+    assert_eq!((legacy_date.effective_date.as_str(), legacy_date.basis, legacy_date.approximate),
+        ("1970-01-02", TaskDateBasis::BlockCreatedAt, true));
+    assert_eq!(g.task_dates(TaskFilter::Active, Some(journal.id), 100, 0)?.len(), 1);
+    assert_eq!(g.task_dates(TaskFilter::Active, None, 1, 0)?.len(), 1);
+    assert!(g.task_dates(TaskFilter::Active, None, 100, 3)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn task_breadcrumb_uses_current_physical_ancestry_and_bounds_depth() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let page = g.create_page("Owner")?;
+    let other = g.create_page("Referenced")?;
+    let root = g.create_block(page.id, None, "Root")?;
+    let parent = g.create_block(page.id, Some(root.id), "Old parent")?;
+    let task = g.create_block(page.id, Some(parent.id), "Task")?;
+    g.set_task_status_with_date(task.id, None, Some(TaskStatus::Todo), Some("2026-12-30"))?;
+    g.add_reference(task.id, other.id)?;
+    g.update_block(parent.id, "Current\n  parent")?;
+    g.set_block_property(task.id, "priority", &serde_json::Value::Null)?;
+    let query = TaskQuery {
+        priority: TaskPriorityFilter::Unset, ..TaskQuery::default()
+    };
+    let result = g.query_tasks(&query)?;
+    let [item] = result.items.as_slice() else { panic!("expected one canonical task"); };
+    assert_eq!((item.id, item.page_id, item.page_title.as_str()), (task.id, page.id, "Owner"));
+    assert_eq!((item.parent_id, item.priority), (Some(parent.id), None));
+    assert!(!item.ancestors_truncated);
+    assert_eq!(item.ancestors, vec![
+        TaskAncestor { id: root.id, text: "Root".into() },
+        TaskAncestor { id: parent.id, text: "Current parent".into() },
+    ]);
+
+    // A move changes the physical breadcrumb. Keep only the nearest 16 ancestors.
+    let mut chain = vec![root.id];
+    for n in 0..16 {
+        let block = g.create_block(page.id, chain.last().copied(), &format!("Level {n}"))?;
+        chain.push(block.id);
+    }
+    g.move_block(task.id, chain.last().copied(), 0)?;
+    let result = g.query_tasks(&query)?;
+    let [item] = result.items.as_slice() else { panic!("expected one moved task"); };
+    assert!(item.ancestors_truncated);
+    assert_eq!(item.parent_id, chain.last().copied());
+    assert_eq!(item.ancestors.iter().map(|a| a.id).collect::<Vec<_>>(), chain[1..]);
+    assert_eq!(item.ancestors.last().unwrap().text, "Level 15");
+    Ok(())
+}
+
+#[test]
+fn unified_task_query_keyset_filters_and_date_precedence() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let journal = g.create_journal("2026-12-30")?;
+    let page = g.create_page("Tasks")?;
+    let parent = g.create_block(page.id, None, "parent")?;
+    let legacy = g.create_block(page.id, None, "legacy task")?;
+    let journal_task = g.create_block(journal.id, None, "journal task")?;
+    let older = g.create_block(page.id, None, "older high")?;
+    let tied_a = g.create_block(page.id, None, "tie a")?;
+    let tied_b = g.create_block(page.id, Some(parent.id), "tie b")?;
+    let doing = g.create_block(page.id, None, "doing task")?;
+    let done = g.create_block(page.id, None, "done task")?;
+    g.set_task_status(legacy.id, Some(TaskStatus::Todo))?;
+    g.set_task_status_with_date(done.id, None, Some(TaskStatus::Todo), Some("2026-12-31"))?;
+    g.set_task_status_with_date(done.id, Some(TaskStatus::Todo), Some(TaskStatus::Done), None)?;
+    for (id, status, date) in [
+        (journal_task.id, TaskStatus::Todo, Some("2026-12-20")),
+        (older.id, TaskStatus::Todo, Some("2026-12-29")),
+        (tied_a.id, TaskStatus::Todo, Some("2026-12-30")),
+        (tied_b.id, TaskStatus::Todo, Some("2026-12-30")),
+        (doing.id, TaskStatus::Doing, Some("2026-12-28")),
+    ] {
+        g.set_task_status_with_date(id, None, Some(status), date)?;
+    }
+    let legacy_created = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap()
+        .and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp();
+    for (id, created_at) in [
+        (legacy.id, legacy_created), (journal_task.id, 1_000), (older.id, 99_999),
+        (tied_a.id, 500), (tied_b.id, 500), (doing.id, 400), (done.id, 2_000),
+    ] {
+        g.conn.execute("UPDATE blocks SET created_at=?2 WHERE id=?1", params![id.to_string(), created_at])?;
+    }
+    for (id, priority) in [
+        (older.id, Some(TaskPriority::High)), (legacy.id, Some(TaskPriority::Medium)),
+        (journal_task.id, Some(TaskPriority::Medium)), (tied_a.id, Some(TaskPriority::Low)),
+        (tied_b.id, None),
+    ] {
+        if let Some(priority) = priority {
+            g.set_block_property(id, "priority", &serde_json::to_value(priority).unwrap())?;
+        }
+    }
+
+    let default_query = TaskQuery::default();
+    assert_eq!((default_query.status, default_query.priority, default_query.limit),
+        (TaskStatusFilter::Open, TaskPriorityFilter::Any, TASK_PAGE_LIMIT_MAX));
+    let mut query = TaskQuery { limit: 3, ..default_query.clone() };
+    let first = g.query_tasks(&query)?;
+    let tied_high = if tied_a.id.to_string() > tied_b.id.to_string() { tied_a.id } else { tied_b.id };
+    let tied_low = if tied_high == tied_a.id { tied_b.id } else { tied_a.id };
+    assert_eq!(first.items.iter().map(|item| item.id).collect::<Vec<_>>(), vec![legacy.id, journal_task.id, tied_high]);
+    assert!(first.next_cursor.is_some());
+    query.cursor = first.next_cursor.clone();
+    let second = g.query_tasks(&query)?;
+    assert_eq!(second.items.iter().map(|item| item.id).collect::<Vec<_>>(), vec![tied_low, older.id]);
+    assert_eq!(second.next_cursor, None);
+    let all_open: Vec<_> = first.items.iter().chain(&second.items).collect();
+    assert_eq!(all_open.len(), 5);
+
+    let legacy_item = all_open.iter().find(|item| item.id == legacy.id).unwrap();
+    assert_eq!((legacy_item.journal_date.as_deref(), legacy_item.effective_date.as_str(),
+        legacy_item.basis, legacy_item.approximate, legacy_item.priority),
+        (None, "2026-12-30", TaskDateBasis::BlockCreatedAt, true, Some(TaskPriority::Medium)));
+    let journal_item = all_open.iter().find(|item| item.id == journal_task.id).unwrap();
+    assert_eq!((journal_item.page_id, journal_item.journal_date.as_deref(),
+        journal_item.effective_date.as_str(), journal_item.basis, journal_item.approximate),
+        (journal.id, Some("2026-12-30"), "2026-12-30", TaskDateBasis::JournalDate, false));
+    let tied_b_item = all_open.iter().find(|item| item.id == tied_b.id).unwrap();
+    assert_eq!((tied_b_item.effective_date.as_str(), tied_b_item.basis, tied_b_item.approximate,
+        tied_b_item.parent_id, tied_b_item.priority),
+        ("2026-12-30", TaskDateBasis::TodoConversionDate, false, Some(parent.id), None));
+
+    let by_priority = |priority, cursor| g.query_tasks(&TaskQuery {
+        status: TaskStatusFilter::Open, priority, page: None, limit: 1, cursor,
+    });
+    let high = by_priority(TaskPriorityFilter::A, None)?;
+    assert_eq!(high.items.iter().map(|item| item.id).collect::<Vec<_>>(), vec![older.id]);
+    assert_eq!(high.next_cursor, None);
+    let medium_first = by_priority(TaskPriorityFilter::B, None)?;
+    assert_eq!(medium_first.items.iter().map(|item| item.id).collect::<Vec<_>>(), vec![legacy.id]);
+    let medium_second = by_priority(TaskPriorityFilter::B, medium_first.next_cursor)?;
+    assert_eq!(medium_second.items.iter().map(|item| item.id).collect::<Vec<_>>(), vec![journal_task.id]);
+    assert_eq!(medium_second.next_cursor, None);
+    assert_eq!(by_priority(TaskPriorityFilter::C, None)?.items.iter().map(|item| item.id).collect::<Vec<_>>(), vec![tied_a.id]);
+    assert_eq!(by_priority(TaskPriorityFilter::Unset, None)?.items.iter().map(|item| item.id).collect::<Vec<_>>(), vec![tied_b.id]);
+    let completed = g.query_tasks(&TaskQuery { status: TaskStatusFilter::Completed, ..default_query.clone() })?;
+    assert_eq!(completed.items.iter().map(|item| item.id).collect::<Vec<_>>(), vec![done.id]);
+    let all_statuses = g.query_tasks(&TaskQuery { status: TaskStatusFilter::All, ..default_query.clone() })?;
+    assert_eq!(all_statuses.items.len(), 7);
+    assert_eq!(all_statuses.items[0].id, done.id);
+    let journal_only = g.query_tasks(&TaskQuery { page: Some(journal.id), ..default_query.clone() })?;
+    assert_eq!(journal_only.items.iter().map(|item| item.id).collect::<Vec<_>>(), vec![journal_task.id]);
+    assert_eq!(g.query_tasks(&TaskQuery { limit: 0, ..default_query.clone() })?.items.len(), 0);
+
+    let valid_id = tied_a.id.to_string();
+    for bad in [
+        String::new(), format!("2026-12-30|500|{valid_id}|extra"),
+        format!("2026-02-30|500|{valid_id}"), format!("2026-12-30|+500|{valid_id}"),
+        format!("2026-12-30|500|{}", valid_id.to_uppercase()), "2026-12-30|500|not-a-uuid".into(),
+    ] {
+        assert!(matches!(
+            g.query_tasks(&TaskQuery { cursor: Some(bad), ..default_query.clone() }),
+            Err(Error::Invalid(_))
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn task_pagination_is_bounded_stable_and_uses_existing_task_index() -> Result<()> {
     let mut g = Graph::in_memory()?;
     let page = g.create_page("Paging")?;
@@ -553,6 +782,47 @@ fn migrations_upgrade_preserve_data_and_rerun() -> Result<()> {
     assert_eq!(conn.query_row("SELECT count(*) FROM pages_fts WHERE pages_fts MATCH 'Existing'", [], |r| r.get::<_, i64>(0))?, 1);
     assert_eq!(conn.query_row("SELECT count(*) FROM inline_references", [], |r| r.get::<_, i64>(0))?, 2);
     assert_eq!(conn.query_row("SELECT target_page_id FROM inline_references WHERE title_key='existing'", [], |r| r.get::<_, String>(0))?, id);
+    Ok(())
+}
+
+#[test]
+fn todo_conversion_date_migration_preserves_legacy_blocks_as_null() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("schema15.db");
+    let old = Connection::open(&path)?;
+    old.execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;
+        CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT NOT NULL,source TEXT NOT NULL,applied_at INTEGER NOT NULL DEFAULT(unixepoch())) STRICT;")?;
+    search::register(&old)?;
+    let id = Uuid::new_v4();
+    for (index, (name, source)) in migrations::MIGRATIONS.iter().take(15).enumerate() {
+        old.execute_batch(source)?;
+        if *name == "reliability" { old.execute("INSERT INTO graph_identity VALUES(1,?1)", [id.to_string()])?; }
+        old.execute("INSERT INTO schema_migrations(version,name,source) VALUES(?1,?2,?3)",
+            params![index as i64 + 1, name, source.replace("\r\n", "\n")])?;
+    }
+    let page = Uuid::new_v4();
+    let block = Uuid::new_v4();
+    old.execute("INSERT INTO pages(id,title,title_key) VALUES(?1,'Legacy','legacy')", [page.to_string()])?;
+    old.execute("INSERT INTO blocks(id,page_id,position,content,task_status,created_at,updated_at) VALUES(?1,?2,0,'Legacy todo','todo',11,22)",
+        params![block.to_string(), page.to_string()])?;
+    drop(old);
+    assert!(Graph::inspect_identity(&path, true).is_err());
+    let g = Graph::open(&path)?;
+    assert_eq!(g.id()?, id);
+    assert_eq!(Graph::inspect_identity(&path, true)?, id);
+    let legacy: (String, String, Option<String>, i64, i64) = g.conn.query_row(
+        "SELECT content,task_status,todo_conversion_date,created_at,updated_at FROM blocks WHERE id=?1",
+        [block.to_string()],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+    assert_eq!(legacy, ("Legacy todo".into(), "todo".into(), None, 11, 22));
+    let (column_type, notnull, default_value): (String, i64, Option<String>) = g.conn.query_row(
+        "SELECT type,\"notnull\",dflt_value FROM pragma_table_info('blocks') WHERE name='todo_conversion_date'",
+        [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    assert_eq!((column_type.as_str(), notnull, default_value), ("TEXT", 0, None));
+    assert_eq!(g.conn.query_row("SELECT count(*) FROM schema_migrations", [], |r| r.get::<_, i64>(0))?, migrations::MIGRATIONS.len() as i64);
+    drop(g);
+    let reopened = Graph::open(&path)?;
+    assert_eq!(reopened.page_blocks(page)?[0].id, block);
     Ok(())
 }
 
