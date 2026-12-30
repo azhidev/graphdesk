@@ -438,7 +438,7 @@ internal fun JournalKeyboardTools(
     Box(
         Modifier.fillMaxWidth().testTag("journal-keyboard-tools").padding(
             horizontal = if (metrics.mobile) 9.dp else 14.dp,
-            vertical = 6.dp,
+            vertical = 2.dp,
         ),
         contentAlignment = Alignment.Center,
     ) {
@@ -448,7 +448,7 @@ internal fun JournalKeyboardTools(
             color = palette.actionBarBackground,
             contentColor = palette.bodyText,
             tonalElevation = 0.dp,
-            shadowElevation = 4.dp,
+            shadowElevation = 0.dp,
             border = BorderStroke(1.dp, palette.actionBarBorder),
         ) {
             Column(Modifier.fillMaxWidth()) {
@@ -620,7 +620,7 @@ internal fun JournalKeyboardTools(
                     )
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(metrics.actionBarPadding),
+                    Modifier.fillMaxWidth().padding(horizontal = metrics.actionBarPadding),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SlidingToolRow(
@@ -636,7 +636,7 @@ internal fun JournalKeyboardTools(
                                     icon = if (indent) R.drawable.journal_indent else R.drawable.journal_outdent,
                                     contentDescription = stringResource(shortcut.label),
                                     enabled = canUseTools && allowed && !selecting,
-                                    height = 44.dp,
+                                    height = 48.dp,
                                     minWidth = metrics.actionButtonMinWidth,
                                     horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                                     color = palette.toolsText,
@@ -656,7 +656,7 @@ internal fun JournalKeyboardTools(
                                     icon = icon,
                                     contentDescription = stringResource(shortcut.label),
                                     enabled = canUseTools && move != null && !selecting,
-                                    height = 44.dp,
+                                    height = 48.dp,
                                     minWidth = metrics.actionButtonMinWidth,
                                     horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                                     color = palette.toolsText,
@@ -673,7 +673,7 @@ internal fun JournalKeyboardTools(
                                     enabled = canUseTools && !selecting,
                                     active = isTodo,
                                     activeFill = palette.toolsActiveFill,
-                                    height = 44.dp,
+                                    height = 48.dp,
                                     minWidth = metrics.actionButtonMinWidth,
                                     horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                                     color = palette.toolsText,
@@ -690,7 +690,7 @@ internal fun JournalKeyboardTools(
                                 active = panelOpen,
                                 outline = true,
                                 activeFill = palette.toolsActiveFill,
-                                height = 44.dp,
+                                height = 48.dp,
                                 minWidth = metrics.actionButtonMinWidth,
                                 horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                                 color = palette.toolsText,
@@ -701,7 +701,7 @@ internal fun JournalKeyboardTools(
                                     icon = shortcut.icon,
                                     label = stringResource(shortcut.label),
                                     enabled = canUseTools && !selecting,
-                                    height = 44.dp,
+                                    height = 48.dp,
                                     minWidth = metrics.actionButtonMinWidth,
                                     horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                                     color = palette.toolsText,
@@ -717,7 +717,7 @@ internal fun JournalKeyboardTools(
                                 enabled = canUseTools,
                                 active = selected,
                                 activeFill = palette.toolsActiveFill,
-                                height = 44.dp,
+                                height = 48.dp,
                                 minWidth = metrics.actionButtonMinWidth,
                                 horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
                                 color = palette.toolsText,
@@ -763,7 +763,7 @@ private fun SlidingToolRow(
         if (canBack) {
             IconButton(
                 onClick = { scope.launch { state.animateScrollBy(-distance) } },
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     painterResource(R.drawable.journal_down),
@@ -781,7 +781,7 @@ private fun SlidingToolRow(
         if (canForward) {
             IconButton(
                 onClick = { scope.launch { state.animateScrollBy(distance) } },
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     painterResource(R.drawable.journal_down),

@@ -304,7 +304,7 @@ internal fun journalMetrics(widthDp: Int, compact: Boolean): JournalMetrics {
         maxIndent = if (widthDp < 500) 4 else 9,
         actionBarPadding = if (mobile) 5.dp else 8.dp,
         actionBarRadius = if (mobile) 17.dp else 20.dp,
-        actionButtonMinWidth = if (mobile) 40.dp else 42.dp,
+        actionButtonMinWidth = 48.dp,
     )
 }
 

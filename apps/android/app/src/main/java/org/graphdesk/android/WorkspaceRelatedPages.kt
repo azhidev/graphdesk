@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -51,6 +50,36 @@ import org.graphdesk.ffi.WorkspaceRelatedBlock
 import org.graphdesk.ffi.WorkspaceRelatedPage
 
 internal data class RelatedBlockRow(val block: WorkspaceRelatedBlock, val depth: Int)
+
+private val RelatedListInset = 8.dp
+private val RelatedChildStep = 14.dp
+private const val RelatedChildMaxDepth = 6
+private const val RelatedAutoExpandLimit = 3
+
+/**
+ * First child-bearing direct roots across all sources, in existing source and
+ * root order. Automatic disclosure is capped so the default open section does
+ * not fan out lazy descendant reads for every root.
+ */
+internal fun relatedAutoExpandIds(
+    sources: List<Pair<String, List<WorkspaceRelatedBlock>>>,
+    limit: Int = RelatedAutoExpandLimit,
+): Set<Pair<String, String>> {
+    if (limit <= 0) return emptySet()
+    val expanded = linkedSetOf<Pair<String, String>>()
+    for ((sourceId, roots) in sources) {
+        for (root in roots) {
+            if (!root.hasChildren) continue
+            expanded += sourceId to root.id
+            if (expanded.size >= limit) return expanded
+        }
+    }
+    return expanded
+}
+
+/** First useful content line; blank rows keep their placeholder and stay navigable. */
+internal fun relatedBlockPreview(content: String): String =
+    content.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
 
 /**
  * Directly linked source blocks whose ancestors are not also present in the
@@ -130,8 +159,7 @@ internal suspend fun relatedSourceBreadcrumbs(
                 while (parentId != null && seen.add(parentId)) {
                     val parent = byId[parentId] ?: break
                     parents += crumbs.getOrPut(parent.id) {
-                        val label = parent.content.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-                        RelatedAncestor(parent.id, label)
+                        RelatedAncestor(parent.id, relatedBlockPreview(parent.content))
                     }
                     parentId = parent.parentId
                 }
@@ -167,7 +195,7 @@ internal fun RelatedPagesSection(
     onOpenBlock: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by rememberSaveable(pageId) { mutableStateOf(false) }
+    var expanded by rememberSaveable(pageId) { mutableStateOf(true) }
     var result by remember(session, pageId) { mutableStateOf<GraphResult<List<WorkspaceRelatedPage>>?>(null) }
     var retry by remember(session, pageId) { mutableLongStateOf(0L) }
     var present by remember(session, pageId) { mutableStateOf<GraphResult<Boolean>?>(null) }
@@ -181,6 +209,9 @@ internal fun RelatedPagesSection(
         (result as? GraphResult.Ok)?.value.orEmpty().distinctBy { it.page.id }.map {
             RelatedSource(it.page, it.blocks, relatedRootBlocks(it.blocks))
         }
+    }
+    val autoExpanded = remember(sources) {
+        relatedAutoExpandIds(sources.map { it.page.id to it.roots })
     }
     val breadcrumbs = remember(session, pageId, stamp) {
         mutableStateMapOf<String, Map<String, List<RelatedAncestor>>>()
@@ -199,6 +230,7 @@ internal fun RelatedPagesSection(
     }
     LaunchedEffect(session, pageId, expanded, hasSources, stamp, directStamp, sources) {
         if (!expanded || !hasSources || stamp == null || directStamp != stamp) return@LaunchedEffect
+        // One sequential outline read per source with nested matches; never fan out breadcrumb reads.
         for (source in sources) {
             val id = source.page.id
             if (id in breadcrumbs) continue
@@ -226,7 +258,7 @@ internal fun RelatedPagesSection(
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
-                .heightIn(min = WorkspaceDesign.touch).padding(vertical = 4.dp),
+                .heightIn(min = WorkspaceDesign.touch).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -245,7 +277,7 @@ internal fun RelatedPagesSection(
         when (result) {
             null -> Text(
                 stringResource(R.string.workspace_loading),
-                Modifier.padding(vertical = 4.dp),
+                Modifier.padding(start = RelatedListInset, top = 2.dp, bottom = 4.dp),
                 style = MaterialTheme.typography.bodySmall, color = palette.navIdleText,
             )
             is GraphResult.Failed -> TextButton(onClick = { retry++ }) { Text(stringResource(R.string.retry_open)) }
@@ -257,7 +289,8 @@ internal fun RelatedPagesSection(
                             val title = page.calendarTitle(calendar, locale)
                             Row(
                                 Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpenPage(page.id) }
-                                    .heightIn(min = WorkspaceDesign.touch).padding(vertical = 4.dp),
+                                    .heightIn(min = WorkspaceDesign.touch)
+                                    .padding(start = RelatedListInset, end = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
@@ -271,45 +304,48 @@ internal fun RelatedPagesSection(
                                 Text(
                                     title,
                                     Modifier.weight(1f),
-                                    style = journalBlockTextStyle().forUserContent(title),
+                                    style = MaterialTheme.typography.labelLarge.forUserContent(title),
                                     color = palette.bodyText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            val roots = source.roots
-                            val otherRoots = remember(roots) { roots.mapTo(linkedSetOf()) { it.id } }
-                            val pageTrails = breadcrumbs[page.id].orEmpty()
-                            for (block in roots) {
-                                key(page.id, block.id) {
-                                    val trail = pageTrails[block.id]
-                                    if (!trail.isNullOrEmpty()) {
-                                        RelatedAncestorBreadcrumbs(
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                val roots = source.roots
+                                val otherRoots = remember(roots) { roots.mapTo(linkedSetOf()) { it.id } }
+                                val pageTrails = breadcrumbs[page.id].orEmpty()
+                                for (block in roots) {
+                                    key(page.id, block.id) {
+                                        val trail = pageTrails[block.id]
+                                        if (!trail.isNullOrEmpty()) {
+                                            RelatedAncestorBreadcrumbs(
+                                                sourcePageId = page.id,
+                                                sourceTitle = title,
+                                                ancestors = trail,
+                                                onOpenPage = onOpenPage,
+                                                onOpenBlock = onOpenBlock,
+                                                modifier = Modifier.padding(start = RelatedListInset),
+                                            )
+                                        }
+                                        RelatedSourceBlockRow(
+                                            session = session,
+                                            targetPageId = pageId,
                                             sourcePageId = page.id,
+                                            block = block,
+                                            defaultExpanded = (page.id to block.id) in autoExpanded,
+                                            otherRoots = otherRoots,
+                                            model = model,
+                                            refreshRevision = refresh?.revision,
+                                            pagesRevision = pagesRevision,
+                                            globalRetry = retry,
                                             sourceTitle = title,
-                                            ancestors = trail,
+                                            trails = pageTrails,
                                             onOpenPage = onOpenPage,
                                             onOpenBlock = onOpenBlock,
-                                            modifier = Modifier.padding(start = 20.dp),
+                                            palette = palette,
+                                            rtl = rtl,
                                         )
                                     }
-                                    RelatedSourceBlockRow(
-                                        session = session,
-                                        targetPageId = pageId,
-                                        sourcePageId = page.id,
-                                        block = block,
-                                        otherRoots = otherRoots,
-                                        model = model,
-                                        refreshRevision = refresh?.revision,
-                                        pagesRevision = pagesRevision,
-                                        globalRetry = retry,
-                                        sourceTitle = title,
-                                        trails = pageTrails,
-                                        onOpenPage = onOpenPage,
-                                        onOpenBlock = onOpenBlock,
-                                        palette = palette,
-                                        rtl = rtl,
-                                    )
                                 }
                             }
                         }
@@ -373,6 +409,7 @@ private fun RelatedSourceBlockRow(
     targetPageId: String,
     sourcePageId: String,
     block: WorkspaceRelatedBlock,
+    defaultExpanded: Boolean,
     otherRoots: Set<String>,
     model: NoteViewModel,
     refreshRevision: Long?,
@@ -385,7 +422,7 @@ private fun RelatedSourceBlockRow(
     palette: JournalColors,
     rtl: Boolean,
 ) {
-    var expanded by rememberSaveable(targetPageId, sourcePageId, block.id) { mutableStateOf(false) }
+    var expanded by rememberSaveable(targetPageId, sourcePageId, block.id) { mutableStateOf(defaultExpanded) }
     var result by remember(session, targetPageId, sourcePageId, block.id) {
         mutableStateOf<GraphResult<List<WorkspaceRelatedBlock>>?>(null)
     }
@@ -405,9 +442,29 @@ private fun RelatedSourceBlockRow(
         result = model.workspaceRelatedBlockDescendants(session, block.id)
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch).padding(start = 20.dp),
+        Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch)
+            .padding(start = RelatedListInset, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Row(
+            Modifier.weight(1f).clickable(
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.workspace_open_related_block),
+            ) { onOpenBlock(sourcePageId, block.id) }.heightIn(min = WorkspaceDesign.touch),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(4.dp).background(palette.bulletDot, CircleShape))
+            val preview = relatedBlockPreview(block.content)
+            Text(
+                preview.ifEmpty { stringResource(R.string.journal_empty_block) },
+                Modifier.weight(1f),
+                style = journalBlockTextStyle().forUserContent(preview),
+                color = palette.recordText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (block.hasChildren) {
             val description = stringResource(
                 if (expanded) R.string.workspace_collapse_block else R.string.workspace_expand_block,
@@ -424,38 +481,18 @@ private fun RelatedSourceBlockRow(
                     tint = palette.navIdleText,
                 )
             }
-        } else {
-            Spacer(Modifier.size(WorkspaceDesign.touch))
-        }
-        Row(
-            Modifier.weight(1f).clickable(
-                role = Role.Button,
-                onClickLabel = stringResource(R.string.workspace_open_related_block),
-            ) { onOpenBlock(sourcePageId, block.id) }.heightIn(min = WorkspaceDesign.touch),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(Modifier.size(4.dp).background(palette.bulletDot, CircleShape))
-            Text(
-                block.content.ifBlank { stringResource(R.string.journal_empty_block) },
-                Modifier.weight(1f),
-                style = journalBlockTextStyle().forUserContent(block.content),
-                color = palette.recordText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
     if (block.hasChildren && expanded) {
         when (val loaded = result) {
             null -> Text(
                 stringResource(R.string.workspace_loading),
-                Modifier.padding(start = 20.dp + WorkspaceDesign.touch, bottom = 4.dp),
+                Modifier.padding(start = RelatedListInset + RelatedChildStep, bottom = 4.dp),
                 style = MaterialTheme.typography.bodySmall, color = palette.navIdleText,
             )
             is GraphResult.Failed -> TextButton(
                 onClick = { blockRetry++ },
-                modifier = Modifier.padding(start = 20.dp + WorkspaceDesign.touch),
+                modifier = Modifier.padding(start = RelatedListInset + RelatedChildStep),
             ) { Text(stringResource(R.string.retry_open)) }
             is GraphResult.Ok -> {
                 val rows = remember(loaded.value, block.id, otherRoots) {
@@ -464,8 +501,11 @@ private fun RelatedSourceBlockRow(
                 for (row in rows) {
                     key(row.block.id) {
                         trails[row.block.id]?.let { trail ->
-                            RelatedAncestorBreadcrumbs(sourcePageId, sourceTitle, trail, onOpenPage, onOpenBlock,
-                                Modifier.padding(start = 20.dp + journalIndent(row.depth, 16.dp, 3)),
+                            RelatedAncestorBreadcrumbs(
+                                sourcePageId, sourceTitle, trail, onOpenPage, onOpenBlock,
+                                Modifier.padding(
+                                    start = RelatedListInset + journalIndent(row.depth, RelatedChildStep, RelatedChildMaxDepth),
+                                ),
                             )
                         }
                         RelatedDescendantRow(
@@ -494,15 +534,19 @@ private fun RelatedDescendantRow(
             onClickLabel = stringResource(R.string.workspace_open_related_block),
         ) { onOpenBlock(sourcePageId, row.block.id) }
             .heightIn(min = WorkspaceDesign.touch)
-            .padding(start = 20.dp + journalIndent(row.depth, 16.dp, 6), top = 2.dp, bottom = 2.dp),
+            .padding(
+                start = RelatedListInset + journalIndent(row.depth, RelatedChildStep, RelatedChildMaxDepth),
+                end = 4.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.size(4.dp).background(palette.bulletDot, CircleShape))
+        val preview = relatedBlockPreview(row.block.content)
         Text(
-            row.block.content.ifBlank { stringResource(R.string.journal_empty_block) },
+            preview.ifEmpty { stringResource(R.string.journal_empty_block) },
             Modifier.weight(1f),
-            style = journalBlockTextStyle().forUserContent(row.block.content),
+            style = journalBlockTextStyle().forUserContent(preview),
             color = palette.recordText,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

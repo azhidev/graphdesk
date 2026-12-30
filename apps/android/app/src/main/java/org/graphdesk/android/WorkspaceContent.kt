@@ -1344,10 +1344,15 @@ internal fun journalReadingLinks(
     dateLabel: (String) -> String,
     onOpen: (String) -> Unit,
 ) = buildAnnotatedString {
+    val decoration = if (done) {
+        TextDecoration.Underline + TextDecoration.LineThrough
+    } else {
+        TextDecoration.Underline
+    }
     val styles = TextLinkStyles(style = SpanStyle(
         color = palette.accent,
         fontWeight = FontWeight.Medium,
-        textDecoration = if (done) TextDecoration.LineThrough else null,
+        textDecoration = decoration,
     ))
     var end = 0
     for (link in links) {

@@ -7,7 +7,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import org.graphdesk.ffi.WorkspaceLink
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,12 +35,15 @@ class WorkspaceContrastTest {
                 assertEquals(palette.accent, style.color)
                 assertEquals(Color.Unspecified, style.background)
                 assertEquals(FontWeight.Medium, style.fontWeight)
-                assertNull(style.textDecoration)
+                assertEquals(TextDecoration.Underline, style.textDecoration)
                 link.linkInteractionListener?.onClick(link)
             }
             assertEquals(listOf("page-id", "day-id"), clicks)
             val done = journalReadingLinks(raw, links, palette, done = true, dateLabel = { it }, onOpen = {})
-            assertEquals(TextDecoration.LineThrough, done.getLinkAnnotations(0, done.length).first().item.styles?.style?.textDecoration)
+            assertEquals(
+                TextDecoration.Underline + TextDecoration.LineThrough,
+                done.getLinkAnnotations(0, done.length).first().item.styles?.style?.textDecoration,
+            )
             val a = palette.accent.luminance()
             for (paper in listOf(palette.pageBackground, palette.buttonActiveFill)) {
                 val b = paper.luminance()
