@@ -317,10 +317,15 @@ mod tests {
         let mut second = page("Alpha", None);
         second.id = Uuid::from_u128(2);
         let unknown = page("Unknown", Some("2025-01-01"));
-        let timestamps = HashMap::from([(first.id, ts(0, 1)), (second.id, ts(0, 99))]);
-        let entries = page_catalog(vec![unknown, second, first], &timestamps);
+        let recently_created_journal = page("2001-01-01", Some("2001-01-01"));
+        let older_edited_later = page("Older", None);
+        let timestamps = HashMap::from([
+            (first.id, ts(0, 1)), (second.id, ts(0, 99)),
+            (recently_created_journal.id, ts(30, 30)), (older_edited_later.id, ts(10, 90)),
+        ]);
+        let entries = page_catalog(vec![unknown, second, older_edited_later, first, recently_created_journal], &timestamps);
         assert_eq!(entries.iter().map(|entry| (entry.page.title.as_str(), entry.created_at))
-            .collect::<Vec<_>>(), [("Zulu", Some(0)), ("Alpha", Some(0)), ("Unknown", None)]);
+            .collect::<Vec<_>>(), [("2001-01-01", Some(30)), ("Older", Some(10)), ("Zulu", Some(0)), ("Alpha", Some(0)), ("Unknown", None)]);
     }
 
     #[test]

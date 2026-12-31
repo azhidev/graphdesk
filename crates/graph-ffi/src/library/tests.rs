@@ -1664,26 +1664,31 @@ fn workspace_page_catalog_reads_creation_seconds_without_mutating_the_graph() {
     let older = lib.create_workspace_page(session.clone(), "Edited later".into()).unwrap();
     let historical = lib.ensure_workspace_journal(session.clone(), "2001-01-01".into()).unwrap();
 
-    // Only the disposable fixture gets deterministic timestamps. Observe commits
-    // from the library connection via this independent connection's data_version.
-    let db = rusqlite::Connection::open(entry_path(&dir, &active.note.graph_id)).unwrap();
-    db.execute("UPDATE pages SET created_at=1, updated_at=1", []).unwrap();
-    for (page, created, updated) in [(&older, 10, 90), (&ordinary, 20, 20), (&historical, 30, 30)] {
-        assert_eq!(db.execute("UPDATE pages SET created_at=?1, updated_at=?2 WHERE id=?3",
-            rusqlite::params![created, updated, page.id]).unwrap(), 1);
-    }
+    // Never bypass the Schema 17 writer fence, even in a disposable graph.
+    // Read the independently stored timestamps and observe library commits via data_version.
+    let db = rusqlite::Connection::open_with_flags(
+        entry_path(&dir, &active.note.graph_id), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    ).unwrap();
     let version = || db.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0)).unwrap();
     let before = version();
     let pages = lib.workspace_pages(session.clone()).unwrap();
     let entries = lib.workspace_page_catalog(session.clone()).unwrap();
     assert_eq!(entries.len(), pages.len());
-    assert_eq!(entries[0].page, historical);
-    assert_eq!(entries[0].page.journal_date.as_deref(), Some("2001-01-01"));
-    assert_eq!(entries[1].page, ordinary);
-    assert_eq!(entries[1].page.journal_date, None);
-    assert_eq!(entries[2].page, older);
-    assert_eq!(entries.iter().map(|entry| entry.created_at).collect::<Vec<_>>(),
-        [Some(30), Some(20), Some(10), Some(1)]);
+    assert_eq!(entries.iter().find(|entry| entry.page.id == historical.id).unwrap().page.journal_date.as_deref(),
+        Some("2001-01-01"));
+    assert_eq!(entries.iter().find(|entry| entry.page.id == ordinary.id).unwrap().page.journal_date, None);
+    assert!(entries.iter().any(|entry| entry.page == older));
+    for page in &pages {
+        let entry = entries.iter().find(|entry| entry.page.id == page.id).unwrap();
+        assert_eq!(&entry.page, page);
+        let stored: i64 = db.query_row("SELECT created_at FROM pages WHERE id=?1", [&page.id],
+            |row| row.get(0)).unwrap();
+        assert_eq!(entry.created_at, Some(stored));
+    }
+    assert!(entries.windows(2).all(|pair| {
+        pair[0].created_at > pair[1].created_at ||
+            (pair[0].created_at == pair[1].created_at && pair[0].page.id < pair[1].page.id)
+    }));
     assert_eq!(lib.workspace_page_catalog(session.clone()).unwrap(), entries);
     assert_eq!(lib.workspace_pages(session.clone()).unwrap(), pages);
     assert_eq!(version(), before);
