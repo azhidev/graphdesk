@@ -3,7 +3,10 @@ on:
   push:
     branches: [design/android-olive-prototype-20261231]
     paths:
-      - 'design/android-olive-prototype/**'
+      - 'design/android-olive-prototype/index.html'
+      - 'design/android-olive-prototype/app.js'
+      - 'design/android-olive-prototype/styles.css'
+      - 'design/android-olive-prototype/qa.cjs'
       - '.github/workflows/design-android-olive-qa.yml'
 permissions:
   contents: read
