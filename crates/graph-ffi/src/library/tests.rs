@@ -1885,12 +1885,16 @@ fn ensure_workspace_page_path_materializes_legacy_ancestors_and_isolates_graphs(
     }, "child [[GraphDesk]]".into()).unwrap();
     lib.close_library();
 
-    // Simulate a legacy graph whose descendant rows exist without parent pages.
-    let conn = rusqlite::Connection::open(entry_path(&dir, &graph_id)).unwrap();
-    assert_eq!(conn.execute(
-        "DELETE FROM pages WHERE title IN ('GraphDesk','Work','Work/Projects')", [],
-    ).unwrap(), 3);
-    drop(conn);
+    // Use the Schema17 writer to simulate legacy descendants without parent pages.
+    let mut graph = Graph::open(entry_path(&dir, &graph_id)).unwrap();
+    let parents: Vec<_> = graph.pages().unwrap().into_iter()
+        .filter(|page| matches!(page.title.as_str(), "GraphDesk" | "Work" | "Work/Projects"))
+        .collect();
+    assert_eq!(parents.len(), 3);
+    for parent in parents {
+        graph.delete_page(parent.id).unwrap();
+    }
+    drop(graph);
 
     let lib = library(&dir);
     let reopened = lib.open_graph(None, graph_id.clone()).unwrap().active.unwrap();
