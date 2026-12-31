@@ -209,16 +209,16 @@ class WorkspacePresentationTest {
         }
         compose.onNodeWithText("Open drawer").performClick()
         compose.runOnIdle { assertEquals(1, opened) }
-        compose.onNodeWithContentDescription(context.getString(R.string.current_graph, first.displayName))
-            .assertIsDisplayed().assertIsSelected()
-        compose.onNodeWithContentDescription(context.getString(R.string.open_named_graph, second.displayName))
-            .assertIsNotEnabled()
+        compose.onNodeWithContentDescription(context.getString(R.string.current_graph, "\u2068${first.displayName}\u2069"))
+            .performScrollTo().assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithContentDescription(context.getString(R.string.open_named_graph, "\u2068${second.displayName}\u2069"))
+            .performScrollTo().assertIsNotEnabled()
         compose.runOnIdle { canSwitch.value = true }
-        compose.onNodeWithContentDescription(context.getString(R.string.open_named_graph, second.displayName))
-            .assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.open_named_graph, "\u2068${second.displayName}\u2069"))
+            .performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(second.id, switched) }
         compose.onNodeWithText("Open drawer").performClick()
-        compose.onNodeWithText(context.getString(R.string.workspace_manage_graphs)).performClick()
+        compose.onNodeWithTag("workspace-menu-graphs").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, managed) }
     }
 

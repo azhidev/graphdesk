@@ -529,7 +529,7 @@ internal fun GraphWorkspace(
                                 horizontalArrangement = Arrangement.spacedBy(if (metrics.mobile) 2.dp else 8.dp),
                             ) {
                                 IconButton(onClick = openMenu, enabled = !state.changingGraph && !quickOpen,
-                                    modifier = Modifier.testTag("workspace-menu")) {
+                                    modifier = Modifier.size(WorkspaceDesign.touch).testTag("workspace-menu")) {
                                     Icon(painterResource(R.drawable.workspace_menu), stringResource(R.string.workspace_menu),
                                         Modifier.size(30.dp).background(palette.accent, WorkspaceDesign.shape).padding(5.dp),
                                         tint = palette.onPrimaryButton)
@@ -555,7 +555,7 @@ internal fun GraphWorkspace(
                                     )
                                 }
                                 IconButton(onClick = openSettings, enabled = canSwitch && !quickOpen,
-                                    modifier = Modifier.testTag("workspace-settings-open")) {
+                                    modifier = Modifier.size(WorkspaceDesign.touch).testTag("workspace-settings-open")) {
                                     Icon(painterResource(R.drawable.workspace_settings),
                                         stringResource(R.string.workspace_settings), Modifier.size(22.dp))
                                 }
