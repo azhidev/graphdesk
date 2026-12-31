@@ -434,7 +434,7 @@ fn preview_conflicts_match_snapshot_and_precede_every_mutation() -> Result<()> {
     assert_eq!(g.journal_template_snapshot(collision)?.disposition, TitleConflict);
     assert_preview_conflict(&mut g, collision, None, rev)?;
     for (day, history) in [
-        ("2026-12-12", "legacy"), ("2026-12-13", "skipped"), ("2026-12-14", "applied"),
+        ("2026-12-12", "legacy"), ("2026-12-09", "skipped"), ("2026-12-14", "applied"),
     ] {
         let page = g.create_journal(day)?;
         g.conn.execute(

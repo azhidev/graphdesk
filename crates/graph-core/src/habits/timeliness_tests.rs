@@ -126,20 +126,37 @@ fn timeliness_scopes_event_ids_to_each_graph() -> Result<()> {
 fn timeliness_migration_upgrades_version_nine_without_backfill() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("upgrade.db");
-    let mut g = Graph::create(&path)?;
+    let conn = rusqlite::Connection::open(&path)?;
+    conn.execute_batch(
+        "PRAGMA foreign_keys=ON;
+         PRAGMA recursive_triggers=ON;
+         PRAGMA journal_mode=WAL;
+         CREATE TABLE schema_migrations (
+             version INTEGER PRIMARY KEY, name TEXT NOT NULL, source TEXT NOT NULL,
+             applied_at INTEGER NOT NULL DEFAULT (unixepoch())
+         ) STRICT;",
+    )?;
+    crate::search::register(&conn)?;
+    let tx = conn.unchecked_transaction()?;
+    for (index, (name, source)) in crate::migrations::MIGRATIONS.iter().take(9).enumerate() {
+        tx.execute_batch(source)?;
+        if *name == "inline_references" {
+            crate::references::backfill(&tx)?;
+        }
+        if *name == "reliability" {
+            tx.execute("INSERT INTO graph_identity VALUES(1,?1)", [Uuid::new_v4().to_string()])?;
+        }
+        tx.execute(
+            "INSERT INTO schema_migrations(version,name,source) VALUES(?1,?2,?3)",
+            rusqlite::params![index as i64 + 1, name, source.replace("\r\n", "\n")],
+        )?;
+    }
+    tx.commit()?;
+
+    let mut g = Graph { conn };
     g.extension_configure(EXTENSION, true)?;
     let habit = g.habit_create(positive(RecurrenceMode::Fixed, None))?;
     let old = g.habit_record(completion(habit.id), 10)?;
-    // Remove the unused v10 and later additions to construct a disposable v9 graph.
-    g.conn.execute_batch("DROP TRIGGER daily_template_require_presentation_writer; DROP TRIGGER journal_template_require_presentation_writer;
-        DROP TRIGGER daily_template_require_eligible_apply; DROP TABLE daily_template_config;
-        DROP TRIGGER journal_template_require_outcome; DROP TRIGGER journal_template_remember_delete;
-        DROP TABLE journal_template_state;
-        DROP TABLE time_requests; DROP TABLE time_intervals; DROP TABLE time_activities;
-        DROP TRIGGER pages_trigram_insert; DROP TRIGGER pages_trigram_update; DROP TRIGGER pages_trigram_delete;
-        DROP TRIGGER blocks_trigram_insert; DROP TRIGGER blocks_trigram_update; DROP TRIGGER blocks_trigram_delete;
-        DROP TABLE pages_trigram; DROP TABLE blocks_trigram;
-        DROP TABLE habit_timeliness; ALTER TABLE blocks DROP COLUMN todo_conversion_date; DELETE FROM schema_migrations WHERE version>=10;")?;
     assert_eq!(g.conn.query_row("SELECT max(version) FROM schema_migrations", [], |r| r.get::<_, i64>(0))?, 9);
     assert_eq!(g.conn.query_row("SELECT count(*) FROM sqlite_master WHERE name IN ('daily_template_config','daily_template_require_eligible_apply','journal_template_state','journal_template_require_outcome','journal_template_remember_delete')", [], |r| r.get::<_, i64>(0))?, 0);
     drop(g);
