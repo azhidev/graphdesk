@@ -346,7 +346,7 @@ class JournalDayBoundaryTest {
             assertTrue(abs((row.getUnclippedBoundsInRoot().top - top).value) <= 1f)
             val footer = compose.onNodeWithTag("day-end:$today", useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
-            assertTrue(abs((footer.height - 32.dp).value) <= 1f)
+            assertTrue(abs((footer.bottom - footer.top - 32.dp).value) <= 1f)
             heading(older).assertIsDisplayed()
         }
     }
@@ -373,7 +373,7 @@ class JournalDayBoundaryTest {
             },
         ) { _, _, _ ->
             val feed = compose.onNode(hasScrollToIndexAction())
-            fun height() = feed.getUnclippedBoundsInRoot().height
+            fun height() = feed.getUnclippedBoundsInRoot().let { it.bottom - it.top }
             compose.waitUntil(10_000) { compose.onNodeWithText("note 2").isDisplayed() }
             val full = height()
             compose.onNodeWithText("note 2").performTouchInput { click() }
