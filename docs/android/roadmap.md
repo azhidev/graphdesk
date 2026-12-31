@@ -4998,6 +4998,37 @@ close the issue.
 
 Isolated candidate commit 55ced263d4516b72d8703585324f4d10a26ca7fd passed CI run 52916997020: Core 204 passed, 1 ignored; FFI 60 passed; signed Profile APK produced. Manual device acceptance is pending; this candidate remains unaccepted.
 
+**2026-12-31 Olive phase 3a — Tasks presentation (owner-approved):**
+Actual GPT-6.3 Astra on Runflare produced three exact Android-source/resource
+changes in [8a2a2b7](https://github.com/azhidev/graphdesk/commit/8a2a2b78a78961eb4b1420bf39cff8459710a34b).
+Independent status Open/Completed/All and priority All/A/B/C/No priority
+controls default to Open/All priorities with 48 dp targets and wrapping.
+The canonical returned order and cursor are preserved; adjacent date groups
+use the selected civil calendar, including English/Jalali and Persian/Gregorian.
+Task date-basis/approximate labels are explicit; breadcrumbs isolate mixed
+scripts, preserve exact block navigation, and do not infer ownership by text.
+Existing session, revision, editor, undo, recovery, and mutation guards are
+retained. No schema, FFI/Core, desktop, persisted theme or unrelated screen
+changes in this phase.
+
+**Automated validation:** [host CI 52998530366](https://github.com/azhidev/graphdesk/actions/runs/52998530366)
+passed 66/66 FFI and 85/85 selected JVM tests, signed Profile v25 APK
+artifact 18344865174, SHA-256
+`fbb5719a2b8d3698d156249463dd8f58d65816e6648f2620695aecb06910b28a`
+(verified downloaded ZIP SHA-256
+`2d14413bd621f08cfc7e79891ddf2f63abf5cbc171ecbb69b2d62194a99e3004`).
+[Emulator 52998530395](https://github.com/azhidev/graphdesk/actions/runs/52998530395)
+passed 29/29 non-skipped tests, including both seeded Tasks scenarios verifying
+date order, actual independent filters, and exact source IDs with duplicate
+mixed-script tasks. Evidence artifact 18343049635 contains all 12 component
+screenshots (four Tasks at 320x640, examined), raw logs and two launch shots.
+English light fixture status-bar contrast is not full-shell acceptance;
+legacy approximate-date fixture and direct user-device/manual editing acceptance
+remain open. Keep the existing safety note: same-package startup may open or
+migrate the previous graph, so use a separate test graph/device or compatible
+emulator pending migration acceptance. No main merge or release. Next: Habits,
+Time and Settings/shell.
+
 **Integration dependency**
 
 Schema 16 is provisional. Coordinate the schema version and migration history
