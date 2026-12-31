@@ -1515,6 +1515,23 @@ input borders. It preserves graph-scoped System/Light/Dark strings, typography,
 palette assertions and native contrast tests are authored. Candidate CI and
 physical device/owner acceptance remain pending at this source checkpoint.
 
+**2026-12-31 phase 1 validation and focused retest:** The [build on
+`719a3ee`](https://github.com/azhidev/graphdesk/actions/runs/52973771506)
+passed selected Android JVM suites (including WorkspaceContrastTest) and
+signed a profile-test APK (artifact 18333842591, APK SHA-256
+`3968d3d56fdf30c6163c5e39f1357faa030806f58e1a58381426168fac8e6e16`).
+The [disposable emulator run](https://github.com/azhidev/graphdesk/actions/runs/52973771582)
+passed six of seven JournalDesignTest cases, including all new palette and
+contrast assertions, and all three existing viewport/keyboard regressions.
+One inherited geometry assertion expected narrow-mobile root gap 6 dp
+while both the pre-Olive baseline and candidate implement 8 dp. The focused
+test-only correction retains the actual 8 dp baseline (no production change);
+all seven design cases and three keyboard checks require a fresh emulator run.
+No APK rebuild is needed for an assertion-only change; production sources remain
+identical to the signed candidate. APK CI now selects production, JVM-test or
+build-input changes; Android instrumented-test-only edits trigger emulator CI.
+Owner review of spacing, layout and physical device acceptance remains open.
+
 Next batches under existing roadmap entries: Journal and Pages (including the
 owner's default ordinary-page-only view, opt-in Journal filter, creation-time
 descending order); Tasks, Habits and Time; Settings, localization and native

@@ -181,7 +181,7 @@ class JournalDesignTest {
         val narrow = journalMetrics(359, compact = false)
         assertTrue(narrow.narrow)
         assertEquals(16f, narrow.brandSize.value)
-        assertEquals(6f, narrow.rootGap.value)
+        assertEquals(8f, narrow.rootGap.value)
     }
 
     @Test

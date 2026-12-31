@@ -4,8 +4,19 @@ on:
   push:
     branches: [pilot/android-olive-native-20261231]
     paths:
-      - 'apps/android/**'
-      - '.github/workflows/pilot-olive-native-ci.yml'
+      - 'apps/android/app/src/main/**'
+      - 'apps/android/app/src/test/**'
+      - 'apps/android/*.gradle.kts'
+      - 'apps/android/app/build.gradle.kts'
+      - 'apps/android/gradle/**'
+      - 'apps/android/gradlew*'
+      - 'apps/android/gradle.properties'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+  workflow_dispatch:
 
 permissions: {}
 
@@ -19,6 +30,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/pilot/android-olive-native-20261231'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
