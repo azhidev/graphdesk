@@ -4,7 +4,7 @@ use crate::drafts::{DraftScope, StoredDraft, StoredJournalDraft, StoredJournalEd
 use crate::time_tracking::{parse_id, TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedDay};
 use crate::{database_exists, validate_directory, BlockSnapshot, GraphError, GraphId,
     GraphSession, NoteSnapshot, Result, FILE_NAME, PAGE_TITLE};
-use crate::workspace::{self, JournalHistoryBatch, JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceOutline, WorkspacePage, WorkspaceRelatedPage};
+use crate::workspace::{self, JournalHistoryBatch, JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceOutline, WorkspacePage, WorkspacePageCatalogEntry, WorkspaceRelatedPage};
 use graph_core::Graph;
 use std::{collections::{HashSet, VecDeque}, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
 use uuid::Uuid;
@@ -276,6 +276,13 @@ impl GraphLibrary {
     pub fn workspace_pages(&self, session: SessionId) -> Result<Vec<WorkspacePage>> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.graph().pages()?.into_iter().map(Into::into).collect())
+        }))
+    }
+
+    pub fn workspace_page_catalog(&self, session: SessionId) -> Result<Vec<WorkspacePageCatalogEntry>> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let graph = open.editor.graph();
+            Ok(workspace::page_catalog(graph.pages()?, &graph.page_timestamps()?))
         }))
     }
 

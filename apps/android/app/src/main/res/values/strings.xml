@@ -179,6 +179,12 @@
     <string name="journal_discard_title">Discard this draft?</string>
     <string name="journal_discard_detail">The block may already be saved. Reopen the journal to check.</string>
     <string name="workspace_pages">Pages</string>
+    <string name="pages_include_journals">Include journal days</string>
+    <string name="pages_created">Created %1$s</string>
+    <string name="pages_created_unavailable">Creation time unavailable</string>
+    <string name="pages_new">New page</string>
+    <string name="pages_title">Page title or path</string>
+    <string name="pages_create">Create</string>
     <string name="workspace_menu">Menu</string>
     <string name="workspace_search_all">Search pages and blocks</string>
     <string name="workspace_blocks">Matching blocks</string>

@@ -1655,6 +1655,45 @@ fn journal_tracked_day_uses_the_current_graph_session() {
 
 
 #[test]
+fn workspace_page_catalog_reads_creation_seconds_without_mutating_the_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(&dir);
+    let active = lib.create_graph(None, "Pages".into()).unwrap().active.unwrap();
+    let session = active.session_id;
+    let ordinary = lib.create_workspace_page(session.clone(), "2026-12-29".into()).unwrap();
+    let older = lib.create_workspace_page(session.clone(), "Edited later".into()).unwrap();
+    let historical = lib.ensure_workspace_journal(session.clone(), "2001-01-01".into()).unwrap();
+
+    // Only the disposable fixture gets deterministic timestamps. Observe commits
+    // from the library connection via this independent connection's data_version.
+    let db = rusqlite::Connection::open(entry_path(&dir, &active.note.graph_id)).unwrap();
+    db.execute("UPDATE pages SET created_at=1, updated_at=1", []).unwrap();
+    for (page, created, updated) in [(&older, 10, 90), (&ordinary, 20, 20), (&historical, 30, 30)] {
+        assert_eq!(db.execute("UPDATE pages SET created_at=?1, updated_at=?2 WHERE id=?3",
+            rusqlite::params![created, updated, page.id]).unwrap(), 1);
+    }
+    let version = || db.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0)).unwrap();
+    let before = version();
+    let pages = lib.workspace_pages(session.clone()).unwrap();
+    let entries = lib.workspace_page_catalog(session.clone()).unwrap();
+    assert_eq!(entries.len(), pages.len());
+    assert_eq!(entries[0].page, historical);
+    assert_eq!(entries[0].page.journal_date.as_deref(), Some("2001-01-01"));
+    assert_eq!(entries[1].page, ordinary);
+    assert_eq!(entries[1].page.journal_date, None);
+    assert_eq!(entries[2].page, older);
+    assert_eq!(entries.iter().map(|entry| entry.created_at).collect::<Vec<_>>(),
+        [Some(30), Some(20), Some(10), Some(1)]);
+    assert_eq!(lib.workspace_page_catalog(session.clone()).unwrap(), entries);
+    assert_eq!(lib.workspace_pages(session.clone()).unwrap(), pages);
+    assert_eq!(version(), before);
+    drop(db);
+
+    lib.create_graph(Some(session.clone()), "Other".into()).unwrap();
+    assert_eq!(lib.workspace_page_catalog(session), Err(GraphError::StaleSession));
+}
+
+#[test]
 fn slash_pages_create_ancestors_read_descendants_and_isolate_graphs() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(&dir);

@@ -179,6 +179,12 @@
     <string name="journal_discard_title">پیش‌نویس حذف شود؟</string>
     <string name="journal_discard_detail">ممکن است بلاک ذخیره شده باشد. برای بررسی، ژورنال را دوباره باز کنید.</string>
     <string name="workspace_pages">صفحه‌ها</string>
+    <string name="pages_include_journals">نمایش روزهای ژورنال</string>
+    <string name="pages_created">ایجاد شده در %1$s</string>
+    <string name="pages_created_unavailable">زمان ایجاد در دسترس نیست</string>
+    <string name="pages_new">صفحهٔ جدید</string>
+    <string name="pages_title">عنوان یا مسیر صفحه</string>
+    <string name="pages_create">ایجاد</string>
     <string name="workspace_search_pages">جستجوی صفحه‌ها</string>
     <string name="workspace_menu">منو</string>
     <string name="workspace_search_all">جست‌وجو در صفحه‌ها و بلوک‌ها</string>

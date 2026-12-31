@@ -36,7 +36,7 @@ jobs:
     permissions:
       contents: read
     env:
-      # Native UI-only candidate on the already green Core/FFI baseline; recompile bindings and run targeted Android checks.
+      # Native Android candidate with read-only FFI catalog; recompile bindings and run FFI plus Android checks.
       BUILD_MODE: fast-profile
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -138,6 +138,14 @@ jobs:
           cargo clean -p graph-core -p graph-ffi
           cargo clean --release --target aarch64-linux-android -p graph-core -p graph-ffi
           rm -rf apps/android/app/build/generated/graphdesk
+      - name: Run full FFI library tests
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/olive-ffi.log"
+          cargo test --locked -p graph-ffi --lib 2>&1 | tee "$log"
+          grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$log"
+          grep -E 'workspace_page_catalog_reads_creation_seconds_without_mutating_the_graph .*ok$' "$log"
+          grep -E 'page_catalog_breaks_ties_by_identity_and_keeps_missing_times_last .*ok$' "$log"
       - name: Run selected Gradle build
         env:
           # Maven Central rate-limits cold builds from shared runner IPs.
@@ -153,6 +161,7 @@ jobs:
                 --tests org.graphdesk.android.JournalBlockEditorTest
                 --tests org.graphdesk.android.WorkspaceNavigationTest
                 --tests org.graphdesk.android.WorkspaceContrastTest
+                --tests org.graphdesk.android.WorkspacePagesCacheTest
                 --tests org.graphdesk.android.JournalTemplateInputControllerTest
                 --tests org.graphdesk.android.JournalTemplateCaptureTest
                 --tests org.graphdesk.android.JournalHistoryTest
@@ -186,6 +195,7 @@ jobs:
               "org.graphdesk.android.JournalBlockEditorTest",
               "org.graphdesk.android.WorkspaceNavigationTest",
               "org.graphdesk.android.WorkspaceContrastTest",
+              "org.graphdesk.android.WorkspacePagesCacheTest",
               "org.graphdesk.android.JournalTemplateInputControllerTest",
               "org.graphdesk.android.JournalTemplateCaptureTest",
               "org.graphdesk.android.JournalHistoryTest",

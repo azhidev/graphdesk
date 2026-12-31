@@ -31,6 +31,27 @@ pub struct WorkspacePage {
     pub journal_date: Option<String>,
 }
 
+/// Main Pages only. Creation time is stored Unix seconds, independent of journal day.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WorkspacePageCatalogEntry {
+    pub page: WorkspacePage,
+    pub created_at: Option<i64>,
+}
+
+pub(super) fn page_catalog(
+    pages: Vec<Page>,
+    timestamps: &HashMap<uuid::Uuid, PageTimestamps>,
+) -> Vec<WorkspacePageCatalogEntry> {
+    let mut entries: Vec<_> = pages.into_iter().map(|page| WorkspacePageCatalogEntry {
+        created_at: timestamps.get(&page.id).map(|metadata| metadata.created_at),
+        page: page.into(),
+    }).collect();
+    entries.sort_unstable_by(|a, b| {
+        b.created_at.cmp(&a.created_at).then_with(|| a.page.id.cmp(&b.page.id))
+    });
+    entries
+}
+
 impl From<Page> for WorkspacePage {
     fn from(page: Page) -> Self {
         Self { id: page.id.to_string(), title: page.title, journal_date: page.journal_date }
@@ -287,6 +308,19 @@ mod tests {
 
     fn ts(created_at: i64, updated_at: i64) -> PageTimestamps {
         PageTimestamps { created_at, updated_at }
+    }
+
+    #[test]
+    fn page_catalog_breaks_ties_by_identity_and_keeps_missing_times_last() {
+        let mut first = page("Zulu", None);
+        first.id = Uuid::from_u128(1);
+        let mut second = page("Alpha", None);
+        second.id = Uuid::from_u128(2);
+        let unknown = page("Unknown", Some("2025-01-01"));
+        let timestamps = HashMap::from([(first.id, ts(0, 1)), (second.id, ts(0, 99))]);
+        let entries = page_catalog(vec![unknown, second, first], &timestamps);
+        assert_eq!(entries.iter().map(|entry| (entry.page.title.as_str(), entry.created_at))
+            .collect::<Vec<_>>(), [("Zulu", Some(0)), ("Alpha", Some(0)), ("Unknown", None)]);
     }
 
     #[test]

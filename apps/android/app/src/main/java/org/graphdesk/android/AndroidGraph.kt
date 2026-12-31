@@ -32,6 +32,7 @@ import org.graphdesk.ffi.TaskPage
 import org.graphdesk.ffi.TaskQuery
 import org.graphdesk.ffi.TimeActivityReport
 import org.graphdesk.ffi.TimeTrackingSnapshot
+import org.graphdesk.ffi.WorkspacePageCatalogEntry
 import org.graphdesk.ffi.WorkspaceRelatedBlock
 import org.graphdesk.ffi.WorkspaceRelatedPage
 import java.nio.charset.CharacterCodingException
@@ -128,6 +129,9 @@ internal class AndroidGraph(
     }
 
     suspend fun workspacePages(session: SessionId) = withLibrary { workspacePages(session.native()) }
+
+    suspend fun workspacePageCatalog(session: SessionId): GraphResult<List<WorkspacePageCatalogEntry>> =
+        withLibrary { workspacePageCatalog(session.native()) }
 
     suspend fun workspaceTasks(session: SessionId, query: TaskQuery): GraphResult<TaskPage> = withLibrary {
         workspaceTasks(session.native(), query)

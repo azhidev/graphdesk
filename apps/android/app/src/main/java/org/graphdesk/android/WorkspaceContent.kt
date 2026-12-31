@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -132,9 +134,11 @@ import org.graphdesk.ffi.JournalStructureResult
 import org.graphdesk.ffi.JournalTaskPriority
 import org.graphdesk.ffi.JournalTaskState
 import org.graphdesk.ffi.WorkspaceBlock
+import org.graphdesk.ffi.WorkspaceBlockHit
 import org.graphdesk.ffi.WorkspaceLink
 import org.graphdesk.ffi.WorkspaceOutline
 import org.graphdesk.ffi.WorkspacePage
+import org.graphdesk.ffi.WorkspacePageCatalogEntry
 import org.graphdesk.ffi.MobileScheduledHabits
 
 @Composable
@@ -748,6 +752,109 @@ private fun JournalDraftRecovery(editor: NoteEditor, model: NoteViewModel, local
     }
 }
 
+// Rust returns creation seconds descending, then ID ascending. Keep that
+// order for both browsing and title search, independently of block ranking.
+internal class VisibleWorkspacePages(entries: List<WorkspacePageCatalogEntry>, includeJournal: Boolean) {
+    private val byId = entries.asSequence()
+        .filter { includeJournal || it.page.journalDate == null }
+        .distinctBy { it.page.id }
+        .associateBy { it.page.id }
+
+    fun page(id: String): WorkspacePage? = byId[id]?.page
+
+    fun titles(matches: (WorkspacePage) -> Boolean): List<WorkspacePageCatalogEntry> =
+        byId.values.filter { matches(it.page) }
+
+    fun blockHits(ranked: List<WorkspaceBlockHit>): List<WorkspaceBlockHit> =
+        ranked.filter { it.pageId in byId }
+}
+
+private fun WorkspacePage.pagesTitle(calendar: WorkspaceCalendar, locale: java.util.Locale): String =
+    if (journalDate != null) calendarTitle(calendar, locale) else title.replace("/", " / ")
+
+@Composable
+private fun NewPageDialog(draft: NewPageState, model: NoteViewModel) {
+    val session = draft.session
+    val enabled = !draft.saving && draft.createdId == null
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (enabled) model.dismissNewPage(session) },
+        title = { Text(stringResource(R.string.pages_new)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draft.title,
+                    onValueChange = { model.editNewPage(session, it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.pages_title)) },
+                    enabled = enabled,
+                    isError = draft.problem != null,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+                        .forUserContent(draft.title),
+                )
+                draft.problem?.let { problem ->
+                    val message = when (problem) {
+                        GraphProblem.Invalid -> R.string.journal_page_invalid_title
+                        GraphProblem.Conflict -> R.string.journal_page_duplicate_title
+                        else -> R.string.journal_page_create_failed
+                    }
+                    Text(
+                        stringResource(message),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { model.dismissNewPage(session) }, enabled = enabled,
+                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) }
+        },
+        confirmButton = {
+            TextButton(onClick = { model.submitNewPage(session) }, enabled = enabled && draft.title.isNotBlank(),
+                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.pages_create)) }
+        },
+    )
+}
+
+@Composable
+private fun PageCatalogRow(
+    entry: WorkspacePageCatalogEntry,
+    title: String,
+    created: String?,
+    onOpenPage: (String) -> Unit,
+) {
+    val palette = LocalJournalColors.current
+    val journal = entry.page.journalDate != null
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpenPage(entry.page.id) }
+            .heightIn(min = 48.dp).padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(if (journal) R.drawable.workspace_calendar else R.drawable.workspace_pages),
+            null, Modifier.size(22.dp), tint = palette.accent,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = palette.bodyText,
+                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content)
+                    .forUserContent(title))
+            if (journal) {
+                Text(stringResource(R.string.journal), style = MaterialTheme.typography.labelMedium, color = palette.accent)
+            }
+            Text(
+                if (created == null) stringResource(R.string.pages_created_unavailable)
+                else stringResource(R.string.pages_created, created),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    HorizontalDivider(color = palette.divider)
+}
+
 @Composable
 internal fun WorkspacePagesScreen(
     session: SessionId,
@@ -757,49 +864,72 @@ internal fun WorkspacePagesScreen(
 ) {
     var query by rememberSaveable(session.value) { mutableStateOf("") }
     var retry by remember { mutableLongStateOf(0L) }
-    var openProblem by remember(session) { mutableStateOf<Int?>(null) }
-    val scope = rememberCoroutineScope()
-    var collapsedPages by rememberSaveable(session.value) { mutableStateOf(arrayListOf<String>()) }
-    var result by remember(session) {
-        mutableStateOf<GraphResult<List<WorkspacePage>>?>(
-            model.cachedWorkspacePages(session)?.let { GraphResult.Ok(it) },
+    var includeJournal by rememberSaveable(session.value) { mutableStateOf(false) }
+    val draft by model.newPage.collectAsStateWithLifecycle()
+    draft?.takeIf { it.session == session }?.let { current ->
+        if (current.createdId == null) {
+            NewPageDialog(current, model)
+        } else {
+            LaunchedEffect(session, current.createdId) {
+                model.takeCreatedPage(session)?.let(onOpenPage)
+            }
+        }
+    }
+
+    val pagesRevision = model.pagesRevision.collectAsStateWithLifecycle().value
+    var result by remember(session, pagesRevision) {
+        mutableStateOf<GraphResult<List<WorkspacePageCatalogEntry>>?>(
+            model.cachedPageCatalog(session)?.let { GraphResult.Ok(it) },
         )
     }
-    val pagesRevision by remember(model) { model.pagesRevision }.collectAsStateWithLifecycle()
-    LaunchedEffect(session, retry, pagesRevision) { result = model.workspacePages(session) }
+    LaunchedEffect(session, retry, pagesRevision) {
+        val catalog = model.workspacePageCatalog(session, pagesRevision)
+        if (model.isCurrentPageRead(session, pagesRevision)) result = catalog
+    }
     val phrase = query.trim()
     val refresh by remember(model, session) { model.journalEdits.refreshes(session) }.collectAsStateWithLifecycle(null)
-    var hits by remember(session, phrase) {
-        mutableStateOf<GraphResult<List<org.graphdesk.ffi.WorkspaceBlockHit>>?>(null)
+    var hits by remember(session, phrase, pagesRevision) {
+        mutableStateOf<GraphResult<List<WorkspaceBlockHit>>?>(null)
     }
     LaunchedEffect(session, phrase, retry, refresh?.revision, pagesRevision) {
         if (phrase.isNotEmpty()) {
             delay(240)
-            hits = model.workspaceBlockSearch(session, phrase)
+            val ranked = model.workspaceBlockSearch(session, phrase)
+            if (model.isCurrentPageRead(session, pagesRevision)) hits = ranked
         }
     }
-    val allPages = remember(result) { (result as? GraphResult.Ok)?.value.orEmpty().associateBy { it.id } }
-    val matches = (hits as? GraphResult.Ok)?.value.orEmpty()
+    val visible = remember(result, includeJournal) {
+        VisibleWorkspacePages((result as? GraphResult.Ok)?.value.orEmpty(), includeJournal)
+    }
+    val matches = remember(visible, hits) { visible.blockHits((hits as? GraphResult.Ok)?.value.orEmpty()) }
     val locale = LocalConfiguration.current.locales[0]
     val calendar = LocalWorkspaceCalendar.current
-    val pages = remember(phrase, result, calendar, locale) {
-        (result as? GraphResult.Ok)?.value.orEmpty().filter { it.matchesCalendarPage(phrase, calendar, locale) }
+    val pages = remember(phrase, visible, calendar, locale) {
+        visible.titles { phrase.isEmpty() || it.matchesCalendarPage(phrase, calendar, locale) }
     }
-    val pageTree = remember(result, collapsedPages) {
-        buildPageTreeRows((result as? GraphResult.Ok)?.value.orEmpty(), collapsedPages.toSet())
+    var zone by remember { mutableStateOf(ZoneId.systemDefault()) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { zone = ZoneId.systemDefault() }
     }
-
+    val createdFormat = remember(calendar, locale, zone) { calendar.formatter("yMMMdjm", locale, zone) }
     val palette = LocalJournalColors.current
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val list = key(phrase) { rememberLazyListState() }
+    val list = key(phrase, includeJournal) { rememberLazyListState() }
     val focus = LocalFocusManager.current
     val density = LocalDensity.current
     val ime = WindowInsets.ime
     val searching by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
-    BackHandler(enabled = query.isNotEmpty() && !searching) { query = "" }
+    BackHandler(enabled = draft == null && query.isNotEmpty() && !searching) { query = "" }
     Column(Modifier.fillMaxSize().padding(horizontal = WorkspaceDesign.gutter)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!searching) WorkspaceHeading(stringResource(R.string.workspace_pages))
+            if (!searching) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { WorkspaceHeading(stringResource(R.string.workspace_pages)) }
+                    TextButton(onClick = { model.startNewPage(session) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.pages_new), color = palette.accent)
+                    }
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -820,13 +950,16 @@ internal fun WorkspacePagesScreen(
                     .forUserContent(query),
             )
         }
-        openProblem?.let {
-            Text(
-                stringResource(it),
-                Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        Row(
+            Modifier.fillMaxWidth().toggleable(
+                value = includeJournal, role = Role.Switch, onValueChange = { includeJournal = it },
+            ).heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.pages_include_journals), Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = includeJournal, onCheckedChange = null)
         }
         if (result !is GraphResult.Ok) {
             if (result == null) {
@@ -844,8 +977,7 @@ internal fun WorkspacePagesScreen(
             WorkspaceHint(stringResource(R.string.workspace_loading))
             return@Column
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(bottom = 12.dp)) {
             item("recovery") { JournalEditRecovery(session, model.journalEdits, onOpenPage) }
             if (phrase.isNotEmpty()) {
                 if (hits !is GraphResult.Ok) item("search-status") { WorkspaceLoadStatus(hits, onRetry = { retry++ }) }
@@ -853,17 +985,22 @@ internal fun WorkspacePagesScreen(
                     SearchGroup(R.string.workspace_blocks, matches.size)
                 }
                 items(matches, key = { "hit:${it.blockId}" }) { hit ->
-                    val page = allPages[hit.pageId] ?: return@items
-                    Column(Modifier.fillMaxWidth().background(palette.activeEditRow, WorkspaceDesign.shape)
+                    val page = visible.page(hit.pageId) ?: return@items
+                    Column(Modifier.fillMaxWidth()
                         .clickable(role = Role.Button) { onOpenBlock(hit.pageId, hit.blockId) }
-                        .heightIn(min = WorkspaceDesign.touch).padding(12.dp),
+                        .heightIn(min = 48.dp).padding(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val title = page.calendarTitle(calendar, locale)
-                        Text(title, style = MaterialTheme.typography.labelLarge.forUserContent(title), color = palette.accent)
+                        val title = page.pagesTitle(calendar, locale)
+                        Text(title, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content)
+                            .forUserContent(title), color = palette.accent)
+                        if (page.journalDate != null) {
+                            Text(stringResource(R.string.journal), style = MaterialTheme.typography.labelMedium, color = palette.accent)
+                        }
                         Text(hit.preview, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
                                 .forUserContent(hit.preview))
                     }
+                    HorizontalDivider(color = palette.divider)
                 }
                 if (pages.isNotEmpty()) item("titles") { SearchGroup(R.string.workspace_pages, pages.size) }
             }
@@ -871,96 +1008,14 @@ internal fun WorkspacePagesScreen(
                 WorkspaceHint(stringResource(if (phrase.isEmpty()) R.string.pages_empty else R.string.workspace_no_matches))
                 if (phrase.isNotEmpty()) WorkspaceHint(stringResource(R.string.workspace_search_hint))
             }
-            if (phrase.isNotEmpty()) {
-                items(pages, key = { it.id }) { page ->
-                    Row(Modifier.fillMaxWidth().background(palette.headerTray, WorkspaceDesign.shape)
-                        .clickable(role = Role.Button) { onOpenPage(page.id) }.heightIn(min = 56.dp)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(if (page.journalDate != null) R.drawable.workspace_calendar else R.drawable.workspace_pages),
-                            null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                        val pageTitle = remember(page, calendar, locale) { page.calendarTitle(calendar, locale) }
-                        Text(pageTitle, Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content)
-                                .forUserContent(pageTitle))
-                        Icon(painterResource(R.drawable.workspace_down), null, Modifier.size(18.dp)
-                            .rotate(if (rtl) 90f else -90f),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            items(pages, key = { "page:${it.page.id}" }) { entry ->
+                val title = remember(entry.page, calendar, locale) { entry.page.pagesTitle(calendar, locale) }
+                val created = remember(entry.createdAt, createdFormat) {
+                    entry.createdAt?.let { seconds ->
+                        runCatching { createdFormat.format(java.util.Date.from(Instant.ofEpochSecond(seconds))) }.getOrNull()
                     }
                 }
-            } else {
-                items(pageTree, key = { it.key }) { row ->
-                    val isCollapsed = row.pathKey in collapsedPages
-                    val description = stringResource(
-                        if (isCollapsed) R.string.workspace_expand_page else R.string.workspace_collapse_page,
-                    )
-                    val pageTitle = remember(row, calendar, locale) {
-                        row.page?.calendarTitle(calendar, locale) ?: row.label
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().background(palette.headerTray, WorkspaceDesign.shape)
-                            .clickable(role = Role.Button) {
-                                val page = row.page
-                                if (page != null) {
-                                    openProblem = null
-                                    onOpenPage(page.id)
-                                } else {
-                                    openProblem = null
-                                    scope.launch {
-                                        when (val ensured = model.ensureWorkspacePagePath(session, row.label)) {
-                                            is GraphResult.Ok -> onOpenPage(ensured.value.id)
-                                            is GraphResult.Failed ->
-                                                openProblem = ensured.problem.messageResource()
-                                        }
-                                    }
-                                }
-                            }
-                            .heightIn(min = 56.dp)
-                            .padding(start = 4.dp + journalIndent(row.depth, 18.dp, 6), end = 12.dp, top = 6.dp, bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (row.hasChildren) {
-                            Box(
-                                Modifier.size(WorkspaceDesign.touch).clickable(
-                                    role = Role.Button,
-                                    onClickLabel = description,
-                                ) {
-                                    collapsedPages = ArrayList(
-                                        if (isCollapsed) collapsedPages - row.pathKey else collapsedPages + row.pathKey,
-                                    )
-                                }.semantics { contentDescription = description },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painterResource(R.drawable.journal_down), null,
-                                    Modifier.size(18.dp).rotate(if (isCollapsed) (if (rtl) 90f else -90f) else 0f),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        } else {
-                            Spacer(Modifier.size(WorkspaceDesign.touch))
-                        }
-                        row.page?.let { page ->
-                            Icon(
-                                painterResource(if (page.journalDate != null) R.drawable.workspace_calendar else R.drawable.workspace_pages),
-                                null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        Text(
-                            pageTitle, Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content)
-                                .forUserContent(pageTitle),
-                        )
-                        if (row.page != null) {
-                            Icon(
-                                painterResource(R.drawable.workspace_down), null, Modifier.size(18.dp)
-                                    .rotate(if (rtl) 90f else -90f),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+                PageCatalogRow(entry, title, created, onOpenPage)
             }
         }
     }

@@ -173,7 +173,22 @@ jobs:
             echo '::error::JournalDesignTest did not complete as seven passing non-skipped tests'
             failed=1
           fi
+          log="$w/WorkspacePagesAndroidTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspacePagesAndroidTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (2 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::WorkspacePagesAndroidTest did not complete as two passing non-skipped tests'
+            failed=1
+          fi
           mkdir -p "$RUNNER_TEMP/olive-native-evidence"
+          if (( failed == 0 )); then
+            for image in olive-pages-en-light-default olive-pages-en-light-include olive-pages-fa-dark-default olive-pages-fa-dark-include; do
+              adb exec-out run-as "$pkg" cat "files/$image.png" > "$RUNNER_TEMP/olive-native-evidence/$image.png"
+              test -s "$RUNNER_TEMP/olive-native-evidence/$image.png"
+            done
+          fi
           cp "$w/"*.log.clean "$RUNNER_TEMP/olive-native-evidence/"
           if (( failed == 0 )); then
             # Best-effort native launch shots, not physical-device acceptance.

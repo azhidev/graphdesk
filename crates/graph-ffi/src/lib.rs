@@ -21,7 +21,7 @@ pub use drafts::{StoredDraft, StoredJournalDraft, StoredJournalEdit};
 pub use library::{ActiveGraph, GraphLibrary, LibrarySnapshot, LocalGraph, SessionId};
 pub use time_tracking::{TimeActivityReport, TimeTrackingChange, TimeTrackingSnapshot, TrackedActivity, TrackedDay, TrackedDayInterval, TrackedInterval};
 
-pub use workspace::{JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceBlock, WorkspaceLink, WorkspaceOutline, WorkspacePage, WorkspaceRelatedBlock, WorkspaceRelatedPage};
+pub use workspace::{JournalBlockAction, JournalDropPlacement, JournalStructureResult, JournalTaskPriority, JournalTaskState, WorkspaceBlock, WorkspaceLink, WorkspaceOutline, WorkspacePage, WorkspacePageCatalogEntry, WorkspaceRelatedBlock, WorkspaceRelatedPage};
 
 use graph_core::{EditAction, Editor, Graph, Page};
 use std::fs;

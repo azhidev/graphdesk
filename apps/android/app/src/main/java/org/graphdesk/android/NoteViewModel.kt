@@ -6,10 +6,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -17,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.graphdesk.ffi.StoredDraft
 import org.graphdesk.ffi.WorkspacePage
+import org.graphdesk.ffi.WorkspacePageCatalogEntry
 
 private const val DRAFT_CAPTURE_DELAY_MS = 700L
 
@@ -94,6 +97,43 @@ internal class WorkspacePagesCache {
     @Synchronized fun clear() = values.clear()
 }
 
+internal class WorkspacePageCatalogCache(
+    private val activeSession: () -> SessionId?,
+    private val revision: () -> Long,
+) {
+    private var session: SessionId? = null
+    private var cachedRevision = 0L
+    private var entries: List<WorkspacePageCatalogEntry>? = null
+
+    fun isCurrent(request: SessionId, startedAt: Long) =
+        request == activeSession() && startedAt == revision()
+
+    @Synchronized fun get(request: SessionId): List<WorkspacePageCatalogEntry>? =
+        entries?.takeIf { request == session && isCurrent(request, cachedRevision) }
+
+    @Synchronized fun putIfCurrent(
+        request: SessionId, startedAt: Long, pages: List<WorkspacePageCatalogEntry>,
+    ) {
+        if (!isCurrent(request, startedAt)) return
+        session = request
+        cachedRevision = startedAt
+        entries = pages
+    }
+
+    @Synchronized fun clear() {
+        session = null
+        entries = null
+    }
+}
+
+internal data class NewPageState(
+    val session: SessionId,
+    val title: String = "",
+    val saving: Boolean = false,
+    val problem: GraphProblem? = null,
+    val createdId: String? = null,
+)
+
 internal class NoteViewModel(application: Application) : AndroidViewModel(application) {
     private val graph = AndroidGraph(application)
     val habits = MobileHabits(graph, viewModelScope)
@@ -102,20 +142,27 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     private val pagesCache = WorkspacePagesCache()
     private val mutablePagesRevision = MutableStateFlow(0L)
     val pagesRevision = mutablePagesRevision.asStateFlow()
+    private val catalogCache = WorkspacePageCatalogCache(::activePageSession) { pagesRevision.value }
+    private var catalogPrefetch: Deferred<GraphResult<List<WorkspacePageCatalogEntry>>>? = null
+    private val mutableNewPage = MutableStateFlow<NewPageState?>(null)
+    val newPage = mutableNewPage.asStateFlow()
 
     fun cachedWorkspacePages(session: SessionId): List<WorkspacePage>? = pagesCache.get(session)
 
     private fun pagesChanged(session: SessionId) {
         pagesCache.invalidate(session)
+        catalogCache.clear()
+        catalogPrefetch = null
         mutablePagesRevision.update { it + 1 }
     }
 
     /** Prime the Pages destination without delaying the menu or first frame. */
     fun prefetchWorkspacePages(session: SessionId) {
-        if (activePageSession() != session || pagesCache.get(session) != null) return
-        viewModelScope.launch {
-            if (activePageSession() == session) workspacePages(session)
-        }
+        if (activePageSession() != session || catalogCache.get(session) != null ||
+            catalogPrefetch?.isActive == true
+        ) return
+        val revision = pagesRevision.value
+        catalogPrefetch = viewModelScope.async { readPageCatalog(session, revision) }
     }
 
     private val savedTemplateRevision = MutableStateFlow<Long?>(null)
@@ -193,6 +240,26 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
             if (it is GraphResult.Ok) observeTemplateRevision(session, it.value.revision)
         }
 
+    fun cachedPageCatalog(session: SessionId) = catalogCache.get(session)
+
+    fun isCurrentPageRead(session: SessionId, revision: Long) = catalogCache.isCurrent(session, revision)
+
+    suspend fun workspacePageCatalog(session: SessionId, revision: Long): GraphResult<List<WorkspacePageCatalogEntry>> {
+        // Join an outstanding menu read. Refresh on subsequent visits, since edits
+        // outside Pages can also materialize pages.
+        if (!isCurrentPageRead(session, revision)) return GraphResult.Failed(GraphProblem.StaleSession)
+        val pending = catalogPrefetch
+        catalogPrefetch = null
+        val result = if (pending != null && pending.isActive) pending.await() else readPageCatalog(session, revision)
+        return if (isCurrentPageRead(session, revision)) result else GraphResult.Failed(GraphProblem.StaleSession)
+    }
+
+    private suspend fun readPageCatalog(session: SessionId, revision: Long): GraphResult<List<WorkspacePageCatalogEntry>> {
+        val result = graph.workspacePageCatalog(session)
+        if (result is GraphResult.Ok) catalogCache.putIfCurrent(session, revision, result.value)
+        return result
+    }
+
     suspend fun workspacePages(session: SessionId): GraphResult<List<WorkspacePage>> {
         val revision = pagesRevision.value
         val result = graph.workspacePages(session)
@@ -212,6 +279,56 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         graph.workspaceRelatedBlockDescendants(session, id)
     suspend fun workspacePageDescendants(session: SessionId, id: String) = graph.workspacePageDescendants(session, id)
     suspend fun parseJournalDateLabel(label: String) = graph.parseJournalDateLabel(label)
+
+    // Keep an accepted create alive across rotation. Only the active Pages
+    // dialog can consume the returned identity and navigate to it.
+    fun startNewPage(session: SessionId) {
+        if (canCreatePage(session) && mutableNewPage.value == null) mutableNewPage.value = NewPageState(session)
+    }
+
+    private fun canCreatePage(session: SessionId): Boolean =
+        available()?.let { !it.editorFrozen && it.editor?.key?.sessionId == session } == true
+
+    fun editNewPage(session: SessionId, title: String) {
+        val draft = mutableNewPage.value ?: return
+        if (draft.session == session && !draft.saving && draft.createdId == null) {
+            mutableNewPage.value = draft.copy(title = title, problem = null)
+        }
+    }
+
+    fun dismissNewPage(session: SessionId) {
+        val draft = mutableNewPage.value ?: return
+        if (draft.session == session && !draft.saving) mutableNewPage.value = null
+    }
+
+    fun submitNewPage(session: SessionId) {
+        val draft = mutableNewPage.value ?: return
+        if (draft.session != session || draft.saving || draft.createdId != null || !canCreatePage(session)) return
+        val title = canonicalPageTitle(draft.title)
+        if (title == null) {
+            mutableNewPage.value = draft.copy(problem = GraphProblem.Invalid)
+            return
+        }
+        val pending = draft.copy(saving = true, problem = null)
+        mutableNewPage.value = pending
+        viewModelScope.launch {
+            val result = createWorkspacePage(session, title)
+            if (mutableNewPage.value !== pending) return@launch
+            mutableNewPage.value = if (!canCreatePage(session)) {
+                draft.copy(problem = GraphProblem.StaleSession)
+            } else when (result) {
+                is GraphResult.Ok -> draft.copy(createdId = result.value.id)
+                is GraphResult.Failed -> draft.copy(problem = result.problem)
+            }
+        }
+    }
+
+    fun takeCreatedPage(session: SessionId): String? {
+        val draft = mutableNewPage.value ?: return null
+        if (draft.session != session || !canCreatePage(session)) return null
+        return draft.createdId?.also { mutableNewPage.value = null }
+    }
+
     suspend fun createWorkspacePage(session: SessionId, title: String) =
         graph.createWorkspacePage(session, title).also {
             if (it is GraphResult.Ok) pagesChanged(session)
@@ -384,6 +501,9 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         val editor = screen.editor
         if (previous?.key?.sessionId != editor?.key?.sessionId) {
             pagesCache.clear()
+            catalogCache.clear()
+            catalogPrefetch = null
+            mutableNewPage.value = null
             savedTemplateRevision.value = null
             templateInputs.forgetSession()
         }
