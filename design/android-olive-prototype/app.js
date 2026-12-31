@@ -72,7 +72,10 @@ const t = (en,fa) => ui.lang==='fa'?fa:en;
 const local = x => Array.isArray(x)?t(...x):x;
 const num = n => String(n).replace(/[0-9]/g, c=>t(c,'۰۱۲۳۴۵۶۷۸۹'[+c]));
 const pad = n => String(n).padStart(2,'0');
-const hm = seconds => num(pad(Math.floor(seconds/3600)%24)+':'+pad(Math.floor(seconds/60)%60));
+const hm = seconds => {
+  const withinDay=((seconds%86400)+86400)%86400;
+  return num(pad(Math.floor(withinDay/3600))+':'+pad(Math.floor(withinDay/60)%60));
+};
 function duration(seconds,exact=false) {
   if(exact) return num([Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(pad).join(':'));
   let m=Math.floor(seconds/60), h=Math.floor(m/60);
@@ -326,10 +329,11 @@ function source(key,bid) {
     target?.querySelector('.copy')?.focus({preventScroll:true});
   }
 }
-function checkpoint() {
+function checkpoint(key) {
   g.undo.push(clone(g.docs));
   if(g.undo.length>40)g.undo.shift();
   g.redo=[];
+  if(key)g.docs[key].updated=now();
 }
 function travel(from,to) {
   if(!from.length)return;
@@ -352,8 +356,15 @@ function rich(text,interactive=true) {
 function references(b,key) {
   return [...local(b.text).matchAll(/\[\[([^[\]\n]+)\]\]/g)].some(m=>resolve(m[1])===key);
 }
+function relatedOrder([a,p],[b,q]) {
+  if(isDay(a))return isDay(b)?offset(b)-offset(a):1;
+  if(isDay(b))return -1;
+  // Stable sort preserves source order for identical timestamps.
+  return (q.updated??q.created)-(p.updated??p.created)||q.created-p.created;
+}
 function related(key) {
-  const links=all().filter(([k])=>k!==key).flatMap(([k,p])=>p.blocks.filter(b=>references(b,key)).map(b=>({k,b})));
+  const links=all().filter(([k])=>k!==key).sort(relatedOrder)
+    .flatMap(([k,p])=>p.blocks.filter(b=>references(b,key)).map(b=>({k,b})));
   if(!links.length&&isDay(key))return '';
   return `<details class="related" open><summary>${t('Related pages','صفحه‌های مرتبط')} · ${num(new Set(links.map(l=>l.k)).size)}</summary>`+
     (links.map(({k,b})=>{
@@ -479,6 +490,7 @@ function commitInput(value) {
   }
   e.value=value;
   e.b.text=value;
+  g.docs[e.key].updated=now();
 }
 function finish() {
   if(!edit)return;
@@ -492,7 +504,7 @@ function insertSibling() {
   if(r.name==='tasks'||edit.extra||edit.tree){finish();return;}
   const {key,b,start,end,value}=edit, list=blocks(key);
   const i=list.indexOf(b), pos=start??value.length;
-  checkpoint();
+  checkpoint(key);
   const next=block(value.slice(end??pos),b.depth,task(b)?'todo':'text');
   b.text=value.slice(0,pos);
   list.splice(endOf(list,i),0,next);
@@ -502,7 +514,7 @@ function insertSibling() {
 }
 function removeBlock(key,b,transfer=false) {
   const list=blocks(key), i=list.indexOf(b);
-  checkpoint();
+  checkpoint(key);
   list.splice(i,endOf(list,i)-i);
   edit=null;
   if(transfer&&list.length)begin(key,list[Math.max(0,i-1)].id);
@@ -517,7 +529,7 @@ function moveBlock(key,b,action) {
      action==='down'&&list[end]?.depth!==b.depth||action==='indent'&&b.depth>=4) {
     toast(t('At the edge of this outline','به مرز این فهرست رسیدید'));return;
   }
-  checkpoint();
+  checkpoint(key);
   if(action==='indent'||action==='outdent') {
     for(const node of list.slice(i,end))node.depth+=action==='indent'?1:-1;
     if(canPrev)delete g.folded[list[prev].id];
@@ -736,12 +748,20 @@ function savePage(input,mode) {
     const old=title(r.key);
     for(const [k,p] of all()) {
       for(const b of p.blocks) {
-        const rename=s=>s.replace(/\[\[([^[\]\n]+)\]\]/g,(m,n)=>resolve(n)===r.key?'[['+label+']]':m);
+        const rename=s=>s.replace(/\[\[([^[\]\n]+)\]\]/g,(m,n)=>{
+          if(resolve(n)!==r.key)return m;
+          p.updated=now();
+          return '[['+label+']]';
+        });
         b.text=Array.isArray(b.text)?b.text.map(rename):rename(b.text);
       }
-      if(!isDay(k)&&title(k).startsWith(old+' / '))p.title=label+title(k).slice(old.length);
+      if(!isDay(k)&&title(k).startsWith(old+' / ')) {
+        p.title=label+title(k).slice(old.length);
+        p.updated=now();
+      }
     }
     g.docs[r.key].title=label;
+    g.docs[r.key].updated=now();
     render();
   } else {
     let path='',key;
@@ -992,7 +1012,7 @@ document.addEventListener('submit',event=>{
     return fail(t('Check the required fields and ranges.','فیلدهای الزامی و محدوده‌ها را بررسی کنید.'));
   switch(el.dataset.form) {
     case 'taskDate':
-      checkpoint();
+      checkpoint(modal.key);
       modal.b.explicit=data.when===''?null:+data.when;
       edit=null;
       break;
@@ -1003,7 +1023,7 @@ document.addEventListener('submit',event=>{
       return appendToday(data.text.trim(),!!data.todo);
     case 'record':
       if(data.from===data.to)return fail(t('Choose different times.','دو زمان متفاوت انتخاب کنید.'));
-      checkpoint();modal.b.record=[data.from,data.to];break;
+      checkpoint(modal.key);modal.b.record=[data.from,data.to];break;
     case 'habit': {
       const h=modal.h||{id:id(),record:'00000000000000',anchor:0};
       if(!modal.h)g.habits.push(h);
@@ -1079,10 +1099,10 @@ function runTool(action) {
     case 'more':return options(key,b);
     case 'clock':return record(key,b);
     case 'tasks':
-      checkpoint();setKind(b,task(b)?'text':'todo');refreshEditor();return;
+      checkpoint(key);setKind(b,task(b)?'text':'todo');refreshEditor();return;
     case 'tomorrow': {
       if(key==='@1')return;
-      checkpoint();
+      checkpoint(key);
       const list=blocks(key),i=list.indexOf(b),depth=b.depth;
       const moved=list.splice(i,endOf(list,i)-i);
       moved.forEach(x=>x.depth-=depth);
@@ -1149,28 +1169,28 @@ function action(a,v) {
     case 'customize':finish();return go('toolbar');
     case 'options':case 'priority':return options(key,b);
     case 'check':
-      checkpoint();b.kind=b.kind==='done'?'todo':'done';
+      checkpoint(key);b.kind=b.kind==='done'?'todo':'done';
       render();
       if(r.name==='tasks'||!prefs.completed)toast(b.kind==='done'?t('Completed','انجام شد'):t('Reopened','دوباره باز شد'),'undo',t('Undo','واگرد'));
       return;
     case 'taskDate': {
       const choices=[['',t('Conversion date','تاریخ تبدیل')],...Array.from({length:31},(_,i)=>[i-15,short(i-15)])];
       return show('taskDate',t('Task date','تاریخ کار'),form('taskDate',
-        select('when',t('Display date','تاریخ نمایش'),choices,b.explicit??'')),{b});
+        select('when',t('Display date','تاریخ نمایش'),choices,b.explicit??'')),{key,b});
     }
     case 'kind':case 'setPriority':
-      checkpoint();
+      checkpoint(m.key);
       if(a==='kind')setKind(m.b,v);else m.b.priority=v;
       if(r.name==='tasks')edit=null;
       break;
     case 'record':return record(key,b);
-    case 'unrecord':checkpoint();delete m.b.record;break;
+    case 'unrecord':checkpoint(m.key);delete m.b.record;break;
     case 'delete':
       dismiss(false);return removeBlock(key,b);
     case 'fold':
       g.folded[b.id]=!g.folded[b.id];edit=null;break;
     case 'child': {
-      checkpoint();
+      checkpoint(key);
       const next=block('',b.depth+1);
       delete g.folded[b.id];
       blocks(key).splice(blocks(key).indexOf(b)+1,0,next);
