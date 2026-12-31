@@ -1771,6 +1771,45 @@ targets and scroll performance.
 previews from directly tappable page rows, preserves calendar matching and
 exposes recovery, loading, retry and empty states. Back restores search state.
 
+**2026-12-31 Olive phase 2a — main Pages (owner-approved):** The isolated
+native candidate implements a flat list of actual page identities in stored
+creation-time descending order (stable page ID for ties; unavailable timestamps
+are explicit and last). Only actual Journal days (`journal_date` present) are
+excluded by default; the opt-in filter includes them in the same chronological
+list and covers both title and ranked block search. An ordinary date-shaped
+title remains visible. Journal day labels and actual created timestamps use the
+selected calendar and device zone; ordinary slash paths remain readable.
+Explicit New page creation uses existing validated graph/session APIs; catalog
+cache rejects late revisions and graph switches. Dedicated read-only FFI
+`workspace_page_catalog` uses existing Core `page_timestamps` without changing
+Core, storage, schema, existing page/Related Pages ordering, or desktop.
+The production ten-file patch was authored by actual GPT-6.3 Astra on Runflare
+and transferred byte-for-byte, with tests/harness scoped separately.
+
+**Automated validation:** Production [`d97b235`](https://github.com/azhidev/graphdesk/commit/d97b23520fcc3b23c57cb7ed8f98573c50f704f7)
+[emulator run 52983472919](https://github.com/azhidev/graphdesk/actions/runs/52983472919)
+passed 12/12: seven Journal design, three viewport/keyboard checks, and two
+seeded Pages tests for default/opt-in Journal behavior, ordinary date title,
+explicit create and English/LTR/light plus Persian/RTL/dark. The four real
+component screenshots and logs are in artifact 18338247077 (ZIP SHA-256
+`d6f2cdb05d796d59fb68e215ff846be62cfee9dfbb0a0075f8927b79d19e00a5`).
+These screenshots directly host the Pages screen without MainActivity's
+safe-area shell, not a full app/physical-device visual acceptance.
+
+The first host CI failed only a fixture trying to set timestamps through
+a raw SQLite connection, correctly rejected by the Schema 17 writer fence.
+Test-only correction [`49bdf68`](https://github.com/azhidev/graphdesk/commit/49bdf68d2643949fd71fd704ffb3a2064b2c66c0)
+uses an independent read-only connection and extends deterministic pure ordering
+checks. Production bytes are unchanged from the successful emulator run.
+[Host CI 52985208489](https://github.com/azhidev/graphdesk/actions/runs/52985208489)
+passed 66/66 FFI and 85/85 selected JVM tests (seven suites), and signed Profile
+APK artifact 18337288876: APK SHA-256
+`a4bd040da7d10141a0a2d8aa94bc81326745dc25e228e36b8c181fcf1f1506ed`;
+ZIP SHA-256 `5713e13c455edf906306a89d4c2deb7c0927e9f32aaff1b0ff8f16426cdb4734`.
+Physical-device acceptance of Pages, its full workspace shell and TalkBack
+remain open. No production release or main merge. Continue the approved
+Journal visual batch separately.
+
 **Dependencies:** `AND-DESIGN-01`, `AND-NAV-01` (destination/shell routing),
 `AND-AUDIT-01` baseline for visual acceptance. Editing expansion remains in
 `AND-PAGES-02`.
