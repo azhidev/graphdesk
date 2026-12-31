@@ -85,7 +85,7 @@ class WorkspacePresentationTest {
         compose.onNodeWithText(context.getString(R.string.workspace_pages)).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(WorkspaceDestination.Pages, current.value) }
         compose.onNodeWithText("Open drawer").performClick()
-        compose.onNodeWithText(context.getString(R.string.workspace_appearance)).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("workspace-menu-settings").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, settings) }
         compose.onNodeWithText("Open drawer").performClick()
         compose.onNodeWithText(context.getString(R.string.daily_template_title)).assertIsDisplayed().performClick()

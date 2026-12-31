@@ -1,7 +1,10 @@
 package org.graphdesk.android
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -9,17 +12,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,8 +38,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,21 +62,19 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -95,7 +98,6 @@ class MainActivity : ComponentActivity() {
             val tracking by model.timeTracking.state.collectAsStateWithLifecycle()
             val activeGraphId = (state as? NoteScreenState.Available)?.editor?.note?.graphId?.value
             var appearance by remember(activeGraphId) { mutableStateOf(preferences.read(activeGraphId)) }
-            var showAppearance by rememberSaveable { mutableStateOf(false) }
             val systemDark = isSystemInDarkTheme()
             val dark = when (appearance.theme) {
                 WorkspaceTheme.System -> systemDark
@@ -119,12 +121,6 @@ class MainActivity : ComponentActivity() {
             var journalCompact by remember(activeGraphId) {
                 mutableStateOf(activeGraphId?.let(compactPreferences::read) ?: false)
             }
-            val onCompactChange: ((Boolean) -> Unit)? = activeGraphId?.let { id ->
-                { value: Boolean ->
-                    journalCompact = value
-                    compactPreferences.save(id, value)
-                }
-            }
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
@@ -147,29 +143,48 @@ class MainActivity : ComponentActivity() {
                         Surface(Modifier.fillMaxSize(), color = journalPalette.pageBackground, contentColor = journalPalette.bodyText) {
                             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
                                 Notes(state, model)
-                                if (available != null && !available.changingGraph) {
+                                if (available != null && !available.editorFrozen) {
+                                    var showAppearance by rememberSaveable { mutableStateOf(false) }
                                     IconButton(onClick = { showAppearance = true }, modifier = Modifier.align(Alignment.TopEnd)) {
                                         Icon(painterResource(R.drawable.workspace_settings), stringResource(R.string.workspace_appearance))
                                     }
+                                    if (showAppearance) WorkspaceAppearanceDialog(
+                                        appearance,
+                                        onChange = {
+                                            appearance = it
+                                            preferences.save(null, it)
+                                        },
+                                        onDismiss = { showAppearance = false },
+                                    )
                                 }
                             }
                         }
-                    } else key(editor.key.sessionId.value) {
+                    } else key(editor.key.sessionId.value, editor.note.graphId.value) {
+                        val display = remember { Intent(Settings.ACTION_DISPLAY_SETTINGS) }
+                        var displayAvailable by remember { mutableStateOf(display.resolveActivity(packageManager) != null) }
                         GraphWorkspace(
                             available, editor, tracking, model,
                             compact = journalCompact,
-                            onCompactChange = onCompactChange,
-                            onAppearance = { showAppearance = true },
+                            onCompactChange = { value ->
+                                journalCompact = value
+                                compactPreferences.save(editor.note.graphId.value, value)
+                            },
+                            appearance = appearance,
+                            onAppearanceChange = {
+                                appearance = it
+                                preferences.save(editor.note.graphId.value, it)
+                            },
+                            onDisplaySettings = if (displayAvailable) ({
+                                try {
+                                    startActivity(display)
+                                } catch (_: ActivityNotFoundException) {
+                                    displayAvailable = false
+                                } catch (_: SecurityException) {
+                                    displayAvailable = false
+                                }
+                            }) else null,
                         )
                     }
-                    if (showAppearance) WorkspaceAppearanceDialog(
-                        appearance,
-                        onChange = {
-                            appearance = it
-                            preferences.save(activeGraphId, it)
-                        },
-                        onDismiss = { showAppearance = false },
-                    )
                 }
             }
         }
@@ -234,15 +249,25 @@ internal fun workspaceSlideDirection(from: WorkspaceScreen, to: WorkspaceScreen,
     return if (rtl) -logical else logical
 }
 
+private enum class WorkspacePanel { Settings, SettingsTemplate, JournalTemplate, SettingsGraphs, Graphs }
+
+private fun JournalBlockEditState?.readyForSettings(session: SessionId): Boolean =
+    this != null && this.session == session && !blocksGraphChange && !historyControls().busy
+
+private fun JournalSession?.readyForSettings(session: SessionId): Boolean =
+    this != null && this.session == session && ready && !blocksGraphChange && work == null && recoveryProblem == null
+
 @Composable
-private fun GraphWorkspace(
+internal fun GraphWorkspace(
     state: NoteScreenState.Available,
     editor: NoteEditor,
     tracking: TimeTrackingState?,
     model: NoteViewModel,
     compact: Boolean,
-    onCompactChange: ((Boolean) -> Unit)? = null,
-    onAppearance: () -> Unit,
+    onCompactChange: (Boolean) -> Unit,
+    appearance: WorkspaceAppearance,
+    onAppearanceChange: (WorkspaceAppearance) -> Unit,
+    onDisplaySettings: (() -> Unit)?,
 ) {
     val session = editor.key.sessionId
     LaunchedEffect(session) {
@@ -261,24 +286,23 @@ private fun GraphWorkspace(
     val route = tracking?.takeIf { it.key.session == session }
     val graph = state.graphs.firstOrNull { it.id == editor.note.graphId }
     val canBrowseGraphs = state.canChangeGraph && route?.canLeave != false && route?.sessionProblem == null
-    var showGraphs by rememberSaveable { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
-    val selection = remember(session) { QuickGraphSelection() }
+    var panel by rememberSaveable(session.value, editor.note.graphId.value) { mutableStateOf<WorkspacePanel?>(null) }
+    val selection = remember(session, panel) { QuickGraphSelection() }
     val quickOpen by remember(selection) { derivedStateOf { selection.pointer != null } }
-    val canSwitch = if (canBrowseGraphs && (showGraphs || quickOpen || menuOpen)) {
-        val blocksBusy by remember(model, session) {
-            model.journalEdits.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
-        }.collectAsStateWithLifecycle(
-            model.journalEdits.state.value?.takeIf { it.session == session }?.blocksGraphChange == true,
-        )
-        val journalBusy by remember(model, session) {
-            model.journal.state.map { it?.session == session && it.blocksGraphChange }.distinctUntilChanged()
-        }.collectAsStateWithLifecycle(
-            model.journal.state.value?.takeIf { it.session == session }?.blocksGraphChange == true,
-        )
-        val templateDays by model.templateInputs.pending.collectAsStateWithLifecycle()
-        !blocksBusy && !journalBusy && templateDays.values.none { it.blocksSwitch }
-    } else false
+    // Project eligibility only. Text and caret updates must not recompose the shell.
+    val editsReady by remember(model, session) {
+        model.journalEdits.state.map { it.readyForSettings(session) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(false)
+    val journalReady by remember(model, session) {
+        model.journal.state.map { it.readyForSettings(session) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(false)
+    val templatesReady by remember(model, session) {
+        model.templateInputs.pending.map { days ->
+            days.values.none { it.blocksSwitch || it.busy }
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(false)
+    val habitWrite by model.habits.write.collectAsStateWithLifecycle()
+    val canSwitch = canBrowseGraphs && editsReady && journalReady && templatesReady && habitWrite?.session != session
     var headerHeight by remember { mutableStateOf(0.dp) }
     var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }
     var pageStack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -325,14 +349,19 @@ private fun GraphWorkspace(
         }
     }
     val closePage: () -> Unit = {
-        if (canLeavePage) {
+        if (panel == null && canLeavePage && !state.editorFrozen && pageStack.isNotEmpty()) {
             exitEdit()
             pendingBlock = null
             screens.removeState(pageKey(pageStack.size))
             pageStack = ArrayList(pageStack.dropLast(1))
         }
     }
-    BackHandler(enabled = route == null && currentPage != null, onBack = closePage)
+    BackHandler(enabled = panel == null && route == null && currentPage != null, onBack = closePage)
+    // Keep detail and report state during a Settings visit, but drop it on a real tab exit.
+    LaunchedEffect(screen) {
+        if (screen != WorkspaceScreen.Time) screens.removeState("time")
+        if (screen != WorkspaceScreen.Habits) screens.removeState("habits")
+    }
     val metrics = journalMetrics(configuration.screenWidthDp, compact)
     val journalHistory by remember(model, session) {
         model.journalEdits.historyState(session)
@@ -342,58 +371,141 @@ private fun GraphWorkspace(
         canLeavePage && (route?.canLeave != false || item == WorkspaceDestination.Time) && !state.editorFrozen
     }
     val select: (WorkspaceDestination) -> Unit = { item ->
-        if (enabled(item)) {
+        if (panel == null && enabled(item) && model.timeTracking.state.value?.key == route?.key) {
             exitEdit()
             if (item == WorkspaceDestination.Time) {
                 if (route == null) model.openTimeTracking(editor.key)
             } else {
                 if (route != null) model.closeTimeTracking(route.key, null)
-                pendingBlock = null
-                for (depth in 1..pageStack.size) screens.removeState(pageKey(depth))
-                pageStack = arrayListOf()
-                home = item
+                if (model.timeTracking.state.value == null) {
+                    pendingBlock = null
+                    for (depth in 1..pageStack.size) screens.removeState(pageKey(depth))
+                    pageStack = arrayListOf()
+                    home = item
+                }
             }
         }
     }
-    // Full-page settings is a session-owned route, not a dialog layered over the editor.
-    var showDailyTemplate by rememberSaveable(session.value) { mutableStateOf(false) }
-    val openDailyTemplate: (() -> Unit)? = if (route == null && canLeavePage &&
-        !state.changingGraph && !state.editorFrozen) ({
+    // Recheck the live owners on activation, including clicks from a previous frame.
+    fun currentWorkspace(): Boolean {
+        val live = model.state.value as? NoteScreenState.Available ?: return false
+        val currentEditor = live.editor ?: return false
+        val time = model.timeTracking.state.value
+        return currentEditor.key == editor.key && currentEditor.note.graphId == editor.note.graphId &&
+            live.canChangeGraph && time?.key == route?.key && time?.canLeave != false && time?.sessionProblem == null
+    }
+    fun canDepart(): Boolean {
+        return currentWorkspace() && model.journalEdits.state.value.readyForSettings(session) &&
+            model.journal.state.value.readyForSettings(session) &&
+            !model.templateInputs.blocksSwitch && model.templateInputs.pending.value.values.none { it.busy || it.blocksSwitch } &&
+            model.newPage.value?.session != session && model.habits.write.value?.session != session
+    }
+    fun finishForNavigation(): Boolean {
+        if (!canDepart()) return false
         exitEdit()
-        menuOpen = false
-        showDailyTemplate = true
+        model.journalEdits.flush(session)
+        return canDepart()
+    }
+    fun openPanel(target: WorkspacePanel) {
+        if (panel == null && (!quickOpen || target == WorkspacePanel.Graphs) && finishForNavigation()) panel = target
+    }
+    val currentPanel = panel
+    fun changeGraph(action: () -> Unit) {
+        if (panel != currentPanel || !canSwitch || !finishForNavigation() ||
+            model.journal.blocksGraphChange(editor.note.graphId)) return
+        action()
+        if ((model.state.value as? NoteScreenState.Available)?.changingGraph == true) {
+            panel = null
+            screens.removeState("settings")
+        }
+    }
+    val switchGraph: (GraphId) -> Unit = { target ->
+        if (target != editor.note.graphId && state.graphs.any { it.id == target }) {
+            changeGraph { model.openGraph(target) }
+        }
+    }
+    val openSettings = { openPanel(WorkspacePanel.Settings) }
+    val openDailyTemplate: (() -> Unit)? = if (canSwitch && route == null) ({
+        openPanel(WorkspacePanel.JournalTemplate)
     }) else null
-    if (showDailyTemplate) {
+    if (currentPanel != null) {
+        val back = {
+            if (panel == currentPanel) {
+                focusManager.clearFocus()
+                panel = when (currentPanel) {
+                    WorkspacePanel.SettingsTemplate, WorkspacePanel.SettingsGraphs -> WorkspacePanel.Settings
+                    else -> null
+                }
+                if (panel == null) screens.removeState("settings")
+            }
+        }
+        // The template owns Back, including while saving or confirming a dirty draft.
+        val template = currentPanel == WorkspacePanel.SettingsTemplate || currentPanel == WorkspacePanel.JournalTemplate
+        BackHandler(enabled = !template, onBack = back)
         Surface(Modifier.fillMaxSize(), color = palette.pageBackground, contentColor = palette.bodyText) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-                DailyTemplateSettingsScreen(model, session, onClose = { showDailyTemplate = false },
-                    modifier = Modifier.widthIn(max = 784.dp).fillMaxSize())
+                val page = Modifier.widthIn(max = 784.dp).fillMaxSize()
+                when (currentPanel) {
+                    WorkspacePanel.Settings -> screens.SaveableStateProvider("settings") {
+                        val canUpdate = { panel == WorkspacePanel.Settings && currentWorkspace() }
+                        Box(page) {
+                            WorkspaceSettingsScreen(
+                                graphId = editor.note.graphId.value,
+                                graphName = graph?.displayName,
+                                appearance = appearance,
+                                onAppearanceChange = { if (canUpdate()) onAppearanceChange(it) },
+                                compact = compact,
+                                onCompactChange = { if (canUpdate()) onCompactChange(it) },
+                                onDisplaySettings = onDisplaySettings,
+                                onDailyTemplate = {
+                                    if (canUpdate() && canDepart()) panel = WorkspacePanel.SettingsTemplate
+                                },
+                                onManageGraphs = {
+                                    if (canUpdate() && canDepart()) panel = WorkspacePanel.SettingsGraphs
+                                },
+                                onBack = back,
+                                canUpdate = canUpdate,
+                            )
+                        }
+                    }
+                    WorkspacePanel.SettingsTemplate, WorkspacePanel.JournalTemplate -> {
+                        CompositionLocalProvider(LocalJournalCompact provides compact) {
+                            DailyTemplateSettingsScreen(model, session, onClose = back, modifier = page)
+                        }
+                    }
+                    WorkspacePanel.SettingsGraphs, WorkspacePanel.Graphs -> {
+                        Column(page.testTag("workspace-graphs")) {
+                            WorkspacePageBar(R.string.local_graphs, back)
+                            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                                .padding(WorkspaceDesign.gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!canSwitch) WorkspaceHint(stringResource(R.string.graphs_wait))
+                                GraphControls(
+                                    state = state,
+                                    enabled = canSwitch,
+                                    onOpenGraph = switchGraph,
+                                    onCreateGraph = { name -> changeGraph { model.createGraph(name) } },
+                                    onCloseGraph = { changeGraph { model.closeGraph() } },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         return
     }
     WorkspaceMenu(
-        destination, enabled, select, onAppearance,
+        destination, enabled, select, openSettings,
+        settingsEnabled = canSwitch && !quickOpen,
         graphName = graph?.displayName,
         graphs = state.graphs,
         activeGraphId = editor.note.graphId,
         canSwitchGraphs = canSwitch,
-        onSwitchGraph = { target ->
-            if (canSwitch && target != editor.note.graphId && state.graphs.any { it.id == target }) {
-                menuOpen = false
-                exitEdit()
-                model.openGraph(target)
-            }
-        },
-        onManageGraphs = if (canBrowseGraphs) ({
-            menuOpen = false
-            showGraphs = true
-        }) else null,
+        onSwitchGraph = switchGraph,
+        onManageGraphs = if (canSwitch) ({ openPanel(WorkspacePanel.Graphs) }) else null,
         onMenuOpened = {
-            menuOpen = true
             if (!state.changingGraph && !state.editorFrozen) model.prefetchWorkspacePages(session)
         },
-        onMenuClosed = { menuOpen = false },
         onDailyTemplate = openDailyTemplate,
     ) { openMenu ->
     CompositionLocalProvider(
@@ -404,7 +516,7 @@ private fun GraphWorkspace(
                 Column(Modifier.widthIn(max = 784.dp).fillMaxSize()) {
                     Surface(
                         modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
-                        color = palette.headerBackground,
+                        color = palette.outlineSurface,
                         contentColor = palette.bodyText,
                     ) {
                         Column(Modifier.fillMaxWidth()) {
@@ -416,22 +528,21 @@ private fun GraphWorkspace(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(if (metrics.mobile) 2.dp else 8.dp),
                             ) {
-                                IconButton(onClick = openMenu, enabled = !state.changingGraph) {
-                                    Icon(painterResource(R.drawable.workspace_menu), stringResource(R.string.workspace_menu))
+                                IconButton(onClick = openMenu, enabled = !state.changingGraph && !quickOpen,
+                                    modifier = Modifier.testTag("workspace-menu")) {
+                                    Icon(painterResource(R.drawable.workspace_menu), stringResource(R.string.workspace_menu),
+                                        Modifier.size(30.dp).background(palette.accent, WorkspaceDesign.shape).padding(5.dp),
+                                        tint = palette.onPrimaryButton)
                                 }
                                 GraphSwitcherButton(
                                     name = graph?.displayName ?: stringResource(R.string.app_name),
-                                    enabled = canBrowseGraphs,
-                                    quickEnabled = canBrowseGraphs && state.graphs.any { it.id != editor.note.graphId } && !showGraphs,
+                                    enabled = canSwitch,
+                                    quickEnabled = canSwitch && state.graphs.any { it.id != editor.note.graphId },
                                     selection = selection,
-                                    onBrowse = { exitEdit(); showGraphs = true },
-                                    onChoose = { target ->
-                                        if (canSwitch && target != editor.note.graphId && state.graphs.any { it.id == target }) {
-                                            exitEdit()
-                                            model.openGraph(target)
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
+                                    onBrowse = { openPanel(WorkspacePanel.Graphs) },
+                                    onChoose = switchGraph,
+                                    modifier = Modifier.weight(1f).heightIn(min = WorkspaceDesign.touch)
+                                        .testTag("workspace-graph"),
                                 )
                                 if (writing) {
                                     // Permanent history controls live outside the customizable toolbar.
@@ -440,8 +551,13 @@ private fun GraphWorkspace(
                                         canRedo = journalHistory?.canRedo == true,
                                         onUndo = { model.journalEdits.undo(session) },
                                         onRedo = { model.journalEdits.redo(session) },
-                                        horizontalPadding = if (metrics.mobile) 8.dp else 10.dp,
+                                        horizontalPadding = 14.dp,
                                     )
+                                }
+                                IconButton(onClick = openSettings, enabled = canSwitch && !quickOpen,
+                                    modifier = Modifier.testTag("workspace-settings-open")) {
+                                    Icon(painterResource(R.drawable.workspace_settings),
+                                        stringResource(R.string.workspace_settings), Modifier.size(22.dp))
                                 }
                             }
                             Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
@@ -469,11 +585,13 @@ private fun GraphWorkspace(
                                     graphId = editor.note.graphId.value,
                                 )
                             }
-                            legacy != null -> Column {
-                                TextButton(onClick = closePage, enabled = canLeavePage) {
-                                    Text(stringResource(R.string.workspace_back))
+                            legacy != null -> screens.SaveableStateProvider(pageKey(pageStack.size)) {
+                                Column {
+                                    TextButton(onClick = closePage, enabled = canLeavePage) {
+                                        Text(stringResource(R.string.workspace_back))
+                                    }
+                                    Notes(state, model)
                                 }
-                                Notes(state, model)
                             }
                             else -> AnimatedContent(
                                 targetState = screen,
@@ -494,9 +612,11 @@ private fun GraphWorkspace(
                                         val time = route ?: lastTime
                                         if (time != null) {
                                             val currentRoute by rememberUpdatedState(route)
-                                            key(time.key) {
-                                                TimeTrackingScreen(time, model.timeTracking) { requestId ->
-                                                    model.closeTimeTracking(time.key, requestId)
+                                            screens.SaveableStateProvider("time") {
+                                                key(time.key) {
+                                                    TimeTrackingScreen(time, model.timeTracking) { requestId ->
+                                                        model.closeTimeTracking(time.key, requestId)
+                                                    }
                                                 }
                                             }
                                             DisposableEffect(time.key) {
@@ -529,7 +649,7 @@ private fun GraphWorkspace(
                                             }
                                         }
                                     }
-                                    WorkspaceScreen.Habits -> key(editor.key.sessionId) {
+                                    WorkspaceScreen.Habits -> screens.SaveableStateProvider("habits") {
                                         HabitsScreen(editor.key.sessionId, model.habits)
                                     }
                                     else -> Unit
@@ -553,39 +673,6 @@ private fun GraphWorkspace(
         }
     }
 
-    }
-
-    if (showGraphs && canBrowseGraphs) {
-        AlertDialog(
-            onDismissRequest = { showGraphs = false },
-            title = { Text(stringResource(R.string.local_graphs), style = MaterialTheme.typography.headlineSmall) },
-            text = {
-                Column(
-                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GraphControls(
-                        state = state,
-                        enabled = canSwitch,
-                        onOpenGraph = {
-                            showGraphs = false
-                            model.openGraph(it)
-                        },
-                        onCreateGraph = {
-                            showGraphs = false
-                            model.createGraph(it)
-                        },
-                        onCloseGraph = {
-                            showGraphs = false
-                            model.closeGraph()
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showGraphs = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
     }
 }
 
@@ -616,7 +703,7 @@ internal fun WorkspaceNavigation(
     val palette = LocalJournalColors.current
     Column(Modifier.fillMaxWidth().background(palette.actionBarBackground)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
-        Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup()) {
             for (item in WorkspaceDestination.entries) {
                 val active = item == current
                 val available = enabled(item)
@@ -626,27 +713,20 @@ internal fun WorkspaceNavigation(
                     else -> palette.navIdleText
                 }
                 Column(
-                    Modifier.weight(1f).heightIn(min = 56.dp)
+                    Modifier.weight(1f).heightIn(min = 56.dp).fillMaxHeight().testTag("workspace-tab-${item.name}")
                         .selectable(selected = active, enabled = available, role = Role.Tab) { onSelect(item) }
-                        .drawBehind {
-                            if (active) {
-                                val width = 48.dp.toPx()
-                                val height = 30.dp.toPx()
-                                drawRoundRect(
-                                    color = palette.buttonActiveFill,
-                                    topLeft = Offset(center.x - width / 2f, 4.dp.toPx()),
-                                    size = Size(width, height),
-                                    cornerRadius = CornerRadius(10.dp.toPx()),
-                                )
-                            }
-                        }.padding(horizontal = 2.dp, vertical = 6.dp),
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Icon(painterResource(item.icon), null, Modifier.size(22.dp), tint = color)
+                    Box(Modifier.size(50.dp, 30.dp).then(
+                        if (active) Modifier.background(palette.buttonActiveFill, CircleShape) else Modifier
+                    ), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(item.icon), null, Modifier.size(22.dp), tint = color)
+                    }
                     Text(stringResource(item.label), style = MaterialTheme.typography.labelMedium, color = color,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        textAlign = TextAlign.Center)
+                        textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

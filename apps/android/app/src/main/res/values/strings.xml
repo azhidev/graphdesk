@@ -229,6 +229,17 @@
     <string name="workspace_rename_invalid">Enter a valid page title without [ ] or line breaks.</string>
     <string name="workspace_rename_conflict">A page or journal day already uses this path.</string>
     <string name="workspace_rename_failed">Could not rename the page. Try again.</string>
+    <string name="workspace_settings">Settings</string>
+    <string name="workspace_graph_appearance">Theme and language apply to this graph.</string>
+    <string name="workspace_all_graphs">Calendar choice applies to all graphs.</string>
+    <string name="workspace_writing">Writing</string>
+    <string name="workspace_compact_spacing">Compact journal spacing</string>
+    <string name="workspace_font_device">Writing follows the font size on your device.</string>
+    <string name="workspace_display_settings">Device display settings</string>
+    <string name="workspace_jalali">Jalali</string>
+    <string name="workspace_template_hint">Off by default. Edit and save a template for this graph.</string>
+    <string name="workspace_finish_edit">Finish your current edit before opening settings.</string>
+    <string name="daily_template_required">Add a block to enable the template.</string>
     <string name="workspace_appearance">Appearance</string>
     <string name="workspace_language">Language</string>
     <string name="workspace_theme">Theme</string>
@@ -361,7 +372,7 @@
     <string name="journal_tracked_time_collapse">Hide tracked time details</string>
     <string name="daily_template_title">Daily template</string>
     <string name="daily_template_enabled">Enabled</string>
-    <string name="daily_template_help">A preview appears on eligible empty days, including past and future dates. Editing a preview row saves the template for that day. Changing or disabling the template leaves existing journals unchanged.</string>
+    <string name="daily_template_help">Unused days show a preview. Editing a preview row applies the template to that day. Days you cleared stay empty.</string>
     <string name="template_lookup_failed">Could not verify this day or its saved input. Retry before editing.</string>
     <string name="template_input_saving">Saving your edit…</string>
     <string name="template_first_input">First input</string>

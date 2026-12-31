@@ -229,6 +229,17 @@
     <string name="workspace_rename_invalid">عنوان صفحه‌ای معتبر و بدون [ ] یا شکست خط وارد کنید.</string>
     <string name="workspace_rename_conflict">صفحه یا روز ژورنالی از این مسیر استفاده می‌کند.</string>
     <string name="workspace_rename_failed">تغییر نام صفحه انجام نشد. دوباره تلاش کنید.</string>
+    <string name="workspace_settings">تنظیمات</string>
+    <string name="workspace_graph_appearance">تم و زبان فقط برای این گراف تغییر می‌کنند.</string>
+    <string name="workspace_all_graphs">انتخاب تقویم برای همهٔ گراف‌ها اعمال می‌شود.</string>
+    <string name="workspace_writing">نوشتن</string>
+    <string name="workspace_compact_spacing">فاصله‌گذاری فشرده در ژورنال</string>
+    <string name="workspace_font_device">اندازهٔ متن از تنظیمات قلم دستگاه پیروی می‌کند.</string>
+    <string name="workspace_display_settings">تنظیمات نمایشگر دستگاه</string>
+    <string name="workspace_jalali">هجری شمسی</string>
+    <string name="workspace_template_hint">به‌طور پیش‌فرض خاموش است. قالب این گراف را ویرایش و ذخیره کنید.</string>
+    <string name="workspace_finish_edit">پیش از باز کردن تنظیمات، ویرایش فعلی را تمام کنید.</string>
+    <string name="daily_template_required">برای فعال کردن قالب یک بلوک اضافه کنید.</string>
     <string name="workspace_appearance">ظاهر برنامه</string>
     <string name="workspace_language">زبان</string>
     <string name="workspace_theme">تم</string>
@@ -361,7 +372,7 @@
     <string name="journal_tracked_time_collapse">پنهان کردن جزئیات زمان ثبت‌شده</string>
     <string name="daily_template_title">قالب روزانه</string>
     <string name="daily_template_enabled">فعال</string>
-    <string name="daily_template_help">در روزهای خالی واجد شرایط، از جمله روزهای گذشته و آینده، پیش‌نمایش نشان داده می‌شود. با ویرایش یک ردیف، الگو برای همان روز ذخیره می‌شود. تغییر یا غیرفعال کردن الگو ژورنال‌های قبلی را تغییر نمی‌دهد.</string>
+    <string name="daily_template_help">در روزهای استفاده‌نشده فقط پیش‌نمایش می‌بینید. با ویرایش یک ردیف، قالب برای همان روز اعمال می‌شود. روزهایی که پاک کرده‌اید خالی می‌مانند.</string>
     <string name="template_lookup_failed">بررسی این روز یا ورودی ذخیره‌شده ممکن نشد. پیش از ویرایش دوباره تلاش کنید.</string>
     <string name="template_input_saving">در حال ذخیرهٔ ویرایش…</string>
     <string name="template_first_input">ورودی نخست</string>

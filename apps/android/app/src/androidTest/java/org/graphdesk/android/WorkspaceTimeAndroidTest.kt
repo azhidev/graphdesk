@@ -51,6 +51,58 @@ class WorkspaceTimeAndroidTest {
     @Test
     fun seededPersianDarkTimeHistoryAndReport() = verifyTime(Locale.forLanguageTag("fa-IR"), true)
 
+    @Test
+    fun reportZoneSplitsAtCivilMidnightWithoutChangingHistory() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val dir = Files.createTempDirectory(app.noBackupFilesDir.toPath(), "olive-time-boundary-").toFile()
+        val fixture = object : ContextWrapper(app) {
+            override fun getNoBackupFilesDir() = dir
+        }
+        try {
+            val graph = AndroidGraph(fixture)
+            try {
+                val active = checkNotNull((graph.createGraph(null, "Report zone boundary fixture") as GraphResult.Ok).value.active)
+                val session = active.sessionId
+                suspend fun change(value: TimeTrackingChange): TimeTrackingSnapshot =
+                    (graph.writeTimeTracking(session, TimeTrackingRequest(UUID.randomUUID().toString(), value)) as GraphResult.Ok).value
+                val id = change(TimeTrackingChange.AddActivity("Overnight")).activities.single().id
+                // A fixed completed month boundary; never change the emulator or user clock.
+                val start = java.time.Instant.parse("2026-11-30T20:00:00Z").toEpochMilli()
+                val end = java.time.Instant.parse("2026-11-30T21:00:00Z").toEpochMilli()
+                val nov30 = java.time.LocalDate.of(2026, 11, 30)
+                val dec1 = nov30.plusDays(1)
+                val tehran = ZoneId.of("Asia/Tehran")
+                val utc = ZoneId.of("UTC")
+                val before = change(TimeTrackingChange.AddInterval(id, start, end)).history.single()
+                val timing = HistoryTiming(before.startMs, checkNotNull(before.endMs), tehran)
+                assertEquals(nov30, timing.start.toLocalDate())
+                assertEquals(dec1, timing.end.toLocalDate())
+                assertTrue(timing.needsFullTimestamps)
+                assertEquals(3_600_000L, timing.elapsed.toMillis())
+                suspend fun sums(boundaries: List<Long>): List<Long> {
+                    val rows = (graph.readTimeReport(session, boundaries) as GraphResult.Ok).value
+                    return (0 until boundaries.size - 1).map { day ->
+                        rows.filter { it.activityId == id }.sumOf { it.completedDayMs[day] }
+                    }
+                }
+                suspend fun month(day: java.time.LocalDate, zone: ZoneId) =
+                    sums(TimeReportMonth.containing(day, WorkspaceCalendar.Gregorian, zone).boundaries())
+                assertEquals(1_800_000L, month(nov30, tehran).sum())
+                assertEquals(1_800_000L, month(dec1, tehran).sum())
+                assertEquals(3_600_000L, month(nov30, utc).sum())
+                assertEquals(0L, month(dec1, utc).sum())
+                // Journal's day boundaries use this same report projection.
+                assertEquals(listOf(1_800_000L, 1_800_000L),
+                    sums(listOf(nov30, dec1, dec1.plusDays(1)).map { it.timeReportBoundary(tehran) }))
+                assertEquals(listOf(3_600_000L, 0L),
+                    sums(listOf(nov30, dec1, dec1.plusDays(1)).map { it.timeReportBoundary(utc) }))
+                val after = (graph.readTimeTracking(session, 0u) as GraphResult.Ok).value.history.single()
+                assertEquals(before, after)
+            } finally { graph.close() }
+        } finally { dir.deleteRecursively() }
+        Unit
+    }
+
     private fun verifyTime(locale: Locale, dark: Boolean) {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val dir = Files.createTempDirectory(app.noBackupFilesDir.toPath(), "olive-time-").toFile()
@@ -193,7 +245,13 @@ class WorkspaceTimeAndroidTest {
 
     private fun capture(app: Context, name: String) {
         compose.waitForIdle()
-        val screenshot = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        // The semantics can settle before the rendered Android surface or dialog transition.
+        // Settle only screenshot evidence; functional assertions still use explicit conditions.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        android.os.SystemClock.sleep(350)
+        instrumentation.waitForIdleSync()
+        val screenshot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         File(app.filesDir, name).outputStream().use { check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         screenshot.recycle()
     }

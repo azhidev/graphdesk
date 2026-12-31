@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -92,6 +93,7 @@ internal fun WorkspaceMenu(
     onMenuOpened: () -> Unit = {},
     onMenuClosed: () -> Unit = {},
     onDailyTemplate: (() -> Unit)? = null,
+    settingsEnabled: Boolean = true,
     content: @Composable (openMenu: () -> Unit) -> Unit,
 ) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -108,20 +110,25 @@ internal fun WorkspaceMenu(
         drawerState = drawer,
         gesturesEnabled = drawer.isOpen,
         drawerContent = {
-            ModalDrawerSheet {
-                Row(Modifier.fillMaxWidth().padding(WorkspaceDesign.gutter), verticalAlignment = Alignment.CenterVertically) {
+            val palette = LocalJournalColors.current
+            ModalDrawerSheet(drawerContainerColor = palette.outlineSurface) {
+                Row(Modifier.fillMaxWidth().padding(start = WorkspaceDesign.gutter, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(painterResource(R.drawable.workspace_graph), null, Modifier.size(32.dp)
+                        .background(palette.accent, WorkspaceDesign.shape).padding(6.dp), tint = palette.onPrimaryButton)
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.workspace_menu), style = journalHeadingTextStyle())
+                        Text(stringResource(R.string.app_name), Modifier.semantics { heading() },
+                            style = journalBrandTextStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (graphName != null) Text(graphName, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium.forUserContent(graphName))
+                            overflow = TextOverflow.Ellipsis, color = palette.toolsText,
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
+                                .forUserContent(graphName))
                     }
                     IconButton(onClick = close) {
                         Icon(painterResource(R.drawable.journal_close), stringResource(R.string.close_dialog))
                     }
                 }
-                HorizontalDivider()
+                HorizontalDivider(color = palette.divider)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
                     for (item in WorkspaceDestination.entries) {
                         if (!enabled(item) && current != item) continue
@@ -130,6 +137,26 @@ internal fun WorkspaceMenu(
                             icon = { Icon(painterResource(item.icon), null) },
                             modifier = Modifier.padding(horizontal = 12.dp),
                             onClick = { close(); if (item != current && enabled(item)) onSelect(item) },
+                        )
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = palette.divider)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("workspace-menu-settings")
+                        .heightIn(min = WorkspaceDesign.touch)
+                        .clickable(enabled = settingsEnabled, role = Role.Button) { close(); onAppearance() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(painterResource(R.drawable.workspace_settings), null, Modifier.size(22.dp), tint = palette.accent)
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.workspace_settings), style = MaterialTheme.typography.titleMedium)
+                            if (!settingsEnabled) WorkspaceHint(stringResource(R.string.workspace_finish_edit))
+                        }
+                    }
+                    if (onDailyTemplate != null) {
+                        NavigationDrawerItem(
+                            label = { Text(stringResource(R.string.daily_template_title)) }, selected = false,
+                            icon = { Icon(painterResource(R.drawable.workspace_journal), null) },
+                            modifier = Modifier.padding(horizontal = 12.dp).testTag("workspace-menu-template"),
+                            onClick = { close(); onDailyTemplate() },
                         )
                     }
                     if (graphs.isNotEmpty() || onManageGraphs != null) {
@@ -145,7 +172,7 @@ internal fun WorkspaceMenu(
                             val eligible = active || canSwitchGraphs
                             val label = stringResource(
                                 if (active) R.string.current_graph else R.string.open_named_graph,
-                                graph.displayName,
+                                "\u2068${graph.displayName}\u2069",
                             )
                             WorkspaceGraphRow(
                                 graph = graph,
@@ -165,7 +192,7 @@ internal fun WorkspaceMenu(
                             val label = stringResource(R.string.workspace_manage_graphs)
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = WorkspaceDesign.touch).testTag("workspace-menu-graphs")
                                     .clickable(role = Role.Button) { close(); onManageGraphs() }
                                     .semantics(mergeDescendants = true) { contentDescription = label }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -181,25 +208,6 @@ internal fun WorkspaceMenu(
                         }
                     }
                 }
-                HorizontalDivider()
-                if (onDailyTemplate != null) {
-                    Text(stringResource(R.string.journal_settings),
-                        Modifier.padding(horizontal = 24.dp, vertical = 6.dp).semantics { heading() },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    NavigationDrawerItem(
-                        label = { Text(stringResource(R.string.daily_template_title)) }, selected = false,
-                        icon = { Icon(painterResource(R.drawable.workspace_journal), null) },
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        onClick = { close(); onDailyTemplate() },
-                    )
-                }
-                NavigationDrawerItem(
-                    label = { Text(stringResource(R.string.workspace_appearance)) }, selected = false,
-                    icon = { Icon(painterResource(R.drawable.workspace_settings), null) },
-                    modifier = Modifier.padding(12.dp),
-                    onClick = { close(); onAppearance() },
-                )
             }
         },
     ) { content { opened(); scope.launch { drawer.open() } } }

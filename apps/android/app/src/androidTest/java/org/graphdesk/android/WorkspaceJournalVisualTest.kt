@@ -140,7 +140,13 @@ class WorkspaceJournalVisualTest {
 
     private fun capture(app: Context, name: String) {
         compose.waitForIdle()
-        val screenshot = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        // The semantics can settle before the rendered Android surface or dialog transition.
+        // Settle only screenshot evidence; functional assertions still use explicit conditions.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        android.os.SystemClock.sleep(350)
+        instrumentation.waitForIdleSync()
+        val screenshot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         File(app.filesDir, name).outputStream().use { check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         screenshot.recycle()
     }

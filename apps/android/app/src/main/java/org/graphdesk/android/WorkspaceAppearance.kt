@@ -1,39 +1,56 @@
 package org.graphdesk.android
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -223,13 +240,214 @@ internal fun workspaceColors(dark: Boolean) = with(journalColors(dark)) {
 }
 
 @Composable
-private fun SettingsGroup(label: Int, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(label), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+internal fun WorkspacePageBar(title: Int, onBack: () -> Unit, backEnabled: Boolean = true) {
+    val palette = LocalJournalColors.current
+    Row(Modifier.fillMaxWidth().background(palette.outlineSurface)
+        .padding(start = 4.dp, end = WorkspaceDesign.gutter, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onBack, enabled = backEnabled,
+            modifier = Modifier.heightIn(min = WorkspaceDesign.touch).testTag("workspace-back")) {
+            Text(stringResource(R.string.workspace_back))
+        }
+        Text(stringResource(title), Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleLarge)
+    }
+    HorizontalDivider(color = palette.divider)
+}
+
+@Composable
+private fun SettingsHeading(label: Int) {
+    Text(stringResource(label), Modifier.padding(top = 16.dp, bottom = 6.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun SettingsChoices(label: Int, content: @Composable () -> Unit) {
+    Text(stringResource(label), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge,
+        color = LocalJournalColors.current.toolsText)
+    FlowRow(Modifier.fillMaxWidth().selectableGroup().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        content()
     }
 }
 
+@Composable
+private fun SettingsChoice(label: Int, selected: Boolean, tag: String, onSelect: () -> Unit) {
+    val palette = LocalJournalColors.current
+    val text = stringResource(label)
+    val color = if (selected) MaterialTheme.colorScheme.primary else palette.bodyText
+    Row(Modifier.testTag(tag).clip(WorkspaceDesign.shape)
+        .background(if (selected) palette.buttonActiveFill else palette.headerTray)
+        .selectable(selected, role = Role.RadioButton, onClick = onSelect)
+        .sizeIn(minWidth = WorkspaceDesign.touch, minHeight = WorkspaceDesign.touch)
+        .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (selected) Icon(painterResource(R.drawable.journal_ok), null, Modifier.size(16.dp), tint = color)
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content)
+            .forUserContent(text), color = color, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun AppearanceControls(
+    appearance: WorkspaceAppearance,
+    onChange: (WorkspaceAppearance) -> Unit,
+    jalaliLabel: Int = R.string.workspace_jalali,
+) {
+    SettingsChoices(R.string.workspace_theme) {
+        for (theme in WorkspaceTheme.entries) {
+            SettingsChoice(theme.label, theme == appearance.theme, "settings-theme-${theme.name}") {
+                onChange(appearance.copy(theme = theme))
+            }
+        }
+    }
+    SettingsChoices(R.string.workspace_language) {
+        for (language in WorkspaceLanguage.entries) {
+            SettingsChoice(language.label, language == appearance.language, "settings-language-${language.name}") {
+                onChange(appearance.copy(language = language))
+            }
+        }
+    }
+    SettingsChoices(R.string.time_report_calendar) {
+        SettingsChoice(R.string.workspace_calendar_language, appearance.calendar == null, "settings-calendar-auto") {
+            onChange(appearance.copy(calendar = null))
+        }
+        for (calendar in WorkspaceCalendar.entries) {
+            val label = if (calendar == WorkspaceCalendar.Persian) jalaliLabel else calendar.label
+            SettingsChoice(label, calendar == appearance.calendar, "settings-calendar-${calendar.name}") {
+                onChange(appearance.copy(calendar = calendar))
+            }
+        }
+    }
+    val locale = LocalConfiguration.current.locales[0]
+    val calendar = LocalWorkspaceCalendar.current
+    val today = java.time.LocalDate.now()
+    val date = remember(calendar, locale, today) { calendar.formatDay(today, locale) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(painterResource(R.drawable.workspace_calendar), null, Modifier.size(20.dp),
+            tint = LocalJournalColors.current.accent)
+        Column(Modifier.weight(1f)) {
+            Text("\u2068$date\u2069", Modifier.testTag("settings-date"),
+                style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Content).forUserContent(date))
+            WorkspaceHint(stringResource(R.string.workspace_all_graphs))
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceSettingSwitch(
+    label: Int, value: Boolean, tag: String, enabled: Boolean = true, onChange: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().testTag(tag)
+        .toggleable(value = value, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+        .heightIn(min = WorkspaceDesign.touch).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = value, enabled = enabled, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun SettingsLink(label: Int, icon: Int, tag: String, hint: String?, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().testTag(tag).clickable(role = Role.Button, onClick = onOpen)
+        .heightIn(min = WorkspaceDesign.touch).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(painterResource(icon), null, Modifier.size(22.dp), tint = LocalJournalColors.current.accent)
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(label), style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary)
+            if (hint != null) WorkspaceHint(hint)
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceSettingsScreen(
+    graphId: String,
+    graphName: String?,
+    appearance: WorkspaceAppearance,
+    onAppearanceChange: (WorkspaceAppearance) -> Unit,
+    compact: Boolean,
+    onCompactChange: (Boolean) -> Unit,
+    onDisplaySettings: (() -> Unit)?,
+    onDailyTemplate: () -> Unit,
+    onManageGraphs: () -> Unit,
+    onBack: () -> Unit,
+    canUpdate: () -> Boolean,
+) {
+    val context = LocalContext.current.applicationContext
+    val preferences = remember(context) { JournalPreferences(context) }
+    var journal by remember(graphId, preferences) { mutableStateOf(preferences.read(graphId)) }
+    val palette = LocalJournalColors.current
+    Column(Modifier.fillMaxSize().testTag("workspace-settings")) {
+        WorkspacePageBar(R.string.workspace_settings, onBack)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = WorkspaceDesign.gutter).padding(bottom = 24.dp)) {
+            if (graphName != null) {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(painterResource(R.drawable.workspace_graph), null, Modifier.size(20.dp), tint = palette.accent)
+                    Text(graphName, Modifier.weight(1f), maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, style = journalBrandTextStyle().forUserContent(graphName))
+                }
+            }
+            SettingsHeading(R.string.workspace_appearance)
+            WorkspaceHint(stringResource(R.string.workspace_graph_appearance))
+            AppearanceControls(appearance, onAppearanceChange)
+            HorizontalDivider(color = palette.divider)
+            SettingsHeading(R.string.workspace_writing)
+            Text(stringResource(R.string.workspace_font_device), style = journalBlockTextStyle())
+            if (onDisplaySettings != null) {
+                TextButton(onClick = onDisplaySettings,
+                    modifier = Modifier.heightIn(min = WorkspaceDesign.touch).testTag("settings-display")) {
+                    Text(stringResource(R.string.workspace_display_settings))
+                }
+            }
+            WorkspaceSettingSwitch(R.string.workspace_compact_spacing, compact, "settings-compact",
+                onChange = onCompactChange)
+            HorizontalDivider(color = palette.divider)
+            SettingsHeading(R.string.journal_settings)
+            WorkspaceHint(stringResource(R.string.workspace_per_graph))
+            SettingsChoices(R.string.workspace_journal_layout) {
+                for (continuous in listOf(true, false)) {
+                    SettingsChoice(if (continuous) R.string.journal_continuous else R.string.journal_day_by_day,
+                        journal.continuous == continuous, if (continuous) "settings-continuous" else "settings-day") {
+                        if (canUpdate()) {
+                            journal = journal.copy(continuous = continuous)
+                            preferences.save(graphId, journal)
+                        }
+                    }
+                }
+            }
+            WorkspaceSettingSwitch(R.string.journal_show_related, journal.relatedPages, "settings-related") {
+                if (canUpdate()) {
+                    journal = journal.copy(relatedPages = it)
+                    preferences.save(graphId, journal)
+                }
+            }
+            WorkspaceSettingSwitch(R.string.journal_show_tracked, journal.trackedTime, "settings-tracked") {
+                if (canUpdate()) {
+                    journal = journal.copy(trackedTime = it)
+                    preferences.save(graphId, journal)
+                }
+            }
+            WorkspaceSettingSwitch(R.string.journal_show_scheduled_habits, journal.scheduledHabits, "settings-scheduled") {
+                if (canUpdate()) {
+                    journal = journal.copy(scheduledHabits = it)
+                    preferences.save(graphId, journal)
+                }
+            }
+            SettingsLink(R.string.daily_template_title, R.drawable.workspace_journal, "settings-template",
+                stringResource(R.string.workspace_template_hint), onDailyTemplate)
+            HorizontalDivider(color = palette.divider)
+            SettingsLink(R.string.workspace_manage_graphs, R.drawable.workspace_graph, "settings-graphs",
+                null, onManageGraphs)
+        }
+    }
+}
+
+/** Global defaults for the library when there is no active graph. */
 @Composable
 internal fun WorkspaceAppearanceDialog(
     appearance: WorkspaceAppearance,
@@ -241,43 +459,9 @@ internal fun WorkspaceAppearanceDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.workspace_appearance)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 WorkspaceHint(stringResource(R.string.workspace_settings_now))
-                SettingsGroup(R.string.workspace_language) {
-                    for (language in WorkspaceLanguage.entries) FilterChip(
-                        selected = language == appearance.language,
-                        onClick = { onChange(appearance.copy(language = language)) },
-                        label = { Text(stringResource(language.label)) },
-                    )
-                }
-                HorizontalDivider()
-                SettingsGroup(R.string.time_report_calendar) {
-                    FilterChip(
-                        selected = appearance.calendar == null,
-                        onClick = { onChange(appearance.copy(calendar = null)) },
-                        label = { Text(stringResource(R.string.workspace_calendar_language)) },
-                    )
-                    for (calendar in WorkspaceCalendar.entries) FilterChip(
-                        selected = calendar == appearance.calendar,
-                        onClick = { onChange(appearance.copy(calendar = calendar)) },
-                        label = { Text(stringResource(calendar.label)) },
-                    )
-                }
-                val locale = LocalConfiguration.current.locales[0]
-                val calendar = LocalWorkspaceCalendar.current
-                val today = java.time.LocalDate.now()
-                Text(remember(calendar, locale, today) { calendar.formatDay(today, locale) },
-                    Modifier.fillMaxWidth().background(LocalJournalColors.current.dateCardBackground, WorkspaceDesign.shape)
-                        .padding(12.dp), style = MaterialTheme.typography.titleMedium,
-                    color = LocalJournalColors.current.dateCardText)
-                HorizontalDivider()
-                SettingsGroup(R.string.workspace_theme) {
-                    for (theme in WorkspaceTheme.entries) FilterChip(
-                        selected = theme == appearance.theme,
-                        onClick = { onChange(appearance.copy(theme = theme)) },
-                        label = { Text(stringResource(theme.label)) },
-                    )
-                }
+                AppearanceControls(appearance, onChange, jalaliLabel = R.string.time_report_persian)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = WorkspaceDesign.touch)) {
