@@ -5098,6 +5098,56 @@ Exact cross-midnight report-zone totals and full workspace navigation, physical
 device and migration acceptance remain open. No default branch merge or
 release. Next: final Settings and navigation shell, combined signed test APK.
 
+## Olive phase 4 — Native Settings, navigation shell and combined APK
+
+Owner-approved Olive presentation is implemented in the isolated Android pilot:
+Journal, Pages, Tasks, Habits, Time, Settings and navigation shell. Actual
+GPT-6.3 Astra on Runflare produced the six scoped Android source/resource
+changes in [338dfd9](https://github.com/azhidev/graphdesk/commit/338dfd9238010afc69f2464c2ff93fef01c2df3d);
+[corrected a643761](https://github.com/azhidev/graphdesk/commit/a6437616ce5f638b479d8d5492cff9acf7cb0c2f)
+increases menu/Settings hit areas to 48 dp and updates exact bidi drawer fixture.
+The active-graph Settings route is full-page with daily template and graph
+management child routes, real Back to the prior destination, and scoped
+session/draft/write/graph-switch guards. Existing theme/language and compact
+Journal options remain graph-local; explicit calendar choice is app-wide.
+Writing follows Android device text size (not a simulated in-app slider).
+Daily Template remains off by default, graph-scoped with explicit enable and
+save, and preview does not materialize until accepted first input. Pages
+exclude Journal by default and include them only through the filter; creation
+descending and real task/date ownership remain intact. No Core/FFI/schema,
+desktop or default branch merge/release.
+
+**Combined test candidate:** exact a6437616ce5f638b479d8d5492cff9acf7cb0c2f
+passed [host CI 53021528766](https://github.com/azhidev/graphdesk/actions/runs/53021528766)
+66/66 FFI, 85/85 selected JVM and signed Profile APK v25. Artifact 18353426172,
+APK SHA-256 `7638fb2213f4d5f51e223a8a3be761a2e663d54a85b062b4e70212742c6279e0`,
+ZIP SHA-256 `faa2619bf9b15afc1d90faea69bfd7274efcb3fd52fd73c0964cd56c67f64107`,
+expires 2027-01-07T19:05:04Z. Download from the public artifact link was
+independently verified HTTP 200 and same ZIP digest:
+https://nightly.link/azhidev/graphdesk/actions/artifacts/18353426172.zip
+
+[Emulator 53021528654](https://github.com/azhidev/graphdesk/actions/runs/53021528654)
+passed 44/44 non-skipped instrumentations: prior 36, five retained presentation
+tests, independent real midnight/zone report projection test (30m/30m Tehran
+versus 60m/0m UTC, unchanged History), and two actual GraphWorkspace EN/light
+and FA/dark fixture tests for Settings, independent calendar/language, opt-in
+template dirty discard and Back, graph list, settings scopes, dirty note guard
+and return to Pages. Evidence artifact 18353317792 verified ZIP SHA-256
+`33138c653e33cd34e08f763ea61e2e22c5b3eb65dd15ce3898a77a9db5176ef2`
+contains 34 component/native shell screenshots plus two launch screenshots
+and logs. Eight Settings/shell frames inspected at 320x640, English/Jalali and
+Persian/Gregorian, and settled re-captures confirmed actual English Habits rows,
+both Time dialogs, Persian Tasks and English Journal. Full real-device theme,
+IME, TalkBack and 200% font acceptance remain open. The fixture verifies graph
+preference scope and graph-list navigation, not a physical two-graph switch
+roundtrip; manual two-graph scope and graph upgrade acceptance remain open.
+Scheduled habit exact detail from Journal is deferred until a safe stable-ID
+route exists, no name matching or Core change. Do not install on the main
+phone with an existing graph before verifying migration and backup/recovery
+readiness; package startup may automatically open/migrate existing data.
+Use a separate disposable graph/device or compatible emulator. Candidate
+is test-ready, not a production release or default-branch integration.
+
 ## Candidate #7 — Android Journal Daily Template preview and first input
 
 **Implementation:** isolated Android-first candidate; provisional schema 17.
