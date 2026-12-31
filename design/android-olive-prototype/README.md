@@ -2,7 +2,7 @@
 
 A mobile design study for review. Open [index.html](index.html) directly in a current Chromium browser with [app.js](app.js) and [styles.css](styles.css) beside it. There is no build or server. Use a portrait viewport or narrow the window. Wide windows center a 460 CSS pixel workspace. Reload to restore the fictional examples.
 
-The initial graph is Studio. Today is fixed to Wednesday, 30 December 2026 to match the [desktop demo](../../reference/desktop-original.html). The time sample starts at 14:32 and advances during the session. Weekend starts empty. Use fictional input only. No account, permissions, real graph, storage, tracker, remote font, or network service is involved.
+The initial graph is Studio. Today is fixed to Wednesday, 30 December 2026 to match the [desktop demo](reference/desktop-original.html). The time sample starts at 14:32 and advances during the session. Weekend starts empty. Use fictional input only. No account, permissions, real graph, storage, tracker, remote font, or network service is involved.
 
 ## Route inventory
 
@@ -15,7 +15,7 @@ The five bottom destinations follow WorkspaceDestination in MainActivity. Each t
 | Quick capture | Floating pen on Journal or Tasks, or hold Today for a task. Add to today without leaving the current day. View follows the receipt. Closing an unfinished capture retains its text in this graph for this session. |
 | Outline and keyboard tools | Tap text or Add block. Tap a dot for type, fold, child, time record and deletion. Checkboxes toggle completion. Priority badges open task options. The scrollable toolbar offers a page picker, task conversion, indent, outdent, sibling moves, time, tomorrow, options and customization. Enter splits, Shift+Enter adds a line, Backspace on an empty leaf removes it. Escape finishes. |
 | Pages | Second tab. Filter and search the creation-ordered list. New page accepts slash paths and opens the first writing line. Pinning marks a row without affecting order. |
-| Page detail and Related pages | Open a page, ancestor, child, inline reference or search hit. Rename and edit here. The incoming source text is initially visible. Expand nested notes independently. Source links return to the owning block. |
+| Page detail and Related pages | Open a page, ancestor, child, inline reference or search hit. Rename and edit here. Incoming excerpts start expanded. Ordinary sources come first, newest update first, falling back to creation time. Newer creation breaks update ties. Exact ties retain source order. Journal sources follow by journal day, newest first. Expand nested notes independently. Source links return to the owning block. |
 | Graph search | Header magnifier or Ctrl/Command+K. Search titles and block text across the graph including journals. A hit highlights the block. Back restores the query and results. The editor’s Page link picker separately lists ordinary pages and supports creating one from selected text. |
 | Tasks | Third tab. Open and Completed, then All, A, B, C or No priority. Edit text inline, complete or reopen, adjust priority, follow a breadcrumb. Ordinary task options include an explicit date and a conversion-date reset. |
 | Habits | Fourth tab. Today’s deadlines, progress, upcoming habits, completion controls, new and edit forms. Tap a habit for its 14-day history, streak, points and corrections. Archive there. Archived habits opens the restore path. Optional Journal schedules link into the same detail. |
@@ -29,7 +29,7 @@ The five bottom destinations follow WorkspaceDestination in MainActivity. Each t
 
 ## Design decisions
 
-[Desktop Olive](../../reference/desktop-original.html) supplies the logo and icon paths, open writing surface, indented dot rails, warm dividers, priority colors, underlined references, sample stories and switched settings. The [Journal specification](../journal-prototype/DESIGN_SPEC.md), [hybrid capture](../journal-prototype/capture-hybrid.html), [retrieval](../journal-prototype/page-retrieval.html) and [journeys](../journal-prototype/workspace-journeys.html) informed the mirrored hillside date illustration, focused textarea, bottom sheets, return to results and capture from history. Related pages move below the outline. The main writing column has no desktop sidebar or device frame.
+[Desktop Olive](reference/desktop-original.html) supplies the logo and icon paths, open writing surface, indented dot rails, warm dividers, priority colors, underlined references, sample stories and switched settings. The [Journal specification](../journal-prototype/DESIGN_SPEC.md), [hybrid capture](../journal-prototype/capture-hybrid.html), [retrieval](../journal-prototype/page-retrieval.html) and [journeys](../journal-prototype/workspace-journeys.html) informed the mirrored hillside date illustration, focused textarea, bottom sheets, return to results and capture from history. Related pages move below the outline. The main writing column has no desktop sidebar or device frame.
 
 | CSS token | Light | Dark |
 | --- | --- | --- |
