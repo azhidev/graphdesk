@@ -22,7 +22,7 @@ import org.graphdesk.ffi.MobileDailyTemplateConfig
 import org.graphdesk.ffi.MobileDailyTemplateNode
 import java.time.LocalDate
 
-private fun templateOrder(nodes: List<MobileDailyTemplateNode>): List<MobileDailyTemplateNode> =
+internal fun templateOrder(nodes: List<MobileDailyTemplateNode>): List<MobileDailyTemplateNode> =
     buildList {
         fun visit(parent: UInt?) {
             nodes.filter { it.parent == parent }.forEach { add(it); visit(it.id) }
@@ -36,7 +36,7 @@ private fun templateSubtree(nodes: List<MobileDailyTemplateNode>, root: UInt): S
         visit(root)
     }
 
-private fun templateDepth(nodes: List<MobileDailyTemplateNode>, node: MobileDailyTemplateNode): Int {
+internal fun templateDepth(nodes: List<MobileDailyTemplateNode>, node: MobileDailyTemplateNode): Int {
     var depth = 0
     var parent = node.parent
     while (parent != null && depth < 8) { depth++; parent = nodes.firstOrNull { it.id == parent }?.parent }

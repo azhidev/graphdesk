@@ -559,7 +559,7 @@ fn upgrades_android_v11_backup_and_retains_v11_rows_and_recovery() {
     drop(graph);
     let conn = Connection::open(backup.path().join(FILE_NAME)).unwrap();
     assert_eq!(conn.query_row("SELECT payload FROM time_requests WHERE id=?1", [&interval], |row| row.get::<_, String>(0)).unwrap(), "retained receipt");
-    assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations", [], |row| row.get::<_, i64>(0)).unwrap(), 16);
+    assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations", [], |row| row.get::<_, i64>(0)).unwrap(), 17);
     assert_eq!(conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
     for (file, bytes) in sources.into_iter().zip(backups) {
         assert_eq!(fs::read(original.path().join(file)).unwrap(), bytes);

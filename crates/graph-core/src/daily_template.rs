@@ -52,6 +52,65 @@ pub struct DailyTemplateConfig {
     pub nodes: Vec<DailyTemplateNode>,
 }
 
+/// Historical first-write evidence retained independently of exclusions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JournalTemplateOutcome {
+    Legacy,
+    Applied,
+    Skipped,
+    Deleted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JournalTemplateExclusion {
+    Deleted,
+    Cleared,
+}
+
+/// Read-only classification. Only EligiblePreview permits automatic preview.
+/// This classification does not authorize or perform materialization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JournalTemplateDisposition {
+    ExistingContent,
+    Excluded,
+    TitleConflict,
+    ManualPreviewOnly,
+    Disabled,
+    EligiblePreview,
+}
+
+#[derive(Debug)]
+pub struct JournalTemplateSnapshot {
+    pub date: String,
+    pub page: Option<crate::Page>,
+    pub has_blocks: bool,
+    pub outcome: Option<JournalTemplateOutcome>,
+    pub exclusion: Option<JournalTemplateExclusion>,
+    pub title_conflict: bool,
+    pub config: DailyTemplateConfig,
+    pub disposition: JournalTemplateDisposition,
+}
+
+fn classify_journal_template(
+    has_blocks: bool,
+    outcome: Option<JournalTemplateOutcome>,
+    exclusion: Option<JournalTemplateExclusion>,
+    title_conflict: bool,
+    enabled: bool,
+) -> JournalTemplateDisposition {
+    use JournalTemplateDisposition::*;
+    if has_blocks { return ExistingContent; }
+    if exclusion.is_some() || outcome == Some(JournalTemplateOutcome::Deleted) {
+        return Excluded;
+    }
+    if title_conflict { return TitleConflict; }
+    // Historical outcomes cannot establish why a journal is now empty.
+    if outcome.is_some() { return ManualPreviewOnly; }
+    if !enabled { return Disabled; }
+    // eligible_from remains the boundary for the existing first-write protocol.
+    EligiblePreview
+}
+
 fn validate(nodes: &[DailyTemplateNode], enabled: bool) -> Result<String> {
     if nodes.len() > MAX_NODES || (enabled && nodes.is_empty()) {
         return Err(Error::Invalid("daily template requires 1–64 nodes when enabled".into()));
@@ -84,6 +143,81 @@ fn read(conn: &Connection) -> Result<DailyTemplateConfig> {
 
 impl Graph {
     pub fn daily_template(&self) -> Result<DailyTemplateConfig> { read(&self.conn) }
+
+    /// Read all evidence in one deferred SQLite transaction. No journal,
+    /// template outcome, exclusion, or block is created by this operation.
+    /// Schema 17 remains provisional. Close previous clients before upgrading.
+    /// Reading a snapshot never activates the daily template.
+    pub fn journal_template_snapshot(&self, date: &str) -> Result<JournalTemplateSnapshot> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Deferred)?;
+        let snapshot = Self::journal_template_snapshot_in(&tx, date)?;
+        tx.commit()?;
+        Ok(snapshot)
+    }
+
+    fn journal_template_snapshot_in(tx: &Transaction<'_>, date: &str) -> Result<JournalTemplateSnapshot> {
+        crate::validate_journal_date(date)?;
+
+        // A missing parent page must fail decoding instead of appearing pending.
+        // Physical existence includes blank blocks and ignores presentation.
+        let journal = tx.query_row(
+            "SELECT p.id,p.title,j.date,
+                    EXISTS(SELECT 1 FROM blocks b WHERE b.page_id=j.page_id)
+             FROM journals j LEFT JOIN pages p ON p.id=j.page_id WHERE j.date=?1",
+            [date], |r| Ok((crate::read_page(r)?, r.get::<_, bool>(3)?)),
+        ).optional()?;
+        let (page, has_blocks) = match journal {
+            Some((raw, has_blocks)) => (Some(crate::decode_page(raw)?), has_blocks),
+            None => (None, false),
+        };
+
+        let historical = tx.query_row(
+            "SELECT outcome FROM journal_template_state WHERE date=?1",
+            [date], |r| r.get::<_, String>(0),
+        ).optional()?;
+        let outcome = match historical.as_deref() {
+            None => None,
+            Some("legacy") => Some(JournalTemplateOutcome::Legacy),
+            Some("applied") => Some(JournalTemplateOutcome::Applied),
+            Some("skipped") => Some(JournalTemplateOutcome::Skipped),
+            Some("deleted") => Some(JournalTemplateOutcome::Deleted),
+            Some(_) => return Err(Error::Invalid("unknown journal template outcome".into())),
+        };
+        let reason = tx.query_row(
+            "SELECT reason FROM journal_template_exclusions WHERE date=?1",
+            [date], |r| r.get::<_, String>(0),
+        ).optional()?;
+        let exclusion = match reason.as_deref() {
+            None => None,
+            Some("deleted") => Some(JournalTemplateExclusion::Deleted),
+            Some("cleared") => Some(JournalTemplateExclusion::Cleared),
+            Some(_) => return Err(Error::Invalid("unknown journal template exclusion".into())),
+        };
+
+        let config = read(tx)?;
+        let title_conflict = if page.is_none() {
+            // Journal insertion reserves the canonical ISO string as title_key.
+            let owner = tx.query_row(
+                "SELECT j.date FROM pages p LEFT JOIN journals j ON j.page_id=p.id
+                 WHERE p.title_key=?1",
+                [date], |r| r.get::<_, Option<String>>(0),
+            ).optional()?;
+            match owner {
+                None => false,
+                Some(None) => true,
+                Some(Some(_)) => return Err(Error::Conflict("journal title belongs to another date".into())),
+            }
+        } else {
+            false
+        };
+        let disposition = classify_journal_template(
+            has_blocks, outcome, exclusion, title_conflict, config.enabled,
+        );
+        Ok(JournalTemplateSnapshot {
+            date: date.to_owned(), page, has_blocks, outcome, exclusion,
+            title_conflict, config, disposition,
+        })
+    }
 
     /// One page-scoped property read, not per-block lookups. Unknown or invalid
     /// display metadata falls back to normal text without rewriting that data.
@@ -126,6 +260,21 @@ impl Graph {
     }
 }
 
+/// Call only when the page was occupied before the operation, after all block
+/// writes in the same IMMEDIATE transaction. A persisted blank row counts.
+/// Historical first-write evidence and stronger deletion exclusions survive.
+pub(crate) fn record_clear_if_empty(tx: &Transaction<'_>, page: Uuid) -> Result<()> {
+    tx.execute(
+        "INSERT INTO journal_template_exclusions(date,reason)
+         SELECT j.date,'cleared' FROM journals j
+         WHERE j.page_id=?1
+           AND NOT EXISTS (SELECT 1 FROM blocks WHERE page_id=j.page_id)
+         ON CONFLICT(date) DO NOTHING",
+        [page.to_string()],
+    )?;
+    Ok(())
+}
+
 /// Must be called under the user's IMMEDIATE write transaction, before the
 /// requested block. A true return means the caller must treat seed rows as the
 /// undo baseline but include them in the visible result of this operation.
@@ -140,9 +289,18 @@ pub(crate) fn initialize(tx: &Transaction<'_>, page: Uuid) -> Result<bool> {
     let apply = config.enabled && config.eligible_from.as_ref().is_some_and(|start| &date >= start);
     tx.execute("INSERT INTO journal_template_state(date,outcome,template_writer) VALUES(?1,?2,15)", params![date, if apply {"applied"} else {"skipped"}])?;
     if !apply { return Ok(false); }
+    seed(tx, page, config.nodes)?;
+    Ok(true)
+}
+
+fn seed(
+    tx: &Transaction<'_>,
+    page: Uuid,
+    nodes: Vec<DailyTemplateNode>,
+) -> Result<HashMap<u32, Uuid>> {
     let mut identities: HashMap<u32, Uuid> = HashMap::new();
     let mut positions: HashMap<Option<u32>,i64> = HashMap::new();
-    for node in config.nodes {
+    for node in nodes {
         let parent = node.parent.map(|id| identities.get(&id).copied().ok_or_else(|| Error::Invalid("daily template parent missing".into()))).transpose()?;
         let position = positions.entry(node.parent).or_insert(0);
         let id=Uuid::new_v4();
@@ -157,5 +315,36 @@ pub(crate) fn initialize(tx: &Transaction<'_>, page: Uuid) -> Result<bool> {
         identities.insert(node.id,id);
         *position += 1;
     }
-    Ok(true)
+    Ok(identities)
+}
+
+/// Call inside the caller's IMMEDIATE transaction only for a first, non-retry
+/// input. Validate the selected node and changed text against the seeded
+/// baseline before committing. The caller owns history, receipt and rollback.
+pub(crate) fn materialize_preview(
+    tx: &Transaction<'_>,
+    date: &str,
+    expected_page: Option<Uuid>,
+    expected_config_revision: i64,
+) -> Result<(crate::Page, HashMap<u32, Uuid>)> {
+    let snapshot = Graph::journal_template_snapshot_in(tx, date)?;
+    if snapshot.disposition != JournalTemplateDisposition::EligiblePreview
+        || snapshot.page.as_ref().map(|page| page.id) != expected_page
+        || snapshot.config.revision != expected_config_revision
+        || !snapshot.config.enabled
+    {
+        return Err(Error::Conflict("journal template preview changed; refresh before editing".into()));
+    }
+
+    let page = match snapshot.page {
+        Some(page) => page,
+        None => crate::insert_journal_page(tx, date)?,
+    };
+    crate::references::resolve(tx)?;
+    tx.execute(
+        "INSERT INTO journal_template_state(date,outcome,template_writer) VALUES(?1,'applied',15)",
+        [date],
+    )?;
+    let identities = seed(tx, page.id, snapshot.config.nodes)?;
+    Ok((page, identities))
 }

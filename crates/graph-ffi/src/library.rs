@@ -224,6 +224,55 @@ impl GraphLibrary {
         }))
     }
 
+    pub fn journal_template_preview(
+        &self, session: SessionId, date: String,
+    ) -> Result<crate::MobileJournalTemplatePreview> {
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            Ok(open.editor.graph().journal_template_snapshot(&date)?.into())
+        }))
+    }
+
+    /// Submit only final accepted text. Outline reads can fail after commit.
+    /// Retry an uncertain result with the original request and preview identity.
+    pub fn accept_template_input(
+        &self, session: SessionId, input: crate::MobileTemplateFirstInput,
+    ) -> Result<JournalStructureResult> {
+        use crate::MobileTemplateTarget;
+        use graph_core::{TemplateFirstInput, TemplateFirstResult, TemplateTarget};
+
+        self.with_library(|state| state.active(&session)?.session.with_open(|open| {
+            let target = match input.target {
+                MobileTemplateTarget::Edit { node_id } => TemplateTarget::Edit { node_id },
+                MobileTemplateTarget::Capture { todo } => TemplateTarget::Capture { todo },
+            };
+            let TemplateFirstResult { page, block, edit } =
+                open.editor.accept_template_input(TemplateFirstInput {
+                    request_id: parse_id(&input.request_id)?,
+                    date: &input.date,
+                    expected_page: input.expected_page.as_deref().map(parse_id).transpose()?,
+                    expected_config_revision: input.expected_config_revision,
+                    target,
+                    content: &input.content,
+                })?;
+
+            // The session lock cannot prevent a different connection from writing.
+            let focus_id = block.id.to_string();
+            let revision = edit.revisions.get(&block.id).ok_or(GraphError::Conflict)?;
+            let outline = workspace::outline(&open.editor, page)?;
+            let row = outline.blocks.iter().find(|row| row.id == focus_id)
+                .ok_or(GraphError::Conflict)?;
+            if edit.focus_id != Some(block.id)
+                || row.revision != *revision
+                || row.content != block.content
+                || row.task_status != block.task_status
+                || row.parent_id != block.parent_id.map(|id| id.to_string())
+            {
+                return Err(GraphError::Conflict);
+            }
+            Ok(JournalStructureResult { outline, focus_id })
+        }))
+    }
+
     pub fn workspace_pages(&self, session: SessionId) -> Result<Vec<WorkspacePage>> {
         self.with_library(|state| state.active(&session)?.session.with_open(|open| {
             Ok(open.editor.graph().pages()?.into_iter().map(Into::into).collect())
@@ -915,5 +964,7 @@ fn reserve_slot(root: &Path, slot: Uuid) -> Result<PathBuf> {
     Ok(directory.join(FILE_NAME))
 }
 
+#[cfg(test)]
+mod template_preview_tests;
 #[cfg(test)]
 mod tests;

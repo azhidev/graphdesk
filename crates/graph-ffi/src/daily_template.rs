@@ -78,3 +78,59 @@ impl TryFrom<MobileDailyTemplateNode> for DailyTemplateNode {
             presentation: node.presentation.map(TryInto::try_into).transpose()?.filter(|p: &BlockPresentation| !p.is_empty()) })
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MobileJournalTemplateDisposition {
+    ExistingContent,
+    Excluded,
+    TitleConflict,
+    ManualPreviewOnly,
+    Disabled,
+    EligiblePreview,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MobileJournalTemplatePreview {
+    pub date: String,
+    pub disposition: MobileJournalTemplateDisposition,
+    pub config: MobileDailyTemplateConfig,
+    pub has_blocks: bool,
+    pub page: Option<crate::WorkspacePage>,
+}
+
+impl From<graph_core::JournalTemplateSnapshot> for MobileJournalTemplatePreview {
+    fn from(snapshot: graph_core::JournalTemplateSnapshot) -> Self {
+        use graph_core::JournalTemplateDisposition as Core;
+        use MobileJournalTemplateDisposition as Mobile;
+        Self {
+            date: snapshot.date,
+            disposition: match snapshot.disposition {
+                Core::ExistingContent => Mobile::ExistingContent,
+                Core::Excluded => Mobile::Excluded,
+                Core::TitleConflict => Mobile::TitleConflict,
+                Core::ManualPreviewOnly => Mobile::ManualPreviewOnly,
+                Core::Disabled => Mobile::Disabled,
+                Core::EligiblePreview => Mobile::EligiblePreview,
+            },
+            config: snapshot.config.into(),
+            has_blocks: snapshot.has_blocks,
+            page: snapshot.page.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum MobileTemplateTarget {
+    Edit { node_id: u32 },
+    Capture { todo: bool },
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MobileTemplateFirstInput {
+    pub request_id: String,
+    pub date: String,
+    pub expected_page: Option<String>,
+    pub expected_config_revision: i64,
+    pub target: MobileTemplateTarget,
+    pub content: String,
+}

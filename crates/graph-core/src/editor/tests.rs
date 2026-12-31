@@ -1,6 +1,113 @@
 use super::*;
 
 #[test]
+fn journal_delete_undo_redo_retains_clear_and_first_write() -> Result<()> {
+    use crate::{JournalTemplateDisposition, JournalTemplateExclusion, JournalTemplateOutcome};
+    let mut g = Graph::in_memory()?;
+    let date = "2026-12-04";
+    let page = g.create_journal(date)?.id;
+    let root = g.create_block(page, None, "root")?.id;
+    g.create_block(page, Some(root), "child")?;
+    let mut e = Editor::new(g);
+    let before = snapshot(&e.graph.conn, page)?;
+    assert_eq!(delete(&mut e, page, root)?.removed.len(), 2);
+    let cleared = e.graph().journal_template_snapshot(date)?;
+    assert!(!cleared.has_blocks);
+    assert_eq!(cleared.exclusion, Some(JournalTemplateExclusion::Cleared));
+    assert_eq!(cleared.outcome, Some(JournalTemplateOutcome::Skipped));
+    assert_eq!(cleared.disposition, JournalTemplateDisposition::Excluded);
+
+    e.history(page, false)?;
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    let restored = e.graph().journal_template_snapshot(date)?;
+    assert_eq!(restored.exclusion, Some(JournalTemplateExclusion::Cleared));
+    assert_eq!(restored.disposition, JournalTemplateDisposition::ExistingContent);
+    e.history(page, true)?;
+    let redone = e.graph().journal_template_snapshot(date)?;
+    assert!(!redone.has_blocks);
+    assert_eq!(redone.exclusion, Some(JournalTemplateExclusion::Cleared));
+    assert_eq!(redone.outcome, cleared.outcome);
+    Ok(())
+}
+
+#[test]
+fn journal_empty_noops_and_scoped_saves_do_not_record_clear() -> Result<()> {
+    let mut e = Editor::new(Graph::in_memory()?);
+    let date = "2026-12-05";
+    let page = e.journal(date)?.id;
+    for redo in [false, true] {
+        assert!(e.history(page, redo)?.removed.is_empty());
+    }
+    let noop = e.apply(page, EditAction::DeleteEmptyLeaf {
+        id: Uuid::new_v4(), forward: true, expected_task: None,
+    }, None)?;
+    assert!(noop.removed.is_empty());
+    let empty = e.graph().journal_template_snapshot(date)?;
+    assert!(!empty.has_blocks);
+    assert_eq!(empty.exclusion, None);
+    assert_eq!(empty.outcome, None);
+
+    let blank = e.apply(page, EditAction::Append, None)?.focus_id.unwrap();
+    let other = e.apply(page, EditAction::Append, None)?.focus_id.unwrap();
+    e.apply(page, EditAction::Save {
+        id: other, expected: "".into(), content: "text".into(),
+    }, None)?;
+    delete(&mut e, page, other)?;
+    assert_eq!(e.graph().page_blocks(page)?[0].id, blank);
+    assert_eq!(e.graph().journal_template_snapshot(date)?.exclusion, None);
+    e.history(page, false)?;
+    e.history(page, true)?;
+    assert_eq!(e.graph().journal_template_snapshot(date)?.exclusion, None);
+    Ok(())
+}
+
+#[test]
+fn journal_undo_first_append_records_clear_and_redo_preserves_it() -> Result<()> {
+    let mut e = Editor::new(Graph::in_memory()?);
+    let date = "2026-12-06";
+    let page = e.journal(date)?.id;
+    let id = e.apply(page, EditAction::Append, None)?.focus_id.unwrap();
+    assert_eq!(e.graph().journal_template_snapshot(date)?.exclusion, None);
+    assert_eq!(e.history(page, false)?.removed, vec![id]);
+    let cleared = e.graph().journal_template_snapshot(date)?;
+    assert!(!cleared.has_blocks);
+    assert_eq!(cleared.exclusion, Some(crate::JournalTemplateExclusion::Cleared));
+    assert_eq!(e.history(page, true)?.focus_id, Some(id));
+    let restored = e.graph().journal_template_snapshot(date)?;
+    assert!(restored.has_blocks);
+    assert_eq!(restored.exclusion, cleared.exclusion);
+    Ok(())
+}
+
+#[test]
+fn journal_failed_preservation_and_clear_write_leave_content_and_history_intact() -> Result<()> {
+    let mut g = Graph::in_memory()?;
+    let date = "2026-12-07";
+    let page = g.create_journal(date)?.id;
+    let id = g.create_block(page, None, "keep")?.id;
+    let mut e = Editor::new(g);
+    let before = snapshot(&e.graph.conn, page)?;
+    let token = e.prepare_delete(page, id)?.token;
+    let failed = e.apply_with_preservation(page, EditAction::Delete { id, token }, None,
+        || Err(Error::Conflict("preservation failed".into())));
+    assert!(matches!(failed, Err(Error::Conflict(message)) if message == "preservation failed"));
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    assert_eq!(e.graph().journal_template_snapshot(date)?.exclusion, None);
+    assert_eq!(e.history_state(page), (false, false));
+
+    e.graph.conn.execute_batch(
+        "CREATE TEMP TRIGGER reject_editor_clear AFTER INSERT ON journal_template_exclusions
+         WHEN NEW.reason='cleared'
+         BEGIN SELECT RAISE(ABORT,'reject clear'); END;",
+    )?;
+    assert!(matches!(delete(&mut e, page, id), Err(Error::Database(_))));
+    assert_eq!(snapshot(&e.graph.conn, page)?, before);
+    assert_eq!(e.graph().journal_template_snapshot(date)?.exclusion, None);
+    assert_eq!(e.history_state(page), (false, false));
+    Ok(())
+}
+
+#[test]
 fn guarded_task_undo_restores_conversion_date_only_for_the_exact_entry() -> Result<()> {
     use crate::TaskStatus::Todo;
 

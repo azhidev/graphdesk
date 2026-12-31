@@ -682,10 +682,61 @@ internal class JournalBlockEditor(
         }
     }
 
+    fun adoptTemplate(session: SessionId, intent: TemplateIntent, changed: JournalStructureResult): Boolean {
+        val latest = current(session) ?: return false
+        val page = changed.outline.page
+        val id = changed.focusId
+        val block = changed.outline.blocks.singleOrNull { it.id == id } ?: return false
+        if (!latest.ready || latest.loading || latest.recoveryProblem != null ||
+            latest.structureTarget != null || latest.enteringId != null ||
+            latest.line?.follow == true || id.isBlank() || page.journalDate != intent.date ||
+            (intent.page != null && page.id != intent.page) || block.content != intent.content ||
+            id in latest.working || latest.edits[id]?.let {
+                !it.settled || it.discarding || it.value.composition != null || it.base.revision > block.revision ||
+                    it.page != page.id || it.date != intent.date ||
+                    (it.base.revision == block.revision && it.base.content != block.content)
+            } == true ||
+            latest.recovered.any { it.base.id.value == id }) return false
+        applyStructure(latest, changed, intent.date, follow = true, templateCaret = intent.caret)
+        return true
+    }
+
+    // A change callback alone is not an acknowledgement. Wait for the normal
+    // editor worker to capture this exact edit against the adopted receipt.
+    suspend fun acceptTemplateText(day: TemplateDay, receipt: JournalStructureResult, later: TemplateText): Boolean {
+        val session = day.session
+        val id = receipt.focusId
+        val page = receipt.outline.page
+        val block = receipt.outline.blocks.singleOrNull { it.id == id } ?: return false
+        val base = BlockSnapshot(id, block.content, block.revision)
+        val before = current(session) ?: return false
+        val edit = before.edits[id] ?: return false
+        if (before.structureResult !== receipt || before.focus != id || before.locksInput(id) ||
+            before.structureTarget != null || id in before.working || page.journalDate != day.date ||
+            edit.page != page.id || edit.date != day.date || edit.base != base || !edit.settled ||
+            edit.value.text != block.content || edit.value.composition != null || edit.discarding) return false
+        change(session, id, templateField(later.text, later.caret))
+        val after = state.first { state ->
+            val row = state?.edits?.get(id)
+            state == null || state.session != session || state.focus != id || id !in state.working ||
+                row == null || row.value.text != later.text || row.captured != null || row.recoveryProblem != null
+        } ?: return false
+        val row = after.edits[id] ?: return false
+        if (after.session != session || after.focus != id || row.page != page.id || row.date != day.date ||
+            row.value.text != later.text || row.value.composition != null || row.discarding ||
+            row.recoveryProblem != null || row.saveProblem != null) return false
+        if (row.base == base && base.content == later.text) return true
+        val captured = row.captured ?: return false
+        return row.base == base && !captured.conflict && captured.pageId == page.id &&
+            (captured.date == null || captured.date == day.date) &&
+            captured.base.snapshotForEdit() == base && captured.content == later.text
+    }
+
     private fun applyStructure(
         latest: JournalBlockEditState, changed: JournalStructureResult, date: String, follow: Boolean,
         focusAtStart: Boolean = false,
         structureProblem: Pair<String, GraphProblem>? = null,
+        templateCaret: Int? = null,
     ): JournalBlockEditState {
         val blocks = changed.outline.blocks
         val byId = blocks.associateBy { it.id }
@@ -731,6 +782,13 @@ internal class JournalBlockEditor(
                     textField(block.content, atStart = focusAtStart),
                 )
             }
+        }
+        if (templateCaret != null && nextFocus != null) {
+            val block = byId.getValue(nextFocus)
+            edits[nextFocus] = JournalBlockEdit(
+                page, date, BlockSnapshot(block.id, block.content, block.revision),
+                templateField(block.content, templateCaret),
+            )
         }
         val flags = JournalHistoryFlags(changed.outline.canUndo, changed.outline.canRedo)
         if (nextFocus != latest.focus) fieldOwner = null

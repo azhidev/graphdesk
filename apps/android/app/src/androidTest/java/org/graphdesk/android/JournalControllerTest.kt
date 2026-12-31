@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.graphdesk.ffi.StoredJournalDraft
+import org.graphdesk.ffi.MobileDailyTemplateConfig
+import org.graphdesk.ffi.MobileJournalTemplateDisposition
+import org.graphdesk.ffi.MobileJournalTemplatePreview
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,12 +24,23 @@ class JournalControllerTest {
     private val session = SessionId("journal")
     private val graph = GraphId("graph")
     private val date = LocalDate.of(2026, 12, 2)
+    private val ordinary = CaptureIntegration(
+        object : CaptureStorage {
+            override suspend fun load(graph: String) = emptyList<CaptureAttempt>()
+            override suspend fun persist(day: TemplateDay, attempt: CaptureAttempt) = error("ordinary")
+            override suspend fun remove(day: TemplateDay, attempt: CaptureAttempt) = error("ordinary")
+        },
+        { true }, { true },
+        { MobileJournalTemplatePreview(it.date, MobileJournalTemplateDisposition.DISABLED,
+            MobileDailyTemplateConfig(0L, false, null, emptyList()), false, null) },
+        { _, _ -> error("ordinary") }, { _, _, _ -> error("ordinary") },
+    )
 
     @Test
     fun captureCoalescesEditsAndAddWaitsForTheLatestVersion() = runBlocking {
         withTimeout(5_000) {
             val repo = FakeRepository()
-            val controller = JournalController(repo, this)
+            val controller = JournalController(repo, this, ordinary)
             val states = controller.state.filterNotNull()
             controller.enter(session, graph)
             states.first { it.ready }
@@ -56,7 +70,7 @@ class JournalControllerTest {
     fun quickCaptureParksAnOlderDraftAndOnlyAcknowledgesTheSubmittedId() = runBlocking {
         withTimeout(5_000) {
             val repo = FakeRepository()
-            val controller = JournalController(repo, this)
+            val controller = JournalController(repo, this, ordinary)
             val states = controller.state.filterNotNull()
             controller.enter(session, graph)
             states.first { it.ready }
@@ -88,7 +102,7 @@ class JournalControllerTest {
             val stored = StoredJournalDraft("saved-id", date.toString(), "پیش‌نویس", 4, false, false)
             repo.pending = stored
             repo.rejectNextAdd = true
-            val controller = JournalController(repo, this)
+            val controller = JournalController(repo, this, ordinary)
             val states = controller.state.filterNotNull()
             controller.enter(session, graph)
             val ready = states.first { it.ready }
@@ -114,7 +128,7 @@ class JournalControllerTest {
             val stored = StoredJournalDraft("todo-id", date.toString(), "کار باقی‌مانده", 6, false, true)
             repo.pending = stored
             repo.rejectNextAdd = true
-            val controller = JournalController(repo, this)
+            val controller = JournalController(repo, this, ordinary)
             val states = controller.state.filterNotNull()
             controller.enter(session, graph)
             val ready = states.first { it.ready }
@@ -146,7 +160,7 @@ class JournalControllerTest {
     fun todoCaptureConvertsAnAcknowledgedDraftAndRetriesTheSameTodoBlock() = runBlocking {
         withTimeout(5_000) {
             val repo = FakeRepository()
-            val controller = JournalController(repo, this)
+            val controller = JournalController(repo, this, ordinary)
             val states = controller.state.filterNotNull()
             controller.enter(session, graph)
             states.first { it.ready }
@@ -184,7 +198,7 @@ class JournalControllerTest {
     fun todoCaptureDoesNotRewriteAnUnresolvedDraftOrLoseAnotherDaysDraft() = runBlocking {
         withTimeout(5_000) {
             val repo = FakeRepository()
-            val controller = JournalController(repo, this)
+            val controller = JournalController(repo, this, ordinary)
             val states = controller.state.filterNotNull()
             controller.enter(session, graph)
             states.first { it.ready }
@@ -221,7 +235,7 @@ class JournalControllerTest {
     fun prepareCaptureRefusesToRepurposeAnUncertainDifferentDayTodoDraft() = runBlocking {
         withTimeout(5_000) {
             val repo = FakeRepository()
-            val controller = JournalController(repo, this)
+            val controller = JournalController(repo, this, ordinary)
             val states = controller.state.filterNotNull()
             controller.enter(session, graph)
             states.first { it.ready }

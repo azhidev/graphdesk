@@ -276,7 +276,8 @@ private fun GraphWorkspace(
         }.collectAsStateWithLifecycle(
             model.journal.state.value?.takeIf { it.session == session }?.blocksGraphChange == true,
         )
-        !blocksBusy && !journalBusy
+        val templateDays by model.templateInputs.pending.collectAsStateWithLifecycle()
+        !blocksBusy && !journalBusy && templateDays.values.none { it.blocksSwitch }
     } else false
     var headerHeight by remember { mutableStateOf(0.dp) }
     var home by rememberSaveable { mutableStateOf(WorkspaceDestination.Journal) }

@@ -98,7 +98,6 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     private val graph = AndroidGraph(application)
     val habits = MobileHabits(graph, viewModelScope)
     val timeTracking = TimeTrackingController(graph, viewModelScope)
-    val journal = JournalController(graph, viewModelScope)
     val journalEdits = JournalBlockEditor(graph, viewModelScope)
     private val pagesCache = WorkspacePagesCache()
     private val mutablePagesRevision = MutableStateFlow(0L)
@@ -119,15 +118,86 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    suspend fun dailyTemplate(session: SessionId) = graph.dailyTemplate(session)
+    private val savedTemplateRevision = MutableStateFlow<Long?>(null)
+    val templateRevision = savedTemplateRevision.asStateFlow()
+    private val pendingEdits = JournalTemplatePendingStore(application.noBackupFilesDir)
+    val templateInputs = JournalTemplateInputController(
+        viewModelScope, pendingEdits, ::activeTemplateDay, graph::acceptTemplateInput, ::pagesChanged,
+        canSubmit = ::captureFree,
+        followUp = journalEdits::acceptTemplateText,
+    )
+
+    val journal = JournalController(graph, viewModelScope, CaptureIntegration(
+        store = JournalTemplateCaptureStore(application.noBackupFilesDir),
+        active = ::activeTemplateDay,
+        editFree = { day ->
+            pendingEdits.load(day) == null &&
+                (templateInputs.pending.value[day] ?: TemplatePending()) == TemplatePending()
+        },
+        preview = ::capturePreview,
+        commit = graph::acceptTemplateInput,
+        adopt = { day, attempt, result ->
+            pagesChanged(day.session)
+            val focus = journalEdits.state.value?.focus
+            // The editor consumes only date, page, content and caret for adoption.
+            val placement = TemplateIntent(attempt.request, day.date, attempt.page, attempt.revision,
+                0u, attempt.content, attempt.content.length)
+            (focus == null || focus == result.focusId) && journalEdits.adoptTemplate(day.session, placement, result)
+        },
+    ))
+
+    private fun captureFree(day: TemplateDay): Boolean {
+        val state = journal.state.value ?: return false
+        return state.session == day.session && state.graph.value == day.graph && state.ready &&
+            day.date !in state.reservedDays
+    }
+
+    private suspend fun capturePreview(day: TemplateDay): org.graphdesk.ffi.MobileJournalTemplatePreview? {
+        val revision = templateRevision.value
+        val read = graph.workspaceJournal(day.session, day.date)
+        if (read !is GraphResult.Ok) return null
+        val outline = read.value
+        val snapshot = templatePreview(day, revision) ?: return null
+        return snapshot.takeIf {
+            it.page == outline?.page && it.hasBlocks == !outline?.blocks.isNullOrEmpty() &&
+                (revision == null || it.config.revision == revision)
+        }
+    }
+
+    fun activeTemplateDay(day: TemplateDay): Boolean {
+        val screen = mutableState.value as? NoteScreenState.Available ?: return false
+        val editor = screen.editor ?: return false
+        return !cleared && !screen.editorFrozen && editor.key.sessionId == day.session &&
+            editor.note.graphId.value == day.graph
+    }
+
+    suspend fun templatePreview(day: TemplateDay, revision: Long?): org.graphdesk.ffi.MobileJournalTemplatePreview? {
+        if (!activeTemplateDay(day) || revision != templateRevision.value) return null
+        val result = graph.journalTemplatePreview(day.session, day.date)
+        if (!activeTemplateDay(day) || revision != templateRevision.value) return null
+        return (result as? GraphResult.Ok)?.value?.takeIf { it.date == day.date }
+    }
+
+    private fun observeTemplateRevision(session: SessionId, revision: Long) {
+        if (activePageSession() == session) {
+            savedTemplateRevision.update { known -> if (known == null || revision > known) revision else known }
+        }
+    }
+
+    suspend fun dailyTemplate(session: SessionId) = graph.dailyTemplate(session).also {
+        if (it is GraphResult.Ok) observeTemplateRevision(session, it.value.revision)
+    }
     suspend fun saveDailyTemplate(session: SessionId, revision: Long, enabled: Boolean,
         today: String, nodes: List<org.graphdesk.ffi.MobileDailyTemplateNode>) =
-        graph.saveDailyTemplate(session, revision, enabled, today, nodes)
+        graph.saveDailyTemplate(session, revision, enabled, today, nodes).also {
+            if (it is GraphResult.Ok) observeTemplateRevision(session, it.value.revision)
+        }
 
     suspend fun workspacePages(session: SessionId): GraphResult<List<WorkspacePage>> {
+        val revision = pagesRevision.value
         val result = graph.workspacePages(session)
         // Never write a late result into a session that is no longer active.
-        if (result is GraphResult.Ok && activePageSession() == session) pagesCache.put(session, result.value)
+        if (result is GraphResult.Ok && activePageSession() == session && pagesRevision.value == revision) pagesCache.put(session, result.value)
         return result
     }
 
@@ -182,10 +252,13 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         if (mutableState.value is NoteScreenState.OpenFailed) openLibrary()
     }
 
-    fun addJournalBlock(key: EditorKey) {
+    fun addJournalBlock(key: EditorKey, draftId: String) {
         val current = available() ?: return
         val editor = current.editor?.takeIf { it.key == key } ?: return
         if (!current.canChangeGraph || timeTracking.state.value != null) return
+        val draft = journal.state.value?.draft?.takeIf { it.id == draftId } ?: return
+        val day = TemplateDay(editor.key.sessionId, editor.note.graphId.value, draft.date.toString())
+        if (templateInputs.pending.value[day]?.busy == true) return
         journal.add(editor.key.sessionId)
     }
 
@@ -238,7 +311,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
 
     fun refreshGraphState() {
         val current = available() ?: return
-        if (!current.needsGraphRefresh || current.changingGraph) return
+        if (!current.needsGraphRefresh || current.changingGraph || templateInputs.blocksSwitch) return
         mutableState.value = current.copy(changingGraph = true)
         viewModelScope.launch {
             mutableState.value = reconciledGraphState(current, null)
@@ -250,7 +323,7 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
         action: suspend (SessionId?) -> GraphResult<LibrarySnapshot>,
     ) {
         val current = mutableState.value as? NoteScreenState.Available ?: return
-        if (!current.canChangeGraph || journal.blocksGraphChange(current.editor?.note?.graphId)) return
+        if (templateInputs.blocksSwitch || !current.canChangeGraph || journal.blocksGraphChange(current.editor?.note?.graphId)) return
         val source = current.editor?.key?.sessionId
         if (journalEdits.state.value?.takeIf { it.session == source }?.blocksGraphChange == true) return
         if (requireActive && source == null) return
@@ -309,7 +382,11 @@ internal class NoteViewModel(application: Application) : AndroidViewModel(applic
     private suspend fun screenWithDrafts(snapshot: LibrarySnapshot, previous: NoteEditor? = null): NoteScreenState.Available {
         val screen = snapshot.toScreen(previous)
         val editor = screen.editor
-        if (previous?.key?.sessionId != editor?.key?.sessionId) pagesCache.clear()
+        if (previous?.key?.sessionId != editor?.key?.sessionId) {
+            pagesCache.clear()
+            savedTemplateRevision.value = null
+            templateInputs.forgetSession()
+        }
         return if (editor == null || editor === previous) screen
         else screen.copy(editor = editor.copy(recovery = loadDrafts(editor)))
     }

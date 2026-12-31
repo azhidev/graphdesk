@@ -21,6 +21,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.graphdesk.ffi.GraphSession
 import org.graphdesk.ffi.JournalBlockAction
+import org.graphdesk.ffi.MobileDailyTemplateNode
+import org.graphdesk.ffi.MobileJournalTemplateDisposition
+import org.graphdesk.ffi.MobileTemplateFirstInput
+import org.graphdesk.ffi.MobileTemplateTarget
 import org.graphdesk.ffi.TimeTrackingChange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,6 +41,42 @@ import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class AndroidGraphTest {
+    @Test
+    fun templatePreviewAndAcceptedInputUseTheActiveSession() = runBlocking {
+        withFixture { fixture ->
+            val graph = AndroidGraph(fixture)
+            try {
+                val session = graph.createGraph(null, "Template").valueOrFail().activeOrFail().sessionId
+                val day = "2026-12-31"
+                val off = graph.journalTemplatePreview(session, day).valueOrFail()
+                assertEquals(MobileJournalTemplateDisposition.DISABLED, off.disposition)
+                val nodes = listOf(MobileDailyTemplateNode(7u, null, "Seed", "todo", null))
+                graph.saveDailyTemplate(session, off.config.revision, true, day, nodes).valueOrFail()
+                val preview = graph.journalTemplatePreview(session, day).valueOrFail()
+                assertEquals(MobileJournalTemplateDisposition.ELIGIBLE_PREVIEW, preview.disposition)
+                assertEquals(nodes, preview.config.nodes)
+                assertNull(preview.page)
+                assertNull(graph.workspaceJournal(session, day).valueOrFail())
+                val request = MobileTemplateFirstInput(
+                    UUID.randomUUID().toString(), day, preview.page?.id, preview.config.revision,
+                    MobileTemplateTarget.Edit(7u), "Accepted",
+                )
+                val result = graph.acceptTemplateInput(session, request).valueOrFail()
+                val block = result.outline.blocks.single()
+                assertEquals(result.focusId, block.id)
+                assertEquals("Accepted", block.content)
+                assertEquals("todo", block.taskStatus)
+                assertEquals(result, graph.acceptTemplateInput(session, request).valueOrFail())
+                graph.createGraph(session, "Other").valueOrFail()
+                val stale = GraphResult.Failed(GraphProblem.StaleSession)
+                assertEquals(stale, graph.journalTemplatePreview(session, day))
+                assertEquals(stale, graph.acceptTemplateInput(session, request))
+            } finally {
+                graph.close()
+            }
+        }
+    }
+
     @Test
     fun journalFeedReadsExistingDaysAndKeepsGraphAndBlockIdentity() = runBlocking {
         withFixture { fixture ->

@@ -63,9 +63,89 @@ pub struct SubmittedNote { pub page: crate::Page, pub block: Block, pub revision
 #[derive(Debug, Serialize)]
 pub struct NoteState { pub block: Option<Block>, pub revision: Option<i64>, pub deleted: bool }
 
+/// Only committed user input belongs here. Focus, navigation, composing text
+/// and blank Enter must stay local to the preview.
+#[derive(Debug, Clone, Copy)]
+pub enum TemplateTarget {
+    Edit { node_id: u32 },
+    Capture { todo: bool },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TemplateFirstInput<'a> {
+    pub request_id: Uuid,
+    pub date: &'a str,
+    pub expected_page: Option<Uuid>,
+    pub expected_config_revision: i64,
+    pub target: TemplateTarget,
+    pub content: &'a str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TemplateFirstResult {
+    pub page: crate::Page,
+    pub block: Block,
+    /// Full real page (including seed rows), focus and all text revisions.
+    pub edit: EditResult,
+}
+
+fn stale_input() -> Error {
+    Error::Conflict("template request or persisted target changed; refresh before editing".into())
+}
+
+impl TemplateFirstInput<'_> {
+    fn identity(&self) -> (&'static str, Option<u32>) {
+        match self.target {
+            TemplateTarget::Edit { node_id } => ("edit", Some(node_id)),
+            TemplateTarget::Capture { .. } => ("capture", None),
+        }
+    }
+
+    // Look up by request alone. A mismatched duplicate must never fall
+    // through to materialization, even when the new date is eligible.
+    fn retry(&self, conn: &Connection) -> Result<Option<(crate::Page, Uuid)>> {
+        let (kind, node) = self.identity();
+        let receipt = conn.query_row(
+            "SELECT r.page_id,r.block_id,
+                    r.date=?2 AND r.expected_page_id IS ?3 AND r.config_revision=?4
+                    AND r.kind=?5 AND r.node_id IS ?6 AND r.stale=0
+                    AND b.content IS ?7 AND b.task_status IS r.task_status
+                    AND v.revision IS r.revision
+                    AND (r.kind='edit' OR r.task_status IS ?8)
+             FROM journal_template_receipts r
+             LEFT JOIN blocks b ON b.id=r.block_id AND b.page_id=r.page_id
+             LEFT JOIN block_revisions v ON v.block_id=b.id
+             WHERE r.request_id=?1",
+            params![self.request_id.to_string(), self.date, self.expected_page.map(|p| p.to_string()),
+                self.expected_config_revision, kind, node, self.content,
+                matches!(self.target, TemplateTarget::Capture { todo: true })
+                    .then_some(crate::TaskStatus::Todo.as_str())],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)),
+        ).optional()?;
+        let Some((page_id, block_id, matches)) = receipt else { return Ok(None); };
+        if !matches { return Err(stale_input()); }
+        let page = crate::lookup_journal(conn, self.date)?.ok_or_else(stale_input)?;
+        if page.id.to_string() != page_id { return Err(stale_input()); }
+        Ok(Some((page, parse_id(&block_id)?)))
+    }
+
+    fn record(&self, conn: &Connection, block: &Block, revision: i64) -> Result<()> {
+        let (kind, node) = self.identity();
+        crate::changed(conn.execute(
+            "INSERT INTO journal_template_receipts
+             (request_id,date,expected_page_id,config_revision,kind,node_id,page_id,block_id,revision,task_status)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![self.request_id.to_string(), self.date, self.expected_page.map(|p| p.to_string()),
+                self.expected_config_revision, kind, node, block.page_id.to_string(),
+                block.id.to_string(), revision, block.task_status],
+        )?)
+    }
+}
+
 /// History is in-memory, page-scoped and bounded across the entire editor by
 /// 100 entries / 8 MiB (conservative retained-allocation accounting). Oversized
-/// edits still persist, but clear that page's history rather than cross a gap.
+/// ordinary edits persist and clear that page's history. First template input
+/// requires a retainable entry and fails before commit if it exceeds the budget.
 pub struct Editor {
     graph: Graph,
     history: History,
@@ -251,6 +331,87 @@ impl Editor {
         Ok(NoteState { block, revision, deleted })
     }
 
+    /// Accept final nonblank text once against an automatic preview. Reuse
+    /// the entire input on retry, including the original preview identity.
+    pub fn accept_template_input(&mut self, input: TemplateFirstInput<'_>) -> Result<TemplateFirstResult> {
+        let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.history.check_version(&tx)?;
+        let (page, id, baseline) = if let Some((page, id)) = input.retry(&tx)? {
+            (page, id, None)
+        } else {
+            if input.content.trim().is_empty() {
+                return Err(Error::Invalid("template input cannot be blank".into()));
+            }
+            let (page, ids) = crate::daily_template::materialize_preview(
+                &tx, input.date, input.expected_page, input.expected_config_revision,
+            )?;
+            let seeded = snapshot(&tx, page.id)?;
+            if seeded.len() != ids.len() { return Err(stale_input()); }
+            let id = match input.target {
+                TemplateTarget::Edit { node_id } => {
+                    let id = *ids.get(&node_id).ok_or_else(stale_input)?;
+                    let original = seeded.get(&id).ok_or_else(stale_input)?;
+                    if original.block.content == input.content {
+                        return Err(Error::Invalid("template text is unchanged".into()));
+                    }
+                    apply_action(&tx, page.id, &seeded, EditAction::Save {
+                        id, expected: original.block.content.clone(), content: input.content.to_owned(),
+                    })?;
+                    crate::references::sync(&tx, id, input.content, Some(&original.inline))?;
+                    id
+                }
+                TemplateTarget::Capture { todo } => {
+                    let id = Uuid::new_v4();
+                    insert_note(&tx, page.id, id, input.content, todo)?;
+                    id
+                }
+            };
+            (page, id, Some(seeded))
+        };
+
+        let after = snapshot(&tx, page.id)?;
+        let block = block(&after, id)?.clone();
+        let mut edit = result_diff(&Snapshot::new(), &after, Some(id));
+        edit.revisions = crate::text_revisions(&tx, page.id)?;
+        if edit.revisions.len() != after.len() || block.content != input.content {
+            return Err(stale_input());
+        }
+        let entry = if let Some(before) = baseline {
+            let entry = Entry {
+                delta: differences(&before, &after),
+                focus_before: before.contains_key(&id).then_some(id),
+                focus_after: Some(id),
+                serial: 0,
+            };
+            if entry.delta.len() != 1 || entry.delta[0].id != id {
+                return Err(stale_input());
+            }
+            if entry.bytes() + self.history.container_bytes() + 8192 > MAX_BYTES {
+                return Err(Error::Invalid("template input exceeds the session undo budget".into()));
+            }
+            // Fresh seed rows start at revision zero. Only the selected
+            // text save advances one, and neither path converts a task.
+            let (revision, task) = match input.target {
+                TemplateTarget::Edit { .. } => (1, before[&id].block.task_status.as_deref()),
+                TemplateTarget::Capture { todo } => (0, todo.then_some(crate::TaskStatus::Todo.as_str())),
+            };
+            if edit.revisions.get(&id) != Some(&revision) || block.task_status.as_deref() != task {
+                return Err(stale_input());
+            }
+            input.record(&tx, &block, revision)?;
+            Some(entry)
+        } else {
+            None
+        };
+        tx.commit()?;
+        if let Some(entry) = entry {
+            self.resolve_history(&page);
+            self.history.push(page.id, entry, None);
+        }
+        (edit.can_undo, edit.can_redo) = self.history.state(page.id);
+        Ok(TemplateFirstResult { page, block, edit })
+    }
+
     /// Retry only the identical intended UUID/content at its initial revision.
     /// A tombstone or content ABA is a conflict, never permission to recreate.
     pub fn submit_note(&mut self, date: &str, id: Uuid, content: &str) -> Result<SubmittedNote> {
@@ -322,10 +483,7 @@ impl Editor {
         };
         if matches!(target, LineTarget::Journal(_)) { crate::references::resolve(&tx)?; }
         crate::daily_template::initialize(&tx, page.id)?;
-        tx.execute("INSERT INTO blocks(id,page_id,position,content,task_status)
-            SELECT ?1,?2,coalesce(max(position)+1,0),?3,?4 FROM blocks WHERE page_id=?2 AND parent_id IS NULL",
-            params![id.to_string(), page.id.to_string(), content, todo.then_some(crate::TaskStatus::Todo.as_str())])?;
-        crate::references::sync(&tx, id, content, None)?;
+        insert_note(&tx, page.id, id, content, todo)?;
         let after = snapshot_scope(&tx, page.id, Some(id))?;
         let block = after[&id].block.clone();
         let entry = Entry { delta: differences(&Snapshot::new(), &after), focus_before: None, focus_after: Some(id), serial: 0 };
@@ -444,6 +602,9 @@ impl Editor {
         let scope = match &action { EditAction::Save { id, .. } | EditAction::Task { id, .. }
             | EditAction::TaskWithDate { id, .. } | EditAction::SetTaskPriority { id, .. } => Some(*id), _ => None };
         let mut before = snapshot_scope(&tx, page_id, scope)?;
+        // Only structural actions can remove rows. Capture whole-page occupancy
+        // before initialization can replace the undo baseline with seeded rows.
+        let was_occupied = scope.is_none() && !before.is_empty();
         let visible_before_seed = if matches!(&action, EditAction::Append) && crate::daily_template::initialize(&tx, page_id)? {
             Some(std::mem::replace(&mut before, snapshot_scope(&tx, page_id, scope)?))
         } else { None };
@@ -485,6 +646,9 @@ impl Editor {
             return Err(Error::Invalid("deletion exceeds the session undo budget; delete a smaller subtree".into()));
         }
         if !entry.delta.is_empty() { preserve()?; }
+        if was_occupied && after.is_empty() {
+            crate::daily_template::record_clear_if_empty(&tx, page_id)?;
+        }
         tx.commit()?;
         // History changes only after commit, including coalescing and redo invalidation.
         if !entry.delta.is_empty() {
@@ -527,6 +691,9 @@ impl Editor {
         let focus = if redo { entry.focus_after } else { entry.focus_before };
         let mut result = result_diff(&before, &after, focus);
         result.revisions = crate::text_revisions(&tx, page_id)?;
+        if !before.is_empty() && after.is_empty() {
+            crate::daily_template::record_clear_if_empty(&tx, page_id)?;
+        }
         tx.commit()?;
         let history = self.history.pages.get_mut(&page_id).expect("entry has page history");
         if redo {
@@ -635,6 +802,13 @@ fn delete_rows(conn: &Connection, records: &Snapshot, ids: &[Uuid]) -> Result<()
 
 fn siblings(conn: &Connection, page: Uuid, parent: Option<Uuid>) -> Result<Vec<String>> {
     sibling_ids(conn, &page.to_string(), parent.map(|p| p.to_string()).as_deref())
+}
+
+fn insert_note(conn: &Connection, page: Uuid, id: Uuid, content: &str, todo: bool) -> Result<()> {
+    conn.execute("INSERT INTO blocks(id,page_id,position,content,task_status)
+        SELECT ?1,?2,coalesce(max(position)+1,0),?3,?4 FROM blocks WHERE page_id=?2 AND parent_id IS NULL",
+        params![id.to_string(), page.to_string(), content, todo.then_some(crate::TaskStatus::Todo.as_str())])?;
+    crate::references::sync(conn, id, content, None)
 }
 
 fn insert(conn: &Connection, page: Uuid, parent: Option<Uuid>, content: &str) -> Result<Uuid> {
@@ -1176,3 +1350,5 @@ fn data_version(conn: &Connection) -> Result<i64> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod template_first_edit_tests;

@@ -22,7 +22,10 @@ import org.graphdesk.ffi.SessionId as NativeSessionId
 import org.graphdesk.ffi.JournalBlockAction
 import org.graphdesk.ffi.JournalDropPlacement
 import org.graphdesk.ffi.JournalTaskChangeReceipt
+import org.graphdesk.ffi.JournalStructureResult
 import org.graphdesk.ffi.JournalTaskPriority
+import org.graphdesk.ffi.MobileJournalTemplatePreview
+import org.graphdesk.ffi.MobileTemplateFirstInput
 import org.graphdesk.ffi.StoredDraft
 import org.graphdesk.ffi.StoredJournalEdit
 import org.graphdesk.ffi.TaskPage
@@ -109,6 +112,19 @@ internal class AndroidGraph(
     suspend fun saveDailyTemplate(session: SessionId, revision: Long, enabled: Boolean,
         today: String, nodes: List<org.graphdesk.ffi.MobileDailyTemplateNode>) = withLibrary {
         saveDailyTemplate(session.native(), revision, enabled, today, nodes)
+    }
+
+    suspend fun journalTemplatePreview(
+        session: SessionId, date: String,
+    ): GraphResult<MobileJournalTemplatePreview> = withLibrary {
+        journalTemplatePreview(session.native(), date)
+    }
+
+    // Keep the entire request for retry if the committed outline could not be read.
+    suspend fun acceptTemplateInput(
+        session: SessionId, input: MobileTemplateFirstInput,
+    ): GraphResult<JournalStructureResult> = withLibrary {
+        acceptTemplateInput(session.native(), input)
     }
 
     suspend fun workspacePages(session: SessionId) = withLibrary { workspacePages(session.native()) }

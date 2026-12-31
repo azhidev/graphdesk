@@ -1,4 +1,4 @@
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{functions::FunctionFlags, Connection, TransactionBehavior};
 use crate::{Error, Result};
 
 pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
@@ -18,6 +18,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("daily_template_config", include_str!("../migrations/014_daily_template_config.sql")),
     ("daily_template_presentation", include_str!("../migrations/015_daily_template_presentation.sql")),
     ("todo_conversion_date", include_str!("../migrations/016_todo_conversion_date.sql")),
+    ("journal_template_lifecycle", include_str!("../migrations/017_journal_template_lifecycle.sql")),
 ];
 
 pub(crate) fn validate_history(history: &[(i64, String, String)]) -> Result<()> {
@@ -44,8 +45,22 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_expected(conn, None)
 }
 
+// Keep this separate from search registration. Older connections have the
+// search functions but cannot participate in schema 17 lifecycle writes.
+// The constant has no side effects and is safe in persistent triggers.
+pub(crate) fn register_schema17_writer(conn: &Connection) -> Result<()> {
+    conn.create_scalar_function(
+        "graphdesk_schema17_writer",
+        0,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_INNOCUOUS,
+        |_| Ok(1_i64),
+    )?;
+    Ok(())
+}
+
 pub(crate) fn migrate_expected(conn: &mut Connection, expected: Option<(uuid::Uuid, usize)>) -> Result<()> {
     crate::search::register(conn)?;
+    register_schema17_writer(conn)?;
     // Acquire the writer lock before inspecting history, including on concurrent opens.
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let has_history: bool = tx.query_row(

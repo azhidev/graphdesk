@@ -77,11 +77,12 @@ internal fun JournalQuickCapture(
             if (controller.prepareCapture(session, today, todo = true)) {
                 target = today.toString()
                 targetTodo = true
-            } else if (draft != null) {
-                target = draft.date.toString()
-                targetTodo = draft.todo
             } else {
-                controller.load(session)
+                val existing = controller.state.value?.takeIf { it.session == session }?.draft
+                if (existing != null) {
+                    target = existing.date.toString()
+                    targetTodo = existing.todo
+                } else controller.load(session)
             }
         }
         val todayAction = stringResource(R.string.capture_today_action)
@@ -110,7 +111,7 @@ internal fun JournalQuickCapture(
         }
         return
     }
-    val todoCapture = targetTodo
+    val todoCapture = draft?.todo ?: targetTodo
     val busy = journal.work == JournalSession.Work.Adding
     val close = {
         if (!busy) {
@@ -123,7 +124,7 @@ internal fun JournalQuickCapture(
     val save: () -> Unit = {
         if (draft?.canAdd == true && journal.work == null && draft.date == date) {
             submitting = draft.id
-            model.addJournalBlock(editor.key)
+            model.addJournalBlock(editor.key, draft.id)
         }
     }
     ModalBottomSheet(onDismissRequest = close,
@@ -135,13 +136,14 @@ internal fun JournalQuickCapture(
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(WorkspaceDesign.gutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(LocalWorkspaceCalendar.current.formatDay(date, locale), style = MaterialTheme.typography.titleMedium)
-            if (todoCapture) {
-                Text(
-                    stringResource(R.string.capture_todo_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            FilterChip(
+                selected = todoCapture,
+                enabled = journal.work == null && draft?.sealedForRetry != true && draft?.value?.composition == null,
+                onClick = {
+                    if (controller.prepareCapture(session, date, !todoCapture)) targetTodo = !todoCapture
+                },
+                label = { Text(stringResource(R.string.journal_todo)) },
+            )
             JournalTextBox(value = draft?.value ?: TextFieldValue(),
                 onValueChange = { controller.edit(session, date, it, todo = todoCapture) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 180.dp).focusRequester(focus),
@@ -149,6 +151,8 @@ internal fun JournalQuickCapture(
                 placeholder = true,
                 readOnly = draft?.sealedForRetry == true, onNext = save)
             when {
+                !busy && draft != null && journal.attempts.any { it.request == draft.id } ->
+                    Status(stringResource(R.string.template_review), error = true)
                 draft?.problem == GraphProblem.Conflict -> Status(stringResource(R.string.journal_recovery_conflict), error = true)
                 draft?.problem != null -> Status(stringResource(R.string.journal_save_failed), error = true)
                 journal.recoveryProblem != null -> {

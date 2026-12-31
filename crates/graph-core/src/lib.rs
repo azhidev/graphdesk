@@ -1,7 +1,10 @@
 //! Tauri-independent graph storage. Every Graph owns one SQLite connection.
 mod migrations;
 mod daily_template;
-pub use daily_template::{BlockHeading, BlockIcon, BlockPresentation, DailyTemplateConfig, DailyTemplateNode};
+pub use daily_template::{
+    BlockHeading, BlockIcon, BlockPresentation, DailyTemplateConfig, DailyTemplateNode,
+    JournalTemplateDisposition, JournalTemplateExclusion, JournalTemplateOutcome, JournalTemplateSnapshot,
+};
 mod model;
 mod editor;
 mod references;
@@ -19,7 +22,8 @@ pub use extensions::{ExtensionDocument, ExtensionState};
 pub mod recovery;
 pub use references::{inline_title_tokens, InlineReference};
 pub use journal_dates::{classify_journal_date_label, parse_journal_date_label, JournalDateLabel};
-pub use editor::{Editor, EditAction, EditResult, DeletePreview, SubmittedNote, NoteState, SubtreePlacement};
+pub use editor::{Editor, EditAction, EditResult, DeletePreview, SubmittedNote, NoteState, SubtreePlacement,
+    TemplateFirstInput, TemplateFirstResult, TemplateTarget};
 pub use model::{Block, Page, PageTimestamps, SearchHit, TaskAncestor, TaskDateBasis, TaskDateProjection, TaskFilter, TaskHit, TaskItem, TaskPage, TaskPriority, TaskPriorityFilter, TaskQuery, TaskStatus, TaskStatusFilter, TASK_PAGE_LIMIT_MAX};
 
 use std::{fs::OpenOptions, path::Path, time::Duration};
@@ -522,7 +526,16 @@ impl Graph {
 
     /// Delete a subtree, including its properties and outgoing references.
     pub fn delete_block(&mut self, id: Uuid) -> Result<()> {
-        changed(self.conn.execute("DELETE FROM blocks WHERE id=?1", [id.to_string()])?)
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let page: String = tx.query_row(
+            "SELECT page_id FROM blocks WHERE id=?1",
+            [id.to_string()], |r| r.get(0),
+        ).optional()?.ok_or(Error::NotFound)?;
+        let page = parse_id(&page)?;
+        changed(tx.execute("DELETE FROM blocks WHERE id=?1", [id.to_string()])?)?;
+        daily_template::record_clear_if_empty(&tx, page)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Legacy source-compatible setter. It never invents a conversion date.

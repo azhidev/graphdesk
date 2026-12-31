@@ -296,6 +296,15 @@ internal fun JournalScreen(
         }
         val sections = mutableListOf<OutlineSection>()
         var start = 0
+        val visit = navigation
+        val templateRevision = model.templateRevision.collectAsStateWithLifecycle().value
+        val reservations by remember(model, session) {
+            model.journal.state.map { state ->
+                state?.takeIf { it.session == session && it.ready }?.reservedDays
+            }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(null)
+        val inputs = model.templateInputs
+        val pendingDays by inputs.pending.collectAsStateWithLifecycle()
         val dayEntries: List<WorkspaceOutline?> = listOf(null) + outlineDays
         for ((dayPosition, loadedDay) in dayEntries.withIndex()) {
             val day = loadedDay?.page?.journalDate ?: anchor
@@ -303,7 +312,12 @@ internal fun JournalScreen(
             val section = key(day) {
                 var retry by remember { mutableLongStateOf(0L) }
                 var result by remember { mutableStateOf<GraphResult<WorkspaceOutline?>?>(loadedDay?.let { GraphResult.Ok(it) }) }
-                val stamp = Triple(refresh?.revision, recoveredDraftRevision, retry)
+                val target = remember(session, graph, day) { TemplateDay(session, graph, day) }
+                val pending = pendingDays[target]
+                // A failed or off-screen response can still have committed. Refresh only
+                // this day, retaining its review action even when real rows now exist.
+                val review = pending?.takeIf { it.durable && !it.busy }?.intent?.request
+                val stamp = Triple(refresh?.revision, recoveredDraftRevision, retry to review)
                 var lastRead by remember { mutableStateOf(stamp.takeIf { loadedDay != null }) }
                 val structure = refresh?.structure?.takeIf { it.outline.page.journalDate == day }
                 var lastStructure by remember { mutableStateOf(structure) }
@@ -316,10 +330,34 @@ internal fun JournalScreen(
                 // the refresh instead of waiting for the result-copy effect.
                 val outline = structure?.outline?.takeIf { structure !== lastStructure }
                     ?: (result as? GraphResult.Ok)?.value
-                val binding = if (refresh?.ready == true && (outline != null || result is GraphResult.Ok))
-                    JournalOutlineEditor(model.journalEdits, session, day, outline?.page?.id) else null
                 val blocks = outline?.blocks.orEmpty()
                 val emptyDay = refresh?.ready == true && result is GraphResult.Ok && blocks.isEmpty()
+                LaunchedEffect(target, retry) { inputs.inspect(target) }
+                val page = outline?.page?.id
+                val classify = emptyDay && lastRead == stamp
+                var preview by remember(target, page, stamp, classify, templateRevision) {
+                    mutableStateOf<org.graphdesk.ffi.MobileJournalTemplatePreview?>(null)
+                }
+                var lookupFailed by remember(target, page, stamp, classify, templateRevision) { mutableStateOf(false) }
+                LaunchedEffect(target, page, stamp, classify, templateRevision) {
+                    if (classify) {
+                        preview = model.templatePreview(target, templateRevision)
+                        lookupFailed = preview == null
+                    }
+                }
+                val latestPreview by rememberUpdatedState(preview)
+                val mode = preview?.let { templateMode(target, page, it, templateRevision) }
+                val captureFree = reservations?.contains(day) == false
+                val ordinary = captureFree && mode == TemplateMode.Ordinary && pending == TemplatePending()
+                val binding = if (refresh?.ready == true && (blocks.isNotEmpty() || (emptyDay && ordinary)))
+                    JournalOutlineEditor(model.journalEdits, session, day, page) else null
+                fun adopt(intent: TemplateIntent, receipt: JournalStructureResult): Boolean {
+                    val focus = model.journalEdits.state.value?.focus
+                    if (focus != null && focus != receipt.focusId) return false
+                    if (!model.journalEdits.adoptTemplate(session, intent, receipt)) return false
+                    result = GraphResult.Ok(receipt.outline)
+                    return true
+                }
                 // Format once per revealed day, outside lazy row composition during a fling.
                 val localDate = remember(day) { LocalDate.parse(day) }
                 val parts = remember(localDate, today, calendar, locale, todayLabel, yesterdayLabel, tomorrowLabel) {
@@ -378,7 +416,43 @@ internal fun JournalScreen(
                         if (day == anchor) {
                             JournalEditRecovery(session, model.journalEdits, onOpenPage)
                             JournalDraftRecovery(editor, model, locale, calendar)
-                            if (result is GraphResult.Failed) WorkspaceLoadStatus(result, onRetry = { retry++ })
+                        }
+                        if (result is GraphResult.Failed) WorkspaceLoadStatus(result, onRetry = { retry++ })
+                        var attached by remember(target, templateRevision) { mutableStateOf(false) }
+                        DisposableEffect(target, templateRevision) {
+                            attached = true
+                            onDispose { attached = false }
+                        }
+                        fun current() = attached && visit == navigation && !chooseDate &&
+                            (selectedDate ?: today.toString()) == anchor && model.templateRevision.value == templateRevision &&
+                            owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                            list.layoutInfo.visibleItemsInfo.any { it.key == "details:$day" &&
+                                it.offset < list.layoutInfo.viewportEndOffset && it.offset + it.size > list.layoutInfo.viewportStartOffset }
+                        val snapshot = preview
+                        if (pending?.intent == null &&
+                            (pending?.storageError == true || lookupFailed || mode == TemplateMode.Error)) {
+                            TemplateLookupError { retry++ }
+                        }
+                        if (captureFree && mode == TemplateMode.Preview && snapshot != null && pending != null &&
+                            (pending == TemplatePending() || pending.busy)) {
+                            JournalTemplatePreview(snapshot, pending,
+                                continueTyping = { typing, node, value ->
+                                    current() && latestPreview === snapshot && inputs.continueTyping(target, typing, node, value)
+                                },
+                            ) { selected, node, value, typing, focused ->
+                                inputs.accept(target, page, snapshot, templateRevision, selected, node, value,
+                                    current = { current() && focused() && latestPreview === snapshot }, typing = typing, adopt = ::adopt)
+                            }
+                        }
+                        if (pending?.intent != null) {
+                            TemplateRecovery(pending,
+                                retry = { intent ->
+                                    val focus = model.journalEdits.state.value?.focus
+                                    inputs.retry(target, intent, {
+                                        current() && model.journalEdits.state.value?.focus == focus
+                                    }, ::adopt)
+                                },
+                                discard = { if (current()) { inputs.discard(target, it); retry++ } })
                         }
                         if (settings.relatedPages && outline != null) {
                             RelatedPagesSection(
@@ -454,7 +528,9 @@ internal fun JournalScreen(
                         if (refreshing && list.isScrollInProgress) {
                             snapshotFlow { list.isScrollInProgress }.first { !it }
                         }
-                        if (loaded is GraphResult.Ok || result !is GraphResult.Ok) result = loaded
+                        if (!model.activeTemplateDay(target)) return@LaunchedEffect
+                        val previous = (result as? GraphResult.Ok)?.value
+                        if (loaded is GraphResult.Ok || previous?.blocks.isNullOrEmpty()) result = loaded
                         lastRead = stamp
                         if (day == anchor) anchorReady = true
                     }
@@ -568,7 +644,7 @@ private fun JournalDraftRecovery(editor: NoteEditor, model: NoteViewModel, local
         color = MaterialTheme.colorScheme.primary,
     )
     if (!expanded) return
-    var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmDiscard by remember(draft?.id) { mutableStateOf(false) }
     if (confirmDiscard && draft != null && journal.work == null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmDiscard = false },
@@ -592,6 +668,8 @@ private fun JournalDraftRecovery(editor: NoteEditor, model: NoteViewModel, local
             for (pending in journal?.loadedDrafts.orEmpty()) {
                 val label = remember(pending.date, locale, calendar) { calendar.formatDay(LocalDate.parse(pending.date), locale) }
                 Column {
+                    val attempted = journal?.attempts?.any { it.request == pending.id } == true
+                    if (attempted) Text(stringResource(R.string.template_review))
                     if (pending.todo) {
                         Text(
                             stringResource(R.string.journal_todo),
@@ -606,11 +684,12 @@ private fun JournalDraftRecovery(editor: NoteEditor, model: NoteViewModel, local
                             .forUserContent(pending.content),
                     )
                     TextButton(
-                        enabled = journal?.work == null,
+                        enabled = journal?.ready == true && journal.work == null &&
+                            (attempted || pending.date !in journal.reservedDays),
                         onClick = { model.journal.resume(session, pending.id) },
                     ) {
                         Text(stringResource(
-                            if (pending.conflict) R.string.journal_review_draft else R.string.journal_resume_draft, label,
+                            if (pending.conflict || attempted) R.string.journal_review_draft else R.string.journal_resume_draft, label,
                         ))
                     }
                 }
@@ -627,10 +706,10 @@ private fun JournalDraftRecovery(editor: NoteEditor, model: NoteViewModel, local
                     placeholder = true,
                     enabled = journal.ready && journal.work != JournalSession.Work.Loading,
                     readOnly = draft.sealedForRetry || journal?.work == JournalSession.Work.Discarding,
-                    onNext = { if (draft.canAdd) model.addJournalBlock(editor.key) },
+                    onNext = { if (draft.canAdd) model.addJournalBlock(editor.key, draft.id) },
                 )
                 TextButton(
-                    onClick = { model.addJournalBlock(editor.key) },
+                    onClick = { model.addJournalBlock(editor.key, draft.id) },
                     enabled = journal.work == null && draft.canAdd,
                 ) {
                     Text(stringResource(if (draft.sealedForRetry) R.string.retry_save else R.string.save))
@@ -639,6 +718,7 @@ private fun JournalDraftRecovery(editor: NoteEditor, model: NoteViewModel, local
         }
         val status = when {
             journal?.work == JournalSession.Work.Adding -> R.string.saving
+            draft != null && journal.attempts.any { it.request == draft.id } -> R.string.template_review
             draft?.problem == GraphProblem.Conflict -> R.string.journal_recovery_conflict
             draft?.problem != null -> R.string.journal_save_failed
             journal?.recoveryProblem != null -> R.string.journal_recovery_failed

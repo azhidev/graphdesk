@@ -12,6 +12,9 @@ fn configured(g: &mut Graph) -> Result<()> {
     assert_eq!(c.eligible_from.as_deref(),Some("2026-12-30")); Ok(())
 }
 
+#[path = "schema17_writer_tests.rs"]
+mod schema17_writer_tests;
+
 #[test]
 fn config_roundtrip_activation_and_disable() -> Result<()> {
     let temp=tempfile::tempdir()?; let path=temp.path().join("template.db");

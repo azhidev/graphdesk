@@ -4878,13 +4878,35 @@ close the issue.
 
 **Validation status**
 
-Static review only. CI has not run and manual acceptance is pending. The
-candidate remains unaccepted.
+Isolated candidate commit 55ced263d4516b72d8703585324f4d10a26ca7fd passed CI run 52916997020: Core 204 passed, 1 ignored; FFI 60 passed; signed Profile APK produced. Manual device acceptance is pending; this candidate remains unaccepted.
 
 **Integration dependency**
 
 Schema 16 is provisional. Coordinate the schema version and migration history
 with other pending changes before integration.
+
+## Candidate #7 — Android Journal Daily Template preview and first input
+
+**Implementation:** isolated Android-first candidate; provisional schema 17.
+Read-only eligible empty-date classification, persistent exclusion after user
+clear/delete, and atomic template plus first edit/capture with exact retry receipt.
+Android previews render transient nodes for eligible empty dates; navigating,
+focusing or blank/unchanged input does not materialize them. Fresh configuration
+is disabled, user activation is explicit, and existing layout/activation is
+preserved. Quick Capture uses durable immutable requests for notes and TODOs,
+with verified ordinary append and explicit retry/review. No desktop changes.
+
+**Validation:** source changes reviewed and exact patch application checked;
+Core/FFI library test execution, Android unit tests, instrumentation compilation
+and signed Profile APK are pending isolated CI. Native device acceptance remains
+pending. Do not test on a real graph or treat schema 17 as a released migration.
+Interruption recovery: version-2 atomic template recovery records preserve
+verified later text/caret (including blank edits), read version-1 records, and
+require matching durable editor recovery capture before cleanup. Uncertain
+handoffs retain explicit review; changes in flight before verified storage
+remain vulnerable to process interruption. Focused controller, editor, and
+Android storage tests are authored; execution and native acceptance remain pending. Keep schema integration coordinated
+with desktop without merging or changing the main branch.
 
 ## Deferred and out of scope
 

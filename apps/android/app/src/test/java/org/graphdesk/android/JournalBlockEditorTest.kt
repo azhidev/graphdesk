@@ -1931,7 +1931,64 @@ class JournalBlockEditorTest {
         }
     }
 
+    @Test
+    fun templateReceiptAdoptsRealFocusAndCaretWithoutCreatingOrSaving() = runBlocking {
+        withTimeout(5_000) {
+            val repository = FakeRepository()
+            val editor = JournalBlockEditor(repository, this)
+            editor.enter(session)
+            editor.state.filterNotNull().first { it.ready }
+            val row = block.copy(content = "🌱 سلام", revision = 1)
+            val receipt = JournalStructureResult(
+                WorkspaceOutline(WorkspacePage(page, date, date), listOf(row), true, false), row.id)
+            val intent = TemplateIntent("request", date, page, 3, 42u, row.content, 2)
+            assertFalse(editor.adoptTemplate(SessionId("old"), intent, receipt))
+            assertFalse(editor.adoptTemplate(session, intent.copy(date = "2026-01-01"), receipt))
+            assertTrue(editor.adoptTemplate(session, intent, receipt))
+            val state = requireNotNull(editor.state.value)
+            assertEquals(row.id, state.focus)
+            assertEquals(receipt, state.structureResult)
+            assertEquals(TextRange(2), state.edits.getValue(row.id).value.selection)
+            assertFalse(state.edits.getValue(row.id).dirty)
+            assertTrue(state.historyControls().canUndo)
+            editor.exit(session)
+            editor.flush(session)
+            yield()
+            assertTrue(repository.saves.isEmpty() && repository.captures.isEmpty())
+            assertTrue(repository.lineRequests.isEmpty() && repository.creates.isEmpty())
+        }
+    }
+
+    @Test
+    fun templateHandoffRequiresMatchingDurableCaptureAndRejectsStaleEditor() = runBlocking {
+        withTimeout(5_000) {
+            for (fail in listOf(false, true)) {
+                val repository = FakeRepository()
+                repository.failCapture = fail
+                val editor = JournalBlockEditor(repository, this)
+                editor.enter(session)
+                editor.state.filterNotNull().first { it.ready }
+                val day = TemplateDay(session, "graph", date)
+                val receipt = JournalStructureResult(
+                    WorkspaceOutline(WorkspacePage(page, date, date), listOf(block), true, false), block.id)
+                val intent = TemplateIntent("request", date, page, 3, 42u, block.content, 2)
+                assertTrue(editor.adoptTemplate(session, intent, receipt))
+                val later = TemplateText("", 0)
+                assertFalse(editor.acceptTemplateText(day.copy(session = SessionId("old")), receipt, later))
+                assertFalse(editor.acceptTemplateText(day.copy(date = "2026-12-03"), receipt, later))
+                assertTrue(repository.captures.isEmpty())
+                assertEquals(!fail, editor.acceptTemplateText(day, receipt, later))
+                if (!fail) assertEquals("", repository.captures.single().content)
+                assertFalse(editor.adoptTemplate(session, intent, receipt))
+                assertFalse(editor.acceptTemplateText(day, receipt, TemplateText("stale", 1)))
+                assertEquals("", editor.state.value?.edits?.get(block.id)?.value?.text)
+                editor.exit(session)
+            }
+        }
+    }
+
     private class FakeRepository : JournalEditRepository {
+        var failCapture = false
         val creates = mutableListOf<CreateCall>()
         var pendingCreate: CompletableDeferred<GraphResult<CreatedJournalBlock>>? = null
         val createStarted = CompletableDeferred<Unit>()
@@ -2051,6 +2108,7 @@ class JournalBlockEditorTest {
 
         override suspend fun captureJournalEdit(session: SessionId, page: String, base: BlockSnapshot, content: String): GraphResult<StoredJournalEdit> {
             events += "capture:$content"
+            if (failCapture) return GraphResult.Failed(GraphProblem.Storage)
             val captured = StoredJournalEdit(
                 (captures.size + 1).toString(), page, null,
                 NativeBlock(BlockId(base.id), base.content, base.revision), content, 0, false,
