@@ -448,4 +448,14 @@
     <string name="tasks_more">Load more tasks</string>
     <string name="tasks_empty">No tasks match these filters.</string>
     <string name="tasks_busy">Saving changes…</string>
+    <string name="habits_olive_disabled">Habits are off for this graph</string>
+    <string name="habits_olive_archive_empty">No archived habits</string>
+    <string name="habits_olive_end">No more habits on this page</string>
+    <string name="habits_olive_unavailable">This habit is no longer on the current page. Go back to the list to check its status.</string>
+    <string name="habits_olive_history_end">No earlier reports</string>
+    <string name="habits_olive_zone">Times shown in %1$s</string>
+    <string name="habits_olive_from">From %1$s</string>
+    <string name="habits_olive_until">Until %1$s</string>
+    <string name="habits_olive_for">%1$s · %2$s</string>
+    <string name="habits_olive_correction">%1$s · %2$s · %3$s</string>
 </resources>

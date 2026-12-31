@@ -448,4 +448,14 @@
     <string name="tasks_more">نمایش کارهای بیشتر</string>
     <string name="tasks_empty">کاری با این فیلترها پیدا نشد.</string>
     <string name="tasks_busy">در حال ذخیرهٔ تغییرات…</string>
+    <string name="habits_olive_disabled">عادت‌ها برای این گراف غیرفعال است</string>
+    <string name="habits_olive_archive_empty">عادتی بایگانی نشده است</string>
+    <string name="habits_olive_end">عادت دیگری در این صفحه نیست</string>
+    <string name="habits_olive_unavailable">این عادت دیگر در صفحهٔ فعلی نیست. برای بررسی وضعیت آن به فهرست برگردید.</string>
+    <string name="habits_olive_history_end">گزارش قدیمی‌تری وجود ندارد</string>
+    <string name="habits_olive_zone">زمان‌ها به وقت %1$s</string>
+    <string name="habits_olive_from">از %1$s</string>
+    <string name="habits_olive_until">تا %1$s</string>
+    <string name="habits_olive_for">%1$s · %2$s</string>
+    <string name="habits_olive_correction">%1$s · %2$s · %3$s</string>
 </resources>
