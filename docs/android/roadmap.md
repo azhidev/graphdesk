@@ -4908,6 +4908,14 @@ remain vulnerable to process interruption. Focused controller, editor, and
 Android storage tests are authored; execution and native acceptance remain pending. Keep schema integration coordinated
 with desktop without merging or changing the main branch.
 
+## Android Olive interaction study
+
+**Design review pending.** The [Android Olive prototype](../../design/android-olive-prototype/index.html) and [route inventory and review cases](../../design/android-olive-prototype/README.md) explore the five workspace destinations, writing and retrieval, task dates, habit and time reporting, graph switching, settings and optional daily templates in English and Persian. Pages excludes journal days by default and interleaves them by creation timestamp when enabled. The daily template is disabled by default and transient until a first accepted write.
+
+Independent browser QA on 2026-12-31 passed all eight scenario suites for [`67aead5`](https://github.com/azhidev/graphdesk/commit/67aead50a3d3acfaf04e633c2240d9f0e848adbb) ([GitHub Actions run](https://github.com/azhidev/graphdesk/actions/runs/52965910638)): Pages creation order/filter/search/edit; true journal identity and stable ties; Journal first-input template and Quick Capture; Tasks breadcrumb/edit/Undo and habits/time navigation; settings, graph error, search and calendar; responsive visual/overflow checks at 360, 390 and 430 CSS pixels with English light and Persian RTL dark. The [browser evidence artifact](https://github.com/azhidev/graphdesk/actions/runs/52965910638/artifacts/18329023702) contains 60 screenshots and results.json (expires 2027-01-07). Selected screenshots were visually inspected. These are browser-prototype checks, not all manual review cases, native Android tests or device/IME/accessibility acceptance.
+
+This is a fictional, session-only web study. Owner design review remains open. Any native implementation requires separate scope approval, including Core and lifecycle review before durable template or data changes. Preserve existing roadmap items, evidence and acceptance gates. No native approval, device result or manual test request is recorded here.
+
 ## Deferred and out of scope
 
 Without a new decision, defer: sync (`SYNC-01`, including desktop/Android
