@@ -5064,6 +5064,40 @@ open, as do direct journal schedule to exact habit-detail routing (evaluate
 stable ID availability in shell phase) and existing migration safeguards.
 No main merge or release. Next: Time Tracking, settings and navigation shell.
 
+## Olive phase 3c — Native Time Tracking presentation
+
+Actual GPT-6.3 Astra on Runflare produced five exact Android source/resource
+changes in [2a47529](https://github.com/azhidev/graphdesk/commit/2a4752997ae615d39b0a053ef8ffac757c633e65).
+The native overview/history, independent running cards and end controls,
+manual interval dialog, calendar/zone context, and report charts/filters
+follow the approved Olive vocabulary while preserving real tracker data,
+independent concurrent intervals, session/revision checks, validated manual
+edits, report zone and calendar semantics, and existing persistence. Mixed
+scripts and date/time fragments are isolated and targets remain accessible.
+No Core/FFI/schema/Desktop change.
+
+**Automated validation:** [host CI 53013890282](https://github.com/azhidev/graphdesk/actions/runs/53013890282)
+passed all 66 FFI and 85 selected JVM tests. Signed Profile v25 APK
+artifact 18348644537, verified APK SHA-256
+`ed6af11f3a3a9747d5bccd865316492b1fdc85fb263098dfbbe9155803d309b9`
+and ZIP SHA-256
+`6e05fbbf20851fae365c0c08155f5b58aa36ef13b1b410a9f2d17b2a1bc88ad9`.
+[Emulator 53013890302](https://github.com/azhidev/graphdesk/actions/runs/53013890302)
+passed 36/36 non-skipped instrumentations including two seeded native Time
+scenarios, two independent timer action tests and report filter selection and
+clear without additional report reads. Production unchanged during test-only
+fixes to legacy timer callers, isolated duration semantics and workflow trigger.
+Both gates used exact candidate 3b3bb2f2b6baeea124955a713c02acd121e8d02e.
+Evidence artifact 18350712882 verified ZIP SHA-256
+`edd972b2119079b2b2ebba3d08d36c4c18a7290a9a468686f11912cedf955b19`: eight
+320x640 English/Persian Time frames inspected. Overview, history and report
+show seeded real content; manual dialog frames caught transition, and English
+Habits list retake still showed loading. Retake after settled render within
+the planned final combined test; no separate release solely for screenshots.
+Exact cross-midnight report-zone totals and full workspace navigation, physical
+device and migration acceptance remain open. No default branch merge or
+release. Next: final Settings and navigation shell, combined signed test APK.
+
 ## Candidate #7 — Android Journal Daily Template preview and first input
 
 **Implementation:** isolated Android-first candidate; provisional schema 17.
