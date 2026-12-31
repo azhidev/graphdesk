@@ -153,7 +153,7 @@ jobs:
                 --tests org.graphdesk.android.WorkspaceContrastTest
                 --tests org.graphdesk.android.JournalTemplateInputControllerTest
                 --tests org.graphdesk.android.JournalTemplateCaptureTest
-                --tests org.graphdesk.android.JournalHistoryScrollTest
+                --tests org.graphdesk.android.JournalHistoryTest
                 :app:compileDebugAndroidTestKotlin
                 :app:assembleProfile
               )
@@ -186,7 +186,7 @@ jobs:
               "org.graphdesk.android.WorkspaceContrastTest",
               "org.graphdesk.android.JournalTemplateInputControllerTest",
               "org.graphdesk.android.JournalTemplateCaptureTest",
-              "org.graphdesk.android.JournalHistoryScrollTest",
+              "org.graphdesk.android.JournalHistoryTest",
           )
           results_dir = pathlib.Path("apps/android/app/build/test-results/testDebugUnitTest")
           failed = False
