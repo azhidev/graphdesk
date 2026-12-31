@@ -1,7 +1,6 @@
 package org.graphdesk.android
 
-import androidx.compose.foundation.layout.heightIn
-
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,16 +13,19 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,8 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -54,6 +60,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.graphdesk.ffi.JournalTaskPriority
 
 internal data class JournalColors(
     val dark: Boolean,
@@ -251,8 +258,8 @@ internal fun journalMetrics(widthDp: Int, compact: Boolean): JournalMetrics {
         datePadding = if (mobile) 14.dp else 22.dp,
         dateTitleSize = when {
             compact -> 19.sp
-            mobile -> 21.sp
-            else -> 23.sp
+            narrow -> 24.sp
+            else -> 26.sp
         },
         dateSecondarySize = when {
             mobile && compact -> 12.sp
@@ -484,6 +491,15 @@ internal fun JournalToolButton(
 @Composable
 internal fun JournalBaseButtonTextStyle(color: Color? = null): TextStyle = journalButtonTextStyle(color)
 
+/** Give the copy first claim on width, including both logical insets. Keep sticky
+ * headers short by dropping the scene before large type has to squeeze beside it. */
+internal fun journalDateArtworkWidth(width: Dp, fontScale: Float, metrics: JournalMetrics): Dp {
+    val copy = if (metrics.compact) 142.dp else 170.dp
+    val available = width - metrics.datePadding * 2 - copy * fontScale
+    return minOf(width * 0.47f, available, metrics.dateHeight * 3)
+        .takeIf { it >= 80.dp } ?: 0.dp
+}
+
 @Composable
 internal fun JournalDateCard(
     title: String,
@@ -491,13 +507,14 @@ internal fun JournalDateCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     season: JournalSeason? = null,
+    anchorDay: Boolean = true,
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val shape = RoundedCornerShape(metrics.dateRadius)
     val fontScale = LocalDensity.current.fontScale
-    val titleLineHeight = (metrics.dateTitleSize.value * 1.22f).sp
+    val titleLineHeight = (metrics.dateTitleSize.value * 1.3f).sp
     val secondaryLineHeight = (metrics.dateSecondarySize.value * 1.35f).sp
     val titleStyle = journalStyle(
         metrics.dateTitleSize, titleLineHeight, FontWeight(700), (-0.6f).sp,
@@ -509,23 +526,39 @@ internal fun JournalDateCard(
         palette.dateCardSecondary, rtl, if (rtl) TextAlign.Right else TextAlign.Left,
         family = journalFontFamily(),
     )
+    val tint = palette.dateCardBackground
+    val surface = remember(palette.buttonHoverFill, tint, rtl) {
+        if (rtl) Brush.horizontalGradient(0f to tint, 0.47f to tint, 1f to palette.buttonHoverFill)
+        else Brush.horizontalGradient(0f to palette.buttonHoverFill, 0.53f to tint, 1f to tint)
+    }
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .heightIn(min = metrics.dateHeight)
             .clip(shape)
-            .background(palette.dateCardBackground)
-            .clickable(onClickLabel = stringResource(R.string.journal_choose_day), onClick = onClick),
+            .background(surface)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.journal_choose_day), onClick = onClick),
     ) {
         // Reserve a separate inline-end slot. Decoration never measures the card or sits behind copy.
-        val artWidth = if (season != null && constraints.hasBoundedWidth && maxWidth > 250.dp) {
-            val fraction = if (fontScale >= 1.5f) 0.30f else 0.44f
-            minOf(maxWidth * fraction, maxWidth - (150f * fontScale).dp)
-                .takeIf { it >= 80.dp } ?: 0.dp
+        val artWidth = if (season != null && constraints.hasBoundedWidth) {
+            journalDateArtworkWidth(maxWidth, fontScale, metrics)
         } else 0.dp
         if (season != null && artWidth > 0.dp) {
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomEnd) {
-                JournalDateArtwork(season, palette.dark, Modifier.width(artWidth).fillMaxHeight())
+                JournalDateArtwork(
+                    season, palette.dark,
+                    Modifier.width(artWidth).fillMaxHeight().clipToBounds()
+                        .alpha(if (anchorDay) 1f else 0.7f)
+                        .drawWithCache {
+                            val clear = tint.copy(alpha = 0f)
+                            val edge = if (rtl) Brush.horizontalGradient(0f to clear, 0.68f to clear, 1f to tint)
+                                else Brush.horizontalGradient(0f to tint, 0.32f to clear, 1f to clear)
+                            onDrawWithContent {
+                                drawContent()
+                                drawRect(edge)
+                            }
+                        },
+                )
             }
         }
         Column(
@@ -540,13 +573,48 @@ internal fun JournalDateCard(
         ) {
             Text(title, style = titleStyle)
             if (secondary.isNotEmpty()) {
-                Text(
-                    secondary,
-                    style = secondaryStyle,
-                    modifier = Modifier.padding(top = 1.dp),
-                )
+                Spacer(Modifier.height(if (metrics.compact) 1.dp else 4.dp))
+                Text(secondary, style = secondaryStyle)
             }
         }
+    }
+}
+
+/** Journal feed only. The existing gutter owns focus, actions, state descriptions and sizing. */
+@Composable
+internal fun JournalEntryGlyph(
+    status: String?,
+    priority: JournalTaskPriority?,
+    heading: Boolean,
+    folded: Boolean,
+    active: Boolean = false,
+) {
+    val palette = LocalJournalColors.current
+    val shape = RoundedCornerShape(5.dp)
+    when (status) {
+        null -> if (folded) {
+            JournalBulletDot(root = heading, hasChildren = true, folded = true)
+        } else {
+            val color = if (heading || active) palette.accent else palette.bulletDot
+            Box(Modifier.size(if (heading) 8.dp else 6.dp).background(color, CircleShape))
+        }
+        "todo" -> {
+            // The localized priority label remains the source of meaning.
+            val stroke = when (priority) {
+                JournalTaskPriority.HIGH -> MaterialTheme.colorScheme.error
+                JournalTaskPriority.MEDIUM -> palette.durationText
+                JournalTaskPriority.LOW -> palette.accent
+                null -> palette.checkIdle
+            }
+            Box(Modifier.size(18.dp).border(1.5.dp, stroke, shape))
+        }
+        "done" -> Canvas(Modifier.size(18.dp).background(palette.checkDone, shape)) {
+            val joint = Offset(7.5.dp.toPx(), 12.dp.toPx())
+            val stroke = 2.dp.toPx()
+            drawLine(palette.onPrimaryButton, Offset(4.5.dp.toPx(), 9.dp.toPx()), joint, stroke, StrokeCap.Round)
+            drawLine(palette.onPrimaryButton, joint, Offset(13.5.dp.toPx(), 6.dp.toPx()), stroke, StrokeCap.Round)
+        }
+        else -> JournalTaskGlyph(status)
     }
 }
 

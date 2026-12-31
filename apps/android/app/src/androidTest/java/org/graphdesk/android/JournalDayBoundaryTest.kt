@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -693,6 +694,99 @@ class JournalDayBoundaryTest {
             compose.waitUntil(10_000) { dayAligned(today.minusDays(2)) }
             fastSwipeDown()
             compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }
+        }
+    }
+
+    @Test
+    fun revealedRtlArrowsVisitMissingGregorianDayWithoutCreatingIt() {
+        checkDayArrows(locale, WorkspaceCalendar.Gregorian, LayoutDirection.Rtl)
+    }
+
+    @Test
+    fun narrowLtrArrowsVisitMissingPersianDayWithoutCreatingIt() {
+        checkDayArrows(Locale.US, WorkspaceCalendar.Persian, LayoutDirection.Ltr)
+    }
+
+    private fun revealDayArrows(language: Locale) {
+        compose.onNode(hasScrollToIndexAction()).performTouchInput {
+            swipeDown(startY = height * 0.35f, endY = height * 0.65f, durationMillis = 200)
+        }
+        val next = hasContentDescription(label(R.string.journal_next_day, language))
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(next and isEnabled()).fetchSemanticsNodes().size == 1
+        }
+        compose.waitForIdle()
+    }
+
+    private fun checkDayArrows(language: Locale, displayCalendar: WorkspaceCalendar, direction: LayoutDirection) {
+        val rtl = direction == LayoutDirection.Rtl
+        val missing = today.minusDays(1)
+        withJournal(
+            listOf(today.minusDays(2) to "Earlier entry"),
+            locale = language, calendar = displayCalendar, direction = direction, continuous = !rtl,
+            initialHeight = 480.dp, viewportModifier = { if (rtl) Modifier else Modifier.width(300.dp) },
+        ) { _, model, session ->
+            val previous = compose.onNodeWithContentDescription(label(R.string.journal_previous_day, language))
+            val next = compose.onNodeWithContentDescription(label(R.string.journal_next_day, language))
+            val title = compose.onNodeWithText(label(R.string.journal, language))
+            fun assertEmptyAnchor(day: LocalDate) {
+                val write = compose.onNodeWithTag("journal-write-area:$day")
+                compose.waitUntil(10_000) { headingDisplayed(day) && write.isDisplayed() }
+                val card = heading(day).assertHasClickAction().getUnclippedBoundsInRoot()
+                val relative = if (day == today) R.string.journal_today else R.string.journal_yesterday
+                val primary = compose.onNodeWithText(label(relative, language), useUnmergedTree = true)
+                    .assertIsDisplayed().getUnclippedBoundsInRoot()
+                val caption = compose.onNodeWithText(displayCalendar.formatDay(day, language), useUnmergedTree = true)
+                    .assertIsDisplayed().getUnclippedBoundsInRoot()
+                assertTrue(primary.top >= card.top && primary.bottom < caption.top && caption.bottom <= card.bottom)
+                val inset = if (rtl) card.right - primary.right else primary.left - card.left
+                val captionInset = if (rtl) card.right - caption.right else caption.left - card.left
+                assertTrue(inset >= 12.dp && abs((inset - captionInset).value) <= 1f)
+                title.assertDoesNotExist()
+                previous.assertDoesNotExist()
+                next.assertDoesNotExist()
+                compose.onNode(hasSetTextAction()).assertDoesNotExist()
+                assertNull((runBlocking { model.workspaceJournal(session, day.toString()) } as GraphResult.Ok).value)
+            }
+            assertEmptyAnchor(today)
+            revealDayArrows(language)
+            title.assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            for (arrow in listOf(previous, next)) {
+                arrow.assertIsEnabled().assertHasClickAction().assertIsDisplayed()
+                    .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            }
+            val back = previous.getUnclippedBoundsInRoot()
+            val forward = next.getUnclippedBoundsInRoot()
+            assertTrue(if (rtl) back.left >= forward.right else back.right <= forward.left)
+            if (!rtl) assertTrue(title.getUnclippedBoundsInRoot().bottom <= back.top)
+            previous.performSemanticsAction(SemanticsActions.OnClick)
+            assertEmptyAnchor(missing)
+            revealDayArrows(language)
+            next.performClick()
+            assertEmptyAnchor(today)
+            assertNull((runBlocking { model.workspaceJournal(session, missing.toString()) } as GraphResult.Ok).value)
+        }
+    }
+
+    @Test
+    fun dayArrowsRespectBlockSelectionEvenForAnAlreadyDispatchedAction() {
+        val entry = "Selected entry"
+        withJournal(listOf(today to entry), initialHeight = 480.dp) { _, _, _ ->
+            val row = compose.onNodeWithText(entry)
+            compose.waitUntil(10_000) { row.isDisplayed() }
+            revealDayArrows(locale)
+            val previous = compose.onNodeWithContentDescription(label(R.string.journal_previous_day))
+            val next = compose.onNodeWithContentDescription(label(R.string.journal_next_day))
+            val click = checkNotNull(previous.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            row.performSemanticsAction(SemanticsActions.OnLongClick)
+            previous.assertIsNotEnabled()
+            next.assertIsNotEnabled()
+            compose.runOnIdle { click() }
+            heading(today).assertIsDisplayed()
+            compose.onAllNodes(isSelected()).assertCountEquals(1)
+            compose.onNodeWithText(label(R.string.journal_selection_clear)).performClick()
+            previous.assertIsEnabled()
+            next.assertIsEnabled()
         }
     }
 
@@ -1990,6 +2084,8 @@ class JournalDayBoundaryTest {
         withJournal(entries, continuous = continuous) { _, _, _ ->
             val scroll = compose.onNode(hasScrollToIndexAction())
             val toolLabels = listOf(
+                R.string.journal_previous_day,
+                R.string.journal_next_day,
                 R.string.journal_calendar,
                 R.string.journal_filters,
                 R.string.journal_settings,
@@ -2032,7 +2128,7 @@ class JournalDayBoundaryTest {
             returnToTopInOneGesture()
             assertToolsHidden()
 
-            // A separate pull that starts and ends at position 0 reveals all three controls.
+            // A separate pull that starts and ends at position 0 reveals the anchor controls.
             pullDown()
             compose.waitUntil(10_000) { toolsPresent() }
             compose.waitForIdle()
@@ -2041,7 +2137,7 @@ class JournalDayBoundaryTest {
             }
 
             // With the tools visible at Today position 0, the first swipe toward
-            // history only hides all three tools and is fully consumed.
+            // history only hides the tools and is fully consumed.
             scroll.performTouchInput {
                 swipeUp(startY = height * 0.80f, endY = height * 0.20f, durationMillis = 120)
             }

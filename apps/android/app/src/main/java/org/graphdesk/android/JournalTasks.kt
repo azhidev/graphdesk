@@ -3,13 +3,19 @@ package org.graphdesk.android
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -25,15 +31,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.graphdesk.ffi.JournalTaskPriority
@@ -110,12 +121,13 @@ internal fun JournalDayHeading(
     season: JournalSeason? = null,
     dayKey: String? = null,
     onMenuSwipe: (() -> Unit)? = null,
+    anchorDay: Boolean = true,
 ) {
     val palette = LocalJournalColors.current
     val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     Column(
         Modifier.fillMaxWidth().background(palette.pageBackground)
-            .menuSwipe(androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl, onMenuSwipe)
+            .menuSwipe(LocalLayoutDirection.current == LayoutDirection.Rtl, onMenuSwipe)
             .padding(horizontal = metrics.rowShift).padding(top = if (LocalJournalCompact.current) 4.dp else 8.dp),
     ) {
         JournalDateCard(
@@ -124,7 +136,64 @@ internal fun JournalDayHeading(
             onClick = onChooseDate,
             modifier = Modifier.testTag("date-card:${dayKey ?: date}").semantics { heading() },
             season = season,
+            anchorDay = anchorDay,
         )
+    }
+}
+
+@Composable
+private fun JournalToolsTitle(modifier: Modifier = Modifier) {
+    val small = LocalJournalCompact.current || LocalConfiguration.current.screenWidthDp < 375
+    Text(
+        stringResource(R.string.journal),
+        modifier.semantics { heading() },
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+        fontSize = if (small) 20.sp else 22.sp,
+        letterSpacing = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 0.sp else (-0.5f).sp,
+        color = LocalJournalColors.current.bodyText,
+    )
+}
+
+@Composable
+private fun JournalDayArrow(previous: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val pointsLeft = previous == (LocalLayoutDirection.current == LayoutDirection.Ltr)
+    val color = LocalJournalColors.current.toolsText
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(WorkspaceDesign.touch)) {
+        Icon(
+            painterResource(R.drawable.journal_down),
+            stringResource(if (previous) R.string.journal_previous_day else R.string.journal_next_day),
+            Modifier.size(20.dp).rotate(if (pointsLeft) 90f else -90f),
+            tint = if (enabled) color else color.copy(alpha = 0.38f),
+        )
+    }
+}
+
+@Composable
+private fun JournalToolsLayout(modifier: Modifier, actions: @Composable () -> Unit) {
+    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
+    BoxWithConstraints(
+        modifier.fillMaxWidth().padding(
+            start = metrics.rowShift,
+            end = metrics.rowShift,
+            top = metrics.toolsMarginTop,
+            bottom = metrics.toolsMarginBottom,
+        ),
+    ) {
+        // Keep all five targets intact. Only the revealed row grows at large text or narrow widths.
+        val controlsWidth = WorkspaceDesign.touch * 5 + 4.dp
+        val stacked = maxWidth < controlsWidth + 86.dp * LocalDensity.current.fontScale
+        Column {
+            if (stacked) JournalToolsTitle()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (!stacked) JournalToolsTitle(Modifier.weight(1f))
+                FlowRow(
+                    if (stacked) Modifier.fillMaxWidth() else Modifier.width(controlsWidth),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) { actions() }
+            }
+        }
     }
 }
 
@@ -133,6 +202,9 @@ internal fun JournalTools(
     filter: JournalFilter,
     settings: JournalSettings,
     onCalendar: () -> Unit,
+    dayNavigationEnabled: Boolean,
+    onPreviousDay: () -> Unit,
+    onNextDay: () -> Unit,
     onFilter: (JournalFilter) -> Unit,
     onSettings: (JournalSettings) -> Unit,
     modifier: Modifier = Modifier,
@@ -141,19 +213,11 @@ internal fun JournalTools(
     onDailyTemplate: (() -> Unit)? = null,
 ) {
     val palette = LocalJournalColors.current
-    val metrics = journalMetrics(LocalConfiguration.current.screenWidthDp, LocalJournalCompact.current)
     var filterMenu by remember { mutableStateOf(false) }
     var settingsMenu by remember { mutableStateOf(false) }
-    Row(
-        modifier.fillMaxWidth().padding(
-            start = metrics.rowShift,
-            end = metrics.rowShift,
-            top = metrics.toolsMarginTop,
-            bottom = metrics.toolsMarginBottom,
-        ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (metrics.mobile) 3.dp else 6.dp),
-    ) {
+    JournalToolsLayout(modifier) {
+        JournalDayArrow(previous = true, enabled = dayNavigationEnabled, onClick = onPreviousDay)
+        JournalDayArrow(previous = false, enabled = dayNavigationEnabled, onClick = onNextDay)
         JournalToolButton(
             onClick = onCalendar,
             icon = R.drawable.journal_calendar,
@@ -166,7 +230,7 @@ internal fun JournalTools(
             JournalToolButton(
                 onClick = { filterMenu = true }, icon = R.drawable.journal_filter,
                 contentDescription = stringResource(R.string.journal_filters), active = filter.active,
-                activeFill = Color.Transparent, activeColor = palette.accent,
+                activeFill = palette.toolsActiveFill, activeColor = palette.accent,
                 height = WorkspaceDesign.touch, minWidth = WorkspaceDesign.touch, color = palette.toolsText,
             )
             DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {

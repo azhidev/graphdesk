@@ -5,6 +5,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -97,8 +102,10 @@ class WorkspacePagesAndroidTest {
                     LocalJournalColors provides journalColors(dark),
                 ) {
                     MaterialTheme(colorScheme = workspaceColors(dark), typography = workspaceTypographyFor(dark)) {
-                        Surface {
-                            WorkspacePagesScreen(session, model, onOpenPage = { opened.set(it) })
+                        Surface(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                                WorkspacePagesScreen(session, model, onOpenPage = { opened.set(it) })
+                            }
                         }
                     }
                 }

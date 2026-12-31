@@ -152,7 +152,7 @@ jobs:
           pkg=org.graphdesk.android
           runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
           failed=0
-          for test in dayByDayKeepsOffscreenRowHeightOnViewportGrowth continuousKeepsOffscreenRowHeightOnViewportGrowth dismissSoftKeyboardKeepsTallDayEditorAnchored; do
+          for test in dayByDayKeepsOffscreenRowHeightOnViewportGrowth continuousKeepsOffscreenRowHeightOnViewportGrowth dismissSoftKeyboardKeepsTallDayEditorAnchored revealedRtlArrowsVisitMissingGregorianDayWithoutCreatingIt narrowLtrArrowsVisitMissingPersianDayWithoutCreatingIt dayArrowsRespectBlockSelectionEvenForAnAlreadyDispatchedAction headerRevealNeedsSeparatePullDownAtTopInDayByDay headerRevealNeedsSeparatePullDownAtTopInContinuous todayPlusTapReturnsToTodayAndLongPressAddsTodoWithoutLeavingYesterday todayPlusExposesEnglishTapAndTodoAlternativesInLtr; do
             log="$w/$test.log"
             rc=0
             timeout 240 adb shell am instrument -w -r -e class "$pkg.JournalDayBoundaryTest#$test" "$runner" >"$log" 2>&1 || rc=$?
@@ -169,8 +169,8 @@ jobs:
           timeout 240 adb shell am instrument -w -r -e class "$pkg.JournalDesignTest" "$runner" >"$log" 2>&1 || rc=$?
           tr -d '\r' < "$log" > "$log.clean"
           cat "$log.clean"
-          if (( rc != 0 )) || ! grep -Fxq 'OK (7 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
-            echo '::error::JournalDesignTest did not complete as seven passing non-skipped tests'
+          if (( rc != 0 )) || ! grep -Fxq 'OK (8 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::JournalDesignTest did not complete as eight passing non-skipped tests'
             failed=1
           fi
           log="$w/WorkspacePagesAndroidTest.log"
@@ -182,9 +182,18 @@ jobs:
             echo '::error::WorkspacePagesAndroidTest did not complete as two passing non-skipped tests'
             failed=1
           fi
+          log="$w/WorkspaceJournalVisualTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspaceJournalVisualTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (2 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::WorkspaceJournalVisualTest did not complete as two passing non-skipped tests'
+            failed=1
+          fi
           mkdir -p "$RUNNER_TEMP/olive-native-evidence"
           if (( failed == 0 )); then
-            for image in olive-pages-en-light-default olive-pages-en-light-include olive-pages-fa-dark-default olive-pages-fa-dark-include; do
+            for image in olive-pages-en-light-default olive-pages-en-light-include olive-pages-fa-dark-default olive-pages-fa-dark-include olive-journal-en-light-default olive-journal-en-light-revealed olive-journal-fa-dark-default olive-journal-fa-dark-revealed; do
               adb exec-out run-as "$pkg" cat "files/$image.png" > "$RUNNER_TEMP/olive-native-evidence/$image.png"
               test -s "$RUNNER_TEMP/olive-native-evidence/$image.png"
             done

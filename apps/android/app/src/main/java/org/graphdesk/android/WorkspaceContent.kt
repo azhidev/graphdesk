@@ -141,6 +141,18 @@ import org.graphdesk.ffi.WorkspacePage
 import org.graphdesk.ffi.WorkspacePageCatalogEntry
 import org.graphdesk.ffi.MobileScheduledHabits
 
+private fun journalDayNavigationAllowed(
+    session: SessionId,
+    workspace: NoteScreenState,
+    edits: JournalBlockEditState?,
+    capture: JournalSession?,
+): Boolean =
+    workspace is NoteScreenState.Available && workspace.editor?.key?.sessionId == session &&
+        !workspace.changingGraph && !workspace.editorFrozen &&
+        edits != null && edits.session == session && !edits.blocksGraphChange && !edits.historyControls().busy &&
+        capture != null && capture.session == session && capture.ready && !capture.blocksGraphChange &&
+        capture.work == null && capture.recoveryProblem == null
+
 @Composable
 internal fun JournalScreen(
     editor: NoteEditor,
@@ -178,6 +190,11 @@ internal fun JournalScreen(
     val filter = JournalFilter(JournalTaskFilter.valueOf(filterMode), hideCompleted)
     var navigation by remember { mutableLongStateOf(0L) }
     val date = selectedDate?.let(LocalDate::parse) ?: today
+    fun selectDay(chosen: LocalDate) {
+        navigation++
+        selectedDate = chosen.takeUnless { it == today }?.toString()
+        chooseDate = false
+    }
     val locale = LocalConfiguration.current.locales[0]
     val calendar = LocalWorkspaceCalendar.current
     val todayLabel = stringResource(R.string.journal_today)
@@ -391,9 +408,31 @@ internal fun JournalScreen(
                             enter = expandVertically(tween(WorkspaceDesign.revealMillis)),
                             exit = shrinkVertically(tween(WorkspaceDesign.revealMillis)),
                         ) {
+                            // Subscribe only while revealed. Recheck the live session on click, including
+                            // changes between the last frame and an accessibility action.
+                            val workspace by model.state.collectAsStateWithLifecycle()
+                            val edits by model.journalEdits.state.collectAsStateWithLifecycle()
+                            val capture by model.journal.state.collectAsStateWithLifecycle()
+                            val canStep = toolsRevealed && anchorReady && result is GraphResult.Ok &&
+                                selection.ids.isEmpty() && !chooseDate && pendingDays.values.none { it.blocksSwitch || it.busy } &&
+                                journalDayNavigationAllowed(session, workspace, edits, capture)
+                            fun stepTo(targetDay: LocalDate) {
+                                if (!canStep || !toolsRevealed || visit != navigation || chooseDate ||
+                                    (selectedDate ?: today.toString()) != anchor || selection.ids.isNotEmpty() ||
+                                    !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                                    inputs.pending.value.values.any { it.blocksSwitch || it.busy } ||
+                                    !journalDayNavigationAllowed(session, model.state.value, model.journalEdits.state.value,
+                                        model.journal.state.value)) return
+                                cancelTodayReturn()
+                                finishEditing()
+                                selectDay(targetDay)
+                            }
                             JournalTools(
                                 filter = filter,
                                 settings = settings,
+                                dayNavigationEnabled = canStep,
+                                onPreviousDay = { stepTo(localDate.minusDays(1)) },
+                                onNextDay = { stepTo(localDate.plusDays(1)) },
                                 onCalendar = {
                                     finishEditing()
                                     chooseDate = true
@@ -481,6 +520,7 @@ internal fun JournalScreen(
                             secondary = parts.second,
                             season = season,
                             dayKey = day,
+                            anchorDay = dayPosition == 0,
                             onMenuSwipe = onMenuSwipe?.takeIf { selection.ids.isEmpty() },
                         )
                     },
@@ -627,11 +667,8 @@ internal fun JournalScreen(
             }
         })
     }
-    if (chooseDate) JournalDayPicker(pickerDate?.let(LocalDate::parse) ?: date, today, onSelect = { chosen ->
-        navigation++
-        selectedDate = chosen.takeUnless { it == today }?.toString()
-        chooseDate = false
-    }, onDismiss = { chooseDate = false })
+    if (chooseDate) JournalDayPicker(pickerDate?.let(LocalDate::parse) ?: date, today,
+        onSelect = ::selectDay, onDismiss = { chooseDate = false })
 }
 
 @Composable
@@ -2079,7 +2116,7 @@ private fun outlineSection(
                 ) {
                     if (row.separatedRoot) {
                         Spacer(Modifier.height(metrics.rootGap))
-                        HorizontalDivider(color = palette.divider)
+                        HorizontalDivider(color = if (journalHeading) palette.divider.copy(alpha = 0.55f) else palette.divider)
                         Spacer(Modifier.height(metrics.rootPadTop))
                     }
                     Box(Modifier.fillMaxWidth()) {
@@ -2092,7 +2129,9 @@ private fun outlineSection(
                                     val stroke = 1.dp.toPx()
                                     for (level in 0 until visualDepth) {
                                         val rail = x((20.dp + indentStep * level).toPx())
-                                        drawLine(guides, Offset(rail, 0f), Offset(rail, size.height), stroke)
+                                        val distant = journalHeading && level < visualDepth - 1
+                                        drawLine(guides, Offset(rail, 0f), Offset(rail, size.height), stroke,
+                                            alpha = if (distant) 0.45f else 1f)
                                     }
                                 }
                                 .semantics { if (isSelected) selected = true },
@@ -2106,6 +2145,16 @@ private fun outlineSection(
                             val edit = state?.edit
                             val isReadyLine = editor != null && readyBlock?.id == block.id
                             val taskStatus = block.taskStatus
+                            val entryHeading = journalHeading && when (block.presentation?.heading) {
+                                "h1", "h2", "h3" -> true
+                                else -> false
+                            }
+                            val journalGlyph: (@Composable () -> Unit)? = if (journalHeading) ({
+                                JournalEntryGlyph(
+                                    taskStatus, block.taskPriority, entryHeading, isCollapsed,
+                                    active = isSelected || block.id == focused,
+                                )
+                            }) else null
                             fun toggle() {
                                 select(if (isSelected) selectedIds - block.id else selectedIds + block.id)
                             }
@@ -2114,7 +2163,8 @@ private fun outlineSection(
                                     Modifier.width(geometry.leadingWidth).heightIn(min = metrics.checkHeight),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (taskStatus != null) JournalTaskGlyph(taskStatus)
+                                    if (journalGlyph != null) journalGlyph()
+                                    else if (taskStatus != null) JournalTaskGlyph(taskStatus)
                                     else JournalBulletDot(
                                         root = row.depth == 0,
                                         hasChildren = row.hasChildren,
@@ -2127,6 +2177,7 @@ private fun outlineSection(
                                     selected = isSelected,
                                     editing = block.id == focused,
                                     folded = isCollapsed,
+                                    journalGlyph = journalGlyph,
                                     onSelect = {
                                         focusManager.clearFocus()
                                         editor.controller.exit(editor.session)
@@ -2227,7 +2278,9 @@ private fun outlineSection(
                                                 )
                                             }
                                         }
-                                Column(Modifier.weight(1f).then(blockModifier), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val entrySemantics = if (entryHeading) Modifier.semantics { heading() } else Modifier
+                                Column(Modifier.weight(1f).then(entrySemantics).then(blockModifier),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     val content = edit?.value?.text ?: block.content
                                     val pagePrompt = !journalHeading && isReadyLine && content.isEmpty()
                                     val linked = if (!pagePrompt && block.links.isNotEmpty() && content == block.content) {
@@ -2613,7 +2666,7 @@ private fun JournalReadyLine(editor: JournalOutlineEditor, showLabel: Boolean, f
                         .testTag("journal-empty-day-bullet:${editor.date}"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    JournalBulletDot(root = true, hasChildren = false, folded = false)
+                    JournalEntryGlyph(status = null, priority = null, heading = false, folded = false)
                 }
                 JournalReadingText("", metrics, done = false, modifier = Modifier.weight(1f))
             }
@@ -2656,6 +2709,7 @@ private fun JournalBlockMenu(
     selected: Boolean,
     editing: Boolean,
     folded: Boolean,
+    journalGlyph: (@Composable () -> Unit)?,
     onSelect: () -> Unit,
     onToggleTask: () -> Unit,
     onIndent: (Boolean) -> Unit,
@@ -2693,7 +2747,8 @@ private fun JournalBlockMenu(
             contentAlignment = Alignment.Center,
         ) {
             val taskStatus = row.block.taskStatus
-            if (taskStatus != null) JournalTaskGlyph(taskStatus)
+            if (journalGlyph != null) journalGlyph()
+            else if (taskStatus != null) JournalTaskGlyph(taskStatus)
             else JournalBulletDot(
                 root = row.depth == 0,
                 hasChildren = row.hasChildren,

@@ -141,6 +141,8 @@
     <string name="time_report_day_value">روز %1$s · %2$s</string>
     <string name="journal">ژورنال</string>
     <string name="journal_calendar">تقویم</string>
+    <string name="journal_previous_day">روز قبل</string>
+    <string name="journal_next_day">روز بعد</string>
     <string name="journal_outline">درختی</string>
     <string name="journal_compact">فشرده</string>
     <string name="journal_previous_days">روزهای قبل</string>

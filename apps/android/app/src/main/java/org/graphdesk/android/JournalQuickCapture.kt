@@ -1,5 +1,6 @@
 package org.graphdesk.android
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -16,6 +17,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -127,7 +129,10 @@ internal fun JournalQuickCapture(
             model.addJournalBlock(editor.key, draft.id)
         }
     }
+    val palette = LocalJournalColors.current
     ModalBottomSheet(onDismissRequest = close,
+        containerColor = palette.outlineSurface,
+        contentColor = palette.bodyText,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
             confirmValueChange = { it != SheetValue.Hidden || controller.state.value?.work != JournalSession.Work.Adding }),
     ) {
@@ -135,18 +140,32 @@ internal fun JournalQuickCapture(
         val locale = LocalConfiguration.current.locales[0]
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(WorkspaceDesign.gutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(LocalWorkspaceCalendar.current.formatDay(date, locale), style = MaterialTheme.typography.titleMedium)
-            FilterChip(
-                selected = todoCapture,
-                enabled = journal.work == null && draft?.sealedForRetry != true && draft?.value?.composition == null,
-                onClick = {
-                    if (controller.prepareCapture(session, date, !todoCapture)) targetTodo = !todoCapture
-                },
-                label = { Text(stringResource(R.string.journal_todo)) },
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val day = LocalWorkspaceCalendar.current.formatDay(date, locale)
+                Column(Modifier.weight(1f)) {
+                    // A recovered draft can target another day, including after midnight.
+                    val todayTodo = todoCapture && date == today
+                    Text(
+                        if (todayTodo) stringResource(R.string.capture_todo_title) else day,
+                        Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    if (todayTodo) Text(day, style = MaterialTheme.typography.bodyMedium, color = palette.dialogSecondary)
+                }
+                FilterChip(
+                    selected = todoCapture,
+                    enabled = journal.work == null && draft?.sealedForRetry != true && draft?.value?.composition == null,
+                    onClick = {
+                        if (controller.prepareCapture(session, date, !todoCapture)) targetTodo = !todoCapture
+                    },
+                    label = { Text(stringResource(R.string.journal_todo)) },
+                )
+            }
             JournalTextBox(value = draft?.value ?: TextFieldValue(),
                 onValueChange = { controller.edit(session, date, it, todo = todoCapture) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 180.dp).focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 180.dp)
+                    .background(palette.pageBackground, WorkspaceDesign.shape).focusRequester(focus),
                 label = stringResource(if (todoCapture) R.string.capture_todo_label else R.string.journal_capture),
                 placeholder = true,
                 readOnly = draft?.sealedForRetry == true, onNext = save)
@@ -161,7 +180,8 @@ internal fun JournalQuickCapture(
                 }
                 draft?.saved != null && !draft.needsCapture && !busy -> WorkspaceHint(stringResource(R.string.capture_kept))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = close, enabled = !busy) { Text(stringResource(R.string.close_dialog)) }
                 Button(onClick = save, enabled = draft?.canAdd == true && journal.work == null) {
                     Text(stringResource(when {

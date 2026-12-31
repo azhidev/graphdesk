@@ -96,8 +96,13 @@ class JournalDesignTest {
             assertContrast(bulletDot, branchHalo, 3f)
             assertContrast(rootDot, branchHalo, 3f)
             assertContrast(accent, foldedDot, 3f)
-            assertContrast(dateCardText, dateCardBackground)
-            assertContrast(dateCardSecondary, dateCardBackground)
+            for (surface in listOf(buttonHoverFill, dateCardBackground)) {
+                assertContrast(dateCardText, surface, 7f)
+                assertContrast(dateCardSecondary, surface)
+            }
+            assertContrast(onPrimaryButton, checkDone)
+            assertContrast(toolsText, pageBackground)
+            assertContrast(bulletDot, activeEditRow, 3f)
             assertContrast(tagText, tagBackground)
             assertContrast(tagBlueText, tagBlueBackground)
             assertTrue(tagText != tagBlueText)
@@ -146,7 +151,7 @@ class JournalDesignTest {
         assertEquals(42f, desktop.rowMinHeight.value)
         assertEquals(94f, desktop.dateHeight.value)
         assertEquals(16f, desktop.dateRadius.value)
-        assertEquals(23f, desktop.dateTitleSize.value)
+        assertEquals(26f, desktop.dateTitleSize.value)
         assertEquals(14f, desktop.dateSecondarySize.value)
         assertEquals(9, desktop.maxIndent)
 
@@ -166,7 +171,7 @@ class JournalDesignTest {
         assertEquals(21f, mobile.step.value)
         assertEquals(8f, mobile.pad.value)
         assertEquals(82f, mobile.dateHeight.value)
-        assertEquals(21f, mobile.dateTitleSize.value)
+        assertEquals(26f, mobile.dateTitleSize.value)
         assertEquals(13f, mobile.dateSecondarySize.value)
         assertEquals(6f, mobile.rowShift.value)
         assertEquals(14f, mobile.pagePadding.value)
@@ -180,8 +185,26 @@ class JournalDesignTest {
 
         val narrow = journalMetrics(359, compact = false)
         assertTrue(narrow.narrow)
+        assertEquals(24.sp, narrow.dateTitleSize)
         assertEquals(16f, narrow.brandSize.value)
         assertEquals(8f, narrow.rootGap.value)
+    }
+
+    @Test
+    fun dateArtworkYieldsToLargeTypeAndKeepsTheStickyHeaderCompact() {
+        val standard = journalMetrics(390, compact = false)
+        val compact = journalMetrics(390, compact = true)
+        val width = 390.dp - standard.pagePadding * 2
+        val scene = journalDateArtworkWidth(width, 1f, standard)
+        assertTrue(scene >= 150.dp)
+        assertTrue(width - scene - standard.datePadding * 2 >= 170.dp)
+        assertTrue(journalDateArtworkWidth(width, 1.3f, standard) < scene)
+        assertEquals(0.dp, journalDateArtworkWidth(width, 2f, standard))
+        assertEquals(0.dp, journalDateArtworkWidth(220.dp, 1f, standard))
+        assertTrue(journalDateArtworkWidth(width, 1f, compact) > 0.dp)
+        assertEquals(19.sp, compact.dateTitleSize)
+        assertEquals(82.dp, standard.dateHeight)
+        assertEquals(65.dp, compact.dateHeight)
     }
 
     @Test

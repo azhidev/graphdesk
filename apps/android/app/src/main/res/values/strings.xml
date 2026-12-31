@@ -141,6 +141,8 @@
     <string name="time_report_day_value">Day %1$s · %2$s</string>
     <string name="journal">Journal</string>
     <string name="journal_calendar">Calendar</string>
+    <string name="journal_previous_day">Previous day</string>
+    <string name="journal_next_day">Next day</string>
     <string name="journal_outline">Outline</string>
     <string name="journal_compact">Compact</string>
     <string name="journal_previous_days">Previous days</string>
