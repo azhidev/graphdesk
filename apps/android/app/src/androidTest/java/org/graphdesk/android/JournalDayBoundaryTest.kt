@@ -2120,6 +2120,9 @@ class JournalDayBoundaryTest {
             compose.waitForIdle()
             assertToolsHidden()
 
+            // Load the lazily fetched historical day before using its semantic index.
+            revealThrough(today.minusDays(1))
+            assertToolsHidden()
             // A gesture that starts in history and returns to position 0 only scrolls.
             scroll.performScrollToIndex(dayIndex(today.minusDays(1)))
             compose.waitUntil(10_000) { dayAligned(today.minusDays(1)) }

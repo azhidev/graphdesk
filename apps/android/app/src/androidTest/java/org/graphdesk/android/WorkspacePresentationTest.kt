@@ -417,9 +417,15 @@ class WorkspacePresentationTest {
         compose.onNodeWithTag("date-card:$day").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         val edit = compose.onNode(hasSetTextAction())
         edit.performClick().performTextInput("گزارش GraphDesk")
-        compose.onNodeWithContentDescription(context.getString(R.string.journal_filters))
-            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText(context.getString(R.string.journal_show_completed)).performClick()
+        val filters = compose.onNodeWithContentDescription(context.getString(R.string.journal_filters))
+        filters.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        // Show completed is initially selected (hideCompleted == false).
+        val showCompleted = compose.onNodeWithText(context.getString(R.string.journal_show_completed))
+        showCompleted.assertIsSelected().performClick()
+        compose.runOnIdle { assertEquals(true, hidden.value) }
+        edit.assertIsFocused().assertTextContains("گزارش GraphDesk")
+        filters.performClick()
+        showCompleted.assertIsNotSelected().performClick()
         edit.assertIsFocused().assertTextContains("گزارش GraphDesk")
         compose.onNodeWithContentDescription(context.getString(R.string.time_choose_end_named, name))
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
