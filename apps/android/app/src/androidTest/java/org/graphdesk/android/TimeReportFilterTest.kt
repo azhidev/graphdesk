@@ -53,14 +53,16 @@ class TimeReportFilterTest {
                 MaterialTheme { TimeReportScreen(checkNotNull(controller.state.value), controller) {} }
             }
             val list = compose.onNode(hasScrollToIndexAction())
-            val total = formatElapsed(Duration.ofHours(3), locale, keepHours = true)
-            list.performScrollToNode(hasText(total))
+            val total = formatElapsed(Duration.ofHours(3), locale, keepHours = true).timePart()
+            compose.waitUntil(10_000) { compose.runOnIdle { reads > 0 } }
+            compose.waitForIdle()
+            list.performScrollToNode(hasTestTag("time-report-completed") and hasText(total))
             val baselineReads = compose.runOnIdle { reads }
             list.performScrollToNode(hasText("Study"))
             compose.onNodeWithText("Study").performClick()
-            val filtered = formatElapsed(Duration.ofHours(1), locale, keepHours = true)
+            val filtered = formatElapsed(Duration.ofHours(1), locale, keepHours = true).timePart()
             list.performScrollToNode(hasTestTag("time-report-completed") and hasText(filtered))
-            compose.onNodeWithText(total).assertDoesNotExist()
+            compose.onNode(hasTestTag("time-report-completed") and hasText(total)).assertDoesNotExist()
             list.performScrollToIndex(0)
             compose.onNodeWithTag("time-report-clear").performClick()
             list.performScrollToNode(hasTestTag("time-report-completed") and hasText(total))
