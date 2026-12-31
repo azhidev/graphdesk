@@ -4,6 +4,7 @@ on:
   push:
     branches: [pilot/android-olive-native-20261231]
     paths:
+      - '.github/workflows/pilot-olive-native-ci.yml'
       - 'apps/android/app/src/main/**'
       - 'apps/android/app/src/test/**'
       - 'apps/android/*.gradle.kts'

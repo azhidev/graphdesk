@@ -164,6 +164,18 @@ jobs:
             fi
             adb shell am force-stop "$pkg" || true
           done
+          for test in journalToolsAreIconOnlyWithAccessibleNamesAndTouchTargets journalSettingsMenuUpdatesIndependentChoices compactControlLivesInJournalSettingsMenuAndCanBeHiddenWithoutCallback englishLight persianDarkLargeText; do
+            log="$w/Presentation-$test.log"
+            rc=0
+            timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspacePresentationTest#$test" "$runner" >"$log" 2>&1 || rc=$?
+            tr -d '\r' < "$log" > "$log.clean"
+            cat "$log.clean"
+            if (( rc != 0 )) || ! grep -Fxq 'OK (1 test)' "$log.clean" || ! grep -Fxq 'INSTRUMENTATION_STATUS_CODE: 0' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+              echo "::error::WorkspacePresentationTest#$test did not complete as one passing non-skipped test"
+              failed=1
+            fi
+            adb shell am force-stop "$pkg" || true
+          done
           log="$w/JournalDesignTest.log"
           rc=0
           timeout 240 adb shell am instrument -w -r -e class "$pkg.JournalDesignTest" "$runner" >"$log" 2>&1 || rc=$?

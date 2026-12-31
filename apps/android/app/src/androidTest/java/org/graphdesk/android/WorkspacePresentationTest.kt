@@ -240,12 +240,14 @@ class WorkspacePresentationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         compose.setContent {
             MaterialTheme {
-                JournalTools(JournalFilter(), JournalSettings(), onCalendar = {}, onFilter = {}, onSettings = {})
+                JournalTools(JournalFilter(), JournalSettings(), onCalendar = {}, dayNavigationEnabled = true, onPreviousDay = {}, onNextDay = {}, onFilter = {}, onSettings = {})
             }
         }
         compose.onNodeWithText(context.getString(R.string.journal_calendar)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.journal_today)).assertDoesNotExist()
         for (label in listOf(
+            R.string.journal_previous_day,
+            R.string.journal_next_day,
             R.string.journal_calendar,
             R.string.journal_filters,
             R.string.journal_settings,
@@ -262,7 +264,7 @@ class WorkspacePresentationTest {
         val settings = mutableStateOf(JournalSettings())
         compose.setContent {
             MaterialTheme {
-                JournalTools(JournalFilter(), settings.value, onCalendar = {}, onFilter = {}, onSettings = { settings.value = it })
+                JournalTools(JournalFilter(), settings.value, onCalendar = {}, dayNavigationEnabled = true, onPreviousDay = {}, onNextDay = {}, onFilter = {}, onSettings = { settings.value = it })
             }
         }
         fun open() = compose.onNodeWithContentDescription(context.getString(R.string.journal_settings)).performClick()
@@ -304,7 +306,7 @@ class WorkspacePresentationTest {
                 val applyCompact: (Boolean) -> Unit = { compact.value = it }
                 JournalTools(
                     JournalFilter(), JournalSettings(),
-                    onCalendar = {}, onFilter = {}, onSettings = {},
+                    onCalendar = {}, dayNavigationEnabled = true, onPreviousDay = {}, onNextDay = {}, onFilter = {}, onSettings = {},
                     compact = compact.value,
                     onCompactChange = if (withCompact.value) applyCompact else null,
                 )
@@ -399,7 +401,7 @@ class WorkspacePresentationTest {
                             JournalTools(
                                 filter = JournalFilter(hideCompleted = hidden.value),
                                 settings = JournalSettings(),
-                                onCalendar = {},
+                                onCalendar = {}, dayNavigationEnabled = true, onPreviousDay = {}, onNextDay = {},
                                 onFilter = { hidden.value = it.hideCompleted },
                                 onSettings = {},
                             )
