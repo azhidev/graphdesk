@@ -1504,6 +1504,23 @@ in `WorkspaceAppearance.kt`, including tinted surfaces and contrast-sensitive
 actions. Shared geometry and motion tokens supplement the existing typography.
 Native comparisons across the non-Journal routes remain outstanding.
 
+**2026-12-31 Olive phase 1 (owner-approved):** The owner approved the [interactive
+Android Olive study](https://github.com/azhidev/graphdesk/tree/6227aa2847f006dfdbded6278253ae433bd1ed33/design/android-olive-prototype)
+and phased native work. The native candidate is based on the verified Schema 17
+keyboard candidate `c055eb2` and uses Olive as the single palette family, not a
+new persisted theme mode. Phase 1 maps shared Journal and Material semantic
+colors, including distinct light/dark, contrast-aware labels, active fills and
+input borders. It preserves graph-scoped System/Light/Dark strings, typography,
+48 dp native touch geometry, keyboard/navigation, Core/FFI and storage. Updated
+palette assertions and native contrast tests are authored. Candidate CI and
+physical device/owner acceptance remain pending at this source checkpoint.
+
+Next batches under existing roadmap entries: Journal and Pages (including the
+owner's default ordinary-page-only view, opt-in Journal filter, creation-time
+descending order); Tasks, Habits and Time; Settings, localization and native
+review. Keep each batch independently testable. Do not equate browser study
+QA, compile success or emulator checks with device acceptance.
+
 **Dependencies:** Approved [design spec](../../design/journal-prototype/DESIGN_SPEC.md)
 and existing dark palette/contrast contract; `AND-AUDIT-01` findings for native
 visual acceptance. Land before `AND-JOURNAL-01`, `AND-NAV-01`, `AND-PAGES-01`

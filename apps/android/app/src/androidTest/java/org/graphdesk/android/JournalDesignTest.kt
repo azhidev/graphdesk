@@ -1,5 +1,7 @@
 package org.graphdesk.android
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -17,17 +19,121 @@ class JournalDesignTest {
     @Test
     fun lightPaletteMatchesTheExtractedPrototypeTokens() {
         val palette = journalColors(dark = false)
-        assertEquals(0xFFFDFEFC.toInt(), palette.pageBackground.toArgb())
-        assertEquals(0xFF222F32.toInt(), palette.bodyText.toArgb())
-        assertEquals(0xFF087866.toInt(), palette.accent.toArgb())
-        assertEquals(0xFFE4E9E6.toInt(), palette.divider.toArgb())
-        assertEquals(0xFFDDF3EA.toInt(), palette.buttonActiveFill.toArgb())
-        assertEquals(0xFFDEF3E9.toInt(), palette.dateCardBackground.toArgb())
-        assertEquals(0xFF144D42.toInt(), palette.dateCardText.toArgb())
-        assertEquals(0xFF36685C.toInt(), palette.dateCardSecondary.toArgb())
-        assertEquals(0xFF97A9A4.toInt(), palette.bulletDot.toArgb())
-        assertEquals(0xFFDCE5E0.toInt(), palette.rowRail.toArgb())
-        assertEquals(0xFF82908D.toInt(), palette.doneCopy.toArgb())
+        assertEquals(0xFFFCFBF8.toInt(), palette.pageBackground.toArgb())
+        assertEquals(0xFFFFFEFA.toInt(), palette.outlineSurface.toArgb())
+        assertEquals(0xFFF3F2ED.toInt(), palette.headerTray.toArgb())
+        assertEquals(0xFF302F2B.toInt(), palette.bodyText.toArgb())
+        assertEquals(0xFF626E46.toInt(), palette.accent.toArgb())
+        assertEquals(0xFFE7E5DE.toInt(), palette.divider.toArgb())
+        assertEquals(0xFFEAEDDF.toInt(), palette.buttonActiveFill.toArgb())
+        assertEquals(0xFFEEEDE6.toInt(), palette.buttonHoverFill.toArgb())
+        assertEquals(0xFFE7EADC.toInt(), palette.dateCardBackground.toArgb())
+        assertEquals(0xFF302F2B.toInt(), palette.dateCardText.toArgb())
+        assertEquals(0xFF67665E.toInt(), palette.dateCardSecondary.toArgb())
+        assertEquals(0xFF85847B.toInt(), palette.bulletDot.toArgb())
+        assertEquals(0xFFE7E5DE.toInt(), palette.rowRail.toArgb())
+        assertEquals(0xFF67665E.toInt(), palette.doneCopy.toArgb())
+        assertEquals(0xFF67665E.toInt(), palette.recordText.toArgb())
+        assertEquals(0xFF845F20.toInt(), palette.durationText.toArgb())
+        val scheme = workspaceColors(dark = false)
+        assertEquals(0xFF59653E.toInt(), scheme.primary.toArgb())
+        assertEquals(0xFFFFFEFA.toInt(), scheme.onPrimary.toArgb())
+        assertEquals(0xFFE7EADC.toInt(), scheme.primaryContainer.toArgb())
+        assertEquals(0xFF994936.toInt(), scheme.error.toArgb())
+    }
+
+    @Test
+    fun darkPaletteMatchesOliveTokens() {
+        val palette = journalColors(dark = true)
+        assertEquals(0xFF222421.toInt(), palette.pageBackground.toArgb())
+        assertEquals(0xFF292C27.toInt(), palette.outlineSurface.toArgb())
+        assertEquals(0xFF1C1E1B.toInt(), palette.headerTray.toArgb())
+        assertEquals(0xFFE7E7DF.toInt(), palette.bodyText.toArgb())
+        assertEquals(0xFFB5C794.toInt(), palette.accent.toArgb())
+        assertEquals(0xFF363934.toInt(), palette.divider.toArgb())
+        assertEquals(0xFF39432F.toInt(), palette.buttonActiveFill.toArgb())
+        assertEquals(0xFF30332D.toInt(), palette.buttonHoverFill.toArgb())
+        assertEquals(0xFF39432F.toInt(), palette.dateCardBackground.toArgb())
+        assertEquals(0xFFE7E7DF.toInt(), palette.dateCardText.toArgb())
+        assertEquals(0xFFB4B8AC.toInt(), palette.dateCardSecondary.toArgb())
+        assertEquals(0xFF999E91.toInt(), palette.bulletDot.toArgb())
+        assertEquals(0xFF363934.toInt(), palette.rowRail.toArgb())
+        assertEquals(0xFFB4B8AC.toInt(), palette.doneCopy.toArgb())
+        assertEquals(0xFFB4B8AC.toInt(), palette.recordText.toArgb())
+        assertEquals(0xFFE3C484.toInt(), palette.durationText.toArgb())
+        val scheme = workspaceColors(dark = true)
+        assertEquals(0xFFB5C794.toInt(), scheme.primary.toArgb())
+        assertEquals(0xFF1C1E1B.toInt(), scheme.onPrimary.toArgb())
+        assertEquals(0xFF39432F.toInt(), scheme.primaryContainer.toArgb())
+        assertEquals(0xFFEFA993.toInt(), scheme.error.toArgb())
+    }
+
+    private fun assertContrast(foreground: Color, background: Color, minimum: Float = 4.5f) {
+        val a = foreground.luminance()
+        val b = background.luminance()
+        val ratio = (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+        assertTrue("$foreground on $background has contrast $ratio, expected at least $minimum", ratio >= minimum)
+    }
+
+    @Test
+    fun journalTextAndControlsRemainLegibleInBothThemes() {
+        for (dark in listOf(false, true)) with(journalColors(dark)) {
+            for (row in listOf(pageBackground, activeEditRow, buttonActiveFill)) {
+                assertContrast(bodyText, row)
+                assertContrast(doneCopy, row)
+                assertContrast(recordText, row)
+                assertContrast(accent, row)
+                assertContrast(checkIdle, row, 3f)
+                assertContrast(checkDone, row, 3f)
+                assertContrast(dragHandle, row, 3f)
+            }
+            assertContrast(accent, buttonHoverFill)
+            assertContrast(accent, toolsActiveFill)
+            assertContrast(navIdleText, actionBarBackground)
+            assertContrast(actionBarText, actionBarBackground)
+            assertContrast(toolsText, headerTray)
+            assertContrast(outlineBorder, outlineSurface, 3f)
+            assertContrast(bulletDot, branchHalo, 3f)
+            assertContrast(rootDot, branchHalo, 3f)
+            assertContrast(accent, foldedDot, 3f)
+            assertContrast(dateCardText, dateCardBackground)
+            assertContrast(dateCardSecondary, dateCardBackground)
+            assertContrast(tagText, tagBackground)
+            assertContrast(tagBlueText, tagBlueBackground)
+            assertTrue(tagText != tagBlueText)
+            assertContrast(recordClock, pageBackground, 3f)
+            assertContrast(durationText, durationBackground)
+            assertContrast(onPrimaryButton, primaryButton)
+            assertContrast(onPrimaryButton, primaryButtonHover)
+        }
+    }
+
+    @Test
+    fun materialTextActionsAndInputOutlinesRemainLegibleInBothThemes() {
+        for (dark in listOf(false, true)) with(workspaceColors(dark)) {
+            for (backgroundColor in listOf(
+                surface, surfaceVariant, surfaceContainer, surfaceContainerLow,
+                surfaceContainerHigh, surfaceContainerHighest, primaryContainer, secondaryContainer,
+            )) {
+                assertContrast(onSurface, backgroundColor)
+                assertContrast(onSurfaceVariant, backgroundColor)
+                assertContrast(primary, backgroundColor)
+                assertContrast(secondary, backgroundColor)
+                assertContrast(error, backgroundColor)
+                assertContrast(outline, backgroundColor, 3f)
+            }
+            assertContrast(onBackground, background)
+            assertContrast(onPrimary, primary)
+            assertContrast(onPrimaryContainer, primaryContainer)
+            assertContrast(onSecondary, secondary)
+            assertContrast(onSecondaryContainer, secondaryContainer)
+            assertContrast(onTertiary, tertiary)
+            assertContrast(onTertiaryContainer, tertiaryContainer)
+            assertContrast(onError, error)
+            assertContrast(onErrorContainer, errorContainer)
+            assertContrast(inverseOnSurface, inverseSurface)
+            assertContrast(inversePrimary, inverseSurface)
+        }
     }
 
     @Test

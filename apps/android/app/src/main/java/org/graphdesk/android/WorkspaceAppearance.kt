@@ -198,23 +198,27 @@ internal object WorkspaceDesign {
 
 internal fun workspaceColors(dark: Boolean) = with(journalColors(dark)) {
     val base = if (dark) darkColorScheme() else lightColorScheme()
-    // The light Journal accent is for white paper. Use the darker pressed
-    // variant for Material actions which can also sit on a tinted surface.
+    // Material actions also appear as small text on the full Olive tint.
     val action = if (dark) accent else primaryButtonHover
+    val danger = if (dark) androidx.compose.ui.graphics.Color(0xFFEFA993) else androidx.compose.ui.graphics.Color(0xFF994936)
     base.copy(
         background = pageBackground, onBackground = bodyText,
         primary = action, onPrimary = onPrimaryButton, surfaceTint = action,
         secondary = action, onSecondary = onPrimaryButton,
-        primaryContainer = buttonActiveFill, onPrimaryContainer = dateCardText,
-        secondaryContainer = buttonActiveFill, onSecondaryContainer = dateCardText,
+        tertiary = durationText, onTertiary = onPrimaryButton,
+        primaryContainer = navSelectedSurface, onPrimaryContainer = bodyText,
+        secondaryContainer = navSelectedSurface, onSecondaryContainer = bodyText,
+        tertiaryContainer = durationBackground, onTertiaryContainer = durationText,
+        error = danger, onError = onPrimaryButton,
+        errorContainer = if (dark) androidx.compose.ui.graphics.Color(0xFF482B24) else androidx.compose.ui.graphics.Color(0xFFF9E5DF),
+        onErrorContainer = danger,
         surface = pageBackground, onSurface = bodyText,
         surfaceVariant = headerTray, onSurfaceVariant = toolsText,
+        surfaceDim = headerTray, surfaceBright = if (dark) buttonHoverFill else outlineSurface,
         surfaceContainer = outlineSurface, surfaceContainerLow = actionBarBackground,
         surfaceContainerHigh = headerTray, surfaceContainerHighest = buttonHoverFill,
-        surfaceContainerLowest = pageBackground, outline = navIdleText, outlineVariant = divider,
-        inverseSurface = if (dark) bodyText else toastBackground,
-        inverseOnSurface = if (dark) pageBackground else toastText,
-        inversePrimary = if (dark) journalColors(false).primaryButtonHover else toastUndo,
+        surfaceContainerLowest = pageBackground, outline = inputBorder, outlineVariant = divider,
+        inverseSurface = toastBackground, inverseOnSurface = toastText, inversePrimary = toastUndo,
     )
 }
 
