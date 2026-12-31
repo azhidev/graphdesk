@@ -5,35 +5,42 @@ import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,14 +55,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -79,6 +93,7 @@ internal fun TimeTrackingScreen(
     onBack: (abandonRequestId: String?) -> Unit,
 ) {
     val draft = state.draft
+    val newInterval = (draft as? TimeTrackingDraft.Interval)?.takeIf { it.original == null }
     val request = state.pending
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showStats by rememberSaveable { mutableStateOf(false) }
@@ -105,7 +120,7 @@ internal fun TimeTrackingScreen(
     Box(Modifier.fillMaxSize()) {
         if (draft == null && showStats) {
             TimeReportScreen(state, controller, requestBack)
-        } else if (draft == null || draft is TimeTrackingDraft.ManualTime) {
+        } else if (draft == null || draft is TimeTrackingDraft.ManualTime || newInterval != null) {
             TimeTrackingList(
                 state, controller, showHistory, { showHistory = it },
                 if (showHistory) historyScroll else overviewScroll, abandon, { showStats = true },
@@ -115,14 +130,14 @@ internal fun TimeTrackingScreen(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(WorkspaceDesign.gutter),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextButton(onClick = requestBack, enabled = state.canCancelDraft) {
+                TextButton(onClick = requestBack, enabled = state.canCancelDraft,
+                    modifier = Modifier.testTag("time-form-cancel").heightIn(min = WorkspaceDesign.touch)) {
                     Text(stringResource(R.string.cancel))
                 }
                 val title = when (draft) {
                     is TimeTrackingDraft.Activity -> R.string.time_add_activity
                     is TimeTrackingDraft.ManualTime -> error("Manual time is shown in a dialog")
-                    is TimeTrackingDraft.Interval ->
-                        if (draft.original == null) R.string.time_add_interval else R.string.time_edit_interval
+                    is TimeTrackingDraft.Interval -> R.string.time_edit_interval
                 }
                 TimeHeading(stringResource(title), large = true)
                 if (draft is TimeTrackingDraft.Interval) {
@@ -131,7 +146,8 @@ internal fun TimeTrackingScreen(
                 key(draft.id) { TimeTrackingForm(state, draft, controller) }
                 TimeTrackingFeedback(state, controller, abandon)
                 Button(onClick = { controller.saveDraft(state.key, draft.id) }, enabled = state.canSaveDraft,
-                    modifier = Modifier.fillMaxWidth()) {
+                    modifier = Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch).testTag("time-form-save"),
+                    shape = WorkspaceDesign.shape) {
                     Text(stringResource(R.string.save))
                 }
             }
@@ -140,6 +156,15 @@ internal fun TimeTrackingScreen(
 
     if (draft is TimeTrackingDraft.ManualTime) {
         key(draft.id) { ManualTimeDialog(state, draft, controller, requestBack, abandon) }
+    }
+
+    if (newInterval != null) key(newInterval.id) {
+        TimeEntryDialog(
+            state, newInterval, controller, requestBack, abandon,
+            title = stringResource(R.string.time_add_interval), tag = "time-interval",
+        ) {
+            TimeTrackingForm(state, newInterval, controller)
+        }
     }
 
     if (confirmDiscard && draft != null && state.canCancelDraft) {
@@ -151,7 +176,7 @@ internal fun TimeTrackingScreen(
                 TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.time_keep_editing)) }
             },
             confirmButton = {
-                TextButton(onClick = { controller.cancelDraft(state.key, draft.id) }) {
+                TextButton(onClick = { controller.cancelDraft(state.key, draft.id) }, modifier = Modifier.testTag("time-discard")) {
                     Text(stringResource(R.string.time_discard))
                 }
             },
@@ -195,13 +220,7 @@ private fun TimeTrackingList(
     val formatter = remember(locale, state.zone, calendar) {
         calendar.formatter("yMMMdjms", locale, state.zone)
     }
-    val historyByDay = remember(snapshot?.history, state.zone, showHistory) {
-        if (showHistory) {
-            snapshot?.history.orEmpty().groupBy {
-                Instant.ofEpochMilli(it.startMs).atZone(state.zone).toLocalDate()
-            }
-        } else emptyMap()
-    }
+    val dayFormatter = remember(locale, calendar) { calendar.formatter("yMMMd", locale, ZoneOffset.UTC) }
     var chooseActivity by rememberSaveable { mutableStateOf(false) }
     // Share one foreground clock. Only the visible elapsed labels read its value.
     val owner = LocalLifecycleOwner.current
@@ -217,29 +236,37 @@ private fun TimeTrackingList(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag(if (showHistory) "time-history" else "time-overview"),
         contentPadding = PaddingValues(WorkspaceDesign.gutter),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item("toolbar") {
-            Column(Modifier.fillMaxWidth()) {
-                WorkspaceHeading(stringResource(if (showHistory) R.string.time_history else R.string.time_tracking))
-                WorkspaceHint(stringResource(R.string.time_local_zone, state.zone.id))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!showHistory) OutlinedButton(onClick = onShowStats, enabled = state.canLeave) {
-                        Text(stringResource(R.string.time_report))
-                    }
-                    OutlinedButton(onClick = { onShowHistory(!showHistory) }, enabled = state.canLeave) {
-                        Text(stringResource(if (showHistory) R.string.time_back_to_overview else R.string.time_history_tab))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    WorkspaceHeading(stringResource(if (showHistory) R.string.time_history else R.string.time_tracking))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!showHistory) TextButton(onClick = onShowStats, enabled = state.canLeave,
+                            modifier = Modifier.testTag("time-open-report").heightIn(min = WorkspaceDesign.touch)) {
+                            Text(stringResource(R.string.time_report))
+                            TimeChevron()
+                        }
+                        IconButton(onClick = { chooseActivity = true },
+                            enabled = state.canAct && !snapshot?.activities.isNullOrEmpty(),
+                            modifier = Modifier.testTag("time-add-interval").size(WorkspaceDesign.touch)) {
+                            Icon(painterResource(R.drawable.journal_plus), stringResource(R.string.time_add_interval),
+                                Modifier.size(22.dp))
+                        }
                     }
                 }
+                TimeViews(showHistory, state.canLeave, onShowHistory)
+                TimeContext(calendar, state.zone)
             }
         }
-        if (state.work == TimeTrackingState.Work.Writing ||
-            (state.work == TimeTrackingState.Work.Reading && snapshot != null) ||
-            state.readProblem != null || state.writeProblem != null || state.canAbandonWrite
+        if (state.draft == null && (state.work == TimeTrackingState.Work.Writing ||
+                (state.work == TimeTrackingState.Work.Reading && snapshot != null) ||
+                state.readProblem != null || state.writeProblem != null || state.canAbandonWrite)
         ) {
-            item("feedback") { TimeTrackingFeedback(state, controller, onAbandon) }
+            item("feedback") { Column { TimeTrackingFeedback(state, controller, onAbandon) } }
         }
         if (state.readProblem != null && !state.reloadRequired && state.canReload) {
             item("retry-read") {
@@ -254,28 +281,25 @@ private fun TimeTrackingList(
         }
 
         if (showHistory) {
-            item("history") {
-                Column {
-                    TextButton(onClick = { chooseActivity = true }, enabled = state.canAct && snapshot.activities.isNotEmpty()) {
-                        Text(stringResource(R.string.time_add_interval))
-                    }
-                    if (snapshot.history.isEmpty()) WorkspaceHint(stringResource(R.string.time_no_history))
+            if (snapshot.history.isEmpty()) item("history-empty") { TimeEmpty(R.string.time_no_history) }
+            // Keep the repository order, even when a page continues the previous local day.
+            itemsIndexed(snapshot.history, key = { _, interval -> "history:${interval.id}" }) { index, interval ->
+                val day = Instant.ofEpochMilli(interval.startMs).atZone(state.zone).toLocalDate()
+                if (index == 0 || Instant.ofEpochMilli(snapshot.history[index - 1].startMs)
+                        .atZone(state.zone).toLocalDate() != day) {
+                    TimeGroup(remember(day, dayFormatter) { dayFormatter.formatCivilDay(day).timePart() })
                 }
-            }
-            for ((day, intervals) in historyByDay) {
-                item("day:$day") { TimeHeading(calendar.formatDay(day, locale, "yMMMd")) }
-                items(intervals, key = { "history:${it.id}" }) { interval ->
-                    val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
-                    HistoryRow(interval, name, formatter, state.zone, locale, state.canAct) {
-                        controller.editInterval(route, interval.id, interval.revision, calendar)
-                    }
+                val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
+                HistoryRow(interval, name, formatter, state.zone, locale, state.canAct) {
+                    controller.editInterval(route, interval.id, interval.revision, calendar)
                 }
             }
             if (snapshot.hasMoreHistory) {
                 item("more") {
                     Column {
                         if (state.work == TimeTrackingState.Work.LoadingMore) Status(stringResource(R.string.time_loading_more))
-                        TextButton(onClick = { controller.loadMore(route) }, enabled = state.canAct) {
+                        TextButton(onClick = { controller.loadMore(route) }, enabled = state.canAct,
+                            modifier = Modifier.testTag("time-history-more").heightIn(min = WorkspaceDesign.touch)) {
                             Text(stringResource(R.string.time_load_more))
                         }
                     }
@@ -283,11 +307,8 @@ private fun TimeTrackingList(
             }
         } else {
             if (snapshot.running.isNotEmpty()) item("running") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(painterResource(R.drawable.workspace_time), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                    TimeHeading(stringResource(R.string.time_running))
-                }
-            } else if (snapshot.activities.isNotEmpty()) item("no running") { WorkspaceHint(stringResource(R.string.time_no_running)) }
+                TimeGroup(stringResource(R.string.time_running))
+            } else if (snapshot.activities.isNotEmpty()) item("no running") { TimeEmpty(R.string.time_no_running) }
             items(snapshot.running, key = { "running:${it.id}" }) { interval ->
                 val name = names[interval.activityId] ?: stringResource(R.string.time_unknown_activity)
                 IntervalRow(interval, name, formatter, state.zone, now, state.canAct, onCorrectStart = {
@@ -303,31 +324,34 @@ private fun TimeTrackingList(
                 Column {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                         itemVerticalAlignment = Alignment.CenterVertically) {
-                        TimeHeading(stringResource(R.string.time_activities))
-                        FilledTonalButton(onClick = { controller.addActivity(route) }, enabled = state.canAct) {
-                            Text(stringResource(R.string.time_add_activity))
+                        TimeGroup(stringResource(R.string.time_activities))
+                        TextButton(onClick = { controller.addActivity(route) }, enabled = state.canAct,
+                            modifier = Modifier.testTag("time-add-activity").heightIn(min = WorkspaceDesign.touch)) {
+                            Icon(painterResource(R.drawable.journal_plus), null, Modifier.size(18.dp))
+                            Text(stringResource(R.string.time_add_activity), Modifier.padding(start = 4.dp))
                         }
                     }
-                    if (snapshot.activities.isEmpty()) WorkspaceHint(stringResource(R.string.time_no_activities))
+                    if (snapshot.activities.isEmpty()) TimeEmpty(R.string.time_no_activities)
                 }
             }
             items(snapshot.activities, key = { "activity:${it.id}" }) { activity ->
                 val running = activity.id in runningActivities
-                Column {
+                Column(Modifier.testTag("time-activity:${activity.id}")) {
                     ActivityLine(activity.name, running) {
                         TimerAction(
-                            label = R.string.time_start, name = activity.name, enabled = state.canAct && !running,
+                            label = R.string.time_start, name = activity.name, enabled = state.canAct,
+                            activityId = activity.id,
                             onNow = { controller.start(route, activity.id) },
                             onChoose = { controller.chooseStartTime(route, activity.id, calendar) },
                         )
                     }
-                    HorizontalDivider(Modifier.padding(top = 10.dp))
+                    HorizontalDivider()
                 }
             }
         }
     }
 
-    if (showHistory && chooseActivity && state.canAct && snapshot != null) {
+    if (chooseActivity && state.canAct && snapshot != null) {
         AlertDialog(
             onDismissRequest = { chooseActivity = false },
             title = { Text(stringResource(R.string.time_choose_activity)) },
@@ -339,7 +363,8 @@ private fun TimeTrackingList(
                                 chooseActivity = false
                                 controller.addInterval(route, activity.id, calendar)
                             },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch)
+                                .testTag("time-interval-activity:${activity.id}"),
                         ) { Box(Modifier.fillMaxWidth()) { TimeName(activity.name) } }
                     }
                 }
@@ -351,25 +376,79 @@ private fun TimeTrackingList(
     }
 }
 
-/** At large font sizes give the name and the two time actions their own lines. */
+// Isolate formatted fragments only. Activity names keep their own content direction.
+internal fun String.timePart() = "\u2068$this\u2069"
+internal fun String.timeLtr() = "\u2066$this\u2069"
+
 @Composable
-internal fun ActivityLine(name: String, alreadyRunning: Boolean, actions: @Composable () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stack = maxWidth < 260.dp || LocalDensity.current.fontScale > 1.3f
-        val title: @Composable () -> Unit = {
-            Column {
-                TimeName(name)
-                if (alreadyRunning) Text(stringResource(R.string.time_activity_running),
-                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+internal fun TimeContext(calendar: WorkspaceCalendar, zone: ZoneId) {
+    Text(stringResource(R.string.time_calendar_zone, stringResource(calendar.label).timePart(), zone.id.timeLtr()),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun TimeChevron(back: Boolean = false, description: String? = null) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Icon(painterResource(R.drawable.journal_down), description,
+        Modifier.size(20.dp).rotate(if (rtl != back) 90f else -90f))
+}
+
+@Composable
+private fun TimeViews(history: Boolean, enabled: Boolean, select: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(9.dp)
+    Row(Modifier.fillMaxWidth().selectableGroup().background(colors.surfaceVariant, WorkspaceDesign.shape)
+        .padding(3.dp).height(IntrinsicSize.Min)) {
+        for (past in listOf(false, true)) {
+            val active = past == history
+            val highlight = if (active) Modifier.background(colors.primaryContainer)
+                .border(1.dp, colors.primary, shape) else Modifier
+            Box(Modifier.weight(1f).fillMaxHeight().clip(shape).then(highlight)
+                .testTag(if (past) "time-tab-history" else "time-tab-overview")
+                .selectable(active, enabled = enabled, role = Role.Tab) { if (!active) select(past) }
+                .heightIn(min = WorkspaceDesign.touch).padding(6.dp),
+                contentAlignment = Alignment.Center) {
+                Text(stringResource(if (past) R.string.time_history_tab else R.string.time_overview),
+                    style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                    color = if (active) colors.primary else colors.onSurfaceVariant)
             }
         }
-        if (stack) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            title()
-            actions()
-        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.weight(1f)) { title() }
-            actions()
+    }
+}
+
+@Composable
+private fun TimeGroup(label: String) {
+    Text(label, Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun TimeEmpty(message: Int) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(painterResource(R.drawable.workspace_time), null, Modifier.size(28.dp),
+            tint = MaterialTheme.colorScheme.primary)
+        Text(stringResource(message), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+internal fun ActivityLine(name: String, alreadyRunning: Boolean, actions: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        val stack = maxWidth < 260.dp || LocalDensity.current.fontScale > 1.3f
+        val trailing: @Composable () -> Unit = {
+            if (alreadyRunning) Text(stringResource(R.string.time_activity_running),
+                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            else actions()
+        }
+        if (stack) Column(Modifier.heightIn(min = WorkspaceDesign.touch).padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            TimeName(name)
+            trailing()
+        } else Row(Modifier.fillMaxWidth().heightIn(min = WorkspaceDesign.touch),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.weight(1f)) { TimeName(name) }
+            trailing()
         }
     }
 }
@@ -387,32 +466,33 @@ private fun HistoryRow(
     val endMs = checkNotNull(interval.endMs) // The history query returns completed intervals.
     val timing = remember(interval.startMs, endMs, zone) { HistoryTiming(interval.startMs, endMs, zone) }
     val elapsed = remember(locale, timing) { formatElapsed(timing.elapsed, locale) }
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TimeName(name)
-                Text(
-                    stringResource(R.string.time_history_duration, elapsed),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                if (timing.needsFullTimestamps) {
-                    IntervalTimestamp(R.string.time_started_at, interval.startMs, dateTimeFormatter, zone)
-                    IntervalTimestamp(R.string.time_ended_at, endMs, dateTimeFormatter, zone)
-                } else {
-                    val timeFormatter = remember(locale) {
-                        DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM).withLocale(locale)
-                    }
-                    Text(
-                        stringResource(R.string.time_history_range, timeFormatter.format(timing.start), timeFormatter.format(timing.end)),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
+    Column(Modifier.fillMaxWidth().testTag("time-history-row:${interval.id}")
+        .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.time_edit_interval),
+            onClick = onEdit)
+        .heightIn(min = WorkspaceDesign.touch).padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.padding(end = 8.dp)) { TimeName(name) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(elapsed.timePart(), style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary)
+                TimeChevron()
             }
-            TextButton(onClick = onEdit, enabled = enabled) { Text(stringResource(R.string.time_edit)) }
         }
-        HorizontalDivider(Modifier.padding(top = 10.dp))
+        if (timing.needsFullTimestamps) {
+            IntervalTimestamp(R.string.time_started_at, interval.startMs, dateTimeFormatter, zone)
+            IntervalTimestamp(R.string.time_ended_at, endMs, dateTimeFormatter, zone)
+        } else {
+            val timeFormatter = remember(locale) {
+                DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM).withLocale(locale)
+            }
+            Text(stringResource(R.string.time_history_range, timeFormatter.format(timing.start).timePart(),
+                timeFormatter.format(timing.end).timePart()), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
+    HorizontalDivider()
 }
 
 internal fun formatElapsed(duration: Duration, locale: Locale, keepHours: Boolean = false): String {
@@ -443,34 +523,48 @@ private fun IntervalRow(
     onEnd: () -> Unit,
     onChooseEnd: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = WorkspaceDesign.shape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-    ) {
-        Column(Modifier.padding(WorkspaceDesign.gutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ActivityLine(name, alreadyRunning = false) {
-                TimerAction(R.string.time_end, name, enabled, onEnd, onChooseEnd)
-            }
-            RunningElapsed(interval.startMs, now)
-            IntervalTimestamp(R.string.time_started_at, interval.startMs, formatter, zone)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onCorrectStart, enabled = enabled) {
-                    Text(stringResource(R.string.time_edit_start))
+    val id = interval.activityId
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("time-running:$id")
+        .background(MaterialTheme.colorScheme.primaryContainer, WorkspaceDesign.shape)
+        .padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.testTag("time-edit:${interval.id}")
+                .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.time_edit_interval),
+                    onClick = onEdit)
+                .heightIn(min = WorkspaceDesign.touch).padding(end = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TimeName(name)
+                    TimeChevron()
                 }
-                TextButton(onClick = onEdit, enabled = enabled) { Text(stringResource(R.string.time_edit_interval)) }
+                RunningElapsed(id, interval.startMs, now)
             }
+            TimerAction(R.string.time_end, name, enabled, onEnd, onChooseEnd, activityId = id)
+        }
+        FlowRow(Modifier.fillMaxWidth().testTag("time-correct-start:${interval.id}")
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.time_edit_start),
+                onClick = onCorrectStart).heightIn(min = WorkspaceDesign.touch),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.Center,
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            IntervalTimestamp(R.string.time_started_at, interval.startMs, formatter, zone)
+            Text(stringResource(R.string.time_edit_start), Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
     }
 }
 
 @Composable
-private fun RunningElapsed(startMs: Long, now: State<Long>) {
+private fun RunningElapsed(activityId: String, startMs: Long, now: State<Long>) {
     val endMs = now.value
     if (endMs < startMs) return
-    val duration = Duration.between(Instant.ofEpochMilli(startMs), Instant.ofEpochMilli(endMs))
+    val seconds = Duration.between(Instant.ofEpochMilli(startMs), Instant.ofEpochMilli(endMs)).seconds
     val locale = LocalConfiguration.current.locales[0]
-    Text(formatElapsed(Duration.ofSeconds(duration.seconds), locale), style = MaterialTheme.typography.headlineSmall)
+    val clock = String.format(locale, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    val spoken = stringResource(R.string.time_history_duration, formatElapsed(Duration.ofSeconds(seconds), locale).timePart())
+    Text(clock.timeLtr(), Modifier.testTag("time-elapsed:$activityId")
+        .semantics(mergeDescendants = true) { contentDescription = spoken },
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
 }
 
 @Composable
@@ -478,7 +572,8 @@ private fun IntervalTimestamp(label: Int, ms: Long, formatter: DateFormat, zone:
     val instant = Instant.ofEpochMilli(ms)
     val local = formatter.format(Date.from(instant))
     val offset = utcOffset(zone.rules.getOffset(instant))
-    Text(stringResource(label, local, offset), style = MaterialTheme.typography.bodyMedium)
+    Text(stringResource(label, local.timePart(), offset), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -490,8 +585,14 @@ internal fun TimeTrackingFeedback(state: TimeTrackingState, controller: TimeTrac
     }
     if (state.canAbandonWrite) {
         Status(stringResource(R.string.time_retry_exact), error = true)
-        Button(onClick = { controller.retryWrite(state.key) }) { Text(stringResource(R.string.time_retry_change)) }
-        TextButton(onClick = onAbandon) { Text(stringResource(R.string.time_abandon_write)) }
+        Button(onClick = { controller.retryWrite(state.key) },
+            modifier = Modifier.testTag("time-retry-write").heightIn(min = WorkspaceDesign.touch)) {
+            Text(stringResource(R.string.time_retry_change))
+        }
+        TextButton(onClick = onAbandon,
+            modifier = Modifier.testTag("time-abandon").heightIn(min = WorkspaceDesign.touch)) {
+            Text(stringResource(R.string.time_abandon_write))
+        }
     }
     state.writeProblem?.let { problem ->
         val message = when (problem) {
@@ -525,7 +626,7 @@ private fun TimeTrackingForm(state: TimeTrackingState, draft: TimeTrackingDraft,
                 onValueChange = { controller.editName(key, draft.id, it) },
                 enabled = enabled,
                 isError = blank || state.writeProblem == GraphProblem.Invalid,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("time-activity-name"),
                 label = { Text(stringResource(R.string.time_activity_name)) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
@@ -534,9 +635,10 @@ private fun TimeTrackingForm(state: TimeTrackingState, draft: TimeTrackingDraft,
             if (blank) Status(stringResource(R.string.time_enter_name), error = true)
         }
         is TimeTrackingDraft.Interval -> {
-            WorkspaceHint(stringResource(R.string.time_local_zone, state.zone.id))
+            TimeContext(draft.calendar, state.zone)
             EndpointField(state, draft, TimeField.Start, controller)
-            Row(Modifier.fillMaxWidth().toggleable(draft.leaveRunning, enabled = enabled, role = Role.Checkbox,
+            Row(Modifier.fillMaxWidth().testTag("time-leave-running")
+                .toggleable(draft.leaveRunning, enabled = enabled, role = Role.Checkbox,
                 onValueChange = { controller.leaveRunning(key, draft.id, it) }).heightIn(min = WorkspaceDesign.touch),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Checkbox(checked = draft.leaveRunning, onCheckedChange = null, enabled = enabled)
@@ -571,7 +673,7 @@ private fun EndpointField(
 
 @Composable
 internal fun utcOffset(offset: ZoneOffset): String =
-    stringResource(R.string.time_utc_offset, if (offset == ZoneOffset.UTC) "+00:00" else offset.id)
+    stringResource(R.string.time_utc_offset, if (offset == ZoneOffset.UTC) "+00:00" else offset.id).timeLtr()
 
 @Composable
 internal fun TimeHeading(text: String, large: Boolean = false) {

@@ -4,12 +4,14 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
-import java.text.NumberFormat
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,14 +58,12 @@ class TimeReportFilterTest {
             val baselineReads = compose.runOnIdle { reads }
             list.performScrollToNode(hasText("Study"))
             compose.onNodeWithText("Study").performClick()
-            val filteredPeak = context.getString(R.string.time_report_peak, NumberFormat.getIntegerInstance(locale).format(1),
-                formatElapsed(Duration.ofHours(1), locale, keepHours = true))
-            list.performScrollToNode(hasText(filteredPeak))
-            val clear = context.getString(R.string.time_report_clear_filter)
-            list.performScrollToNode(hasText(clear))
+            val filtered = formatElapsed(Duration.ofHours(1), locale, keepHours = true)
+            list.performScrollToNode(hasTestTag("time-report-completed") and hasText(filtered))
             compose.onNodeWithText(total).assertDoesNotExist()
-            compose.onNodeWithText(clear).performClick()
-            list.performScrollToNode(hasText(total))
+            list.performScrollToIndex(0)
+            compose.onNodeWithTag("time-report-clear").performClick()
+            list.performScrollToNode(hasTestTag("time-report-completed") and hasText(total))
             compose.runOnIdle { assertEquals(baselineReads, reads) }
         } finally {
             scope.cancel()

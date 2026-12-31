@@ -63,6 +63,8 @@
     <string name="error_internal">خطای غیرمنتظره در گراف محلی رخ داد.</string>
     <string name="error_native_unavailable">موتور گراف روی این دستگاه راه‌اندازی نشد. سازگاری نسخه با دستگاه را بررسی کنید.</string>
     <string name="time_tracking">ثبت زمان</string>
+    <string name="time_overview">نمای کلی</string>
+    <string name="time_calendar_zone">%1$s · %2$s</string>
     <string name="time_back_to_note">بازگشت به فضای کار</string>
     <string name="time_local_zone">زمان محلی · %1$s</string>
     <string name="time_refresh">بارگیری دوباره</string>
@@ -77,9 +79,9 @@
     <string name="time_add_activity">افزودن فعالیت</string>
     <string name="time_activity_running">در حال اجرا</string>
     <string name="time_start">شروع</string>
-    <string name="time_start_named">شروع %1$s</string>
+    <string name="time_start_named">شروع %1$s از همین حالا</string>
     <string name="time_end">پایان</string>
-    <string name="time_end_named">پایان %1$s</string>
+    <string name="time_end_named">پایان %1$s در همین لحظه</string>
     <string name="time_edit">ویرایش</string>
     <string name="time_edit_start">ویرایش زمان شروع</string>
     <string name="time_history">بازه‌های پایان‌یافته</string>
@@ -91,7 +93,7 @@
     <string name="time_no_history">بازهٔ پایان‌یافته‌ای ثبت نشده است.</string>
     <string name="time_load_more">نمایش موارد بیشتر</string>
     <string name="time_loading_more">در حال بارگیری تاریخچه…</string>
-    <string name="time_add_interval">افزودن بازهٔ جاافتاده</string>
+    <string name="time_add_interval">افزودن بازه</string>
     <string name="time_edit_interval">ویرایش بازه</string>
     <string name="time_start_date_time">تاریخ و ساعت شروع</string>
     <string name="time_end_date_time">تاریخ و ساعت پایان</string>
@@ -99,7 +101,7 @@
     <string name="time_ended_at">پایان: %1$s (%2$s)</string>
     <string name="time_utc_offset">UTC%1$s</string>
     <string name="time_leave_running">تایمر فعال بماند</string>
-    <string name="time_input_help">تاریخ %2$s و ساعت ۲۴ ساعته را در %1$s با قالب YYYY-MM-DD HH:MM وارد کنید. ثانیه و میلی‌ثانیه اختیاری‌اند.</string>
+    <string name="time_input_help">تاریخ \u2068%2$s\u2069 و ساعت ۲۴ ساعته را در \u2066%1$s\u2069 با قالب \u2066YYYY-MM-DD HH:MM\u2069 وارد کنید. ثانیه و میلی‌ثانیه اختیاری‌اند.</string>
     <string name="time_invalid_datetime">%1$s: تاریخ و ساعت معتبری انتخاب یا وارد کنید.</string>
     <string name="time_gap">%1$s: این ساعت محلی به‌دلیل تغییر ساعت رسمی وجود ندارد. زمان دیگری وارد کنید.</string>
     <string name="time_choose_offset">%1$s دوبار رخ می‌دهد. اختلاف با UTC را انتخاب کنید.</string>
@@ -117,7 +119,10 @@
     <string name="time_discard_message">تغییرات ذخیره‌نشدهٔ ثبت زمان حذف می‌شوند.</string>
     <string name="time_keep_editing">ادامهٔ ویرایش</string>
     <string name="time_discard">حذف پیش‌نویس</string>
-    <string name="time_report">آمار</string>
+    <string name="time_report">گزارش</string>
+    <string name="time_clear_activity">حذف فیلتر فعالیت</string>
+    <string name="time_filter_by_activity">فیلتر بر اساس این فعالیت</string>
+    <string name="time_peak_date">بیشترین زمان پایان‌یافته · %1$s · %2$s</string>
     <string name="time_report_settings">تنظیمات گزارش</string>
     <string name="time_report_calendar">تقویم</string>
     <string name="time_report_gregorian">میلادی</string>
@@ -130,8 +135,8 @@
     <string name="time_report_next_month">ماه بعد</string>
     <string name="time_report_this_month">این ماه</string>
     <string name="time_report_all_activities">همهٔ فعالیت‌ها</string>
-    <string name="time_report_loading">در حال بارگیری آمار…</string>
-    <string name="time_report_error">آمار بارگیری نشد.</string>
+    <string name="time_report_loading">در حال بارگیری گزارش…</string>
+    <string name="time_report_error">گزارش بارگیری نشد.</string>
     <string name="time_report_total">مجموع زمان پایان‌یافته</string>
     <string name="time_report_running">در حال اجرا · %1$s</string>
     <string name="time_report_empty">در این ماه بازهٔ پایان‌یافته‌ای ثبت نشده است.</string>

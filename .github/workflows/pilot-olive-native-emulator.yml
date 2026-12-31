@@ -221,9 +221,27 @@ jobs:
             echo '::error::WorkspaceHabitsAndroidTest did not complete as two passing non-skipped tests'
             failed=1
           fi
+          log="$w/WorkspaceTimeAndroidTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspaceTimeAndroidTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (2 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::WorkspaceTimeAndroidTest did not complete as two passing non-skipped tests'
+            failed=1
+          fi
+          log="$w/TimeReportFilterTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.TimeReportFilterTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (1 test)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::TimeReportFilterTest did not complete as one passing non-skipped test'
+            failed=1
+          fi
           mkdir -p "$RUNNER_TEMP/olive-native-evidence"
           if (( failed == 0 )); then
-            for image in olive-pages-en-light-default olive-pages-en-light-include olive-pages-fa-dark-default olive-pages-fa-dark-include olive-journal-en-light-default olive-journal-en-light-revealed olive-journal-fa-dark-default olive-journal-fa-dark-revealed olive-tasks-en-light-default olive-tasks-en-light-priority olive-tasks-fa-dark-default olive-tasks-fa-dark-priority olive-habits-en-light-list olive-habits-en-light-history olive-habits-en-light-archived olive-habits-fa-dark-list olive-habits-fa-dark-history olive-habits-fa-dark-archived; do
+            for image in olive-pages-en-light-default olive-pages-en-light-include olive-pages-fa-dark-default olive-pages-fa-dark-include olive-journal-en-light-default olive-journal-en-light-revealed olive-journal-fa-dark-default olive-journal-fa-dark-revealed olive-tasks-en-light-default olive-tasks-en-light-priority olive-tasks-fa-dark-default olive-tasks-fa-dark-priority olive-habits-en-light-list olive-habits-en-light-history olive-habits-en-light-archived olive-habits-fa-dark-list olive-habits-fa-dark-history olive-habits-fa-dark-archived olive-time-en-light-overview olive-time-en-light-manual olive-time-en-light-history olive-time-en-light-report olive-time-fa-dark-overview olive-time-fa-dark-manual olive-time-fa-dark-history olive-time-fa-dark-report; do
               adb exec-out run-as "$pkg" cat "files/$image.png" > "$RUNNER_TEMP/olive-native-evidence/$image.png"
               test -s "$RUNNER_TEMP/olive-native-evidence/$image.png"
             done
