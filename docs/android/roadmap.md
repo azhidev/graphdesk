@@ -5034,6 +5034,36 @@ Time and Settings/shell.
 Schema 16 is provisional. Coordinate the schema version and migration history
 with other pending changes before integration.
 
+## Olive phase 3b — Native Habits presentation
+
+Actual GPT-6.3 Astra on Runflare produced three exact Android-source/resource
+changes in [f55c3db](https://github.com/azhidev/graphdesk/commit/f55c3dbbc6e68e16f01b497a43863fa06900ca04).
+Active/archived segmented views, compact real due/schedule and negative habit
+states, completion/lapse and interval actions, focused history/detail with real
+reports, archive/restore and explicit corrections. Preserves existing graph-local
+activation, disabled/empty/error states, mutation/retry and page/session/revision
+guards; no fake streaks, counters or computed deadlines. Localized calendar/time
+and bidi isolation; 48 dp targets. No Core, FFI, schema, desktop or other screen
+changes in this phase.
+
+**Automated validation:** [host CI 53005335685](https://github.com/azhidev/graphdesk/actions/runs/53005335685)
+passed 66/66 FFI, 85/85 selected JVM, signed Profile v25 artifact 18347261622
+(verified APK SHA-256 `af148540df9da4214ba4723e63117e7307ca8961729c3bdd11fdf470e0575e4d`,
+ZIP SHA-256 `4bb692f15a58f9f89c737b3c08d644fcba29ce8eae19109ed3f304e5a76476bb`).
+[Emulator 53005335577](https://github.com/azhidev/graphdesk/actions/runs/53005335577)
+passed 31/31 non-skipped instrumentations including two real seeded Habits
+scenarios (positive/negative/archived, exact report/detail ID, localized
+active/archive, lapse confirmation cancellation with no write). Evidence
+artifact 18347740249 SHA-256 `cb51a113c76d0ac67e71ef04bb7e76c937601073a5194bb30a43672c2ce3cccd`
+contains 18 component screenshots, logs and launch evidence. Six Habits shots
+examined at 320x640; English list frame captured loader before real rows
+appeared while Persian list and both history/archive frames showed actual
+data. Retake English fixture during the next planned emulator batch rather
+than rebuilding solely for a screenshot. Physical/manual acceptance remains
+open, as do direct journal schedule to exact habit-detail routing (evaluate
+stable ID availability in shell phase) and existing migration safeguards.
+No main merge or release. Next: Time Tracking, settings and navigation shell.
+
 ## Candidate #7 — Android Journal Daily Template preview and first input
 
 **Implementation:** isolated Android-first candidate; provisional schema 17.
