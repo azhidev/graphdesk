@@ -426,8 +426,15 @@
     <string name="tasks_high">A · High</string>
     <string name="tasks_medium">B · Medium</string>
     <string name="tasks_low">C · Low</string>
-    <string name="tasks_unset">Unset</string>
-    <string name="tasks_priority">Priority · %1$s ▾</string>
+    <string name="tasks_unset">No priority</string>
+    <string name="tasks_letter_a">A</string>
+    <string name="tasks_letter_b">B</string>
+    <string name="tasks_letter_c">C</string>
+    <string name="tasks_no_badge">–</string>
+    <string name="tasks_status_filter">Status · %1$s</string>
+    <string name="tasks_change_priority">Change task priority</string>
+    <string name="tasks_open_source">Open source block</string>
+    <string name="tasks_unknown_date">Unknown date</string>
     <string name="tasks_complete">Mark task complete</string>
     <string name="tasks_reopen">Reopen task</string>
     <string name="tasks_edit">Edit task text</string>
