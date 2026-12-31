@@ -1633,6 +1633,49 @@ tools hidden; signed v24 Profile APK passed Full CI run `51383413273`. See
 `AND-JOURNAL-05` and `AND-CAPTURE-01`; `AND-041`/`AND-040` remain Not run on
 device.
 
+**2026-12-31 Olive phase 2b — native Journal (owner-approved):** On the
+isolated Android branch, actual GPT-6.3 Astra refined the date hero typography,
+adaptive seasonal art (text takes precedence), subtle hierarchy and priority
+glyphs, and capture sheet. The revealed anchor-day toolbar adds localized
+previous/next day controls, adaptive narrow/large-text layout and mirrored RTL
+arrows; no permanent chrome or replicated heading across history. Navigation
+checks the current graph/session, lifecycle, selection, editing/capture/template
+pending state and uses existing date-selection behavior. The controls do not
+materialize missing Journal days. Preserve previous two-gesture reveal/hide,
+Today+ tap and long-press capture, keyboard anchoring, day-by-day/continuous
+scroll, calendar independence, task priority, and transient Daily Template.
+No FFI, Core, schema, desktop, persisted theme mode or Pages behavior changes.
+
+**Automated validation:** Eight exact Astra files on production
+[`445e555`](https://github.com/azhidev/graphdesk/commit/445e55594e0233ff26e62bc6fb8ce340b8f922d5).
+The first build exposed four older direct test fixture calls missing day-navigation
+parameters. Test-only [`f8c2b8f`](https://github.com/azhidev/graphdesk/commit/f8c2b8fd7590d33bf25c92acf50c2c30a40e2dfb)
+updated callers and selected additional EN/FA presentations. [Host CI
+52991973294](https://github.com/azhidev/graphdesk/actions/runs/52991973294)
+passed 66/66 FFI, 85/85 selected JVM, and signed Profile artifact 18341535936
+(APK SHA-256 `ccacb0d9a51e932adbc14a895fab6c9034a8f04e0373c94f7243c60fb8ad61cc`,
+ZIP SHA-256 `be7893c476c5a640900a93bbba6d93e0306061777a70584c1e6466c97c4c48db`).
+Initial emulator 52991973286 passed 23/27; four inherited tests failed before
+history was loaded or asserted the wrong state after the completed filter
+toggle. Test-only [`a2403a2`](https://github.com/azhidev/graphdesk/commit/a2403a2aa39f5616bb25dc5d4c8450589a4bd1f7)
+loads history through the existing helper and verifies both filter transitions
+while retaining input focus. The [retest 52993993695](https://github.com/azhidev/graphdesk/actions/runs/52993993695)
+passed all 27 non-skipped instrumented cases (10 Journal boundary/keyboard/
+Today+/arrows, 5 presentation including large Persian RTL and English, 8
+Journal design, 2 Pages and 2 seeded Journal visual checks). Production sources
+are identical to the signed Profile and no redundant APK rebuild was required.
+Verified evidence artifact 18342241798 ZIP SHA-256
+`937aea8da5c96ea83f33c6811b02eb11de68e9666e68147c7339b63471e33952`
+contains eight actual 320×640 seeded native component screenshots with safe-area
+wrapper plus logs and two launch shots; inspected. English default Journal shot
+captured before sample rows appeared; English revealed and both Persian Journal
+shots show actual entries. These are component/fixture screens, not physical
+device or full workspace-shell acceptance. All prior physical/manual check
+statuses stay open. Signed candidate uses the existing package and may open
+the last graph before manual selection; install only on a separate test device
+or compatible emulator while migration acceptance is pending. No main merge or
+release. Continue Olive Tasks, Habits, Time, and settings under existing entries.
+
 **Dependencies:** `AND-DESIGN-01`; Related Pages data/API in
 `WorkspaceRelatedPages.kt`/FFI (add a bounded read only if needed, with tests);
 `AND-AUDIT-01` baseline for visual acceptance. Filter/settings are integration
