@@ -86,6 +86,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -1963,6 +1964,8 @@ private fun outlineSection(
     val measuredHeights = remember(sectionId) { mutableStateMapOf<String, Int>() }
     val spacing = 0
     val minimumRow = with(density) { geometry.minHeight.roundToPx() }
+    val minimumRowsHeight = displayRows.size.toLong() * minimumRow
+    val windowHeight = if (journalHeading) LocalWindowInfo.current.containerSize.height else 0
     // A translated or enlarged action bar may wrap. Keep its last measured height
     // while the drag preview temporarily replaces it so rows don't shift mid-drop.
     var selectionHeight by remember(density) { mutableIntStateOf(with(density) { 60.dp.roundToPx() }) }
@@ -1973,9 +1976,11 @@ private fun outlineSection(
         fitsViewport = { dayFits.value == true },
         gestureTarget = if (editor == null) null else ::gestureTarget,
         rows = { viewport ->
-            // Long outlines already clear the viewport. Keep their block rows fully lazy.
-            val measure = journalHeading && displayRows.size.toLong() * minimumRow < viewport
-            fun measured(key: String): Modifier = if (measure) Modifier.onSizeChanged {
+            // Keep recording while the IME is up. A wrapped row may scroll out of
+            // composition before the viewport grows and the footer needs its height.
+            val trackHeights = journalHeading && minimumRowsHeight < maxOf(windowHeight, viewport)
+            val measure = journalHeading && minimumRowsHeight < viewport
+            fun measured(key: String): Modifier = if (trackHeights) Modifier.onSizeChanged {
                 if (measuredHeights[key] != it.height) measuredHeights[key] = it.height
             } else Modifier
             if (aboveHeader != null) {

@@ -8,7 +8,11 @@ import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.view.ViewConfiguration
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.Composable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
@@ -19,7 +23,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -311,6 +317,75 @@ class JournalDayBoundaryTest {
                 swipeUp(startY = this.height.toFloat() * 0.70f, endY = this.height.toFloat() * 0.35f, durationMillis = 220)
             }
             compose.waitUntil(10_000) { headingDisplayed(older) && dayAligned(older) }
+        }
+    }
+
+    @Test
+    fun dayByDayKeepsOffscreenRowHeightOnViewportGrowth() = checkViewportGrowth(continuous = false)
+
+    @Test
+    fun continuousKeepsOffscreenRowHeightOnViewportGrowth() = checkViewportGrowth(continuous = true)
+
+    private fun checkViewportGrowth(continuous: Boolean) {
+        val older = today.minusDays(1)
+        val tall = (1..24).joinToString("\n") { "line $it" }
+        val entries = listOf(tall, "second", "third", "fourth").map { today to it } + (older to "older")
+        // Four minimum rows exceed the small viewport. Only the first row makes
+        // this day taller than the expanded viewport, and it won't be remeasured.
+        withJournal(entries, continuous = continuous, initialHeight = 140.dp) { height, _, _ ->
+            val feed = compose.onNode(hasScrollToIndexAction())
+            compose.waitUntil(10_000) { dayIndex(today) >= 0 && compose.onNodeWithText(tall).isDisplayed() }
+            val third = dayIndex(today) + 4 // heading, details, first, second
+            feed.performScrollToIndex(third)
+            revealThrough(older)
+            feed.performScrollToIndex(third)
+            val row = compose.onNodeWithText("fourth")
+            val top = row.getUnclippedBoundsInRoot().top
+            compose.runOnIdle { height.value = 520.dp }
+            compose.waitForIdle()
+            assertTrue(abs((row.getUnclippedBoundsInRoot().top - top).value) <= 1f)
+            val footer = compose.onNodeWithTag("day-end:$today", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertTrue(abs((footer.height - 32.dp).value) <= 1f)
+            heading(older).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun dismissSoftKeyboardKeepsTallDayEditorAnchored() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        org.junit.Assume.assumeTrue(
+            "Requires an enabled soft keyboard",
+            app.resources.configuration.keyboard == Configuration.KEYBOARD_NOKEYS ||
+                android.provider.Settings.Secure.getInt(app.contentResolver, "show_ime_with_hard_keyboard", 0) == 1,
+        )
+        lateinit var inset: () -> Int
+        lateinit var hide: () -> Unit
+        withJournal((1..36).map { today to "note $it" }, locale = Locale.US,
+            keyboard = Configuration.KEYBOARD_NOKEYS, initialHeight = 2000.dp,
+            viewportModifier = {
+                val ime = WindowInsets.ime
+                val density = LocalDensity.current
+                val keyboard = checkNotNull(LocalSoftwareKeyboardController.current)
+                inset = { ime.getBottom(density) }
+                hide = { keyboard.hide() }
+                Modifier.imePadding()
+            },
+        ) { _, _, _ ->
+            val feed = compose.onNode(hasScrollToIndexAction())
+            fun height() = feed.getUnclippedBoundsInRoot().height
+            compose.waitUntil(10_000) { compose.onNodeWithText("note 2").isDisplayed() }
+            val full = height()
+            compose.onNodeWithText("note 2").performTouchInput { click() }
+            val field = compose.onNode(hasSetTextAction() and isFocused())
+            field.performTextReplacement("edited note")
+            compose.waitUntil(10_000) { inset() > 0 && height() < full }
+            compose.waitForIdle()
+            val top = field.getUnclippedBoundsInRoot().top
+            compose.runOnIdle { hide() }
+            compose.waitUntil(10_000) { inset() == 0 && height() == full }
+            field.assertIsFocused().assertTextContains("edited note")
+            assertTrue(abs((field.getUnclippedBoundsInRoot().top - top).value) <= 1f)
         }
     }
 
@@ -2085,6 +2160,8 @@ class JournalDayBoundaryTest {
         direction: LayoutDirection = if (locale.language == "fa") LayoutDirection.Rtl else LayoutDirection.Ltr,
         seed: suspend (AndroidGraph, SessionId, ZoneId) -> Unit = { _, _, _ -> },
         toolbarSettings: JournalToolbarSettings? = null,
+        initialHeight: Dp = 320.dp,
+        viewportModifier: @Composable () -> Modifier = { Modifier },
         test: (MutableState<Dp>, NoteViewModel, SessionId) -> Unit,
     ) {
         val app = ApplicationProvider.getApplicationContext<Context>()
@@ -2156,7 +2233,7 @@ class JournalDayBoundaryTest {
                         super.getSharedPreferences(if (name == "journal_toolbar") toolbarKey else name, mode)
                 }.also { JournalToolbarPreferences(it).save(toolbarSettings) }
             }
-            val height = mutableStateOf(320.dp)
+            val height = mutableStateOf(initialHeight)
             compose.setContent {
                 CompositionLocalProvider(
                     LocalContext provides context,
@@ -2166,7 +2243,7 @@ class JournalDayBoundaryTest {
                     LocalLayoutDirection provides direction,
                 ) {
                     key(screenKey?.value ?: 0) {
-                        MaterialTheme { Box(Modifier.height(height.value)) { JournalScreen(editor, model, onOpenPage = {}) } }
+                        MaterialTheme { Box(viewportModifier().height(height.value)) { JournalScreen(editor, model, onOpenPage = {}) } }
                     }
                 }
             }
