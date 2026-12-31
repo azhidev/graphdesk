@@ -407,7 +407,7 @@ class WorkspacePresentationTest {
                             )
                             JournalTextBox(draft.value, { draft.value = it }, Modifier.fillMaxWidth(), name, onNext = {})
                             ActivityLine(name, false) {
-                                TimerAction(R.string.time_end, name, true, { now++ }, { pickers++ })
+                                TimerAction(R.string.time_end, name, true, { now++ }, { pickers++ }, activityId = "presentation-fixture")
                             }
                         }
                     }
@@ -427,7 +427,7 @@ class WorkspacePresentationTest {
         filters.performClick()
         showCompleted.assertIsNotSelected().performClick()
         edit.assertIsFocused().assertTextContains("گزارش GraphDesk")
-        compose.onNodeWithContentDescription(context.getString(R.string.time_choose_end_named, name))
+        compose.onNodeWithContentDescription(context.getString(R.string.time_choose_end_named, name.timePart()))
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle {
             assertEquals(1, dates)

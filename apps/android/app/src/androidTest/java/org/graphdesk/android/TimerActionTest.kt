@@ -32,12 +32,12 @@ class TimerActionTest {
         var taps = 0
         var pickers = 0
         compose.setContent {
-            MaterialTheme { TimerAction(label, name, true, { taps++ }, { pickers++ }) }
+            MaterialTheme { TimerAction(label, name, true, { taps++ }, { pickers++ }, activityId = "timer-fixture") }
         }
-        val timer = compose.onNodeWithContentDescription(app.getString(action, name))
+        val timer = compose.onNodeWithContentDescription(app.getString(action, name.timePart()))
         timer.performTouchInput { click() }
         timer.performTouchInput { longClick() }
-        compose.onNodeWithContentDescription(app.getString(choose, name)).performClick()
+        compose.onNodeWithContentDescription(app.getString(choose, name.timePart())).performClick()
         compose.runOnIdle {
             assertEquals(1, taps)
             assertEquals(2, pickers)
