@@ -1532,6 +1532,8 @@ identical to the signed candidate. APK CI now selects production, JVM-test or
 build-input changes; Android instrumented-test-only edits trigger emulator CI.
 Owner review of spacing, layout and physical device acceptance remains open.
 
+**2026-12-31 phase 1 automated gate passed:** The [retest on `6109e27`](https://github.com/azhidev/graphdesk/actions/runs/52976742742) passed all seven JournalDesignTest cases and three individual non-skipped keyboard/viewport regressions (10/10). The [instrumentation artifact](https://github.com/azhidev/graphdesk/actions/runs/52976742742/artifacts/18333864093) contains the four logs and two native 320×640 cold-start screens in light and dark, visually inspected; these show the first-run Local graphs screen, not seeded Journal/Pages or Persian device acceptance. The production files and APK build inputs are unchanged from `719a3ee`, so the earlier signed APK is valid for this palette-only candidate, correctly attributed to that source commit; no duplicate APK rebuild. Owner device acceptance and the remaining screen-specific native design work are open. Phase 2 starts with Journal and Pages in this isolated branch.
+
 Next batches under existing roadmap entries: Journal and Pages (including the
 owner's default ordinary-page-only view, opt-in Journal filter, creation-time
 descending order); Tasks, Habits and Time; Settings, localization and native
