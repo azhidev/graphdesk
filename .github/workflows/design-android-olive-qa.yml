@@ -1,0 +1,40 @@
+name: Android Olive prototype browser QA
+on:
+  push:
+    branches: [design/android-olive-prototype-20261231]
+    paths:
+      - 'design/android-olive-prototype/**'
+      - '.github/workflows/design-android-olive-qa.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install pinned browser test harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/olive-qa" --no-audit --no-fund --save-exact playwright@1.58.2
+          if command -v google-chrome >/dev/null; then
+            echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            "$RUNNER_TEMP/olive-qa/node_modules/.bin/playwright" install chromium
+          fi
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/olive-qa/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Verify static files and run browser QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check design/android-olive-prototype/app.js
+          PROTOTYPE_DIR="$GITHUB_WORKSPACE/design/android-olive-prototype" QA_OUT="$RUNNER_TEMP/olive-screens" node design/android-olive-prototype/qa.cjs
+      - name: Upload visual evidence and results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-olive-browser-qa
+          path: ${{ runner.temp }}/olive-screens/
+          if-no-files-found: warn
+          retention-days: 7
