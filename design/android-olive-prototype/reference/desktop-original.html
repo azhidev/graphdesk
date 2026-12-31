@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GraphDesk — Journal</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#fcfbf8;--side:#f3f2ed;--ink:#302f2b;--muted:#85847b;--line:#e7e5de;--hover:#eeede6;--accent:#626e46;--tint:#e7eadc;--paper:#fffefa;--font:15.5px;--shadow:0 12px 45px #302c201c}
+body.dark{--bg:#222421;--side:#1c1e1b;--ink:#e7e7df;--muted:#999e91;--line:#363934;--hover:#30332d;--accent:#b5c794;--tint:#39432f;--paper:#292c27;--shadow:0 12px 45px #0005;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,Arial,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit;background:none;border:0;border-radius:6px}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:6px 9px;white-space:nowrap}
+button:hover,.selected{background:var(--hover)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[contenteditable]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{width:17px;height:17px;flex:none;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-.9px;line-height:1.3;font-weight:650}h2{font-size:20px;letter-spacing:-.35px}h3{font-size:15px}
+small,.muted{color:var(--muted);font-size:12px}
+#app{display:flex;height:100dvh;overflow:hidden}
+aside{background:var(--side);width:238px;flex:none;border-inline-end:1px solid var(--line);display:flex;flex-direction:column;padding:0 13px 13px;overflow:auto}
+.brand,.row,header,.tab,.title,.between{display:flex;align-items:center;gap:9px}
+.between{justify-content:space-between}
+.brand{height:65px;flex:none;padding:0 9px;font-size:16px;font-weight:650;letter-spacing:-.4px}
+.logo{background:var(--accent);color:var(--bg);border-radius:8px;padding:5px;display:flex}.logo svg{width:18px;height:18px}
+.demo{font-size:10px;font-weight:500;letter-spacing:.3px;border:1px solid var(--line);padding:1px 5px;border-radius:4px;color:var(--muted)}
+aside button{justify-content:flex-start;width:100%;height:35px;padding:7px 10px;gap:11px;font-size:13.5px;flex:none}
+aside svg{color:var(--muted)}
+aside .active,.active{background:var(--tint);color:var(--accent);font-weight:550}
+.active svg{color:inherit}
+#search{background:var(--bg);border:1px solid var(--line);color:var(--muted);margin:0 0 17px}
+kbd{font:11px inherit;font-family:inherit;font-size:11px;color:var(--muted);margin-inline-start:auto}
+.label{font-size:11px;font-weight:600;letter-spacing:.65px;text-transform:uppercase;color:var(--muted);padding:25px 10px 7px}
+.count{margin-inline-start:auto;font-size:12px;color:var(--muted)}
+.spacer{flex:1}
+#foot{border-top:1px solid var(--line);margin-top:24px;padding-top:10px}
+#center{flex:1;min-width:0;display:flex;flex-direction:column}
+header{height:51px;flex:none;border-bottom:1px solid var(--line);padding:0 17px;gap:5px}
+.icon{padding:7px;color:var(--muted)}
+.icon:hover{color:var(--ink)}
+#tabs{display:flex;gap:3px;overflow:auto;scrollbar-width:none;min-width:0;margin-inline-start:5px}
+.tab{padding:0 5px 0 10px;border-radius:6px;gap:4px;color:var(--muted);flex:none;font-size:13px}
+.tab.on{background:var(--hover);color:var(--ink)}
+.tab button{padding:6px 3px;max-width:160px;overflow:hidden}
+.tab .close{font-size:16px;line-height:1;padding:3px 5px;color:var(--muted)}
+.tab .close:hover{background:var(--line)}
+.saved{color:var(--muted);font-size:12px;display:flex;align-items:center;gap:5px;margin-inline-end:11px;white-space:nowrap}
+.saved svg{width:14px}
+#scroll{overflow:auto;flex:1;scrollbar-gutter:stable;scroll-behavior:smooth}
+main{width:min(100% - 88px,740px);margin:0 auto;padding:54px 0 130px}
+.title{gap:15px;margin-bottom:29px;flex-wrap:wrap}
+.date{font-size:14px;color:var(--muted);font-weight:400;letter-spacing:0}
+.today{font-size:11px;background:var(--tint);color:var(--accent);padding:3px 8px;border-radius:12px}
+.section{padding:0 0 43px;margin-bottom:41px;border-bottom:1px solid var(--line)}
+.block{position:relative;display:flex;align-items:flex-start;gap:9px;padding:4px 0 4px calc(var(--d)*27px);font-size:var(--font);line-height:1.68}
+.block::before{content:"";position:absolute;inset-inline-start:calc(var(--d)*27px - 19px);top:0;bottom:0;border-inline-start:1px solid var(--line)}
+.block[data-d="0"]::before{display:none}
+.block.heading{margin-top:17px;font-weight:620;font-size:calc(var(--font) + 2px);letter-spacing:-.2px}
+.section .block:first-of-type{margin-top:0}
+.dot,.check{width:17px;height:25px;padding:0;flex:none;color:var(--muted)}
+.dot::after{content:"";width:5px;height:5px;background:currentColor;border-radius:50%}
+.dot:hover::after{box-shadow:0 0 0 4px var(--tint);background:var(--accent)}
+.heading .dot{color:var(--accent);height:29px}
+.check span{width:15px;height:15px;border:1.4px solid var(--muted);border-radius:4px;display:grid;place-items:center;font-size:12px;line-height:1}
+.done .check span,.checked{background:var(--accent)!important;color:var(--bg)!important;border-color:var(--accent)!important}
+.done .edit{text-decoration:line-through;color:var(--muted)}
+.edit{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;outline:none!important;border-radius:3px}
+.edit:empty:before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
+.edit:focus{box-shadow:0 1px var(--line)}
+.link{color:var(--accent);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent) 35%,transparent);text-underline-offset:3px;cursor:pointer}
+.priority{font-size:11px;font-weight:600;padding:1px 5px;margin-top:3px;color:var(--muted);background:var(--hover);border-radius:4px;flex:none}
+.A{color:#b2694f;background:#bc765117}.B{color:#a58843;background:#bc994b18}.C{color:var(--accent);background:var(--tint)}
+.more{opacity:0;padding:2px 6px;color:var(--muted);align-self:flex-start}
+.block:hover .more,.more:focus{opacity:1}
+.add{color:var(--muted);font-size:13px;margin-top:10px;padding-inline:0}
+.add:hover{background:none;color:var(--accent)}
+#context{width:305px;border-inline-start:1px solid var(--line);background:var(--bg);flex:none;overflow:auto}
+.ctxhead{height:51px;padding:0 15px;border-bottom:1px solid var(--line);font-size:13px}
+.ctxbody{padding:22px 19px;font-size:13px}
+.ctxbody .label{padding-inline:0}
+.snip{border-inline-start:2px solid var(--line);padding-inline-start:12px;margin:17px 0;line-height:1.7}
+.textbtn{padding:3px 0;color:var(--accent);white-space:normal;text-align:start;justify-content:flex-start}
+.textbtn:hover{background:none;text-decoration:underline}
+.field,select,textarea{background:var(--paper);border:1px solid var(--line);padding:8px 11px;min-width:0}
+.field{width:100%}
+textarea{width:100%;resize:vertical;line-height:1.7}
+.primary{background:var(--accent);color:var(--bg);font-weight:550}
+.primary:hover{background:var(--accent);opacity:.88}
+.filters{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:26px;font-size:13px}
+.filters button{padding:5px 10px}
+.listrow,.setting{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:15px 0}
+.listrow{width:100%;justify-content:flex-start;border-radius:0;text-align:start}
+.listrow svg{color:var(--muted)}
+.setting{justify-content:space-between;min-height:62px}
+.setting select{min-width:135px}
+.taskrow{padding:13px 0;border-bottom:1px solid var(--line)}
+.taskrow .block{padding:0}
+.crumb{margin-inline-start:26px;font-size:12px;color:var(--muted);gap:6px;display:flex;align-items:center}
+.crumb button{font-size:12px;color:var(--accent);padding:2px 0}
+.group{font-size:13px;font-weight:600;color:var(--muted);margin:26px 0 4px}
+.habit{padding:21px 0;border-bottom:1px solid var(--line)}
+.habit .check span{width:19px;height:19px;border-radius:50%}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:14px 0}
+.week button{background:var(--hover);font-size:12px;flex-direction:column;padding:8px 3px;gap:1px}
+.week button small{color:inherit;opacity:.8}
+.switch{width:34px;height:20px;border-radius:20px;background:var(--line);padding:3px;justify-content:flex-start}
+.switch:after{content:"";width:14px;height:14px;border-radius:50%;background:var(--paper)}
+.switch[aria-checked=true]{justify-content:flex-end;background:var(--accent)}
+.preview{padding:12px 16px;border-inline-start:2px solid var(--accent);background:var(--side);margin:14px 0;white-space:pre-wrap;line-height:1.9}
+dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:20px;width:min(460px,92vw);box-shadow:var(--shadow);max-height:80vh}
+dialog::backdrop{background:#24251e30}
+dialog h2{font-size:18px}
+#palette{padding:0;width:min(560px,92vw);margin-top:14vh}
+#palette .row{padding:14px 18px;border-bottom:1px solid var(--line)}
+#query{outline:0;flex:1;font-size:16px;min-width:0}
+#results{max-height:48vh;overflow:auto;padding:7px}
+#results button{width:100%;justify-content:flex-start;text-align:start;white-space:normal;padding:10px 12px}
+#results .label{padding-top:10px}
+#calendar{width:330px}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;margin:15px 0}
+.calgrid button,.calgrid small{padding:6px 1px}
+.calgrid button.has{font-weight:650;text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:4px}
+#menu{position:fixed;z-index:5;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:5px;width:175px}
+#menu button{width:100%;justify-content:flex-start;font-size:13px}
+[hidden]{display:none!important}
+[dir=rtl] .block{padding-left:0;padding-right:calc(var(--d)*27px)}
+[dir=rtl] .edit{line-height:1.9}
+@media(max-width:1100px){#context{position:absolute;inset-inline-end:0;top:0;bottom:0;z-index:3;box-shadow:var(--shadow)}main{width:calc(100% - 72px)}}
+@media(max-width:780px){aside{position:absolute;inset-inline-start:0;top:0;bottom:0;z-index:4;box-shadow:var(--shadow)}main{width:calc(100% - 38px);padding-top:34px}.saved{display:none}header{padding:0 8px}.title{gap:9px}.date{font-size:13px}.block{gap:6px}.more{opacity:.55}.setting select{min-width:100px}h1{font-size:26px}}
+</style>
+</head>
+<body>
+<div id="app">
+<aside id="side"></aside>
+<div id="center">
+<header>
+<button class="icon" aria-label="Toggle sidebar" title="Toggle sidebar · Ctrl \ " onclick="sidebar()" id="sideBtn"></button>
+<div id="tabs"></div>
+<button class="icon" aria-label="New tab" title="New tab" onclick="openPage('Pages',true)" id="plus"></button>
+<div class="spacer"></div>
+<div class="saved" id="saved"></div>
+<button class="icon" aria-label="Calendar" title="Calendar" onclick="calendar()" id="calBtn"></button>
+<button class="icon" aria-label="Toggle context panel" title="Context panel" onclick="contextToggle()" id="ctxBtn"></button>
+</header>
+<div id="scroll"><main id="main"></main></div>
+</div>
+<div id="context" hidden></div>
+</div>
+<dialog id="palette"><div class="row"><span id="findIcon"></span><input id="query" placeholder="Search pages, blocks, and commands…" autocomplete="off" aria-label="Search"><small>Esc</small></div><div id="results"></div></dialog>
+<dialog id="calendar"></dialog>
+<dialog id="modal"></dialog>
+<div id="menu" hidden></div>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const paths={
+logo:'M5 5h14M5 12h9M5 19h14M5 5v14M14 12l5 7',
+journal:'M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 3v18M11 8h5M11 12h4',
+pages:'M6 3h9l5 5v13H6zM15 3v6h5M3 6v14M10 13h6M10 17h4',
+tasks:'M20 12v8H4V4h12M9 10l3 3 9-9',
+habits:'M3 13h5l3-9 4 16 3-7h3',
+settings:'M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4',
+search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
+side:'M3 4h18v16H3zM9 4v16',ctx:'M3 4h18v16H3zM15 4v16',
+cal:'M3 5h18v16H3zM7 3v4M17 3v4M3 10h18M8 14h2M14 14h2M8 17h2',
+plus:'M12 5v14M5 12h14',check:'M4 12l5 5L20 6',
+pin:'M9 3h6l-1 6 4 4v2H6v-2l4-4zM12 15v6',
+page:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4',
+clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+close:'M6 6l12 12M18 6 6 18',left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6',
+template:'M4 4h16v16H4zM4 10h16M10 10v10'}
+const I=n=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[n]||paths.page}"/></svg>`
+const nav=['Journal','Pages','Tasks','Habits','Settings'],fa=['روزنوشت','صفحه‌ها','کارها','عادت‌ها','تنظیمات']
+let lang='en',jal=false,cur='Journal',tabs=['Journal','Atlas redesign'],uid=0,filter='All',status='Open',days=4,base=Date.UTC(2026,11,30),focusDay=0,enabled=true,template='# Morning notes\n- What matters most today?\n# Work\n- [ ] Review priorities\n# Evening reflection',symbol='☼'
+const t=(a,b)=>lang==='fa'?b:a,name=p=>nav.includes(p)?(lang==='fa'?fa:nav)[nav.indexOf(p)]:p
+const date=(d,opt={month:'long',day:'numeric',year:'numeric'})=>new Intl.DateTimeFormat((lang==='fa'?'fa-IR':'en-US')+'-u-ca-'+(jal?'persian':'gregory'),{...opt,timeZone:'UTC'}).format(base+d*864e5)
+const dayName=d=>d===0?t('Today','امروز'):d===-1?t('Yesterday','دیروز'):date(d,{weekday:'long'})
+const B=(text,d=0,k='',p='',when=0)=>({id:++uid,text,d,k,p,when})
+let docs={
+'@0':[B('Morning notes',0,'h'),B('A quiet start. Took the long way to the studio and left my phone in my bag.'),B('One thing to protect today: an uninterrupted hour before lunch.',1),B('Read a few pages of [[The Creative Act]] over coffee.',1),B('Studio',0,'h'),B('Review the final navigation flow for [[Atlas redesign]]',0,'todo','A'),B('Keep the first screen focused on the writing surface.',1),B('Ask Mina about the empty state and keyboard shortcuts.',1),B('Send the revised brief to [[Mina Farahani]]',0,'done','B'),B('Sketch the onboarding sequence in three frames',0,'todo','B'),B('یادداشت‌های امروز',0,'h'),B('امروز کمی آهسته‌تر پیش بروم. کیفیت مهم‌تر از سرعت است.'),B('بعد از کار، قدم زدن در پارک و خرید نان تازه.',1),B('Later',0,'h'),B('Pick up film from the lab on the way home',0,'todo'),B('Add the winter photos to [[Field notes]].')],
+'@-1':[B('A slower Tuesday',0,'h'),B('Spent the morning mapping out the next two weeks in [[Atlas redesign]].'),B('The simpler version felt better after a night away from it.',1),B('Collect feedback from the research team',0,'todo','B'),B('Book a table for Thursday',0,'done'),B('Reading',0,'h'),B('“The work is the practice.” A line worth keeping in [[The Creative Act]].')],
+'@-2':[B('Weekly reset',0,'h'),B('Cleared the desk and organized the last batch of [[Field notes]].'),B('Share December expenses with Sara',0,'todo','C'),B('جلسه‌ی کوتاه با مینا درباره‌ی برنامه‌ی هفته‌ی آینده.')],
+'@-3':[B('Sunday walk',0,'h'),B('Light rain, wet pavement, and an empty café near the station.'),B('Develop the last roll of black and white film',0,'done','C')],
+'Atlas redesign':[B('A quieter way to find your way around.',0,'h'),B('Working notes with [[Mina Farahani]]. The first draft should feel familiar without getting in the way.'),B('Design principles',0,'h'),B('Make the most frequent action the easiest to reach.'),B('Keep navigation predictable across small and large windows.'),B('Next steps',0,'h'),B('Prepare two directions for the critique',0,'todo','A',-2),B('Check contrast in the dark theme',1,'todo','B',-1)],
+'Reading list':[B('On the nightstand',0,'h'),B('[[The Creative Act]] — Rick Rubin'),B('A Field Guide to Getting Lost — Rebecca Solnit'),B('کتابخانه‌ی نیمه‌شب — مت هیگ')],
+'Field notes':[B('Winter, 2026',0,'h'),B('The colors of the old market before opening time.'),B('Scan December negatives',0,'todo','C',-3),B('Photo walk with [[Mina Farahani]] on Friday.')],
+'Mina Farahani':[B('Design collaborator on [[Atlas redesign]].'),B('Next conversation',0,'h'),B('Compare observations from the first walkthrough.')],
+'The Creative Act':[B('Rick Rubin · A Way of Being',0,'h'),B('From [[Reading list]].'),B('Make room for ideas before trying to organize them.')],
+'خانه و زندگی':[B('خریدهای این هفته',0,'h'),B('چای، نان و گل تازه'),B('برای جمعه برنامه‌ریزی کنم',0,'todo','',-1)]
+}
+let pins=['Atlas redesign','Reading list','Field notes'],recent=['Mina Farahani','خانه و زندگی','The Creative Act']
+let habits=[['Read for 20 minutes','11101111101101'],['Morning walk','10111101111010'],['نوشتن روزانه','11110111111110']],expanded=0
+const pages=()=>Object.keys(docs).filter(p=>!p.startsWith('@'))
+const key=p=>encodeURIComponent(p).replaceAll("'","%27")
+const go=p=>`openPage(decodeURIComponent('${key(p)}'))`
+const pageTitle=p=>p.startsWith('@')?date(+p.slice(1)):name(p)
+const tasks=()=>Object.entries(docs).flatMap(([p,bs])=>bs.filter(b=>['todo','done'].includes(b.k)).map(b=>({p,b,d:p.startsWith('@')?+p.slice(1):b.when})))
+const get=id=>Object.values(docs).flat().find(b=>b.id===id)
+function saved(){ $('saved').innerHTML=I('check')+t('Saved','ذخیره شد') }
+function sidebar(){ $('side').hidden=!$('side').hidden }
+function navRender(){
+let item=(p,i)=>`<button class="${cur===p?'active':''}" onclick="${go(p)}">${I(i)}<span dir="auto">${esc(name(p))}</span>${p==='Tasks'?`<span class="count">${tasks().filter(x=>x.b.k==='todo').length}</span>`:''}</button>`
+$('side').innerHTML=`<div class="brand"><span class="logo">${I('logo')}</span>GraphDesk <span class="demo">DEMO</span></div><button id="search" onclick="search()">${I('search')}${t('Search','جستجو')}<kbd>⌘ K</kbd></button>${nav.slice(0,4).map(p=>item(p,p.toLowerCase())).join('')}<div class="label">${t('Pinned','سنجاق‌شده')}</div>${pins.map(p=>item(p,'pin')).join('')}<div class="label">${t('Recent','اخیر')}</div>${recent.map(p=>item(p,'page')).join('')}<div class="spacer"></div><div id="foot">${item('Settings','settings')}</div>`
+$('tabs').innerHTML=tabs.map((p,i)=>`<div class="tab ${cur===p?'on':''}"><button onclick="${go(p)}">${I(p.toLowerCase())}${esc(name(p))}</button>${tabs.length>1?`<button class="close" aria-label="Close ${esc(p)}" onclick="closeTab(${i})">×</button>`:''}</div>`).join('')
+$('tabs').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'})
+saved()
+}
+function openPage(p,newTab=false){
+if(p.startsWith('@')){focusDay=+p.slice(1);p='Journal'}else if(p==='Journal')focusDay=0
+if(!nav.includes(p)&&!docs[p])docs[p]=[B('')]
+if(!tabs.includes(p)){if(!newTab&&['Tasks','Pages','Habits','Settings'].includes(cur))tabs[tabs.indexOf(cur)]=p;else tabs.push(p)}
+cur=p
+if(!nav.includes(p)&&!pins.includes(p))recent=[p,...recent.filter(x=>x!==p)].slice(0,5)
+if(innerWidth<781)$('side').hidden=true
+render();$('scroll').scrollTop=0
+}
+function closeTab(i){let p=tabs.splice(i,1)[0];if(p===cur){cur=tabs[Math.max(0,i-1)];render()}else navRender()}
+function rich(s){return esc(s).replace(/\[\[([^\]]+)\]\]/g,(_,p)=>`<span class="link" role="link" tabindex="0" data-link="${p}">${p}</span>`)}
+function block(b,flat=false){
+let task=['todo','done'].includes(b.k),d=flat?0:b.d
+return `<div class="block ${b.k==='h'?'heading':b.k}" data-d="${d}" style="--d:${d}" id="b${b.id}">${task?`<button class="check" role="checkbox" aria-label="Complete task" aria-checked="${b.k==='done'}" onclick="complete(${b.id})"><span>${b.k==='done'?'✓':''}</span></button>`:`<button class="dot" aria-label="Block options" onclick="options(event,${b.id})"></button>`}${task&&b.p?`<button class="priority ${b.p}" onclick="options(event,${b.id})">${b.p}</button>`:''}<div class="edit" contenteditable="true" role="textbox" aria-label="Edit block" dir="auto" data-id="${b.id}" data-placeholder="${t('Write something…','بنویسید…')}">${rich(b.text)}</div><button class="more" aria-label="Block options" onclick="options(event,${b.id})">•••</button></div>`
+}
+function doc(p){return docs[p].map(b=>block(b)).join('')+`<button class="add" onclick="add('${key(p)}')">${I('plus')}${t('Add block','افزودن بلوک')}</button>`}
+function journal(){
+let html=''
+for(let d=focusDay;d>focusDay-days;d--){
+let p='@'+d
+if(!docs[p])docs[p]=[]
+html+=`<section class="section"><div class="title">${d===focusDay?`<h1>${dayName(d)}</h1>`:`<h2>${dayName(d)}</h2>`}<span class="date">${date(d,d===0?{weekday:'long',month:'long',day:'numeric',year:'numeric'}:undefined)}</span><div class="spacer"></div>${d===focusDay?`<button class="icon" title="Daily template preview" aria-label="Daily template preview" onclick="preview(${d})">${I('template')}</button>`:''}</div>${doc(p)}</section>`
+}
+return html+`<button class="textbtn" onclick="days+=4;refresh()">${t('Show older days','روزهای قبل')} ↓</button>`
+}
+function title(s,extra=''){return `<div class="title"><h1 dir="auto">${esc(s)}</h1><div class="spacer"></div>${extra}</div>`}
+function render(){
+navRender();document.title='GraphDesk — '+name(cur)
+$('main').innerHTML=cur==='Journal'?journal():cur==='Tasks'?taskView():cur==='Pages'?pageView():cur==='Habits'?habitView():cur==='Settings'?settings():title(cur,`<button class="icon ${pins.includes(cur)?'active':''}" aria-label="Pin page" onclick="pin()">${I('pin')}</button>`)+doc(cur)
+if(!$('context').hidden)context()
+}
+function refresh(){let y=$('scroll').scrollTop;render();$('scroll').scrollTop=y}
+function pin(){pins=pins.includes(cur)?pins.filter(p=>p!==cur):[...pins,cur];recent=recent.filter(p=>p!==cur);refresh()}
+function focusBlock(id){let e=$('b'+id)?.querySelector('.edit');if(!e)return;e.focus();let r=document.createRange();r.selectNodeContents(e);r.collapse(false);let s=getSelection();s.removeAllRanges();s.addRange(r)}
+function add(p){let b=B('');docs[decodeURIComponent(p)].push(b);refresh();focusBlock(b.id)}
+function complete(id){let b=get(id);b.k=b.k==='done'?'todo':'done';refresh()}
+function options(e,id){
+let b=get(id),m=$('menu');m.hidden=false
+m.innerHTML=[['','Plain text'],['h','Heading'],['todo','To-do']].map(([k,l])=>`<button onclick="change(${id},'${k}')">${l}${b.k===k?' ✓':''}</button>`).join('')+`<div class="row">${['A','B','C',''].map(p=>`<button onclick="change(${id},'priority','${p}')">${p||'–'}</button>`).join('')}</div><button onclick="change(${id},'delete')">Delete block</button>`
+let r=e.currentTarget.getBoundingClientRect();m.style.left=Math.max(5,Math.min(innerWidth-183,r.left))+'px';m.style.top=Math.min(innerHeight-m.offsetHeight-8,r.bottom)+'px';e.stopPropagation()
+}
+function change(id,k,p){let b=get(id),a=Object.values(docs).find(a=>a.includes(b));if(k==='delete')a.splice(a.indexOf(b),1);else{if(k==='priority'){b.p=p;k=b.k==='done'?'done':'todo'}if(k==='todo'&&!['todo','done'].includes(b.k))b.when=0;b.k=k} $('menu').hidden=true;refresh()}
+function raw(e){let c=e.cloneNode(true);c.querySelectorAll('.link').forEach(l=>l.replaceWith('[['+l.textContent+']]'));return c.textContent}
+document.addEventListener('input',e=>{let el=e.target;if(el.matches('.edit')){get(+el.dataset.id).text=raw(el);$('saved').textContent=t('Saving…','در حال ذخیره');clearTimeout(window.st);window.st=setTimeout(saved,450)}})
+document.addEventListener('focusout',e=>{let el=e.target;if(el.matches('.edit')&&get(+el.dataset.id))el.innerHTML=rich(get(+el.dataset.id).text)})
+document.addEventListener('click',e=>{if(!e.target.closest('#menu'))$('menu').hidden=true;let l=e.target.closest('.link');if(l)openPage(l.dataset.link);if(innerWidth<781&&!e.target.closest('aside,#sideBtn'))$('side').hidden=true})
+document.addEventListener('keydown',e=>{
+let el=e.target,k=e.key
+if((e.metaKey||e.ctrlKey)&&k.toLowerCase()==='k'){e.preventDefault();search();return}
+if((e.metaKey||e.ctrlKey)&&k==='\\'){e.preventDefault();sidebar()}
+if(k==='Escape')$('menu').hidden=true
+if(el.matches('.link')&&k==='Enter'){e.preventDefault();openPage(el.dataset.link);return}
+if(!el.matches('.edit')||e.isComposing)return
+let b=get(+el.dataset.id),a=Object.values(docs).find(a=>a.includes(b)),i=a.indexOf(b)
+if(k==='Enter'&&!e.shiftKey){e.preventDefault();if(cur==='Tasks'){el.blur();return}
+let sel=getSelection(),r=sel.getRangeAt(0);r.deleteContents();let end=r.cloneRange();end.selectNodeContents(el);end.setStart(r.startContainer,r.startOffset);let tmp=document.createElement('div');tmp.append(end.extractContents());b.text=raw(el);let n=B(raw(tmp),b.d,b.k==='todo'?'todo':'');a.splice(i+1,0,n);refresh();focusBlock(n.id)}
+if(k==='Tab'&&cur!=='Tasks'){e.preventDefault();b.d=Math.max(0,Math.min(i?a[i-1].d+1:0,5,b.d+(e.shiftKey?-1:1)));refresh();focusBlock(b.id)}
+if(k==='Backspace'&&!b.text&&i>0&&cur!=='Tasks'){e.preventDefault();a.splice(i,1);refresh();focusBlock(a[i-1].id)}
+})
+document.addEventListener('paste',e=>{if(e.target.matches('.edit')){e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))}})
+function taskView(){
+let list=tasks().filter(x=>(x.b.k==='done')===(status==='Completed')&&(filter==='All'||(x.b.p||'Unset')===filter)).sort((a,b)=>a.d-b.d)
+let html=title(name(cur),`<small>${list.length} ${t('tasks','کار')}</small>`)+`<div class="filters">${['Open','Completed'].map((s,i)=>`<button class="${status===s?'active':''}" onclick="status='${s}';refresh()">${t(s,['باز','انجام‌شده'][i])}</button>`).join('')}<div class="spacer"></div><small>${t('Priority','اولویت')}</small>${['All','A','B','C','Unset'].map(p=>`<button class="${filter===p?'active':''}" onclick="filter='${p}';refresh()">${p}</button>`).join('')}</div>`
+let prev
+for(let {p,b,d} of list){if(prev!==d)html+=`<div class="group">${d===0?dayName(0)+' · ':''}${date(d)}</div>`;prev=d
+html+=`<div class="taskrow">${block(b,true)}<div class="crumb">${I(p.startsWith('@')?'journal':'page')}<button onclick="source('${key(p)}',${b.id})">${esc(p.startsWith('@')?name('Journal')+' › '+pageTitle(p):p)}</button>${!p.startsWith('@')?`<span>· ${t('Created','ایجاد شده')} ${date(d,{month:'short',day:'numeric'})}</span>`:''}</div></div>`}
+return html+(list.length?'':`<p class="muted">${t('No matching tasks','کاری پیدا نشد')}</p>`)
+}
+function source(p,id){openPage(decodeURIComponent(p));requestAnimationFrame(()=>{$('b'+id)?.scrollIntoView({block:'center'});focusBlock(id)})}
+function pageView(){return title(name(cur),`<button class="primary" onclick="newPage()">${I('plus')}${t('New page','صفحه جدید')}</button>`)+`<input class="field" placeholder="${t('Find a page…','جستجوی صفحه…')}" aria-label="Find a page" oninput="pageList(this.value)"><div id="pageList">${pageRows('')}</div>`}
+function pageRows(q){return pages().filter(p=>p.toLowerCase().includes(q.toLowerCase())).sort().map(p=>`<button class="listrow" onclick="${go(p)}">${I('page')}<span dir="auto">${esc(p)}</span><span class="spacer"></span><small>${docs[p].length} ${t('blocks','بلوک')}</small>${pins.includes(p)?I('pin'):''}</button>`).join('')||'<p class="group">No pages found</p>'}
+function pageList(q){$('pageList').innerHTML=pageRows(q)}
+function modal(html){$('modal').innerHTML=html;$('modal').showModal()}
+function newPage(){modal(`<form onsubmit="event.preventDefault();let p=this.elements.p.value.trim();if(p&&!p.startsWith('@')){$('modal').close();openPage(p,true)}"><h2>${t('New page','صفحه جدید')}</h2><p style="margin:18px 0"><input class="field" name="p" required autofocus placeholder="Page title" dir="auto"></p><button class="primary">${t('Create page','ایجاد صفحه')}</button></form>`)}
+function habitView(){return title(name(cur))+`<div class="between"><h3>${t('Due today','برای امروز')}</h3><small>${habits.filter(h=>h[1].endsWith('1')).length} / ${habits.length} ${t('complete','انجام شده')}</small></div>`+habits.map(([n,s],i)=>`<div class="habit"><div class="row ${s.endsWith('1')?'done':''}"><button class="check" aria-label="Toggle ${n}" role="checkbox" aria-checked="${s.endsWith('1')}" onclick="habit(${i},13)"><span>${s.endsWith('1')?'✓':''}</span></button><button onclick="expanded=expanded===${i}?-1:${i};refresh()" dir="auto">${n}</button><div class="spacer"></div><small>${s.split('1').length-1}/14 days</small><button class="icon" aria-label="History" onclick="expanded=expanded===${i}?-1:${i};refresh()">${expanded===i?'−':'+'}</button></div>${expanded===i?`<div class="week">${[...s].map((v,j)=>`<button title="${date(j-13)}" aria-pressed="${v==='1'}" class="${v==='1'?'checked':''}" onclick="habit(${i},${j})"><small>${date(j-13,{weekday:'short'})}</small>${date(j-13,{day:'numeric'})}</button>`).join('')}</div><small>${date(-13)} — ${date(0)}</small>`:''}</div>`).join('')}
+function habit(i,j){let s=habits[i][1];habits[i][1]=s.slice(0,j)+(s[j]==='1'?'0':'1')+s.slice(j+1);refresh()}
+function settings(){
+let select=(label,opts,val,fn)=>`<label class="setting">${label}<select onchange="${fn};refresh()">${opts.map(([v,l])=>`<option value="${v}" ${v==val?'selected':''}>${l}</option>`).join('')}</select></label>`
+return title(name(cur))+`<h3>${t('Appearance','ظاهر')}</h3>`+select(t('Theme','پوسته'),[['light','Light'],['dark','Dark']],document.body.classList.contains('dark')?'dark':'light',"document.body.classList.toggle('dark',this.value==='dark')")+select(t('Editor font size','اندازه متن'),[[14,'Small'],[15.5,'Default'],[18,'Large']],parseFloat(getComputedStyle(document.body).getPropertyValue('--font')),"document.body.style.setProperty('--font',this.value+'px')")+select(t('Language','زبان'),[['en','English'],['fa','فارسی']],lang,"lang=this.value;document.documentElement.lang=lang;document.documentElement.dir=lang==='fa'?'rtl':'ltr'")+select(t('Calendar','تقویم'),[['g','Gregorian'],['j','Jalali · شمسی']],jal?'j':'g',"jal=this.value==='j'")+`<div class="setting" style="margin-top:25px"><h3>${t('Daily Template','الگوی روزانه')}</h3><button class="switch" role="switch" aria-label="Enable daily template" aria-checked="${enabled}" onclick="enabled=!enabled;refresh()"></button></div>${enabled?`<div class="setting"><label for="symbol">${t('Heading icon','نماد عنوان')}</label><input id="symbol" class="field" style="width:70px" value="${esc(symbol)}" maxlength="5" oninput="symbol=this.value;templatePreview()"></div><p style="margin:15px 0 6px"><small># Heading　 − Block　 - [ ] Task</small></p><textarea dir="auto" rows="6" aria-label="Daily template content" oninput="template=this.value;templatePreview()">${esc(template)}</textarea><div class="label">${t('Preview','پیش‌نمایش')}</div><div id="tpl" class="preview">${tplHTML()}</div>`:''}`
+}
+function tplHTML(){return template.split('\n').map(l=>l.startsWith('# ')?`<strong>${esc(symbol+' '+l.slice(2))}</strong>`:esc(l.replace(/^- \[ \] /,'☐  ').replace(/^- /,'•  '))).join('\n')}
+function templatePreview(){$('tpl').innerHTML=tplHTML()}
+function preview(d){modal(`<div class="between"><h2>${t('Daily Template','الگوی روزانه')}</h2><button onclick="$('modal').close()">×</button></div>${enabled?`<div class="preview">${tplHTML()}</div><button class="primary" onclick="applyTemplate(${d})">${t('Insert template','افزودن الگو')}</button>`:'<p class="group">Template disabled</p>'}<button onclick="$('modal').close();openPage('Settings')">${t('Edit template','ویرایش الگو')}</button>`)}
+function applyTemplate(d){docs['@'+d].push(...template.split('\n').filter(Boolean).map(l=>l.startsWith('# ')?B(symbol+' '+l.slice(2),0,'h'):l.startsWith('- [ ] ')?B(l.slice(6),0,'todo'):B(l.replace(/^- /,''))));$('modal').close();refresh()}
+function contextToggle(){$('context').hidden=!$('context').hidden;if(!$('context').hidden)context()}
+function context(){
+let p=cur==='Journal'?'@'+focusDay:cur,a=docs[p]||[],refs=[]
+for(let [n,bs] of Object.entries(docs))for(let b of bs)if(b.text.includes('[['+p+']]'))refs.push([n,b])
+let links=[...new Set(a.flatMap(b=>[...b.text.matchAll(/\[\[([^\]]+)\]\]/g)].map(m=>m[1])))]
+$('context').innerHTML=`<div class="ctxhead between"><b>${t('Context','زمینه')}</b><button class="icon" onclick="contextToggle()">${I('close')}</button></div><div class="ctxbody"><h3 dir="auto">${esc(pageTitle(p))}</h3><div class="label">${t('Outline','فهرست')}</div>${a.filter(b=>b.k==='h').map(b=>`<div><button class="textbtn" onclick="$('b${b.id}').scrollIntoView({block:'center'})">${esc(b.text)}</button></div>`).join('')||'—'}<div class="label">${t('Backlinks','پیوندهای ورودی')} · ${refs.length}</div>${refs.map(([n,b])=>`<div class="snip"><button class="textbtn" onclick="source('${key(n)}',${b.id})">${esc(pageTitle(n))}</button><p dir="auto">${rich(b.text)}</p></div>`).join('')||'<small>No incoming links</small>'}${links.length?`<div class="label">${t('Linked pages','صفحه‌های مرتبط')}</div>${links.map(l=>`<div class="snip"><button class="textbtn" onclick="${go(l)}">${esc(l)}</button><p dir="auto">${esc(docs[l]?.[0]?.text||'')}</p></div>`).join('')}`:''}<div class="label">${t('Page info','اطلاعات صفحه')}</div><small>${a.length} blocks · ${a.map(b=>b.text).join(' ').split(/\s+/).filter(Boolean).length} words</small></div>`
+}
+let results=[],index=0
+function search(){$('palette').showModal();$('query').value='';$('query').focus();find('')}
+function find(q){
+q=q.toLowerCase().trim();index=0
+results=[...nav,...pages()].filter(p=>name(p).toLowerCase().includes(q)).map(p=>[name(p),()=>openPage(p),nav.includes(p)?p.toLowerCase():'page'])
+if(q)for(let [p,bs] of Object.entries(docs))for(let b of bs)if(b.text.toLowerCase().includes(q))results.push([b.text+' · '+pageTitle(p),()=>source(key(p),b.id),'journal'])
+results.push(...[['New page',newPage,'plus'],['Toggle dark mode',()=>document.body.classList.toggle('dark'),'settings'],['Toggle sidebar',sidebar,'side'],['Toggle context',contextToggle,'ctx'],['Open calendar',calendar,'cal']].filter(x=>x[0].toLowerCase().includes(q)))
+$('results').innerHTML=results.map(([s,f,i],j)=>`<button class="${j===0?'active':''}" onclick="choose(${j})">${I(i)}<span dir="auto">${esc(s)}</span></button>`).join('')||'<p style="padding:14px">No results</p>'
+}
+function choose(i){$('palette').close();results[i]?.[1]()}
+$('query').oninput=e=>find(e.target.value)
+$('query').onkeydown=e=>{if(e.key==='Enter'&&results.length)choose(index);if(['ArrowDown','ArrowUp'].includes(e.key)&&results.length){e.preventDefault();index=(index+(e.key==='ArrowDown'?1:-1)+results.length)%results.length;[...$('results').children].forEach((el,j)=>el.classList.toggle('active',j===index));$('results').children[index].scrollIntoView({block:'nearest'})}}
+let month=0
+function calendar(d=focusDay){
+let m=x=>new Intl.DateTimeFormat('en-US-u-ca-'+(jal?'persian':'gregory'),{month:'numeric',year:'numeric',timeZone:'UTC'}).format(base+x*864e5)
+while(m(d-1)===m(d))d--
+month=d;let end=d+1;while(m(end)===m(d))end++
+let offset=(new Date(base+d*864e5).getUTCDay()+6)%7
+$('calendar').innerHTML=`<div class="between"><button aria-label="Previous month" onclick="calendar(month-1)">${I('left')}</button><b>${date(d,{month:'long',year:'numeric'})}</b><button aria-label="Next month" onclick="calendar(${end})">${I('right')}</button></div><div class="calgrid" dir="ltr">${Array.from({length:7},(_,i)=>`<small>${date(i-2,{weekday:'narrow'})}</small>`).join('')}${'<span></span>'.repeat(offset)}${Array.from({length:end-d},(_,i)=>`<button class="${d+i===0?'active':''} ${docs['@'+(d+i)]?.length?'has':''}" onclick="jump(${d+i})">${date(d+i,{day:'numeric'})}</button>`).join('')}</div><div class="between"><button class="textbtn" onclick="jump(0)">${t('Today','امروز')}</button><button onclick="jal=!jal;calendar(month+14);refresh()">${jal?'Gregorian':'Jalali · شمسی'}</button></div>`
+if(!$('calendar').open)$('calendar').showModal()
+}
+function jump(d){$('calendar').close();openPage('@'+d)}
+document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){let r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}}))
+for(let [id,i] of Object.entries({sideBtn:'side',plus:'plus',calBtn:'cal',ctxBtn:'ctx',findIcon:'search'}))$(id).innerHTML=I(i)
+$('side').hidden=innerWidth<781
+render()
+</script>
+</body>
+</html>
