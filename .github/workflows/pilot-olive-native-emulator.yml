@@ -1,0 +1,286 @@
+name: Pilot Android Olive native emulator
+
+on:
+  push:
+    branches: [pilot/android-olive-native-20261231]
+    paths:
+      - 'apps/android/**'
+      - '.github/workflows/pilot-olive-native-emulator.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pilot-olive-native-emulator-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  emulator:
+    if: github.ref == 'refs/heads/pilot/android-olive-native-20261231'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_SERIAL: emulator-5554
+      SYSTEM_IMAGE: system-images;android-35;google_apis;x86_64
+      GRAPHDESK_ANDROID_CI_MAVEN_MIRROR: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Preflight KVM as the runner user
+        run: |
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          if [[ ! -c /dev/kvm ]]; then
+            echo '::error::Hosted Ubuntu runner has no /dev/kvm character device.'
+            exit 1
+          fi
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            command -v setfacl >/dev/null || {
+              echo '::error::KVM permission denied and setfacl is unavailable on the hosted runner.'
+              exit 1
+            }
+            sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm
+            echo 'CORE12_KVM_ACL_ADDED=true' >> "$GITHUB_ENV"
+          fi
+          if ! (exec 9<>/dev/kvm); then
+            echo '::error::Hosted Ubuntu runner user cannot open /dev/kvm read/write.'
+            exit 1
+          fi
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Install Android SDK emulator and disposable system image
+        run: |
+          sdkmanager --channel=0 emulator "$SYSTEM_IMAGE"
+          sdkmanager --list_installed
+      - name: Provide the emulator's PulseAudio runtime library
+        run: |
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          # QEMU links libpulse even when the emulator is started with -no-audio.
+          if ! ldconfig -p | grep -F 'libpulse.so.0' > /dev/null; then
+            sudo -n apt-get update
+            sudo -n apt-get install -y --no-install-recommends libpulse0
+          fi
+          dpkg-query -W libpulse0
+      - name: Check emulator hardware acceleration
+        run: |
+          emulator="$ANDROID_HOME/emulator/emulator"
+          if [[ ! -x "$emulator" ]]; then
+            echo '::error::Android SDK emulator package did not provide an executable emulator binary.'
+            exit 1
+          fi
+          check_emulator() {
+            local option=$1 result log="$RUNNER_TEMP/core12-${1#-}.log"
+            if "$emulator" "$option" > "$log" 2>&1; then
+              cat "$log"
+            else
+              result=$?
+              cat "$log"
+              # Keep this preflight failure visible even without Actions log download access.
+              printf '::error::Android emulator %s exited %s: %s\n' "$option" "$result" \
+                "$(head -n 3 "$log" | tr '\r\n' ' ' | cut -c 1-400)"
+              return "$result"
+            fi
+          }
+          check_emulator -version
+          check_emulator -accel-check
+          if ! grep -Eiq 'KVM .*installed and usable' "$RUNNER_TEMP/core12-accel-check.log"; then
+            echo '::error::Emulator preflight did not report usable KVM acceleration.'
+            exit 1
+          fi
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: true
+          validate-wrappers: true
+      - name: Install pinned Rust build tools
+        run: |
+          rustup target add x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Execute palette and viewport regression tests on disposable emulator
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/pilot/android-olive-native-20261231 && "$RUNNER_ENVIRONMENT" == github-hosted && "$ANDROID_SERIAL" == emulator-5554 ]]
+          w=$(mktemp -d "$RUNNER_TEMP/keyboard5.XXXXXX")
+          export ANDROID_USER_HOME="$w/android-user" ANDROID_AVD_HOME="$w/avd"
+          mkdir "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          emulator_pid=
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            if [[ -n "$emulator_pid" ]]; then
+              if (( rc != 0 )); then tail -n 40 "$w/emulator.log" >&2 || true; timeout 10 adb logcat -b crash -d -t 100 >&2 || true; fi
+              timeout 10 adb emu kill || true
+              kill "$emulator_pid" 2>/dev/null || true
+              wait "$emulator_pid" || true
+            fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          (cd apps/android; ./gradlew --no-daemon --no-build-cache --console=plain -PgraphdeskEmulatorAbi=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest)
+          apk_path=apps/android/app/build/emulator-x86_64/outputs/apk
+          app="$apk_path/debug/app-debug.apk"
+          test_apk="$apk_path/androidTest/debug/app-debug-androidTest.apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify "$app"
+          "$tools/apksigner" verify "$test_apk"
+          "$tools/aapt2" dump badging "$app" | grep -Fx "native-code: 'x86_64'"
+          printf 'no\n' | avdmanager create avd --name keyboard5 --package "$SYSTEM_IMAGE" --abi x86_64
+          "$ANDROID_HOME/emulator/emulator" @keyboard5 -port 5554 -accel on -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -no-boot-anim > "$w/emulator.log" 2>&1 &
+          emulator_pid=$!
+          timeout 240 bash -euc 'adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          [[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+          [[ $(adb shell getprop ro.product.cpu.abi | tr -d '\r') == x86_64 ]]
+          [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 ]]
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell settings put secure show_ime_with_hard_keyboard 1
+          adb shell ime list -s
+          timeout 120 adb install "$app"
+          timeout 120 adb install -t "$test_apk"
+          pkg=org.graphdesk.android
+          runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
+          failed=0
+          for test in dayByDayKeepsOffscreenRowHeightOnViewportGrowth continuousKeepsOffscreenRowHeightOnViewportGrowth dismissSoftKeyboardKeepsTallDayEditorAnchored revealedRtlArrowsVisitMissingGregorianDayWithoutCreatingIt narrowLtrArrowsVisitMissingPersianDayWithoutCreatingIt dayArrowsRespectBlockSelectionEvenForAnAlreadyDispatchedAction headerRevealNeedsSeparatePullDownAtTopInDayByDay headerRevealNeedsSeparatePullDownAtTopInContinuous todayPlusTapReturnsToTodayAndLongPressAddsTodoWithoutLeavingYesterday todayPlusExposesEnglishTapAndTodoAlternativesInLtr; do
+            log="$w/$test.log"
+            rc=0
+            timeout 240 adb shell am instrument -w -r -e class "$pkg.JournalDayBoundaryTest#$test" "$runner" >"$log" 2>&1 || rc=$?
+            tr -d '\r' < "$log" > "$log.clean"
+            cat "$log.clean"
+            if (( rc != 0 )) || ! grep -Fxq 'OK (1 test)' "$log.clean" || ! grep -Fxq 'INSTRUMENTATION_STATUS_CODE: 0' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+              echo "::error::$test did not complete as one passing non-skipped instrumentation test"
+              failed=1
+            fi
+            adb shell am force-stop "$pkg" || true
+          done
+          for test in journalToolsAreIconOnlyWithAccessibleNamesAndTouchTargets journalSettingsMenuUpdatesIndependentChoices compactControlLivesInJournalSettingsMenuAndCanBeHiddenWithoutCallback englishLight persianDarkLargeText; do
+            log="$w/Presentation-$test.log"
+            rc=0
+            timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspacePresentationTest#$test" "$runner" >"$log" 2>&1 || rc=$?
+            tr -d '\r' < "$log" > "$log.clean"
+            cat "$log.clean"
+            if (( rc != 0 )) || ! grep -Fxq 'OK (1 test)' "$log.clean" || ! grep -Fxq 'INSTRUMENTATION_STATUS_CODE: 0' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+              echo "::error::WorkspacePresentationTest#$test did not complete as one passing non-skipped test"
+              failed=1
+            fi
+            adb shell am force-stop "$pkg" || true
+          done
+          log="$w/JournalDesignTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.JournalDesignTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (8 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::JournalDesignTest did not complete as eight passing non-skipped tests'
+            failed=1
+          fi
+          log="$w/WorkspacePagesAndroidTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspacePagesAndroidTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (2 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::WorkspacePagesAndroidTest did not complete as two passing non-skipped tests'
+            failed=1
+          fi
+          log="$w/WorkspaceJournalVisualTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspaceJournalVisualTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (2 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::WorkspaceJournalVisualTest did not complete as two passing non-skipped tests'
+            failed=1
+          fi
+          log="$w/WorkspaceTasksAndroidTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspaceTasksAndroidTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (2 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::WorkspaceTasksAndroidTest did not complete as two passing non-skipped tests'
+            failed=1
+          fi
+          log="$w/WorkspaceHabitsAndroidTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspaceHabitsAndroidTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (2 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::WorkspaceHabitsAndroidTest did not complete as two passing non-skipped tests'
+            failed=1
+          fi
+          log="$w/WorkspaceTimeAndroidTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.WorkspaceTimeAndroidTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (2 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::WorkspaceTimeAndroidTest did not complete as two passing non-skipped tests'
+            failed=1
+          fi
+          log="$w/TimeReportFilterTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.TimeReportFilterTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (1 test)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::TimeReportFilterTest did not complete as one passing non-skipped test'
+            failed=1
+          fi
+          log="$w/TimerActionTest.log"
+          rc=0
+          timeout 240 adb shell am instrument -w -r -e class "$pkg.TimerActionTest" "$runner" >"$log" 2>&1 || rc=$?
+          tr -d '\r' < "$log" > "$log.clean"
+          cat "$log.clean"
+          if (( rc != 0 )) || ! grep -Fxq 'OK (2 tests)' "$log.clean" || grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[234]|FAILURES!!!' "$log.clean"; then
+            echo '::error::TimerActionTest did not complete as two passing non-skipped tests'
+            failed=1
+          fi
+          mkdir -p "$RUNNER_TEMP/olive-native-evidence"
+          if (( failed == 0 )); then
+            for image in olive-pages-en-light-default olive-pages-en-light-include olive-pages-fa-dark-default olive-pages-fa-dark-include olive-journal-en-light-default olive-journal-en-light-revealed olive-journal-fa-dark-default olive-journal-fa-dark-revealed olive-tasks-en-light-default olive-tasks-en-light-priority olive-tasks-fa-dark-default olive-tasks-fa-dark-priority olive-habits-en-light-list olive-habits-en-light-history olive-habits-en-light-archived olive-habits-fa-dark-list olive-habits-fa-dark-history olive-habits-fa-dark-archived olive-time-en-light-overview olive-time-en-light-manual olive-time-en-light-history olive-time-en-light-report olive-time-fa-dark-overview olive-time-fa-dark-manual olive-time-fa-dark-history olive-time-fa-dark-report; do
+              adb exec-out run-as "$pkg" cat "files/$image.png" > "$RUNNER_TEMP/olive-native-evidence/$image.png"
+              test -s "$RUNNER_TEMP/olive-native-evidence/$image.png"
+            done
+          fi
+          cp "$w/"*.log.clean "$RUNNER_TEMP/olive-native-evidence/"
+          if (( failed == 0 )); then
+            # Best-effort native launch shots, not physical-device acceptance.
+            for mode in no yes; do
+              adb shell am force-stop "$pkg"
+              adb shell cmd uimode night "$mode"
+              adb shell am start -W -n "$pkg/.MainActivity" > "$RUNNER_TEMP/olive-native-evidence/launch-$mode.txt"
+              sleep 3
+              if adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$pkg/.MainActivity" >/dev/null; then
+                adb exec-out screencap -p > "$RUNNER_TEMP/olive-native-evidence/launch-$mode.png"
+              else
+                echo "::warning::Native launch screenshot unavailable for night=$mode"
+              fi
+            done
+          fi
+          exit "$failed"
+      - name: Upload native instrumentation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: olive-native-instrumentation-evidence
+          path: ${{ runner.temp }}/olive-native-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remove temporary runner KVM access
+        if: always() && env.CORE12_KVM_ACL_ADDED == 'true'
+        run: |
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          sudo -n setfacl -x "u:$(id -u)" /dev/kvm

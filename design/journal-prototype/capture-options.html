@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GraphDesk · Capture concepts</title>
+<style>
+@font-face{font-family:Vazir;src:url(../../apps/android/app/src/main/res/font/vazirmatn_regular.ttf)}
+@font-face{font-family:Vazir;font-weight:bold;src:url(../../apps/android/app/src/main/res/font/vazirmatn_bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 12px;background:#edf1ee;color:#222f32;font:16px/1.7 Vazir,sans-serif}
+main{display:flex;flex-wrap:wrap;justify-content:center;gap:30px}
+section{width:min(100%,368px)}h1,p{text-align:center;margin:0 0 12px}h1{font-size:20px}
+p,small{font-size:14px;color:#546561}h2{font-size:17px;margin:12px 0}
+article{border:1px solid #cddbd4;background:#fdfefc;border-radius:22px;overflow:hidden;display:flex;flex-direction:column;height:570px}
+header,footer,.line,.entry{display:flex;align-items:center;gap:12px}
+header,footer{padding:12px 16px;border-bottom:1px solid #e4e9e6;color:#40524f}
+header strong{margin-inline-end:auto;color:#087866}header span{font:22px sans-serif}
+.feed{padding:14px;overflow:auto;flex:1}
+.day{background:#def3e9;color:#144d42;padding:10px 16px;border-radius:14px;position:relative;overflow:hidden}
+svg{position:absolute;left:0;bottom:0;height:100%;width:47%}.day small{display:block;color:#36685c}
+.line{min-height:48px}.line:before,.entry:before{content:'';flex:none;background:#087866;border-radius:50%;width:7px;height:7px}
+.children{border-inline-start:1px solid #dce5e0;margin-inline-start:3px;padding-inline-start:18px}
+.children .line:before{background:#97a9a4;width:5px;height:5px}
+.link{color:#7051b2;background:#ede9fc;border-radius:6px;padding:0 6px;font-size:14px}
+button,input{font:inherit;background:transparent;color:#087866;border:none;min-height:48px;padding:0 6px}
+button{cursor:pointer}input{flex:1;min-width:0;color:#222f32}input:focus{outline:none}
+.entry{padding:0 8px;border-radius:12px;gap:6px}.entry:focus-within{background:#edf7f2;box-shadow:inset 0 0 0 1px #087866}
+.pinned{margin:8px 12px;border:1px solid #dfe6e1}.pinned:before{display:none}
+footer{border-top:1px solid #e4e9e6;justify-content:space-between;font-size:14px}footer b{color:#087866}
+.past{border-top:1px solid #dce5e0;margin-top:16px;padding-top:12px;color:#546561}
+</style>
+<h1>ثبت یک فکر در ژورنال</h1>
+<p>دو طرح مفهومی، نه تصویر اندروید. برای مقایسه، فهرست را حرکت دهید و یادداشت آزمایشی بنویسید. اطلاعات ذخیره نمی‌شود.</p>
+<main><section><h2>الف · خط نوشتن در انتهای امروز</h2></section><section><h2>ب · ثبت امروز در دسترس شست</h2></section></main>
+<template>
+<article>
+  <header><strong>●　شخصی⌄</strong><span>↶　↷　⚙</span></header>
+  <div class="feed">
+    <div class="day"><b>امروز</b><small>جمعه، ۲۷ آذر</small>
+      <svg viewBox="0 0 160 72" preserveAspectRatio="none" aria-hidden="true">
+        <circle cx="72" cy="28" r="12" fill="#fac67a"/>
+        <path fill="#aedac7" d="M0 34L22 19L60 47L110 18L160 62V72H0Z"/>
+        <path fill="#69b5a2" d="M0 47L37 27L86 54L122 44L160 72H0Z"/>
+        <path fill="#147365" d="M0 52L19 44L43 56L73 47L146 72H0Z"/>
+      </svg>
+    </div>
+    <div class="line"><b>طراحی نسخهٔ موبایل</b><span class="link">گراف‌دسک</span></div>
+    <div class="children"><div class="line">ثبت ایده بدون انتخاب پوشه</div><div class="line">□ تست با صفحه‌کلید فارسی</div></div>
+    <div class="line"><b>برنامهٔ عصر</b></div>
+    <div class="children"><div class="line">پیاده‌روی قبل از غروب</div></div>
+    <div class="notes"></div>
+    <div class="past">دیروز · ۲۶ آذر</div>
+    <div class="line">مرور جلسهٔ طراحی</div>
+    <div class="children"><div class="line">تفاوت صفحه و ژورنال</div><div class="line">الگوی دسترسی یک‌دستی</div><div class="line">فضای نوشتن در گوشی کوچک</div></div>
+  </div>
+  <form class="entry"><input aria-label="یادداشت امروز" placeholder="چیزی بنویسید…" autocomplete="off" required><button>ثبت</button></form>
+  <footer><b>ژورنال</b> <span>صفحه‌ها</span> <span>عادت‌ها</span> <span>زمان</span></footer>
+</article>
+</template>
+<script>
+document.querySelectorAll('section').forEach((section,index)=>{
+  section.append(document.querySelector('template').content.cloneNode(true));
+  const notes=section.querySelector('.notes'), form=section.querySelector('form'), input=form.querySelector('input');
+  if(index){form.classList.add('pinned');input.placeholder='ثبت در امروز…'}else notes.after(form);
+  form.onsubmit=event=>{
+    event.preventDefault();if(!input.value.trim())return;
+    const row=document.createElement('div');row.className='line';row.textContent=input.value;
+    notes.append(row);input.value='';input.focus();
+    section.querySelector('button').textContent='✓';
+  };
+  input.oninput=()=>section.querySelector('button').textContent='ثبت';
+});
+</script>
+</html>

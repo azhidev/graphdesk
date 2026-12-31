@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>GraphDesk · synthetic workspace preview</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="preview.js"></script>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="floating" hidden></div>
+  <dialog id="discard" aria-labelledby="discard-title">
+    <h2 id="discard-title">Discard demo changes?</h2>
+    <p id="discard-copy">Your entered values will be lost. Nothing has been saved.</p>
+    <div class="actions"><button id="keep">Keep editing</button><button id="discard-confirm" class="danger">Discard changes</button></div>
+  </dialog>
+</body>
+</html>

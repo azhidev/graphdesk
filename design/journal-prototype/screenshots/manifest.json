@@ -1,0 +1,273 @@
+{
+  "source": "design/journal-prototype/offline/index.html (byte-identical copy of original extraction)",
+  "renderer": "Ubuntu 24.04 / GTK 3 / WebKitGTK 2.52.6 / Xvfb / ephemeral WebContext",
+  "note": "Actual renders of the extracted prototype. No mock or reconstructed states.",
+  "captures": [
+    {
+      "file": "01-journal-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Journal default, Outline mode, English LTR, today sample",
+      "actions": [],
+      "sha256": "81981a6162d412265832b24d554471733bca396b93074a493a7f27caa1a459b8"
+    },
+    {
+      "file": "02-journal-compact-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Compact mode, English LTR",
+      "actions": [
+        "document.querySelector('header [data-a=\"compact\"]').click()"
+      ],
+      "sha256": "85281fceae0e40e3b3007514b65718f8de4220b445a4d13a7612e2df204fc398"
+    },
+    {
+      "file": "03-journal-rtl-desktop-fa.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "RTL Persian layout, Outline mode",
+      "actions": [
+        "document.querySelector('header [data-a=\"lang\"]').click()"
+      ],
+      "sha256": "e608300dda52872f53db5d1b6193362c23289ffe30d7a6a8fdd6f36375649350"
+    },
+    {
+      "file": "04-journal-edit-mode-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Inline edit mode on first root block; footer Done action",
+      "actions": [
+        "document.querySelector('.row.root .copy .txt').click()"
+      ],
+      "sha256": "db935bc5b379e74a1ec12958b2c22613fd78946246dc2fde10656d042d00aa40"
+    },
+    {
+      "file": "05-journal-nested-folded-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Nested blocks with first branch collapsed (folded bullet)",
+      "actions": [
+        "document.querySelector('.row.root .dot').click()",
+        "document.querySelector('dialog [data-a=\"fold\"]').click()"
+      ],
+      "sha256": "aa494a54ef764c3503fa711f7a2c71ec04bf78a65e9b69a4d258c05c47d5a32a"
+    },
+    {
+      "file": "06-journal-selection-mode-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Selection mode, two selected roots including descendant rows and drag handles",
+      "actions": [
+        "\nconst q = s => { const e = document.querySelector(s); if (!e) throw new Error('missing ' + s); e.click(); return e; };\nq('.row.root .dot');\nq('dialog [data-a=\"select\"]');\ndocument.querySelectorAll('.row.root')[1].querySelector('.txt').click();\n"
+      ],
+      "sha256": "46a74603aad5ce181729798c52947545417544edfb6f45d3443299d34dfb1089"
+    },
+    {
+      "file": "07-journal-task-filter-sheet-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Task visibility sheet",
+      "actions": [
+        "document.querySelector('.tools [data-a=\"filter\"]').click()"
+      ],
+      "sha256": "a92b8f0ce7dcfcab59cc05f481cf4bcc1dce9a416b9968b3d7d57291f92d181b"
+    },
+    {
+      "file": "08-journal-hide-completed-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Completed tasks hidden; filter button active",
+      "actions": [
+        "document.querySelector('.tools [data-a=\"filter\"]').click()",
+        "document.querySelector('dialog [data-a=\"hide\"]').click()"
+      ],
+      "sha256": "c2aab40abab97d8d1f34cbadea557748d4de285234d8350f23968963fe232a5f"
+    },
+    {
+      "file": "09-block-options-sheet-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Block options sheet for first root block",
+      "actions": [
+        "document.querySelector('.row.root .dot').click()"
+      ],
+      "sha256": "e37d998a56a5720cceb30d2dbbdd414449a37dfba6ad86f89096656f83e74dae"
+    },
+    {
+      "file": "10-time-record-sheet-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Time record sheet for a recorded nested block",
+      "actions": [
+        "document.querySelector('.record').click()"
+      ],
+      "sha256": "9b4218b8f58e64ede075ecf0862a7d194502efe39672ee94df1474aed06be927"
+    },
+    {
+      "file": "11-calendar-sheet-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Calendar month sheet with today and entry-tinted days",
+      "actions": [
+        "document.querySelector('.tools [data-a=\"calendar\"]').click()"
+      ],
+      "sha256": "7720cd900571c4528f1418cb859ee3f7b43f9cc36b0b3f1f92f3d6dfef667ac5"
+    },
+    {
+      "file": "12-empty-day-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Focused empty day with Write your first note action",
+      "actions": [
+        "document.querySelector('.tools [data-a=\"calendar\"]').click()",
+        "document.querySelector('dialog [data-a=\"date3\"]').click()"
+      ],
+      "sha256": "a1837b87034b7d97b5940784b3072f2bc0a38e8d954191abc89f968762023203"
+    },
+    {
+      "file": "13-previous-days-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Previous days appended and scrolled into view (past date hue)",
+      "actions": [
+        "document.querySelector('button[data-a=\"previous\"]').click()"
+      ],
+      "sha256": "222d610db48afde0f424db10ea7319b5b30d335cb2545ec8cf47b2fc70bcebf9"
+    },
+    {
+      "file": "14-keyboard-actions-sheet-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Keyboard actions customization sheet",
+      "actions": [
+        "document.querySelector('footer [data-a=\"settings\"]').click()"
+      ],
+      "sha256": "b375e84da4d3ae8d1e4e71a74b0d4175592377f11078114a55c4b0d0558a0eae"
+    },
+    {
+      "file": "15-more-menu-sheet-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "More options sheet (no graph switcher or theme control in prototype)",
+      "actions": [
+        "document.querySelector('header [data-a=\"more\"]').click()"
+      ],
+      "sha256": "3172b876b726eaa3204d0e27465997f5a54212726bea649f8817b907f2f0258e"
+    },
+    {
+      "file": "16-gesture-guide-sheet-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Gesture guide sheet",
+      "actions": [
+        "document.querySelector('header [data-a=\"more\"]').click()",
+        "document.querySelector('dialog [data-a=\"guide\"]').click()"
+      ],
+      "sha256": "eae6beee035c35e7e7ababf137e58b8148d11f7792898fe2801c0c5cf5f5279c"
+    },
+    {
+      "file": "17-moved-to-tomorrow-toast-desktop-en.png",
+      "viewport": {
+        "width": 1360,
+        "height": 1000
+      },
+      "state": "Moved first root to tomorrow with Undo toast",
+      "actions": [
+        "document.querySelector('.row.root .copy .txt').click()",
+        "document.querySelector('footer [data-a=\"tomorrow\"]').click()"
+      ],
+      "sha256": "58beba7f9748c04e33abeafd3678952f2f2a40c4b137c59d1e845f257ccd7f65"
+    },
+    {
+      "file": "18-journal-mobile-en.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "state": "Narrow layout, English LTR, Outline mode",
+      "actions": [],
+      "sha256": "cb2dd6a4114bcc0d395ef976da910888b679a533b82b07f51364271d605bc6e4"
+    },
+    {
+      "file": "19-journal-mobile-compact-rtl-fa.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "state": "Narrow layout, Compact mode, RTL Persian",
+      "actions": [
+        "document.querySelector('header [data-a=\"compact\"]').click()",
+        "document.querySelector('header [data-a=\"lang\"]').click()"
+      ],
+      "sha256": "31d3d56f1b69bcb7e900bda6512eaa34e8a3021b2b6814ceeeab317539e3f458"
+    },
+    {
+      "file": "20-journal-mobile-edit-mode-en.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "state": "Narrow inline edit mode and footer action bar",
+      "actions": [
+        "document.querySelector('.row.root .copy .txt').click()"
+      ],
+      "sha256": "098190ff8b9a519e6fd660819f5550c2b6f789026ca559a3ec0438140e57e9bd"
+    },
+    {
+      "file": "21-journal-mobile-selection-mode-en.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "state": "Narrow selection mode with count, cancel, Done and drag handles",
+      "actions": [
+        "\nconst q = s => { const e = document.querySelector(s); if (!e) throw new Error('missing ' + s); e.click(); return e; };\nq('.row.root .dot');\nq('dialog [data-a=\"select\"]');\ndocument.querySelectorAll('.row.root')[1].querySelector('.txt').click();\n"
+      ],
+      "sha256": "827e8cfdc2a4c8c496c99e3af729b1fd34fd22739eb0b30ca526bf6f0e79dd9d"
+    },
+    {
+      "file": "22-more-menu-sheet-mobile-en.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "state": "Narrow More options bottom sheet",
+      "actions": [
+        "document.querySelector('header [data-a=\"more\"]').click()"
+      ],
+      "sha256": "19183c33c4d7b76a9a8505c139720e680860fb3a81800aa6c42116c159c03115"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+<resources>
+    <string name="habits_intro">برای عادت خود زمان‌بندی تعیین کنید و هر بار انجام آن را ثبت کنید، یا لغزش‌ها را ثبت و بازه‌های بدون لغزش را تأیید کنید.</string>
+    <string name="habits_days_range">تعداد روزها را به‌صورت عدد صحیح بین ۱ تا ۳۶۵ وارد کنید.</string>
+    <string name="habits_hours_range">تعداد ساعت‌ها را به‌صورت عدد صحیح بین ۱ تا ۸٬۷۶۰ وارد کنید.</string>
+    <string name="habits_shorten_name">نام عادت را کوتاه کنید تا از ۵۱۲ بایت بیشتر نباشد.</string>
+    <string name="habits_invalid_zone">شناسهٔ منطقهٔ زمانی مانند Asia/Tehran یا UTC را وارد کنید.</string>
+    <string name="time_report_peak">بیشترین زمان: روز %1$s · %2$s</string>
+    <string name="time_report_clear_filter">حذف فیلتر</string>
+    <string name="time_report_filter_activity">فقط همین فعالیت را نشان بده</string>
+</resources>
