@@ -19,6 +19,8 @@
 
 Primary references: [libsodium AEAD](https://doc.libsodium.org/secret-key_cryptography/aead), [XChaCha20-Poly1305](https://doc.libsodium.org/doc/secret-key_cryptography/aead/chacha20-poly1305/xchacha20-poly1305_construction), [HPKE RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html), [Android Keystore](https://developer.android.com/privacy-and-security/keystore). These describe building blocks, not an audit of GraphDesk.
 
+For the isolated candidate implementation and dependency review, see [authenticated envelope candidate](sync-crypto-candidate.md). It is not a production suite or enrollment implementation.
+
 ## Wire and storage proposal
 
 Outer authenticated header has protocol version, graph and device opaque identifiers, unique random change/batch ID, key epoch, size/suite identifiers and bounded fields; never put titles, text, dates, task status or decrypted dependencies in header/logs. Authenticate exact canonical header bytes as AEAD AAD and sign an unambiguous versioned, length-delimited transcript of header/nonce/ciphertext; the signed transcript must bind every protocol-relevant metadata field (server-issued transport cursor is separate). Choose a standard deterministic encoding with strict duplicate-field and length validation; verify signatures and membership before decrypting/unpacking and before registering anything as applied. Corrupt ciphertext, malformed metadata, unsupported schema or unknown keys are quarantined with a clear local status; do not advance application cursor across missing dependencies or drop incompatible data.

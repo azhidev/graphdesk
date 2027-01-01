@@ -1,0 +1,14 @@
+[package]
+name = "graphdesk-sync-crypto-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+# Standalone experiment, not part of the production workspace or its lockfile.
+[workspace]
+
+[dependencies]
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
+getrandom = "=0.4.3"

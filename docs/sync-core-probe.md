@@ -18,7 +18,7 @@ reference/template side effects, but before commit. Existing public callers use
 NoCapture; the normal production path is behavior-preserving and no graph is
 enrolled. The existing independent recovery preservation and post-commit
 editor-history ordering stay unchanged. No FFI, migration, user-visible API,
-new dependency, UI or deployment change. The new exact-revision CI is pending.
+new dependency, UI or deployment change. The exact hook revision [7d5769f](https://github.com/azhidev/graphdesk/commit/7d5769fb0abb128930a7ea3db0d0189ea5da437c) passed **233 Core (1 historical ignored), 66 FFI, and 9 contract tests**, including all four explicit capture cases, on hosted Ubuntu 24.04 with Rust/Cargo 1.99.1 ([CI 53132335077](https://github.com/azhidev/graphdesk/actions/runs/53132335077)).
 
 The [replacement test-only implementation](../crates/graph-core/src/sync_capture_tests.rs)
 uses two isolated fixtures with identical graph/page/block UUIDs created by Graph,

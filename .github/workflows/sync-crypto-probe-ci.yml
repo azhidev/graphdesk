@@ -1,0 +1,70 @@
+name: Synthetic Sync authenticated envelope candidate
+
+on:
+  push:
+    branches: [design/sync-private-relay-20270101]
+    paths:
+      - '.github/workflows/sync-crypto-probe-ci.yml'
+      - 'tests/sync-crypto-probe/**'
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: sync-crypto-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  crypto:
+    if: github.ref == 'refs/heads/design/sync-private-relay-20270101'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Resolve first candidate lock or verify committed lock
+        working-directory: tests/sync-crypto-probe
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          if [[ ! -f Cargo.lock ]]; then
+            cargo generate-lockfile
+            echo 'Candidate lock generated for review; do not treat as committed.'
+          fi
+          python3 - <<'PY'
+          import hashlib, pathlib, re, tomllib, base64
+          raw=pathlib.Path('Cargo.lock').read_bytes()
+          lock=tomllib.loads(raw.decode())
+          packages=lock['package']
+          for p in packages:
+              if p['name']=='graphdesk-sync-crypto-probe':
+                  assert 'source' not in p
+              else:
+                  assert p['source']=='registry+https://github.com/rust-lang/crates.io-index'
+                  assert re.fullmatch(r'[0-9a-f]{64}',p['checksum'])
+          curves=[p['version'] for p in packages if p['name']=='curve25519-dalek']
+          assert curves, 'missing curve25519-dalek dependency'
+          for v in curves:
+              a=tuple(map(int,v.split('.')))
+              assert (4,1,4)<=a<(4,2,0) or a>=(5,1,0), f'RUSTSEC-2026-0620: {v}'
+          print('curve25519-dalek candidates:',curves)
+          print('LOCK_SHA256='+hashlib.sha256(raw).hexdigest())
+          print('LOCK_B64='+base64.b64encode(raw).decode())
+          PY
+      - name: Run bounded authenticated envelope and known-answer tests
+        working-directory: tests/sync-crypto-probe
+        run: |
+          set -euo pipefail
+          sha256sum Cargo.lock > "$RUNNER_TEMP/crypto-lock.sha"
+          log="$RUNNER_TEMP/sync-crypto-probe.log"
+          cargo test --locked --lib 2>&1 | tee "$log"
+          sha256sum -c "$RUNNER_TEMP/crypto-lock.sha"
+          grep -E '^test result: ok\. 7 passed; 0 failed; 0 ignored;' "$log"
