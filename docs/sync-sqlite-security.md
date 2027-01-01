@@ -44,5 +44,5 @@ advisories ([CI 53134149351](https://github.com/azhidev/graphdesk/actions/runs/5
 the committed Relay lock SHA-256 is `3f257c1d80ea6897b62b40cccf5e388d1f13e76ecb70ac651a1261cd42016111`.
 The known advisory was absent from that scan, with no reported dependency
 vulnerabilities. The exact generated root and Relay locks are now pinned;
-committed-lock re-tests pending. These results do not accept any installed
+committed-lock re-tests passed ([Core/FFI](https://github.com/azhidev/graphdesk/actions/runs/53134599925), [Relay audit and tests](https://github.com/azhidev/graphdesk/actions/runs/53134600218)). The later integrated test lock also resolved patched 0.39.1 and passed its initial seven tests plus advisory scan. These results do not accept any installed
 native binary or establish broad product security.
