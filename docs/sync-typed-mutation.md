@@ -34,13 +34,15 @@ graphs is supported yet.
 
 ## Validation
 
-Hosted CI is required on the exact commit before counting these checks:
+Hosted CI on exact source [f5165fb](https://github.com/azhidev/graphdesk/commit/f5165fb328463e82647763649f9567d78e17ab71) passed:
 - strict codec: Unicode and scope, duplicate/unknown/missing/version and
   size checks, references and no-op rejection;
 - fenced disposable Core: normal and already-open writer rejection, scope
   rejects unrelated columns, rollback and exact capture/reopen;
 - full default Core/FFI and reference contracts, separate exact locked
   encrypted HTTP Relay plus both existing end-to-end cases.
+
+Actual [Core CI 53149085870](https://github.com/azhidev/graphdesk/actions/runs/53149085870): 236 Core tests passed (1 historical ignored), 66 FFI passed, 9 contract tests passed; the 3 codec cases included in 236 passed again with the optional feature enabled and all 3 additional writer-fence cases passed. [Relay CI 53149085904](https://github.com/azhidev/graphdesk/actions/runs/53149085904): 7 tests passed including both encrypted Core end-to-end flows, 0 failed/ignored, exact committed lock SHA-256 `07ad7f614d46b277788bc66ac7b288093f994e12e1b1b2c918f7859d0aec6da9` unchanged. RustSec scanned 135 dependencies and exited successfully, no reported vulnerability, but one allowed unmaintained warning for chrono 0.4.46 ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543), no fixed upgrade available). Track replacement feasibility separately; not a clean maintenance report or permission to enroll real graphs.
 
 Next: broaden typed transactions to ordinary page/block creation with stable
 IDs and a versioned authenticated logical snapshot/bootstrap cut (a change
