@@ -1,0 +1,44 @@
+name: Synthetic shared Core Sync transaction probe
+
+on:
+  push:
+    branches: [design/sync-private-relay-20270101]
+    paths:
+      - '.github/workflows/sync-core-probe-ci.yml'
+      - 'crates/graph-core/tests/sync_transaction_probe.rs'
+      - 'tests/sync-contract-spec/**'
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: sync-core-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/design/sync-private-relay-20270101'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Pinned toolchain and real Core transaction probe
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          log="$RUNNER_TEMP/sync-core-probe.log"
+          cargo test --locked -p graph-core --test sync_transaction_probe -- --nocapture 2>&1 | tee "$log"
+          grep -E '^test result: ok\. 4 passed; 0 failed; 0 ignored;' "$log"
+      - name: Synthetic reference protocol contract
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests/sync-contract-spec -p 'test_*.py' -v

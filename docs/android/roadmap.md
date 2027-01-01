@@ -4955,11 +4955,11 @@ specific native or migration acceptance.
 
 **Status:** design in progress, transport choice approved. The [preliminary
 Core writer inventory](../sync-writer-inventory.md) is recorded; static audit
-only, no executable Core coverage proof. The isolated [reference contract model](../../tests/sync-contract-spec/README.md)
+only, not full executable writer coverage. A [test-only Core transaction probe](../sync-core-probe.md) for a single existing synthetic text block has been prepared; CI results pending. The isolated [reference contract model](../../tests/sync-contract-spec/README.md)
 passed nine synthetic tests including all 24 delivery orders; it does not exercise
 GraphDesk production code or E2EE. Protocol, encryption/
 trust model, conflict rules and shared migration/FFI changes require review
-before implementation. No Sync code, schema migration, account access, user graph
+before implementation. No production Sync code, schema migration, account access, user graph
 mutation, desktop merge, deployment or release performed here. Agent1 retains
 Desktop ownership; do not treat the CORE-12 desktop and Schema 17 Android
 candidates as interchangeable or mixed-version compatible. Preserve canonical
