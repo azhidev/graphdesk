@@ -10,13 +10,13 @@ no schema migration and no UI/FFI changes. The test Relay remains loopback
 only. Do not enable this feature in any app distributed to users.
 
 Actual Graph/Editor transactions are exercised in the two real SQLite graphs.
-A fictional typed note change in the client is sealed, and the Core transaction
+A synthetic typed note change in the client is sealed, and the Core transaction
 validates before-value and causal head while holding the writer lock, commits
 canonical text and exact sealed envelope together, or rolls both back. The
 staged sealed bytes are never re-encrypted for an outbox retry. The Relay sees
 only signed ciphertext and opaque routing, verifies scope/sender, durably
 commits one immutable row and a graph-local transport cursor. The receiving
-client explicitly verifies signature and AEAD, strict-decodes its fictional
+client explicitly verifies signature and AEAD, strict-decodes its synthetic
 payload and checks batch/graph identity; Core commits that change and its
 durable exact ciphertext receipt (or leaves its inbox intact if apply fails).
 An exact sender receipt is recorded on the original outbox only for the matching
@@ -44,7 +44,7 @@ Prior components/revisions: [Core capture](sync-core-probe.md),
 
 ## Boundaries and validation
 
-The probe covers only one pre-existing reference-free text field. The adapter
+The original probe covered one pre-existing reference-free text field. The adapter
 trusts its synthetic client to have authenticated the supplied bytes/payload;
 a production caller will need an unbypassable authenticated typed API and
 complete writer fence, not this test adapter. Sender loss/receiver retry use
@@ -80,3 +80,58 @@ events and device/key lifecycle, including full writer inventory, version
 alignment between Android and desktop, bootstrap, conflict resolution,
 backup/restore, and native client acceptance. No user-data or product release
 until those gates are explicitly verified.
+
+## Ordinary page probe
+
+The [typed creation operation](sync-typed-mutation.md#ordinary-page-and-first-root)
+extends the same temporary pair and encrypted HTTP route. The client opens
+the exact signed bytes with the expected device scope, then binds the inner
+graph and event to the authenticated header. The lab trusts that client
+callback. The Relay implementation and schema are unchanged. The new test
+uses the HTTP router in process. The existing text test also exercises a
+loopback TCP socket.
+
+One case injects failure after staging on both devices, resends the durable
+outbox after Relay reopen, and checks exact ciphertext, conflicting ID reuse,
+one receipt, no echo, matching IDs, all four stored timestamps and revision
+zero. Another sends malformed or mismatched signed payloads to the decoder
+and checks rejection on a different temporary graph. Core cases cover
+older and ordinary writer denial, reference resolution, revision tombstones,
+normalized collisions, child before parent, rollback of search entries and
+successful local reindexing.
+
+**Local automated verification** on the working diff from
+`0edc17aaa20155d3ee2e75285a6e303b5428c1d5`, Debian 13 x86_64,
+Rust/Cargo 1.99.1 and Python 3.12.14, using the Sync workflow commands
+with committed locks:
+
+- Default Core 238 passed (one existing benchmark ignored), FFI 66 passed,
+  contracts 9 passed.
+- Feature-enabled codec 5 passed (also included in default Core), fence
+  8 passed. The full feature-enabled Core run passed 246 with the same
+  ignored benchmark. Relay 9 passed, including both new cases. No test failures.
+- Root and standalone Relay lockfiles unchanged. Hosted CI and native
+  acceptance remain outstanding. The [snapshot read-cut plan](sync-snapshot-cut-plan.md)
+  is unimplemented.
+
+### Concurrent delivery follow-up
+
+The preceding counts describe the initial creation diff. Review exposed a
+race after two identical text downloads both entered the queue. Deterministic
+barriers reproduced a false conflict and a stale Editor error when a distinct
+page creation committed before capture.
+
+The disposable receiver now reads the exact receipt, inbox, parent, head,
+text and revision under one immediate transaction when planning a write.
+The real Editor still owns its separate immediate transaction and rechecks
+the pending bytes, head, expected text and revision before staging a receipt.
+If the Editor aborts with a conflict, the receiver classifies the event once
+more under the writer lock. A matching receipt takes precedence even after
+a subsequent create advances the head. A distinct stale event must retain
+its exact bytes in a durable conflict. An unexplained rejection, missing or
+changed pending bytes, or a failed conditional update remains an error.
+
+Focused local rerun on the revised diff passed 5 codec, 12 fence (including
+four new delivery cases) and 9 locked Relay tests. The barrier tests use
+synthetic bytes on the temporary SQLite pair. Existing Relay tests exercise
+the encrypted route. The wider suites and RustSec scan above were not rerun.

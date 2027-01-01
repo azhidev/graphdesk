@@ -44,10 +44,36 @@ Hosted CI on exact source [f5165fb](https://github.com/azhidev/graphdesk/commit/
 
 Actual [Core CI 53149085870](https://github.com/azhidev/graphdesk/actions/runs/53149085870): 236 Core tests passed (1 historical ignored), 66 FFI passed, 9 contract tests passed; the 3 codec cases included in 236 passed again with the optional feature enabled and all 3 additional writer-fence cases passed. [Relay CI 53149085904](https://github.com/azhidev/graphdesk/actions/runs/53149085904): 7 tests passed including both encrypted Core end-to-end flows, 0 failed/ignored, exact committed lock SHA-256 `07ad7f614d46b277788bc66ac7b288093f994e12e1b1b2c918f7859d0aec6da9` unchanged. RustSec scanned 135 dependencies and exited successfully, no reported vulnerability, but one allowed unmaintained warning for chrono 0.4.46 ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543), no fixed upgrade available). Track replacement feasibility separately; not a clean maintenance report or permission to enroll real graphs.
 
-Next: broaden typed transactions to ordinary page/block creation with stable
-IDs and a versioned authenticated logical snapshot/bootstrap cut (a change
-committed after its snapshot read cut but uploaded before publication must
-not be skipped; a pre-cut late upload must be deduplicated). Add actual
-conflict-resolution events, then references/Journal and remaining domain
-coverage, authenticated device enrollment, key recovery, and native
-integration; no real user graph or migration until the coordinated gate.
+## Ordinary page and first root
+
+Version 1 now also has kind `create_page`. The client realizes distinct
+event, page and block UUIDs, graph, explicit causal parent, canonical title,
+content and one Unix-second `created_at` before sealing. Both rows use that
+instant for creation and update. The new kind requires the exact compact
+JSON representation emitted by the encoder. The existing `block_text`
+wire bytes are regression tested unchanged.
+
+The title uses Core trim/NFC, a single segment and the ordinary non-date
+classifier. Invalid date-like labels are also excluded. Title and content
+are each bounded to 4096 UTF-8 bytes. The disposable scope rejects inline
+and explicit references. The receiver never generates IDs, normalizes an
+incoming title to repair it, or reads its clock to realize the rows.
+
+On the dedicated connection an immediate transaction checks graph identity,
+the shared event/inbox namespace, causal head, stored title key and normalized
+path, live identities and deletion revisions. Only the exact page and first
+root insert (position zero, no parent, task or conversion date) and Core's
+initial revision zero are authorized. Core resolution, template initialization,
+reference synchronization and local search triggers still run. An attempt
+to rebind an old link or create a missing Journal aborts the transaction.
+The postcondition checks both rows and excludes reference state before
+staging the exact envelope and advancing the head. Remote downloads are
+durable separately, so a failed apply keeps the original pending bytes.
+Missing parents wait. Stale parents and identity/title collisions retain a
+remote conflict. The lab still uses one graph head and has no conflict
+resolution, general editing of newly created blocks or writable enrollment.
+
+See the [integrated validation record](sync-e2e-probe.md#ordinary-page-probe)
+and the separate [snapshot read-cut test plan](sync-snapshot-cut-plan.md).
+The chrono 0.4.46 maintenance follow-up remains open. Device enrollment, key
+recovery, other writers and native acceptance require separate review.

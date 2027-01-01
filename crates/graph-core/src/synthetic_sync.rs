@@ -8,6 +8,9 @@ use std::path::{Path,PathBuf};
 use tempfile::TempDir;
 use uuid::Uuid;
 
+mod create;
+pub use create::AuthenticatedPage;
+
 const BASE:&str="Synthetic shared text · برنامه";
 const MAX_WIRE:usize=66*1024;
 const DDL:&str=r#"
@@ -110,12 +113,11 @@ impl SyntheticReplica{
         Ok(connection(&self.path)?.query_row("SELECT wire,state FROM e2e_probe_inbox WHERE id=?1",
             [id.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).optional()?)
     }
-    fn save(&self,c:&SyntheticChange,wire:&[u8],kind:&'static str,fail:bool)->Result<()>{
+    fn save(&self,c:&SyntheticChange,wire:&[u8],kind:&'static str,fail:bool,rev:i64)->Result<()>{
         self.guard(c,wire)?;
         let graph=Graph::open_expected(&self.path,self.graph,true)?;
         crate::sync_write_fence::authorize_text(&graph.conn, c)?;
         let mut editor=Editor::new(graph);
-        let rev=self.revision()?;
         editor.apply_with_capture(self.page,EditAction::SaveText{id:self.block,
             expected:c.before.clone(),revision:rev,content:c.after.clone()},None,||Ok(()),
             EncryptedCapture{change:c,wire,kind,fail,revision:None})?;
@@ -126,7 +128,7 @@ impl SyntheticReplica{
     /// not itself authenticate or interpret the opaque ciphertext.
     pub fn save_sealed(&self,c:&SyntheticChange,wire:&[u8],fail:bool)->Result<()>{
         if self.event(c.id)?.is_some(){return Err(Error::Conflict("event already committed".into()));}
-        self.save(c,wire,"local",fail)
+        self.save(c,wire,"local",fail,self.revision()?)
     }
     pub fn pending(&self)->Result<Vec<(Uuid,Vec<u8>)>>{
         let c=connection(&self.path)?;
@@ -151,78 +153,207 @@ impl SyntheticReplica{
             params![cursor,id.to_string()])?;
         tx.commit()?;Ok(())
     }
+    // A verified download survives an apply failure. Serialize identity checks
+    // with insertion, including against local events from either operation.
+    fn queue(&self, id: Uuid, wire: &[u8]) -> Result<Option<SyntheticDelivery>> {
+        let mut conn = connection(&self.path)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if committed(&tx, id, wire, false)? {
+            return Ok(Some(SyntheticDelivery::Duplicate));
+        }
+        if let Some(state) = inbox_state(&tx, id, wire)? {
+            if state == "conflict" {
+                return Ok(Some(SyntheticDelivery::Conflict));
+            }
+        } else {
+            tx.execute("INSERT INTO e2e_probe_inbox VALUES(?1,?2,'pending')",
+                params![id.to_string(), wire])?;
+        }
+        tx.commit()?;
+        Ok(None)
+    }
     /// Test-only boundary: caller must have verified signature, AEAD, scope,
     /// batch ID and strict payload decoding before calling. The adapter only
     /// handles this synthetic field's causal state and exact durable ciphertext.
     pub fn receive_authenticated(&self,c:&SyntheticChange,wire:&[u8],fail:bool)->Result<SyntheticDelivery>{
+        self.receive_text(c, wire, fail, || {}, || {})
+    }
+
+    // Test barriers run outside transactions at the two handoffs.
+    fn receive_text(&self, c: &SyntheticChange, wire: &[u8], fail: bool,
+        queued: impl FnOnce(), ready: impl FnOnce()) -> Result<SyntheticDelivery> {
         self.guard(c,wire)?;
-        if let Some(old)=self.event(c.id)?{
-            if old!=wire{return Err(Error::Conflict("changed applied envelope".into()));}
-            return Ok(SyntheticDelivery::Duplicate);
+        if let Some(delivery) = self.queue(c.id, wire)? {
+            return Ok(delivery);
         }
-        if let Some((old,_))=self.inbox(c.id)?{
-            if old!=wire{return Err(Error::Conflict("changed pending envelope".into()));}
-        }else{
-            connection(&self.path)?.execute("INSERT INTO e2e_probe_inbox VALUES(?1,?2,'pending')",
-                params![c.id.to_string(),wire])?;
+        queued();
+        let revision = match self.plan_text(c, wire)? {
+            TextPlan::Done(delivery) => return Ok(delivery),
+            TextPlan::Apply(revision) => revision,
+        };
+        ready();
+        // Editor owns BEGIN IMMEDIATE. Its capture rechecks the exact inbox,
+        // head and before-value, and SaveText checks the planned revision.
+        match self.save(c, wire, "remote", fail, revision) {
+            Ok(()) => Ok(SyntheticDelivery::Applied),
+            Err(err @ Error::Conflict(_)) => {
+                // The Editor transaction has rolled back. A concurrent winner
+                // may have committed between planning and capture. Reclassify
+                // once under the writer lock, never retry or mask an unexplained
+                // Editor rejection while the same write is still applicable.
+                match self.plan_text(c, wire)? {
+                    TextPlan::Done(delivery) => Ok(delivery),
+                    TextPlan::Apply(_) => Err(err),
+                }
+            }
+            Err(err) => Err(err),
         }
-        if let Some(parent)=c.parent{if self.event(parent)?.is_none(){return Ok(SyntheticDelivery::Pending);}}
-        if self.head()?!=c.parent||self.text()?!=c.before{
-            connection(&self.path)?.execute("UPDATE e2e_probe_inbox SET state='conflict' WHERE id=?1",[c.id.to_string()])?;
-            return Ok(SyntheticDelivery::Conflict);
+    }
+
+    fn plan_text(&self, c: &SyntheticChange, wire: &[u8]) -> Result<TextPlan> {
+        let mut conn = connection(&self.path)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if committed(&tx, c.id, wire, false)? {
+            return Ok(TextPlan::Done(SyntheticDelivery::Duplicate));
         }
-        self.save(c,wire,"remote",fail)?;
-        Ok(SyntheticDelivery::Applied)
+        match inbox_state(&tx, c.id, wire)?.as_deref() {
+            Some("conflict") => return Ok(TextPlan::Done(SyntheticDelivery::Conflict)),
+            Some("pending") => {}
+            _ => return Err(Error::Conflict("missing pending text envelope".into())),
+        }
+        if let Some(parent) = c.parent {
+            let known: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM e2e_probe_events WHERE id=?1)",
+                [parent.to_string()], |r| r.get(0),
+            )?;
+            if !known {
+                return Ok(TextPlan::Done(SyntheticDelivery::Pending));
+            }
+        }
+        let (text, revision) = text_state(&tx, c)?;
+        let head: Option<String> = tx.query_row(
+            "SELECT event_id FROM e2e_probe_head WHERE singleton=1", [], |r| r.get(0),
+        )?;
+        if head != c.parent.map(|id| id.to_string()) || text != c.before {
+            mark_conflict(&tx, c.id, wire)?;
+            tx.commit()?;
+            return Ok(TextPlan::Done(SyntheticDelivery::Conflict));
+        }
+        Ok(TextPlan::Apply(revision))
     }
 }
+
+enum TextPlan {
+    Apply(i64),
+    Done(SyntheticDelivery),
+}
+
 struct EncryptedCapture<'a>{
     change:&'a SyntheticChange,wire:&'a [u8],kind:&'static str,fail:bool,revision:Option<i64>,
 }
-impl EncryptedCapture<'_>{
-    fn state(&self,tx:&Transaction<'_>)->Result<(String,i64)>{
-        let g:String=tx.query_row("SELECT id FROM graph_identity WHERE singleton=1",[],|r|r.get(0))?;
-        if g!=self.change.graph.to_string(){return Err(Error::Conflict("wrong graph".into()));}
-        Ok(tx.query_row("SELECT b.content,r.revision FROM blocks b JOIN block_revisions r ON r.block_id=b.id WHERE b.id=?1 AND b.page_id=?2",
-            params![self.change.block.to_string(),self.change.page.to_string()],|r|Ok((r.get(0)?,r.get(1)?)))?)
+fn text_state(tx: &Transaction<'_>, change: &SyntheticChange) -> Result<(String, i64)> {
+    let graph: String = tx.query_row("SELECT id FROM graph_identity WHERE singleton=1", [], |r| r.get(0))?;
+    if graph != change.graph.to_string() {
+        return Err(Error::Conflict("wrong graph".into()));
     }
+    Ok(tx.query_row(
+        "SELECT b.content,r.revision FROM blocks b JOIN block_revisions r ON r.block_id=b.id
+         WHERE b.id=?1 AND b.page_id=?2
+           AND NOT EXISTS(SELECT 1 FROM blocks WHERE page_id=?2 AND id<>?1)",
+        params![change.block.to_string(), change.page.to_string()], |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
 }
+
 impl TransactionCapture for EncryptedCapture<'_>{
     fn before(&mut self,tx:&Transaction<'_>)->Result<()>{
-        let (text,rev)=self.state(tx)?;
+        let (text,rev)=text_state(tx, self.change)?;
         let head:Option<String>=tx.query_row("SELECT event_id FROM e2e_probe_head WHERE singleton=1",[],|r|r.get(0))?;
         if text!=self.change.before||head!=self.change.parent.map(|p|p.to_string()){
             return Err(Error::Conflict("stale synthetic state".into()));
         }
-        if self.kind=="remote"{
-            let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM e2e_probe_inbox WHERE id=?1 AND wire=?2 AND state='pending')",
-                params![self.change.id.to_string(),self.wire],|r|r.get(0))?;
-            if !exists{return Err(Error::Conflict("missing exact inbox envelope".into()));}
-        }
+        check_inbox(tx, self.change.id, self.wire, self.kind)?;
         self.revision=Some(rev);Ok(())
     }
     fn after(&mut self,tx:&Transaction<'_>)->Result<()>{
-        let (text,rev)=self.state(tx)?;
+        let (text,rev)=text_state(tx, self.change)?;
         if text!=self.change.after||self.revision.and_then(|r|r.checked_add(1))!=Some(rev){
             return Err(Error::Conflict("unexpected realized synthetic state".into()));
         }
-        tx.execute("INSERT INTO e2e_probe_events(id,wire,kind) VALUES(?1,?2,?3)",
-            params![self.change.id.to_string(),self.wire,self.kind])?;
-        if tx.execute("UPDATE e2e_probe_head SET event_id=?1 WHERE singleton=1",[self.change.id.to_string()])?!=1{
-            return Err(Error::Invalid("missing head".into()));
-        }
-        if self.kind=="remote"&&tx.execute("DELETE FROM e2e_probe_inbox WHERE id=?1 AND wire=?2",
-            params![self.change.id.to_string(),self.wire])?!=1{
-            return Err(Error::Invalid("missing inbox".into()));
-        }
-        if self.fail{return Err(Error::Invalid("synthetic failure after sealed event insertion".into()));}
-        Ok(())
+        stage(tx, self.change.id, self.wire, self.kind, self.fail)
     }
+}
+
+fn committed(tx: &Transaction<'_>, id: Uuid, wire: &[u8], local: bool) -> Result<bool> {
+    let prior: Option<(Vec<u8>, String)> = tx.query_row(
+        "SELECT wire,kind FROM e2e_probe_events WHERE id=?1", [id.to_string()],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional()?;
+    match prior {
+        None => Ok(false),
+        Some((old, kind)) if old == wire && (!local || kind == "local") => {
+            if inbox_state(tx, id, wire)?.is_some() {
+                return Err(Error::Conflict("event also present in inbox".into()));
+            }
+            Ok(true)
+        }
+        _ => Err(Error::Conflict("changed applied envelope".into())),
+    }
+}
+
+fn inbox_state(tx: &Transaction<'_>, id: Uuid, wire: &[u8]) -> Result<Option<String>> {
+    let prior: Option<(Vec<u8>, String)> = tx.query_row(
+        "SELECT wire,state FROM e2e_probe_inbox WHERE id=?1", [id.to_string()],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional()?;
+    match prior {
+        None => Ok(None),
+        Some((old, state)) if old == wire => Ok(Some(state)),
+        _ => Err(Error::Conflict("changed inbox envelope".into())),
+    }
+}
+
+fn check_inbox(tx: &Transaction<'_>, id: Uuid, wire: &[u8], kind: &str) -> Result<()> {
+    match (kind, inbox_state(tx, id, wire)?.as_deref()) {
+        ("remote", Some("pending")) | ("local", None) => Ok(()),
+        _ => Err(Error::Conflict("unexpected inbox identity or state".into())),
+    }
+}
+
+fn mark_conflict(tx: &Transaction<'_>, id: Uuid, wire: &[u8]) -> Result<()> {
+    if tx.execute(
+        "UPDATE e2e_probe_inbox SET state='conflict' WHERE id=?1 AND wire=?2 AND state='pending'",
+        params![id.to_string(), wire],
+    )? != 1 {
+        return Err(Error::Conflict("missing exact pending envelope".into()));
+    }
+    Ok(())
+}
+
+fn stage(tx: &Transaction<'_>, id: Uuid, wire: &[u8], kind: &str, fail: bool) -> Result<()> {
+    tx.execute("INSERT INTO e2e_probe_events(id,wire,kind) VALUES(?1,?2,?3)",
+        params![id.to_string(), wire, kind])?;
+    if tx.execute("UPDATE e2e_probe_head SET event_id=?1 WHERE singleton=1", [id.to_string()])? != 1 {
+        return Err(Error::Invalid("missing head".into()));
+    }
+    if kind == "remote" && tx.execute(
+        "DELETE FROM e2e_probe_inbox WHERE id=?1 AND wire=?2 AND state='pending'",
+        params![id.to_string(), wire],
+    )? != 1 {
+        return Err(Error::Invalid("missing inbox".into()));
+    }
+    if fail {
+        return Err(Error::Invalid("synthetic failure after sealed event insertion".into()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod fence_tests {
     use super::*;
     use crate::TaskStatus;
+
+    mod creation;
+    mod delivery;
 
     #[test]
     fn ordinary_writers_cannot_mutate_a_fenced_disposable_graph() {
@@ -252,6 +383,8 @@ mod fence_tests {
         let graph = old.id().unwrap();
         let mut fresh = connection(&path).unwrap();
         crate::sync_write_fence::install(&mut fresh).unwrap();
+        assert!(old.create_page("uncaptured").is_err());
+        assert!(old.create_block(page, None, "uncaptured").is_err());
         assert!(old.update_block(block, "uncaptured").is_err());
         let change = SyntheticChange { id:Uuid::new_v4(), graph, page, block,
             parent:None, before:"prior".into(), after:"new".into() };

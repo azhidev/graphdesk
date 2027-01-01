@@ -9,6 +9,7 @@ on:
       - 'tests/sync-crypto-probe/src/**'
       - 'crates/graph-core/Cargo.toml'
       - 'crates/graph-core/src/synthetic_sync.rs'
+      - 'crates/graph-core/src/synthetic_sync/**'
       - 'crates/graph-core/src/sync_mutation.rs'
       - 'crates/graph-core/src/sync_write_fence.rs'
       - 'crates/graph-core/src/lib.rs'
@@ -72,7 +73,7 @@ jobs:
           log="$RUNNER_TEMP/sync-relay-probe.log"
           cargo test --locked --lib 2>&1 | tee "$log"
           sha256sum -c "$RUNNER_TEMP/relay-lock.sha"
-          grep -E '^test result: ok\. 7 passed; 0 failed; 0 ignored;' "$log"
+          grep -E '^test result: ok\. 9 passed; 0 failed; 0 ignored;' "$log"
           git -C ../.. diff --exit-code -- Cargo.lock
       - name: Review resolved license metadata and advisory database
         working-directory: tests/sync-relay-probe

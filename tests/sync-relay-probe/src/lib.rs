@@ -474,4 +474,113 @@ mod tests{
         assert_eq!(pair.b.inbox(a.id).unwrap(),Some((wa,"conflict".into())));
     }
 
+    use graph_core::synthetic_sync::AuthenticatedPage;
+
+    fn open_page(wire: &[u8], graph: [u8; 16]) -> graph_core::Result<AuthenticatedPage<'_>> {
+        AuthenticatedPage::open(wire, |bytes| {
+            let (header, plaintext) = open(bytes, scope(graph, DA), &KEY, &sa().verifying_key())
+                .map_err(|_| graph_core::Error::Invalid("failed envelope authentication".into()))?;
+            Ok((header.scope.graph, header.batch, plaintext))
+        })
+    }
+
+    #[tokio::test]
+    async fn sync_e2e_create_page_exact_ciphertext_reopen_and_retry() {
+        use graph_core::synthetic_sync::{SyntheticDelivery::*, SyntheticPair};
+        let pair = SyntheticPair::create().unwrap();
+        let graph = *pair.a.graph_id().as_bytes();
+        let mut c = pair.a.page_change("  Cafe\u{301} · نمونه  ", "First root · متن").unwrap();
+        assert_eq!(c.title, "Café · نمونه");
+        c.created_at = 1_680_000_123; // Deliberately different from either device clock.
+        let meta = Metadata { scope: scope(graph, DA), batch: *c.id.as_bytes() };
+        let wire = seal(meta, &KEY, &sa(), &c.encode().unwrap()).unwrap();
+        let local = open_page(&wire, graph).unwrap();
+        assert!(pair.a.save_page_sealed(&local, true).is_err());
+        assert!(!pair.a.has_page_root(&c).unwrap());
+        assert_eq!(pair.a.head().unwrap(), None);
+        assert!(pair.a.pending().unwrap().is_empty());
+        assert_eq!(pair.a.save_page_sealed(&local, false).unwrap(), Applied);
+        assert_eq!(pair.a.save_page_sealed(&local, false).unwrap(), Duplicate);
+        assert!(pair.a.has_page_root(&c).unwrap());
+        assert_eq!(pair.a.pending().unwrap(), vec![(c.id, wire.clone())]);
+
+        let (dir, relay) = e2e_relay(graph);
+        let post = |app, bytes| request(app, Method::POST, uri(graph), Some(TA), bytes);
+        assert_eq!(post(relay.router(), pair.a.pending().unwrap().remove(0).1).await.0, StatusCode::CREATED);
+        let relay = Relay::reopen(&dir.path().join("relay.sqlite3")).unwrap();
+        let app = relay.clone().router();
+        let (status, ack) = post(app.clone(), pair.a.pending().unwrap().remove(0).1).await;
+        assert_eq!(status, StatusCode::OK);
+        let receipt: Receipt = serde_json::from_value(ack).unwrap();
+        assert!(receipt.duplicate);
+        assert_eq!(receipt.cursor, 1);
+        // Deliberate ID reuse with validly signed, different ciphertext.
+        let mut changed = c.clone();
+        changed.content.push('!');
+        let other = seal(meta, &KEY, &sa(), &changed.encode().unwrap()).unwrap();
+        let altered = open_page(&other, graph).unwrap();
+        assert!(pair.a.save_page_sealed(&altered, false).is_err());
+        assert!(pair.a.acknowledge(c.id, &other, receipt.cursor).is_err());
+        assert_eq!(post(app.clone(), other.clone()).await.0, StatusCode::CONFLICT);
+        pair.a.acknowledge(c.id, &wire, receipt.cursor).unwrap();
+        assert!(pair.a.pending().unwrap().is_empty());
+
+        let stored: Vec<u8> = relay.connect().unwrap().query_row(
+            "SELECT envelope FROM relay_changes", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored, wire);
+        for value in [&c.title, &c.content] {
+            assert!(!stored.windows(value.len()).any(|w| w == value.as_bytes()));
+        }
+        let (status, json) = request(app, Method::GET, uri(graph), Some(TB), vec![]).await;
+        assert_eq!(status, StatusCode::OK);
+        let pull: Pull = serde_json::from_value(json).unwrap();
+        assert_eq!(pull.items.len(), 1);
+        let pulled = STANDARD.decode(&pull.items[0].envelope).unwrap();
+        assert_eq!(pulled, wire);
+        let remote = open_page(&pulled, graph).unwrap();
+        assert!(pair.b.receive_page_authenticated(&remote, true).is_err());
+        assert!(!pair.b.has_page_root(&c).unwrap());
+        assert_eq!(pair.b.head().unwrap(), None);
+        assert!(pair.b.receive_page_authenticated(&altered, false).is_err());
+        assert_eq!(pair.b.inbox(c.id).unwrap(), Some((wire.clone(), "pending".into())));
+        assert_eq!(pair.b.receive_page_authenticated(&remote, false).unwrap(), Applied);
+        assert_eq!(pair.b.receive_page_authenticated(&remote, false).unwrap(), Duplicate);
+        assert!(pair.b.receive_page_authenticated(&altered, false).is_err());
+        assert_eq!(pair.b.inbox(c.id).unwrap(), None);
+        assert!(pair.b.pending().unwrap().is_empty());
+        for peer in [&pair.a, &pair.b] {
+            assert_eq!(peer.head().unwrap(), Some(c.id));
+            assert!(peer.has_page_root(&c).unwrap());
+        }
+    }
+
+    #[test]
+    fn sync_e2e_create_rejects_signed_wrong_scope_and_malformed_payload() {
+        use graph_core::synthetic_sync::SyntheticPair;
+        let pair = SyntheticPair::create().unwrap();
+        let c = pair.a.page_change("Scope", "fixture").unwrap();
+        let graph = *c.graph.as_bytes();
+        let meta = Metadata { scope: scope(graph, DA), batch: *c.id.as_bytes() };
+        let raw = String::from_utf8(c.encode().unwrap()).unwrap();
+        for bad in [
+            raw.replace("create_page", "unknown"),
+            raw.replace(&c.id.to_string(), "00000000-0000-4000-8000-000000000001"),
+            raw.replace(&c.graph.to_string(), "00000000-0000-4000-8000-000000000002"),
+            raw.replace("\"title\":", "\"extra\":1,\"title\":"),
+            raw.replace("fixture", "[[2027-01-01]]"),
+            raw[..raw.len()-1].to_owned(),
+        ] {
+            assert_ne!(bad, raw);
+            let wire = seal(meta, &KEY, &sa(), bad.as_bytes()).unwrap();
+            assert!(open_page(&wire, graph).is_err());
+        }
+        let wire = seal(meta, &KEY, &sa(), raw.as_bytes()).unwrap();
+        assert!(open_page(&wire, B).is_err());
+        let other = SyntheticPair::create().unwrap();
+        let event = open_page(&wire, graph).unwrap();
+        assert!(other.b.receive_page_authenticated(&event, false).is_err());
+        assert!(other.a.save_page_sealed(&event, false).is_err());
+        assert_eq!(other.b.inbox(c.id).unwrap(), None);
+        assert_eq!(other.a.head().unwrap(), None);
+    }
 }

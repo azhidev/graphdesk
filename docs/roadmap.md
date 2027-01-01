@@ -78,6 +78,9 @@ production migration or direct database-file synchronization. The existing
 is authoritative for task status. A [test-only shared Core transaction probe](sync-core-probe.md) passed its first 4 Rust/9 contract checks; the follow-up explicit Core hook passed 233 Core/66 FFI/9 contract checks. The standalone [authenticated envelope candidate](sync-crypto-candidate.md) passed its 7 initial checks; committed-lock retest and RustSec scan passed. A [local opaque Relay candidate](sync-relay-candidate.md) passed five initial checks; pinned-lock retest passed, [bundled SQLite security gate](sync-sqlite-security.md) patched Core/FFI candidate passed 299 tests; patched Relay tests and RustSec scan passed, both locks pinned, commit retests passed, native acceptance remains. The [integrated synthetic end-to-end probe](sync-e2e-probe.md) passed both E2E cases and seven suite tests plus advisory scan; exact standalone lock retest and advisory scan passed; [Typed mutation and enrolled writer candidate](sync-typed-mutation.md) connects a versioned payload and fail-closed lab fence; 236 Core/66 FFI/9 contracts, 3 additional fence and 7 Relay/E2E checks passed; advisory scan passed with one existing unmaintained chrono warning. No production Sync feature is implemented. Current Fedora safety acceptance remains an
 independent prerequisite for real use. Agent1 retains Desktop ownership.
 Presentation refinements are queued while Sync and reliability take priority.
+The [ordinary-page proof](sync-e2e-probe.md#ordinary-page-probe) extends
+SYNC-01B on disposable graphs. [Snapshot read-cut tests](sync-snapshot-cut-plan.md)
+are planned. All native and real-data gates remain open.
 
 Deferred without a date: import/export and automatic backups
 (distinct from validating the existing manual backup procedure); Routines;

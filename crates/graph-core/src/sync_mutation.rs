@@ -2,7 +2,7 @@
 //! decode only plaintext obtained from authenticated decryption, and bind the
 //! inner IDs to the independently verified outer envelope. This module does
 //! not enable enrollment, expose a writer, or accept an arbitrary SQL change.
-use crate::{Error, Result};
+use crate::{canonical_page_title, classify_journal_date_label, Error, JournalDateLabel, Result};
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
@@ -41,6 +41,8 @@ struct Payload {
 enum Mutation {
     #[serde(rename = "block_text")]
     BlockText(BlockTextMutation),
+    #[serde(rename = "create_page")]
+    CreatePage(CreatePageMutation),
 }
 
 impl BlockTextMutation {
@@ -63,9 +65,67 @@ impl BlockTextMutation {
     /// than re-serialization, must be retained for retries.
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.validate()?;
+        Mutation::BlockText(self.clone()).encode()
+    }
+
+    pub fn decode_authenticated(bytes: &[u8], graph: [u8; 16], event: [u8; 16]) -> Result<Self> {
+        match Mutation::decode_authenticated(bytes, graph, event)? {
+            Mutation::BlockText(change) => Ok(change),
+            _ => Err(Error::Invalid("expected block_text".into())),
+        }
+    }
+}
+
+/// One ordinary page and its first root. Both rows are born in the same
+/// second, with updated_at equal to created_at. No receiver clock or defaults.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreatePageMutation {
+    pub id: Uuid,
+    pub graph: Uuid,
+    pub page: Uuid,
+    pub block: Uuid,
+    #[serde(deserialize_with = "explicit_parent")]
+    pub parent: Option<Uuid>,
+    pub title: String,
+    pub content: String,
+    pub created_at: i64,
+}
+
+impl CreatePageMutation {
+    pub fn validate(&self) -> Result<()> {
+        let ids = [self.id, self.graph, self.page, self.block];
+        if ids.iter().enumerate().any(|(i, id)| id.is_nil() || ids[..i].contains(id))
+            || self.parent.is_some_and(|p| p.is_nil() || ids.contains(&p))
+            || !(1..=253_402_300_799).contains(&self.created_at) // Unix seconds through 9999
+            || self.title.len() > TEXT_LIMIT || self.title.contains(['/', '\0'])
+            || canonical_page_title(&self.title)?.0 != self.title
+            || classify_journal_date_label(&self.title) != JournalDateLabel::NotDate
+            || self.content.len() > TEXT_LIMIT || self.content.contains("[[") || self.content.contains('\0')
+        {
+            return Err(Error::Invalid("unsupported create_page mutation".into()));
+        }
+        Ok(())
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        self.validate()?;
+        Mutation::CreatePage(self.clone()).encode()
+    }
+
+    pub fn decode_authenticated(bytes: &[u8], graph: [u8; 16], event: [u8; 16]) -> Result<Self> {
+        match Mutation::decode_authenticated(bytes, graph, event)? {
+            Mutation::CreatePage(change) => Ok(change),
+            _ => Err(Error::Invalid("expected create_page".into())),
+        }
+    }
+}
+
+impl Mutation {
+    fn encode(self) -> Result<Vec<u8>> {
         let bytes = serde_json::to_vec(&Payload {
             version: VERSION,
-            mutation: Mutation::BlockText(self.clone()),
+            mutation: self,
         }).map_err(|_| Error::Invalid("invalid Sync payload".into()))?;
         if bytes.len() > MAX_PAYLOAD {
             return Err(Error::Invalid("Sync payload too large".into()));
@@ -76,7 +136,7 @@ impl BlockTextMutation {
     /// Caller must already have authenticated the encrypted envelope and
     /// selected its keys from trusted membership. Reject unknown versions,
     /// kinds, fields, duplicate fields and mismatched authenticated identity.
-    pub fn decode_authenticated(bytes: &[u8], graph: [u8; 16], event: [u8; 16]) -> Result<Self> {
+    fn decode_authenticated(bytes: &[u8], graph: [u8; 16], event: [u8; 16]) -> Result<Self> {
         if bytes.is_empty() || bytes.len() > MAX_PAYLOAD {
             return Err(Error::Invalid("Sync payload size".into()));
         }
@@ -85,12 +145,23 @@ impl BlockTextMutation {
         if payload.version != VERSION {
             return Err(Error::Invalid("unsupported Sync payload version".into()));
         }
-        let Mutation::BlockText(change) = payload.mutation;
-        change.validate()?;
-        if *change.graph.as_bytes() != graph || *change.id.as_bytes() != event {
+        let (inner_graph, id) = match &payload.mutation {
+            Self::BlockText(change) => {
+                change.validate()?;
+                (change.graph, change.id)
+            }
+            Self::CreatePage(change) => {
+                // Reject alternate serde struct encodings (including positional arrays).
+                if change.encode()? != bytes {
+                    return Err(Error::Invalid("noncanonical create_page payload".into()));
+                }
+                (change.graph, change.id)
+            }
+        };
+        if *inner_graph.as_bytes() != graph || *id.as_bytes() != event {
             return Err(Error::Conflict("Sync envelope identity mismatch".into()));
         }
-        Ok(change)
+        Ok(payload.mutation)
     }
 }
 
@@ -150,5 +221,69 @@ mod tests {
         let mut bad = c.clone(); bad.after = "a\0b".into(); assert!(bad.encode().is_err());
         let mut boundary = c; boundary.after = "آ".repeat(TEXT_LIMIT / 2);
         assert!(boundary.encode().is_ok());
+    }
+
+    fn create_fixture() -> CreatePageMutation {
+        let c = fixture();
+        CreatePageMutation {
+            id: c.id, graph: c.graph, page: c.page, block: c.block, parent: None,
+            title: "Café · برنامه".into(), content: c.after, created_at: 1_680_000_123,
+        }
+    }
+
+    #[test]
+    fn create_requires_canonical_bounded_ordinary_title_and_reference_free_root() {
+        let c = create_fixture();
+        for title in ["", " ", " padded", "Cafe\u{301}", "a/b", "a/", "a\0b", "[[a]]",
+            "2027-01-01", "2027-02-29", "۲۰۲۶-۱۲-۲۷", "۶ دی ۱۴۰۵ ه.ش", "Dey 32, 1405"] {
+            let bad = CreatePageMutation { title: title.into(), ..c.clone() };
+            assert!(bad.encode().is_err(), "{title}");
+        }
+        for content in ["[[other]]".into(), "[[2027-01-01]]".into(), "x\0y".into(), "آ".repeat(2049)] {
+            assert!(CreatePageMutation { content, ..c.clone() }.encode().is_err());
+        }
+        for bad in [
+            CreatePageMutation { page: c.block, ..c.clone() },
+            CreatePageMutation { block: Uuid::nil(), ..c.clone() },
+            CreatePageMutation { parent: Some(c.id), ..c.clone() },
+            CreatePageMutation { title: "x".repeat(TEXT_LIMIT + 1), ..c.clone() },
+            CreatePageMutation { created_at: 0, ..c.clone() },
+            CreatePageMutation { created_at: i64::MAX, ..c.clone() },
+        ] {
+            assert!(bad.encode().is_err());
+        }
+    }
+
+    #[test]
+    fn create_strict_shape_scope_and_block_text_wire_compatibility() {
+        let c = create_fixture();
+        let data = c.encode().unwrap();
+        let graph = *c.graph.as_bytes();
+        let event = *c.id.as_bytes();
+        let decode = |bytes| CreatePageMutation::decode_authenticated(bytes, graph, event);
+        assert_eq!(decode(&data).unwrap(), c);
+        assert!(CreatePageMutation::decode_authenticated(&data, [3; 16], event).is_err());
+        assert!(CreatePageMutation::decode_authenticated(&data, graph, [3; 16]).is_err());
+        assert!(BlockTextMutation::decode_authenticated(&data, graph, event).is_err());
+        let raw = String::from_utf8(data.clone()).unwrap();
+        for bad in [
+            raw.replace("\"version\":1", "\"version\":2"),
+            raw.replace("create_page", "unknown"),
+            raw.replace("\"parent\":null,", ""),
+            raw.replace("\"title\":", "\"title\":\"a\",\"title\":"),
+            raw.replace("\"title\":", "\"task_status\":null,\"title\":"),
+            raw.replace("1680000123", "1.5"),
+            raw.replace(&c.title, " padded "),
+            format!("{raw} null"),
+        ] {
+            assert_ne!(bad, raw);
+            assert!(CreatePageMutation::decode_authenticated(bad.as_bytes(), graph, event).is_err());
+        }
+        let text = fixture();
+        let expected = format!(
+            r#"{{"version":1,"mutation":{{"kind":"block_text","value":{{"id":"{}","graph":"{}","page":"{}","block":"{}","parent":null,"before":"a","after":"متن فارسی · English"}}}}}}"#,
+            text.id, text.graph, text.page, text.block);
+        assert_eq!(text.encode().unwrap(), expected.as_bytes());
+        assert!(CreatePageMutation::decode_authenticated(expected.as_bytes(), *text.graph.as_bytes(), *text.id.as_bytes()).is_err());
     }
 }
