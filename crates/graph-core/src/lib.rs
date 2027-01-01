@@ -8,6 +8,9 @@ pub use daily_template::{
 mod model;
 mod editor;
 mod references;
+mod transaction_capture;
+#[cfg(test)]
+mod sync_capture_tests;
 pub mod journal_dates;
 mod search;
 mod extensions;
@@ -507,10 +510,20 @@ impl Graph {
     }
 
     pub fn update_block(&mut self, id: Uuid, content: &str) -> Result<()> {
+        self.update_block_with_capture(id, content, transaction_capture::NoCapture)
+    }
+
+    /// Internal boundary for a coordinated logical mutation. Default Graph
+    /// callers use NoCapture; no graph is enrolled or migrated by this hook.
+    pub(crate) fn update_block_with_capture(
+        &mut self, id: Uuid, content: &str, mut capture: impl transaction_capture::TransactionCapture,
+    ) -> Result<()> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        capture.before(&tx)?;
         changed(tx.execute("UPDATE blocks SET content=?2,updated_at=unixepoch() WHERE id=?1",
             params![id.to_string(), content])?)?;
         references::sync(&tx, id, content, None)?;
+        capture.after(&tx)?;
         tx.commit()?;
         Ok(())
     }

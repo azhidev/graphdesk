@@ -5,7 +5,8 @@ on:
     branches: [design/sync-private-relay-20270101]
     paths:
       - '.github/workflows/sync-core-probe-ci.yml'
-      - 'crates/graph-core/tests/sync_transaction_probe.rs'
+      - 'crates/graph-core/src/**'
+      - 'crates/graph-core/tests/**'
       - 'tests/sync-contract-spec/**'
   workflow_dispatch:
 
@@ -30,14 +31,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Pinned toolchain and real Core transaction probe
+      - name: Pinned toolchain, explicit capture and full Core/FFI tests
         run: |
           set -euo pipefail
           rustc --version
           cargo --version
           log="$RUNNER_TEMP/sync-core-probe.log"
-          cargo test --locked -p graph-core --test sync_transaction_probe -- --nocapture 2>&1 | tee "$log"
-          grep -E '^test result: ok\. 4 passed; 0 failed; 0 ignored;' "$log"
+          cargo test --locked -p graph-core -p graph-ffi --lib -- --nocapture 2>&1 | tee "$log"
+          for test in sync_core_actual_graph_writer_rolls_back_outbox_and_retries_same_id sync_core_actual_editor_remote_receipt_is_atomic_and_retry_is_idempotent sync_core_child_before_parent_remains_durable_until_dependency_arrives sync_core_concurrent_writes_preserve_both_authored_values_and_reject_wrong_scope; do
+            grep -E "^test sync_capture_tests::${test} \.\.\. ok$" "$log"
+          done
+          test "$(grep -cE '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$log")" -eq 2
       - name: Synthetic reference protocol contract
         run: |
           set -euo pipefail

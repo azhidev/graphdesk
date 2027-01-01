@@ -1,53 +1,67 @@
-# SYNC-01B — Real Core transaction-boundary probe (synthetic only)
+# SYNC-01B — Explicit shared Core transaction capture boundary
 
-This is the first **test-only** bridge from the independent protocol specification
-to the existing Rust Graph/Editor writers. Tests in
-[`crates/graph-core/tests/sync_transaction_probe.rs`](../crates/graph-core/tests/sync_transaction_probe.rs)
-use two isolated SQLite fixtures created by Graph, with the same graph/page/block
-UUIDs. The temporary source is closed and the WAL checked before cloning. This
-is deliberately *not* production bootstrap, file-based sync, a schema migration
-or a second production data model.
+## Evidence and scope
 
-The disposable fixture installs narrow SQL instrumentation: a single text-change
-capture context, an event/outbox-or-receipt row, one causal head and pending
-inbox. The public Graph update and Editor SaveText execute their own normal
-SQLite transactions; a trigger inserts probe records inside those transactions.
-An injected abort **after** inserting an event/head and retiring an inbox row
-tests that canonical text, revision and bookkeeping roll back together. The
-staged context and pending inbox are intentionally outside the failing write
-transaction and remain available for exact retry. Each writer/read opens the
-database anew; failure injection is rollback/reopen evidence, not OS-crash,
-power-loss or production capture coverage.
+The initial synthetic SQL instrumentation probe at
+[`df91bf7`](https://github.com/azhidev/graphdesk/commit/df91bf7bd081df77c10d74e9f06a6f40b1c3f7d7)
+passed **4 real Graph/Editor tests and all 9 independent protocol contract tests**
+on hosted Ubuntu 24.04 with Rust/Cargo 1.99.1
+([CI 53131963347](https://github.com/azhidev/graphdesk/actions/runs/53131963347)).
+That test-only trigger harness is retained in history, not proposed as the
+production mechanism.
 
-Proposed test coverage (CI must report actual results before calling passed):
+This follow-up introduces an explicit crate-private
+[`TransactionCapture`](../crates/graph-core/src/transaction_capture.rs) trait.
+Graph::update_block and the Editor apply transaction family invoke before/after
+under the **same immediate transaction**, before mutation and after canonical
+reference/template side effects, but before commit. Existing public callers use
+NoCapture; the normal production path is behavior-preserving and no graph is
+enrolled. The existing independent recovery preservation and post-commit
+editor-history ordering stay unchanged. No FFI, migration, user-visible API,
+new dependency, UI or deployment change. The new exact-revision CI is pending.
 
-- Actual Graph writer: rollback of local outbox and canonical revision, then
-  exact same-ID retry; reject an already committed local event.
-- Actual Editor: remote apply/receipt/head/inbox retirement atomicity, exact
-  duplicate harmless after reopen, same ID and altered payload rejected.
-- Child-before-parent stored pending across connections; parent then child
-  converge; reject changed pending bytes.
-- Two offline concurrent text edits preserve original authored values in the
-  respective canonical rows plus conflicting peer payloads in the durable
-  inbox. Wrong graph/block scope and unprepared text updates fail closed.
+The [replacement test-only implementation](../crates/graph-core/src/sync_capture_tests.rs)
+uses two isolated fixtures with identical graph/page/block UUIDs created by Graph,
+one existing ordinary reference-free text field, and a closed SQLite copy after
+checking WAL absence/zero length. A test-only Rust capture checks exact scope,
+canonical text, revision and causal head while the writer transaction is held;
+after the actual Core operation it checks the realized value and next revision,
+then records an event/outbox-or-receipt, updates its head, and retires a durable
+inbox item in that same transaction. An injected error *after* those records
+tests rollback of both business data and bookkeeping. The previous probe's SQL
+trigger and persisted capture context have been removed from the current tests.
+No user graph can enroll through this internal API; no production outbox table
+or protocol payload is written. Each operation opens/closes fresh connections;
+this tests rollback/reopen, not OS-crash or power-loss durability.
 
-The probe holds **synthetic plaintext only**, no key/secret, no real or personal
-graphs, no relay, no network, no FFI or frontend changes. One existing root
-block with a simple, reference-free string is the only supported entity. It
-does not implement conflict resolution, deletion, structural mutation,
-Journal/template/inline-reference side effects, time/habit writers, process kill,
-wire encoding or E2EE. Test-table DDL and trigger guards are temporary test
-instrumentation only; they must never ship or represent full writer coverage.
-In production we must implement explicit logical capture at the shared
-transaction boundary, not infer domain operations from SQL triggers.
+The four regression cases, to be verified on this revision:
 
-Run:
+- Graph writer: rollback canonical state, revision and outbox, then retry with
+  the same event ID.
+- Editor writer: rollback remote apply/receipt/head/inbox retirement, retry
+  exactly, ignore exact duplicate and reject altered same-ID payload.
+- Child-before-parent remains pending across connections and applies only after
+  its known parent; altered pending payload is rejected.
+- Concurrent offline text edits retain both values in their independent
+  canonical/event and conflicting peer inbox records. Wrong scope and stale
+  text under the acquired transaction are rejected.
+
+All data are fictional plaintext. No crypto, network, relay, device enrollment,
+online/offline UI status, actual conflict *resolution*, structural mutation,
+Journal/template ownership, durable reference side-effect coverage or full
+writer capture is implemented. Undo/redo, template first input, Graph CRUD,
+task/habit/time/extension and other writes have separate boundaries; the hook
+does not yet make any enrolled graph safe or fence unsupported writes. A
+production event schema and actual reviewed outbox/apply + relay/encryption
+protocol must be designed and tested before any rollout.
+
+Run the shared tests using the pinned toolchain:
 ```bash
-cargo test --locked -p graph-core --test sync_transaction_probe
+cargo test --locked -p graph-core -p graph-ffi --lib
 ```
 
-Next: choose the real shared transaction-capture API and reviewed migration with
-the Core owner, cover canonical side effects and missing-date Journal ownership,
-then integrate authenticated encryption and the fake/real relay. Real graph
-enrollment remains disabled until compatibility, backup/restore and security
-gates pass. See [protocol ADR](sync-protocol-adr.md) and [writer inventory](sync-writer-inventory.md).
+Next: review typed, domain-level mutation capture and explicit writer enrollment
+fence; extend capture with the missing-date-link/template and remaining data
+invariants. Production migrations, cross-client integration, backup/restore and
+E2EE gates remain open. See [protocol ADR](sync-protocol-adr.md) and
+[writer inventory](sync-writer-inventory.md).

@@ -1,9 +1,9 @@
-//! Synthetic integration probe only. No production schema, API or transport.
-//! Real Graph/Editor writers run against two isolated, closed-copy fixtures.
-//! SQL triggers are instrumentation to prove the transaction boundary, not the
-//! future capture mechanism. Only one ordinary, reference-free text field is covered.
-use graph_core::{EditAction, Editor, Error, Graph, Result};
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+//! Synthetic integration proof for explicit Core transaction capture.
+//! The default production call path uses NoCapture. The probe tables and event
+//! types are test-only, with one pre-existing, reference-free text field.
+use crate::{EditAction, Editor, Error, Graph, Result};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
+use crate::transaction_capture::TransactionCapture;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -26,39 +26,6 @@ CREATE TABLE sync_probe_inbox (
     payload TEXT NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('pending','conflict'))
 ) STRICT;
-CREATE TABLE sync_probe_context (
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    graph_id TEXT NOT NULL, page_id TEXT NOT NULL, block_id TEXT NOT NULL,
-    event_id TEXT NOT NULL, parent_id TEXT,
-    old_text TEXT NOT NULL, new_text TEXT NOT NULL,
-    payload TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK(kind IN ('local','remote')),
-    fail INTEGER NOT NULL CHECK(fail IN (0,1))
-) STRICT;
-CREATE TRIGGER sync_probe_capture AFTER UPDATE OF content ON blocks
-WHEN OLD.content IS NOT NEW.content
-BEGIN
-    SELECT CASE WHEN NOT EXISTS (
-        SELECT 1 FROM sync_probe_context c, sync_probe_head h, graph_identity g
-        WHERE c.singleton=1 AND h.singleton=1 AND g.singleton=1
-          AND c.graph_id=g.id AND c.page_id=NEW.page_id AND c.block_id=NEW.id
-          AND c.parent_id IS h.event_id AND c.old_text=OLD.content AND c.new_text=NEW.content
-          AND (c.kind='local' OR EXISTS (
-              SELECT 1 FROM sync_probe_inbox i
-              WHERE i.event_id=c.event_id AND i.payload=c.payload AND i.state='pending'
-          ))
-    ) THEN RAISE(ABORT,'sync probe: no matching capture context') END;
-    INSERT INTO sync_probe_events
-        SELECT event_id,payload,kind FROM sync_probe_context;
-    UPDATE sync_probe_head SET event_id=(SELECT event_id FROM sync_probe_context)
-        WHERE singleton=1;
-    DELETE FROM sync_probe_inbox
-        WHERE event_id=(SELECT event_id FROM sync_probe_context WHERE kind='remote');
-    -- Fail after writing the event/head/receipt effects, but before Core commits.
-    SELECT CASE WHEN (SELECT fail FROM sync_probe_context)=1
-        THEN RAISE(ABORT,'sync probe: injected rollback') END;
-    DELETE FROM sync_probe_context;
-END;
 "#;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +45,74 @@ struct Change {
 }
 impl Change {
     fn bytes(&self) -> String { serde_json::to_string(self).unwrap() }
+}
+
+/// Test-only implementation, called explicitly by the production transaction
+/// hooks. No SQL trigger, guessed mutation, autocommit receipt, or persisted
+/// capture context. Before checks scope, exact value and causal head while the
+/// actual Core writer holds its transaction; after captures its realized state.
+struct ProbeCapture<'a> {
+    change: &'a Change,
+    kind: &'static str,
+    fail: bool,
+    revision_before: Option<i64>,
+}
+impl ProbeCapture<'_> {
+    fn state(&self, tx: &Transaction<'_>) -> Result<(String,i64)> {
+        let c=self.change;
+        let graph: String=tx.query_row("SELECT id FROM graph_identity WHERE singleton=1",[],|r|r.get(0))?;
+        if graph != c.scope.graph.to_string() {
+            return Err(Error::Conflict("sync probe: wrong graph identity".into()));
+        }
+        Ok(tx.query_row(
+            "SELECT b.content,r.revision FROM blocks b JOIN block_revisions r ON r.block_id=b.id WHERE b.id=?1 AND b.page_id=?2",
+            params![c.scope.block.to_string(),c.scope.page.to_string()],
+            |r|Ok((r.get(0)?,r.get(1)?)),
+        )?)
+    }
+}
+impl TransactionCapture for ProbeCapture<'_> {
+    fn before(&mut self, tx: &Transaction<'_>) -> Result<()> {
+        let c=self.change;
+        let (text,rev)=self.state(tx)?;
+        let head: Option<String>=tx.query_row("SELECT event_id FROM sync_probe_head WHERE singleton=1",[],|r|r.get(0))?;
+        if text != c.before || head != c.parent.map(|p|p.to_string()) {
+            return Err(Error::Conflict("sync probe: stale text or causal head".into()));
+        }
+        let exists: bool=tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sync_probe_events WHERE event_id=?1)",
+            [c.id.to_string()],|r|r.get(0),
+        )?;
+        if exists { return Err(Error::Conflict("sync probe: event already applied".into())); }
+        if self.kind=="remote" {
+            let pending: bool=tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sync_probe_inbox WHERE event_id=?1 AND payload=?2 AND state='pending')",
+                params![c.id.to_string(),c.bytes()],|r|r.get(0),
+            )?;
+            if !pending { return Err(Error::Conflict("sync probe: missing durable inbox item".into())); }
+        }
+        self.revision_before=Some(rev);
+        Ok(())
+    }
+    fn after(&mut self, tx: &Transaction<'_>) -> Result<()> {
+        let c=self.change;
+        let (text,revision)=self.state(tx)?;
+        if text != c.after || self.revision_before.and_then(|r|r.checked_add(1)) != Some(revision) {
+            return Err(Error::Conflict("sync probe: realized canonical state differs".into()));
+        }
+        tx.execute("INSERT INTO sync_probe_events VALUES(?1,?2,?3)",
+            params![c.id.to_string(),c.bytes(),self.kind])?;
+        assert_eq!(tx.execute("UPDATE sync_probe_head SET event_id=?1 WHERE singleton=1",
+            [c.id.to_string()])?,1);
+        if self.kind=="remote" {
+            assert_eq!(tx.execute("DELETE FROM sync_probe_inbox WHERE event_id=?1",
+                [c.id.to_string()])?,1);
+        }
+        if self.fail {
+            return Err(Error::Invalid("sync probe: injected rollback after event/receipt".into()));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -181,43 +216,21 @@ impl Replica {
         }
         Ok(())
     }
-    fn stage(&self, c: &Change, kind: &str, fail: bool) -> Result<()> {
+    fn save(&self, c: &Change, kind: &'static str, fail: bool, writer: Writer) -> Result<()> {
         self.validate(c)?;
-        let mut db = conn(&self.path);
-        let tx = db.transaction()?;
-        let previous: Option<(String,String)> = tx.query_row(
-            "SELECT payload,kind FROM sync_probe_context WHERE singleton=1",
-            [], |r| Ok((r.get(0)?,r.get(1)?)),
-        ).optional()?;
-        let payload = c.bytes();
-        if previous.as_ref().is_some_and(|(p,k)| p != &payload || k.as_str() != kind) {
-            return Err(Error::Conflict("sync probe: unresolved previous attempt".into()));
-        }
-        tx.execute("DELETE FROM sync_probe_context", [])?;
-        tx.execute(
-            "INSERT INTO sync_probe_context VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-            params![c.scope.graph.to_string(),c.scope.page.to_string(),c.scope.block.to_string(),
-                c.id.to_string(),c.parent.map(|i|i.to_string()),c.before,c.after,payload,kind,if fail {1i64} else {0i64}],
-        )?;
-        tx.commit()?;
-        Ok(())
-    }
-    fn save(&self, c: &Change, kind: &str, fail: bool, writer: Writer) -> Result<()> {
-        self.stage(c, kind, fail)?;
-        // Actual Core public writers. The trigger executes in their real
-        // SQLite transaction. Stage context is test instrumentation only.
-        let mut graph = Graph::open_expected(&self.path, self.scope.graph, true)?;
+        let capture=ProbeCapture{change:c,kind,fail,revision_before:None};
+        let mut graph=Graph::open_expected(&self.path,self.scope.graph,true)?;
         match writer {
-            Writer::Graph => graph.update_block(self.scope.block, &c.after)?,
+            Writer::Graph => graph.update_block_with_capture(self.scope.block,&c.after,capture)?,
             Writer::Editor => {
-                let mut editor = Editor::new(graph);
-                let r = editor.apply(self.scope.page, EditAction::SaveText {
-                    id: self.scope.block, expected: c.before.clone(),
-                    revision: self.revision(), content: c.after.clone(),
-                }, None)?;
-                assert_eq!(r.changed.len(), 1);
-                assert_eq!(r.changed[0].id, self.scope.block);
-                assert_eq!(r.changed[0].content, c.after);
+                let mut editor=Editor::new(graph);
+                let r=editor.apply_with_capture(self.scope.page,EditAction::SaveText {
+                    id:self.scope.block,expected:c.before.clone(),revision:self.revision(),
+                    content:c.after.clone(),
+                },None,||Ok(()),capture)?;
+                assert_eq!(r.changed.len(),1);
+                assert_eq!(r.changed[0].id,self.scope.block);
+                assert_eq!(r.changed[0].content,c.after);
             }
         }
         Ok(())
@@ -258,8 +271,8 @@ impl Replica {
             )?;
             return Ok(Delivery::Conflict);
         }
-        // The trigger inserts the receipt/head and retires the pending item
-        // atomically with the Core save, or its injected failure rolls them back.
+        // Explicit transaction capture records the receipt/head and retires the
+        // pending item atomically with the Core save.
         self.save(c, "remote", fail, Writer::Editor)?;
         Ok(Delivery::Applied)
     }
@@ -363,10 +376,10 @@ fn sync_core_concurrent_writes_preserve_both_authored_values_and_reject_wrong_sc
     wrong.scope.graph=p.a.scope.graph; wrong.scope.block=Uuid::new_v4();
     assert!(p.a.receive(&wrong,false).is_err());
     assert_eq!(p.a.inbox(wrong.id),None);
-    // A real, unprepared text writer fails closed in this synthetic harness.
-    let mut graph=Graph::open_expected(&p.a.path,p.a.scope.graph,true).unwrap();
-    assert!(graph.update_block(p.a.scope.block,"untracked write").is_err());
-    drop(graph);
+    // The explicit before-hook must reject stale values under the actual write lock.
+    let mut stale=p.a.change("untracked write"); stale.before="stale text".into();
+    assert!(p.a.local(&stale,false,Writer::Graph).is_err());
+    assert_eq!(p.a.event(stale.id),None);
     assert_eq!(p.a.text(),a.after);
     assert_eq!(p.a.event_count(),1);
     assert_eq!(p.b.event_count(),1);

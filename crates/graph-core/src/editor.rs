@@ -589,8 +589,18 @@ impl Editor {
 
     fn apply_with_preservation(&mut self, page_id: Uuid, action: EditAction, group: Option<Uuid>,
         preserve: impl FnOnce() -> Result<()>) -> Result<EditResult> {
+        self.apply_with_capture(page_id, action, group, preserve, crate::transaction_capture::NoCapture)
+    }
+
+    /// Internal, opt-in capture boundary for this transaction family only.
+    /// The public editor path still uses NoCapture. Undo/redo, journal first
+    /// input and other Core writers have their own transaction boundaries.
+    pub(crate) fn apply_with_capture(&mut self, page_id: Uuid, action: EditAction, group: Option<Uuid>,
+        preserve: impl FnOnce() -> Result<()>,
+        mut capture: impl crate::transaction_capture::TransactionCapture) -> Result<EditResult> {
         let tx = self.graph.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.history.check_version(&tx)?;
+        capture.before(&tx)?;
         let action = if let EditAction::SaveText { id, expected, revision, content } = action {
             let current: Option<i64> = tx.query_row("SELECT r.revision FROM block_revisions r JOIN blocks b ON b.id=r.block_id WHERE b.id=?1 AND b.page_id=?2",
                 params![id.to_string(), page_id.to_string()], |r| r.get(0)).optional()?;
@@ -649,6 +659,7 @@ impl Editor {
         if was_occupied && after.is_empty() {
             crate::daily_template::record_clear_if_empty(&tx, page_id)?;
         }
+        capture.after(&tx)?;
         tx.commit()?;
         // History changes only after commit, including coalescing and redo invalidation.
         if !entry.delta.is_empty() {

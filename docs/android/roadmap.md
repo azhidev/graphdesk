@@ -4955,7 +4955,7 @@ specific native or migration acceptance.
 
 **Status:** design in progress, transport choice approved. The [preliminary
 Core writer inventory](../sync-writer-inventory.md) is recorded; static audit
-only, not full executable writer coverage. A [test-only Core transaction probe](../sync-core-probe.md) for a single existing synthetic text block has been prepared; CI results pending. The isolated [reference contract model](../../tests/sync-contract-spec/README.md)
+only, not full executable writer coverage. The [test-only Core transaction probe](../sync-core-probe.md) passed 4 Rust/9 contract checks on an earlier trigger harness. The follow-up introduces a private explicit Graph/Editor transaction hook (default NoCapture); new CI pending. The isolated [reference contract model](../../tests/sync-contract-spec/README.md)
 passed nine synthetic tests including all 24 delivery orders; it does not exercise
 GraphDesk production code or E2EE. Protocol, encryption/
 trust model, conflict rules and shared migration/FFI changes require review
