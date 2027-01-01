@@ -30,16 +30,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Resolve scoped SQLite security update
+      - name: Verify committed SQLite security lock
         working-directory: tests/sync-relay-probe
         run: |
           set -euo pipefail
           rustc --version
           cargo --version
           test -f Cargo.lock
-          cargo update -p rusqlite --precise 0.41.0
           python3 - <<'PY'
-          import hashlib, pathlib, re, tomllib, base64
+          import hashlib, pathlib, re, tomllib
           raw=pathlib.Path('Cargo.lock').read_bytes()
           lock=tomllib.loads(raw.decode())
           packages=lock['package']
@@ -59,9 +58,6 @@ jobs:
           assert sql and all(tuple(map(int,v.split('.')))>=(0,39,0) for v in sql),sql
           print('libsqlite3-sys:',sql)
           print('LOCK_SHA256='+hashlib.sha256(raw).hexdigest())
-          b64=base64.b64encode(raw).decode()
-          for i in range(0,len(b64),4000):
-              print(f'LOCK_B64_{i//4000:03d}='+b64[i:i+4000])
           PY
       - name: Test SQLite durability, opaque HTTP transport and access controls
         working-directory: tests/sync-relay-probe

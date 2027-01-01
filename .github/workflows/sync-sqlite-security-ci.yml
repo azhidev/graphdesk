@@ -27,10 +27,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Resolve only the candidate SQLite update
+      - name: Verify committed SQLite security lock
         run: |
           set -euo pipefail
-          cargo update -p rusqlite --precise 0.41.0
+          test -f Cargo.lock
           rustc --version
           cargo --version
           python3 - <<'PY'
@@ -43,13 +43,6 @@ jobs:
           assert s and all(tuple(map(int,v.split('.')))>=(0,39,0) for v in s),s
           print('rusqlite:',r,'libsqlite3-sys:',s)
           print('ROOT_LOCK_SHA256='+hashlib.sha256(b).hexdigest())
-          PY
-          git diff --binary -- Cargo.lock > "$RUNNER_TEMP/root-lock.patch"
-          python3 - "$RUNNER_TEMP/root-lock.patch" <<'PY'
-          import base64,pathlib,sys
-          b=base64.b64encode(pathlib.Path(sys.argv[1]).read_bytes()).decode()
-          for i in range(0,len(b),4000):
-              print(f'ROOT_LOCK_DIFF_{i//4000:03d}='+b[i:i+4000])
           PY
       - name: Full Core and FFI tests on the candidate
         run: |
