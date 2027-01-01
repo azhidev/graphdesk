@@ -1,0 +1,61 @@
+name: Isolated SQLite security upgrade
+
+on:
+  push:
+    branches: [design/sync-private-relay-20270101]
+    paths:
+      - '.github/workflows/sync-sqlite-security-ci.yml'
+      - 'crates/graph-core/Cargo.toml'
+      - 'crates/graph-ffi/Cargo.toml'
+      - 'Cargo.lock'
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  security:
+    if: github.ref == 'refs/heads/design/sync-private-relay-20270101'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Resolve only the candidate SQLite update
+        run: |
+          set -euo pipefail
+          cargo update -p rusqlite --precise 0.41.0
+          rustc --version
+          cargo --version
+          python3 - <<'PY'
+          import hashlib,pathlib,tomllib
+          b=pathlib.Path('Cargo.lock').read_bytes()
+          ps=tomllib.loads(b.decode())['package']
+          r=[p['version'] for p in ps if p['name']=='rusqlite']
+          s=[p['version'] for p in ps if p['name']=='libsqlite3-sys']
+          assert r==['0.41.0'], r
+          assert s and all(tuple(map(int,v.split('.')))>=(0,39,0) for v in s),s
+          print('rusqlite:',r,'libsqlite3-sys:',s)
+          print('ROOT_LOCK_SHA256='+hashlib.sha256(b).hexdigest())
+          PY
+          git diff --binary -- Cargo.lock > "$RUNNER_TEMP/root-lock.patch"
+          python3 - "$RUNNER_TEMP/root-lock.patch" <<'PY'
+          import base64,pathlib,sys
+          b=base64.b64encode(pathlib.Path(sys.argv[1]).read_bytes()).decode()
+          for i in range(0,len(b),4000):
+              print(f'ROOT_LOCK_DIFF_{i//4000:03d}='+b[i:i+4000])
+          PY
+      - name: Full Core and FFI tests on the candidate
+        run: |
+          set -euo pipefail
+          sha256sum Cargo.lock > "$RUNNER_TEMP/root-lock.sha"
+          log="$RUNNER_TEMP/sqlite-upgrade.log"
+          cargo test --locked -p graph-core -p graph-ffi --lib 2>&1 | tee "$log"
+          sha256sum -c "$RUNNER_TEMP/root-lock.sha"
+          test "$(grep -cE '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$log")" -eq 2

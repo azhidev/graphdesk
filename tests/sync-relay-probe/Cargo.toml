@@ -11,7 +11,7 @@ license = "MIT"
 graphdesk-sync-crypto-probe = { path = "../sync-crypto-probe" }
 axum = "=0.8.9"
 tokio = { version = "=1.55.1", features = ["macros","rt-multi-thread","net","io-util","time"] }
-rusqlite = { version = "=0.40.2", features = ["bundled"] }
+rusqlite = { version = "=0.41.0", features = ["bundled"] }
 ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
 sha2 = "=0.11.3"
 base64 = "=0.22.1"

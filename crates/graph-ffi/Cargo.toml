@@ -26,4 +26,4 @@ uniffi = { version = "=0.31.2", default-features = false }
 uuid.workspace = true
 
 [dev-dependencies]
-rusqlite = "0.40.2"
+rusqlite = "=0.41.0"
