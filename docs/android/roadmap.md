@@ -4945,7 +4945,9 @@ gate; `SYNC-01` stays deferred.
 **Owner decision update (2027-01-01):** Promote Sync to the first product
 priority, to enable actual daily use across Android and desktop with offline
 local storage on each device. A private always-on cloud relay is the final
-chosen pilot transport; Google Drive may be considered separately for backup. Use the shared Core domain and
+chosen pilot transport; Google Drive may be considered separately for backup.
+End-to-end encryption from the first real synced graph was explicitly approved.
+See the [security/causal protocol ADR](../sync-protocol-adr.md). Use the shared Core domain and
 transport-independent protocol; do not synchronize raw open databases/sidecars.
 See [Sync design and staged acceptance](../sync-design.md). The user's broad
 Android manual feedback was positive, with refinements still open; this is not
@@ -4953,7 +4955,9 @@ specific native or migration acceptance.
 
 **Status:** design in progress, transport choice approved. The [preliminary
 Core writer inventory](../sync-writer-inventory.md) is recorded; static audit
-only, no executable coverage proof. Protocol, encryption/
+only, no executable Core coverage proof. The isolated [reference contract model](../../tests/sync-contract-spec/README.md)
+passed nine synthetic tests including all 24 delivery orders; it does not exercise
+GraphDesk production code or E2EE. Protocol, encryption/
 trust model, conflict rules and shared migration/FFI changes require review
 before implementation. No Sync code, schema migration, account access, user graph
 mutation, desktop merge, deployment or release performed here. Agent1 retains
