@@ -12,7 +12,8 @@ const NONCE: usize = 24;
 const TAG: usize = 16;
 const SIG: usize = 64;
 const MAX_PAYLOAD: usize = 64*1024;
-const MAX_WIRE: usize = HEADER+NONCE+MAX_PAYLOAD+TAG+SIG;
+pub const MAX_WIRE_BYTES: usize = HEADER+NONCE+MAX_PAYLOAD+TAG+SIG;
+const MAX_WIRE: usize = MAX_WIRE_BYTES;
 const SIGN_DOMAIN: &[u8] = b"GraphDesk Sync candidate envelope v1\0";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -114,14 +115,28 @@ pub fn seal(meta: Metadata, graph_key: &[u8;32], signer: &SigningKey, plaintext:
 /// graph/epoch/device membership, never from an unverified envelope or relay.
 /// Signature verification precedes AEAD decryption and no plaintext is returned
 /// on failure. Replay prevention and durable receipts belong above this codec.
-pub fn open(wire:&[u8], expected_scope:Scope, graph_key:&[u8;32], authorized_signer:&VerifyingKey)
-    -> Result<(Metadata,Vec<u8>)> {
+fn verified_layout(wire:&[u8], expected_scope:Scope, authorized_signer:&VerifyingKey)
+    -> Result<(Metadata,usize)> {
     let (meta,n)=decode(wire)?;
     if meta.scope!=expected_scope{return Err(EnvelopeError::Scope);}
     let unsigned_len=HEADER+NONCE+n;
     let signature=Signature::try_from(&wire[unsigned_len..]).map_err(|_|EnvelopeError::Malformed)?;
     authorized_signer.verify_strict(&transcript(&wire[..unsigned_len]),&signature)
         .map_err(|_|EnvelopeError::Authentication)?;
+    Ok((meta,n))
+}
+
+/// A relay may verify framing, scope and the sender's authorized signature without
+/// any content key. This verifies signed ciphertext, NOT AEAD or logical payload.
+pub fn verify_opaque(wire:&[u8], expected_scope:Scope, authorized_signer:&VerifyingKey)
+    -> Result<Metadata> {
+    verified_layout(wire,expected_scope,authorized_signer).map(|(meta,_)|meta)
+}
+
+pub fn open(wire:&[u8], expected_scope:Scope, graph_key:&[u8;32], authorized_signer:&VerifyingKey)
+    -> Result<(Metadata,Vec<u8>)> {
+    let (meta,n)=verified_layout(wire,expected_scope,authorized_signer)?;
+    let unsigned_len=HEADER+NONCE+n;
     let nonce:[u8;NONCE]=wire[HEADER..HEADER+NONCE].try_into().unwrap();
     let cipher=XChaCha20Poly1305::new_from_slice(graph_key).map_err(|_|EnvelopeError::Authentication)?;
     let decrypted=cipher.decrypt(&XNonce::from(nonce),Payload{
@@ -183,6 +198,7 @@ mod tests {
         assert_eq!(retry,wire);
         let got=open(&retry,metadata().scope,&KEY,&signing().verifying_key()).unwrap();
         assert_eq!(got,(metadata(),PLAINTEXT.to_vec()));
+        assert_eq!(verify_opaque(&wire,metadata().scope,&signing().verifying_key()).unwrap(),metadata());
         assert!(!wire.windows(PLAINTEXT.len()).any(|w|w==PLAINTEXT));
         let mut next=metadata(); next.batch=[4;16];
         let wire2=seal(next,&KEY,&signing(),PLAINTEXT).unwrap();

@@ -75,7 +75,7 @@ private always-on cloud relay from the start. Begin
 with the [shared Sync design and acceptance sequence](sync-design.md), not a
 production migration or direct database-file synchronization. The existing
 [SYNC-01](android/roadmap.md#sync-01--local-first-multi-device-sync-p0-design-in-progress)
-is authoritative for task status. A [test-only shared Core transaction probe](sync-core-probe.md) passed its first 4 Rust/9 contract checks; the follow-up explicit Core hook passed 233 Core/66 FFI/9 contract checks. The standalone [authenticated envelope candidate](sync-crypto-candidate.md) passed its 7 initial checks; committed-lock re-test and advisory review pending, no production Sync feature is implemented. Current Fedora safety acceptance remains an
+is authoritative for task status. A [test-only shared Core transaction probe](sync-core-probe.md) passed its first 4 Rust/9 contract checks; the follow-up explicit Core hook passed 233 Core/66 FFI/9 contract checks. The standalone [authenticated envelope candidate](sync-crypto-candidate.md) passed its 7 initial checks; committed-lock retest and RustSec scan passed. A [local opaque Relay candidate](sync-relay-candidate.md) is prepared; CI pending, no production Sync feature is implemented. Current Fedora safety acceptance remains an
 independent prerequisite for real use. Agent1 retains Desktop ownership.
 Presentation refinements are queued while Sync and reliability take priority.
 

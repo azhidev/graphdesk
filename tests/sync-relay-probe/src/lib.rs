@@ -1,0 +1,364 @@
+//! Loopback-only synthetic relay candidate. Not a deployment or enrollment UI.
+//! It authenticates fixture devices, verifies opaque signed envelopes, and
+//! persists immutable bytes/cursors. It never has a graph content key.
+#![cfg(test)]
+
+use axum::{
+    Router, Json, body::Bytes,
+    extract::{DefaultBodyLimit, Path as RoutePath, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::post,
+};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ed25519_dalek::VerifyingKey;
+use graphdesk_sync_crypto_probe::{MAX_WIRE_BYTES, Scope, verify_opaque};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest,Sha256};
+use std::path::{Path,PathBuf};
+use std::time::Duration;
+
+const MAX_PAGE:i64=16;
+const MAX_CHANGES:i64=1024; // candidate hard cap; never silently prune data
+const SCHEMA:&str=r#"
+CREATE TABLE relay_graphs (
+  graph BLOB PRIMARY KEY NOT NULL CHECK(length(graph)=16),
+  epoch INTEGER NOT NULL CHECK(epoch>0),
+  last_cursor INTEGER NOT NULL DEFAULT 0 CHECK(last_cursor>=0)
+) STRICT;
+CREATE TABLE relay_devices (
+  graph BLOB NOT NULL REFERENCES relay_graphs(graph),
+  device BLOB NOT NULL CHECK(length(device)=16),
+  token_hash BLOB UNIQUE NOT NULL CHECK(length(token_hash)=32),
+  verify_key BLOB NOT NULL CHECK(length(verify_key)=32),
+  active INTEGER NOT NULL CHECK(active IN(0,1)),
+  PRIMARY KEY(graph,device)
+) STRICT;
+CREATE TABLE relay_changes (
+  graph BLOB NOT NULL REFERENCES relay_graphs(graph),
+  cursor INTEGER NOT NULL CHECK(cursor>0),
+  device BLOB NOT NULL CHECK(length(device)=16),
+  batch BLOB NOT NULL CHECK(length(batch)=16),
+  envelope BLOB NOT NULL,
+  PRIMARY KEY(graph,cursor),
+  UNIQUE(graph,batch),
+  FOREIGN KEY(graph,device) REFERENCES relay_devices(graph,device)
+) STRICT;
+"#;
+
+#[derive(Debug)]
+enum Failure{Unauthorized,BadRequest,Conflict,TooLarge,Full,Internal}
+impl From<rusqlite::Error> for Failure{fn from(_:rusqlite::Error)->Self{Self::Internal}}
+impl IntoResponse for Failure {
+    fn into_response(self)->Response{
+        let (code,msg)=match self{
+            Self::Unauthorized=>(StatusCode::UNAUTHORIZED,"not authorized"),
+            Self::BadRequest=>(StatusCode::BAD_REQUEST,"invalid request"),
+            Self::Conflict=>(StatusCode::CONFLICT,"batch identity conflict"),
+            Self::TooLarge=>(StatusCode::PAYLOAD_TOO_LARGE,"envelope too large"),
+            Self::Full=>(StatusCode::INSUFFICIENT_STORAGE,"relay capacity reached"),
+            Self::Internal=>(StatusCode::INTERNAL_SERVER_ERROR,"relay unavailable"),
+        };
+        (code,msg).into_response()
+    }
+}
+type Result<T>=std::result::Result<T,Failure>;
+
+fn unhex<const N:usize>(s:&str)->Option<[u8;N]>{
+    if s.len()!=2*N || !s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)){return None;}
+    let mut out=[0;N];
+    for (i,p) in out.iter_mut().enumerate(){*p=u8::from_str_radix(&s[i*2..i*2+2],16).ok()?;}
+    Some(out)
+}
+fn token_hash(token:&[u8;32])->[u8;32]{Sha256::digest(token).as_slice().try_into().unwrap()}
+fn bearer(headers:&HeaderMap)->Result<[u8;32]>{
+    let mut it=headers.get_all(header::AUTHORIZATION).iter();
+    let value=it.next().ok_or(Failure::Unauthorized)?;
+    if it.next().is_some(){return Err(Failure::Unauthorized);}
+    let raw=value.to_str().map_err(|_|Failure::Unauthorized)?
+        .strip_prefix("Bearer ").ok_or(Failure::Unauthorized)?;
+    Ok(token_hash(&unhex::<32>(raw).ok_or(Failure::Unauthorized)?))
+}
+
+#[derive(Clone)]
+struct Relay{path:PathBuf}
+impl Relay{
+    fn connect(&self)->Result<Connection>{
+        let c=Connection::open_with_flags(&self.path,OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        c.busy_timeout(Duration::from_secs(3))?;
+        c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")?;
+        Ok(c)
+    }
+    // Only called by the synthetic fixture. No production bootstrap or account creation.
+    #[cfg(test)]
+    fn create(path:&Path)->Result<Self>{
+        std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|_|Failure::Internal)?;
+        let this=Self{path:path.to_path_buf()};
+        let c=this.connect()?;
+        c.execute_batch("PRAGMA journal_mode=WAL;")?;
+        c.execute_batch(SCHEMA)?;
+        Ok(this)
+    }
+    // Existing file only; reopening must not recreate or overwrite prior transport state.
+    #[cfg(test)]
+    fn reopen(path:&Path)->Result<Self>{
+        let this=Self{path:path.to_path_buf()};
+        let c=this.connect()?;
+        let journal:String=c.query_row("PRAGMA journal_mode",[],|r|r.get(0))?;
+        if journal!="wal"{return Err(Failure::Internal);}
+        Ok(this)
+    }
+    fn authorize(tx:&Transaction<'_>,graph:[u8;16],hash:[u8;32])->Result<(Scope,VerifyingKey)>{
+        let row:Option<(Vec<u8>,Vec<u8>,i64)>=tx.query_row(
+            "SELECT d.device,d.verify_key,g.epoch FROM relay_devices d
+             JOIN relay_graphs g ON d.graph=g.graph
+             WHERE d.graph=?1 AND d.token_hash=?2 AND d.active=1",
+            params![graph.as_slice(),hash.as_slice()],
+            |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+        ).optional()?;
+        let (device,key,epoch)=row.ok_or(Failure::Unauthorized)?;
+        let device:[u8;16]=device.try_into().map_err(|_|Failure::Internal)?;
+        let key:[u8;32]=key.try_into().map_err(|_|Failure::Internal)?;
+        let epoch=u64::try_from(epoch).map_err(|_|Failure::Internal)?;
+        let key=VerifyingKey::from_bytes(&key).map_err(|_|Failure::Internal)?;
+        if epoch==0||key.is_weak(){return Err(Failure::Internal);}
+        Ok((Scope{graph,device,epoch},key))
+    }
+    fn append(&self,graph:[u8;16],hash:[u8;32],wire:Vec<u8>)->Result<Receipt>{
+        if wire.len()>MAX_WIRE_BYTES{return Err(Failure::TooLarge);}
+        let mut c=self.connect()?;
+        let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Authorization is checked within the same writer transaction as the append.
+        let (scope,key)=Self::authorize(&tx,graph,hash)?;
+        let meta=verify_opaque(&wire,scope,&key).map_err(|_|Failure::BadRequest)?;
+        let prior:Option<(i64,Vec<u8>)>=tx.query_row(
+            "SELECT cursor,envelope FROM relay_changes WHERE graph=?1 AND batch=?2",
+            params![graph.as_slice(),meta.batch.as_slice()],
+            |r|Ok((r.get(0)?,r.get(1)?)),
+        ).optional()?;
+        if let Some((cursor,bytes))=prior{
+            if bytes!=wire{return Err(Failure::Conflict);}
+            tx.commit()?;
+            return Ok(Receipt{cursor,duplicate:true});
+        }
+        let last:i64=tx.query_row("SELECT last_cursor FROM relay_graphs WHERE graph=?1",
+            [graph.as_slice()],|r|r.get(0))?;
+        if last>=MAX_CHANGES{return Err(Failure::Full);}
+        let cursor=last.checked_add(1).ok_or(Failure::Full)?;
+        tx.execute("INSERT INTO relay_changes(graph,cursor,device,batch,envelope) VALUES(?1,?2,?3,?4,?5)",
+            params![graph.as_slice(),cursor,scope.device.as_slice(),meta.batch.as_slice(),wire])?;
+        if tx.execute("UPDATE relay_graphs SET last_cursor=?1 WHERE graph=?2 AND last_cursor=?3",
+            params![cursor,graph.as_slice(),last])?!=1{return Err(Failure::Internal);}
+        // Ack is produced only after the actual durable SQLite commit.
+        tx.commit()?;
+        Ok(Receipt{cursor,duplicate:false})
+    }
+    fn pull(&self,graph:[u8;16],hash:[u8;32],after:i64,limit:i64)->Result<Pull>{
+        if after<0||!(1..=MAX_PAGE).contains(&limit){return Err(Failure::BadRequest);}
+        let mut c=self.connect()?;
+        let tx=c.transaction()?;
+        Self::authorize(&tx,graph,hash)?;
+        let last:i64=tx.query_row("SELECT last_cursor FROM relay_graphs WHERE graph=?1",
+            [graph.as_slice()],|r|r.get(0))?;
+        if after>last{return Err(Failure::BadRequest);}
+        let items={
+            let mut s=tx.prepare(
+                "SELECT cursor,envelope FROM relay_changes WHERE graph=?1 AND cursor>?2 ORDER BY cursor LIMIT ?3")?;
+            let rows=s.query_map(params![graph.as_slice(),after,limit],|r|{
+                let raw:Vec<u8>=r.get(1)?;
+                Ok(Item{cursor:r.get(0)?,envelope:STANDARD.encode(raw)})
+            })?;
+            rows.collect::<std::result::Result<Vec<_>,_>>()?
+        };
+        let next=items.last().map(|x|x.cursor).unwrap_or(after);
+        tx.commit()?;
+        Ok(Pull{next_cursor:next,items})
+    }
+    fn router(self)->Router{
+        Router::new()
+            .route("/v1/graphs/{graph}/changes",post(append).get(pull))
+            .layer(DefaultBodyLimit::max(MAX_WIRE_BYTES))
+            .with_state(self)
+    }
+}
+#[derive(Serialize,Deserialize,Debug)]
+struct Receipt{cursor:i64,duplicate:bool}
+#[derive(Serialize,Deserialize,Debug)]
+struct Item{cursor:i64,envelope:String}
+#[derive(Serialize,Deserialize,Debug)]
+struct Pull{next_cursor:i64,items:Vec<Item>}
+fn page_limit()->i64{MAX_PAGE}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PullQuery{
+    #[serde(default)] after:i64,
+    #[serde(default="page_limit")] limit:i64,
+}
+async fn append(State(relay):State<Relay>,RoutePath(path):RoutePath<String>,
+    headers:HeaderMap,body:Bytes)->Result<impl IntoResponse>{
+    let graph=unhex::<16>(&path).ok_or(Failure::BadRequest)?;
+    let hash=bearer(&headers)?;
+    if headers.get(header::CONTENT_TYPE).and_then(|v|v.to_str().ok())!=Some("application/octet-stream"){
+        return Err(Failure::BadRequest);
+    }
+    let bytes=body.to_vec();
+    let receipt=tokio::task::spawn_blocking(move||relay.append(graph,hash,bytes))
+        .await.map_err(|_|Failure::Internal)??;
+    let status=if receipt.duplicate{StatusCode::OK}else{StatusCode::CREATED};
+    Ok((status,Json(receipt)))
+}
+async fn pull(State(relay):State<Relay>,RoutePath(path):RoutePath<String>,
+    headers:HeaderMap,Query(q):Query<PullQuery>)->Result<Json<Pull>>{
+    let graph=unhex::<16>(&path).ok_or(Failure::BadRequest)?;
+    let hash=bearer(&headers)?;
+    let page=tokio::task::spawn_blocking(move||relay.pull(graph,hash,q.after,q.limit))
+        .await.map_err(|_|Failure::Internal)??;
+    Ok(Json(page))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use axum::{body::{Body,to_bytes},http::{Request,Method}};
+    use ed25519_dalek::SigningKey;
+    use graphdesk_sync_crypto_probe::{seal,open,Metadata};
+    use tower::ServiceExt;
+    use tempfile::TempDir;
+    use tokio::{net::{TcpListener,TcpStream},io::{AsyncReadExt,AsyncWriteExt}};
+    const A:[u8;16]=[1;16]; const B:[u8;16]=[2;16];
+    const DA:[u8;16]=[11;16]; const DB:[u8;16]=[12;16]; const DC:[u8;16]=[13;16];
+    const TA:[u8;32]=[61;32]; const TB:[u8;32]=[62;32]; const TC:[u8;32]=[63;32];
+    const KEY:[u8;32]=[91;32]; // fixture content key stays on this client/test side
+    const NOTE:&[u8]="Synthetic opaque note · برنامه‌ریزی".as_bytes();
+    fn sa()->SigningKey{SigningKey::from_bytes(&[71;32])}
+    fn sb()->SigningKey{SigningKey::from_bytes(&[72;32])}
+    fn sc()->SigningKey{SigningKey::from_bytes(&[73;32])}
+    fn scope(graph:[u8;16],device:[u8;16])->Scope{Scope{graph,device,epoch:1}}
+    fn hex(bytes:&[u8])->String{bytes.iter().map(|b|format!("{b:02x}")).collect()}
+    fn uri(graph:[u8;16])->String{format!("/v1/graphs/{}/changes",hex(&graph))}
+    fn seal_note(graph:[u8;16],device:[u8;16],batch:u8,sign:&SigningKey,note:&[u8])->Vec<u8>{
+        seal(Metadata{scope:scope(graph,device),batch:[batch;16]},&KEY,sign,note).unwrap()
+    }
+    fn fixture()->(TempDir,Relay){
+        let dir=tempfile::tempdir().unwrap();
+        let relay=Relay::create(&dir.path().join("relay.sqlite3")).unwrap();
+        let c=relay.connect().unwrap();
+        for graph in [A,B]{c.execute("INSERT INTO relay_graphs(graph,epoch) VALUES(?1,1)",[graph.as_slice()]).unwrap();}
+        for (graph,device,token,sign) in [(A,DA,TA,sa()),(A,DB,TB,sb()),(B,DC,TC,sc())]{
+            c.execute("INSERT INTO relay_devices VALUES(?1,?2,?3,?4,1)",
+                params![graph.as_slice(),device.as_slice(),token_hash(&token).as_slice(),sign.verifying_key().to_bytes().as_slice()]).unwrap();
+        }
+        drop(c);
+        (dir,relay)
+    }
+    async fn request(app:Router,method:Method,path:String,token:Option<[u8;32]>,wire:Vec<u8>)->(StatusCode,serde_json::Value){
+        let mut req=Request::builder().method(method).uri(path)
+            .header(header::CONTENT_TYPE,"application/octet-stream");
+        if let Some(t)=token{req=req.header(header::AUTHORIZATION,format!("Bearer {}",hex(&t)));}
+        let res=app.oneshot(req.body(Body::from(wire)).unwrap()).await.unwrap();
+        let status=res.status();
+        let bytes=to_bytes(res.into_body(),2*1024*1024).await.unwrap();
+        let value=serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        (status,value)
+    }
+    #[tokio::test]
+    async fn loopback_http_roundtrip_opaque_bytes_and_receiver_decrypts(){
+        let (_dir,relay)=fixture();
+        let wire=seal_note(A,DA,1,&sa(),NOTE);
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr=listener.local_addr().unwrap();
+        let app=relay.clone().router();
+        let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap();});
+        let mut stream=TcpStream::connect(addr).await.unwrap();
+        let prefix=format!("POST {} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",uri(A),hex(&TA),wire.len());
+        stream.write_all(prefix.as_bytes()).await.unwrap(); stream.write_all(&wire).await.unwrap();
+        let mut answer=vec![];
+        tokio::time::timeout(Duration::from_secs(5),stream.read_to_end(&mut answer)).await.unwrap().unwrap();
+        assert!(answer.starts_with(b"HTTP/1.1 201"));
+        server.abort(); let _=server.await;
+        let (status,json)=request(relay.clone().router(),Method::GET,uri(A),Some(TB),vec![]).await;
+        assert_eq!(status,StatusCode::OK);
+        let page:Pull=serde_json::from_value(json).unwrap();
+        assert_eq!(page.next_cursor,1); assert_eq!(page.items.len(),1);
+        let received=STANDARD.decode(&page.items[0].envelope).unwrap();
+        assert_eq!(received,wire);
+        assert_eq!(open(&received,scope(A,DA),&KEY,&sa().verifying_key()).unwrap().1,NOTE);
+        let db=relay.connect().unwrap();
+        let stored:Vec<u8>=db.query_row("SELECT envelope FROM relay_changes",[],|r|r.get(0)).unwrap();
+        assert_eq!(stored,wire); assert!(!stored.windows(NOTE.len()).any(|x|x==NOTE));
+    }
+    #[tokio::test]
+    async fn lost_ack_exact_retry_and_reopen_cursor_stays_durable(){
+        let (dir,relay)=fixture();
+        let w=seal_note(A,DA,1,&sa(),NOTE);
+        let (s,_)=request(relay.router(),Method::POST,uri(A),Some(TA),w.clone()).await;
+        assert_eq!(s,StatusCode::CREATED);
+        let relay=Relay::reopen(&dir.path().join("relay.sqlite3")).unwrap();
+        let (s,j)=request(relay.clone().router(),Method::POST,uri(A),Some(TA),w).await;
+        assert_eq!(s,StatusCode::OK); assert_eq!(j["cursor"],1); assert_eq!(j["duplicate"],true);
+        let other=seal_note(A,DA,1,&sa(),b"different signed bytes");
+        assert_eq!(request(relay.clone().router(),Method::POST,uri(A),Some(TA),other).await.0,StatusCode::CONFLICT);
+        let two=seal_note(A,DA,2,&sa(),b"second");
+        let(s,j)=request(relay.clone().router(),Method::POST,uri(A),Some(TA),two.clone()).await;
+        assert_eq!(s,StatusCode::CREATED); assert_eq!(j["cursor"],2);
+        let(s,j)=request(relay.clone().router(),Method::GET,format!("{}?after=1&limit=1",uri(A)),Some(TB),vec![]).await;
+        assert_eq!(s,StatusCode::OK); let p:Pull=serde_json::from_value(j).unwrap();
+        assert_eq!(p.next_cursor,2); assert_eq!(p.items.len(),1);
+        assert_eq!(STANDARD.decode(&p.items[0].envelope).unwrap(),two);
+        assert_eq!(request(relay.router(),Method::GET,format!("{}?after=3",uri(A)),Some(TB),vec![]).await.0,StatusCode::BAD_REQUEST);
+    }
+    #[tokio::test]
+    async fn acl_wrong_scope_signature_revocation_and_limits_fail_closed(){
+        let (_dir,relay)=fixture(); let app=relay.clone().router();
+        let mut wire=seal_note(A,DA,1,&sa(),NOTE);
+        assert_eq!(request(app.clone(),Method::POST,uri(A),None,wire.clone()).await.0,StatusCode::UNAUTHORIZED);
+        assert_eq!(request(app.clone(),Method::GET,uri(A),Some(TC),vec![]).await.0,StatusCode::UNAUTHORIZED);
+        assert_eq!(request(app.clone(),Method::POST,uri(A),Some(TC),wire.clone()).await.0,StatusCode::UNAUTHORIZED);
+        assert_eq!(request(app.clone(),Method::POST,uri(A),Some(TB),wire.clone()).await.0,StatusCode::BAD_REQUEST);
+        let bad=seal_note(A,DA,1,&sb(),NOTE);
+        assert_eq!(request(app.clone(),Method::POST,uri(A),Some(TA),bad).await.0,StatusCode::BAD_REQUEST);
+        wire[100]^=1;
+        assert_eq!(request(app.clone(),Method::POST,uri(A),Some(TA),wire).await.0,StatusCode::BAD_REQUEST);
+        assert_eq!(request(app.clone(),Method::POST,uri(A),Some(TA),vec![0;MAX_WIRE_BYTES+1]).await.0,StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(request(app.clone(),Method::GET,format!("{}?limit=999",uri(A)),Some(TA),vec![]).await.0,StatusCode::BAD_REQUEST);
+        let db=relay.connect().unwrap();
+        let count:i64=db.query_row("SELECT count(*) FROM relay_changes",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,0);
+        db.execute("UPDATE relay_devices SET active=0 WHERE graph=?1 AND device=?2",params![A.as_slice(),DA.as_slice()]).unwrap();
+        drop(db);
+        assert_eq!(request(app.clone(),Method::GET,uri(A),Some(TA),vec![]).await.0,StatusCode::UNAUTHORIZED);
+        assert_eq!(request(app,Method::POST,uri(A),Some(TA),seal_note(A,DA,1,&sa(),NOTE)).await.0,StatusCode::UNAUTHORIZED);
+    }
+    #[tokio::test]
+    async fn concurrent_identical_submission_and_independent_graph_cursors(){
+        let (_dir,relay)=fixture();let app=relay.clone().router();let wire=seal_note(A,DA,1,&sa(),NOTE);
+        let (x,y)=tokio::join!(
+            request(app.clone(),Method::POST,uri(A),Some(TA),wire.clone()),
+            request(app.clone(),Method::POST,uri(A),Some(TA),wire),
+        );
+        assert!((x.0==StatusCode::CREATED&&y.0==StatusCode::OK)||(y.0==StatusCode::CREATED&&x.0==StatusCode::OK));
+        assert_eq!(x.1["cursor"],1);assert_eq!(y.1["cursor"],1);
+        let (s,j)=request(app,Method::POST,uri(B),Some(TC),seal_note(B,DC,1,&sc(),NOTE)).await;
+        assert_eq!(s,StatusCode::CREATED);assert_eq!(j["cursor"],1);
+        let c=relay.connect().unwrap();
+        let count:i64=c.query_row("SELECT count(*) FROM relay_changes",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,2);
+        let integrity:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0)).unwrap();
+        assert_eq!(integrity,"ok");
+    }
+    #[tokio::test]
+    async fn database_writer_lock_never_acknowledges_partial_append(){
+        let (_dir,relay)=fixture();let app=relay.clone().router();
+        let lock=relay.connect().unwrap();lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let wire=seal_note(A,DA,1,&sa(),NOTE);
+        let (s,_)=request(app.clone(),Method::POST,uri(A),Some(TA),wire.clone()).await;
+        assert_eq!(s,StatusCode::INTERNAL_SERVER_ERROR);
+        lock.execute_batch("ROLLBACK").unwrap();drop(lock);
+        let count:i64=relay.connect().unwrap().query_row("SELECT count(*) FROM relay_changes",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,0);
+        let(s,j)=request(app,Method::POST,uri(A),Some(TA),wire).await;
+        assert_eq!(s,StatusCode::CREATED);assert_eq!(j["cursor"],1);
+    }
+
+}

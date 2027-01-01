@@ -4955,7 +4955,7 @@ specific native or migration acceptance.
 
 **Status:** design in progress, transport choice approved. The [preliminary
 Core writer inventory](../sync-writer-inventory.md) is recorded; static audit
-only, not full executable writer coverage. The [test-only Core transaction probe](../sync-core-probe.md) passed 4 Rust/9 contract checks on an earlier trigger harness. The follow-up introduces a private explicit Graph/Editor transaction hook (default NoCapture); 233 Core/66 FFI/9 contract checks passed. The [standalone authenticated envelope candidate](../sync-crypto-candidate.md) passed all 7 initial checks; pinned standalone lock re-test and advisory review pending, not linked to the Android build. The isolated [reference contract model](../../tests/sync-contract-spec/README.md)
+only, not full executable writer coverage. The [test-only Core transaction probe](../sync-core-probe.md) passed 4 Rust/9 contract checks on an earlier trigger harness. The follow-up introduces a private explicit Graph/Editor transaction hook (default NoCapture); 233 Core/66 FFI/9 contract checks passed. The [standalone authenticated envelope candidate](../sync-crypto-candidate.md) passed all 7 initial checks; pinned-lock retest and RustSec scan passed, not linked to Android. A [local opaque Relay candidate](../sync-relay-candidate.md) is prepared; CI pending. The isolated [reference contract model](../../tests/sync-contract-spec/README.md)
 passed nine synthetic tests including all 24 delivery orders; it does not exercise
 GraphDesk production code or E2EE. Protocol, encryption/
 trust model, conflict rules and shared migration/FFI changes require review
