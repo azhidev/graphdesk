@@ -9,6 +9,9 @@ on:
       - 'tests/sync-crypto-probe/src/**'
       - 'crates/graph-core/Cargo.toml'
       - 'crates/graph-core/src/synthetic_sync.rs'
+      - 'crates/graph-core/src/sync_mutation.rs'
+      - 'crates/graph-core/src/sync_write_fence.rs'
+      - 'crates/graph-core/src/lib.rs'
   workflow_dispatch:
 
 permissions: {}

@@ -9,6 +9,9 @@ mod model;
 mod editor;
 mod references;
 mod transaction_capture;
+pub mod sync_mutation;
+#[cfg(feature = "synthetic-sync-probe")]
+mod sync_write_fence;
 // Test-lab feature only: this adapter can create its own temp graphs, never enroll a user graph.
 #[cfg(feature = "synthetic-sync-probe")]
 pub mod synthetic_sync;

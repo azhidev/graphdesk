@@ -374,12 +374,13 @@ mod tests{
     }
     fn seal_change(change:&graph_core::synthetic_sync::SyntheticChange,device:[u8;16],signer:&SigningKey)->Vec<u8>{
         let meta=Metadata{scope:scope(*change.graph.as_bytes(),device),batch:*change.id.as_bytes()};
-        seal(meta,&KEY,signer,&serde_json::to_vec(change).unwrap()).unwrap()
+        seal(meta,&KEY,signer,&change.encode().unwrap()).unwrap()
     }
     fn authenticate_change(wire:&[u8],graph:[u8;16],device:[u8;16],signer:&SigningKey)
         ->graph_core::synthetic_sync::SyntheticChange{
         let (meta,plain)=open(wire,scope(graph,device),&KEY,&signer.verifying_key()).unwrap();
-        let change:graph_core::synthetic_sync::SyntheticChange=serde_json::from_slice(&plain).unwrap();
+        let change=graph_core::sync_mutation::BlockTextMutation::decode_authenticated(&plain,
+            meta.scope.graph,meta.batch).unwrap();
         assert_eq!(*change.graph.as_bytes(),meta.scope.graph);
         assert_eq!(*change.id.as_bytes(),meta.batch);
         change

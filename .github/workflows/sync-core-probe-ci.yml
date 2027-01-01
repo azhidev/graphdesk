@@ -42,6 +42,11 @@ jobs:
             grep -E "^test sync_capture_tests::${test} \.\.\. ok$" "$log"
           done
           test "$(grep -cE '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$log")" -eq 2
+      - name: Typed payload and enrolled-writer fence (disposable feature only)
+        run: |
+          set -euo pipefail
+          cargo test --locked -p graph-core --features synthetic-sync-probe --lib sync_mutation::tests
+          cargo test --locked -p graph-core --features synthetic-sync-probe --lib synthetic_sync::fence_tests
       - name: Synthetic reference protocol contract
         run: |
           set -euo pipefail

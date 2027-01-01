@@ -3,7 +3,7 @@
 //! production or distributed app. The schema below exists only in those temps.
 use crate::{EditAction, Editor, Error, Graph, Result, transaction_capture::TransactionCapture};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
-use serde::{Deserialize,Serialize};
+pub use crate::sync_mutation::BlockTextMutation as SyntheticChange;
 use std::path::{Path,PathBuf};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -27,12 +27,6 @@ CREATE TABLE e2e_probe_inbox(
 ) STRICT;
 "#;
 
-#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyntheticChange{
-    pub id:Uuid,pub graph:Uuid,pub page:Uuid,pub block:Uuid,
-    pub parent:Option<Uuid>,pub before:String,pub after:String,
-}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum SyntheticDelivery{Applied,Duplicate,Pending,Conflict}
 
@@ -69,7 +63,9 @@ impl SyntheticPair{
             if Graph::inspect_identity(p,true)?!=graph{
                 return Err(Error::Conflict("synthetic graph identity changed".into()));
             }
-            connection(p)?.execute_batch(DDL)?;
+            let mut conn = connection(p)?;
+            conn.execute_batch(DDL)?;
+            crate::sync_write_fence::install(&mut conn)?;
         }
         Ok(Self{_directory:directory,a:SyntheticReplica{path:a,graph,page,block},
             b:SyntheticReplica{path:b,graph,page,block}})
@@ -100,10 +96,8 @@ impl SyntheticReplica{
             parent:self.head()?,before:self.text()?,after:after.into()})
     }
     fn guard(&self,c:&SyntheticChange,wire:&[u8])->Result<()>{
+        c.validate()?;
         if (c.graph,c.page,c.block)!=(self.graph,self.page,self.block)||
-            c.parent==Some(c.id)||c.before==c.after||
-            c.before.len()>4096||c.after.len()>4096||
-            c.before.contains("[[")||c.after.contains("[[")||
             wire.is_empty()||wire.len()>MAX_WIRE{
             return Err(Error::Invalid("unsupported synthetic mutation".into()));
         }Ok(())
@@ -119,6 +113,7 @@ impl SyntheticReplica{
     fn save(&self,c:&SyntheticChange,wire:&[u8],kind:&'static str,fail:bool)->Result<()>{
         self.guard(c,wire)?;
         let graph=Graph::open_expected(&self.path,self.graph,true)?;
+        crate::sync_write_fence::authorize_text(&graph.conn, c)?;
         let mut editor=Editor::new(graph);
         let rev=self.revision()?;
         editor.apply_with_capture(self.page,EditAction::SaveText{id:self.block,
@@ -221,5 +216,65 @@ impl TransactionCapture for EncryptedCapture<'_>{
         }
         if self.fail{return Err(Error::Invalid("synthetic failure after sealed event insertion".into()));}
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod fence_tests {
+    use super::*;
+    use crate::TaskStatus;
+
+    #[test]
+    fn ordinary_writers_cannot_mutate_a_fenced_disposable_graph() {
+        let pair = SyntheticPair::create().unwrap();
+        let a = &pair.a;
+        let old = a.text().unwrap();
+        let mut g = Graph::open_expected(&a.path, a.graph, true).unwrap();
+        assert!(g.create_page("uncaptured page").is_err());
+        assert!(g.update_block(a.block, "uncaptured text").is_err());
+        assert!(g.set_task_status(a.block, Some(TaskStatus::Todo)).is_err());
+        assert!(g.set_page_property(a.page, "test", &serde_json::json!(true)).is_err());
+        let mut editor = Editor::new(g);
+        assert!(editor.apply_with_capture(a.page,
+            EditAction::SaveText{id:a.block, expected:old.clone(),revision:a.revision().unwrap(),content:"other".into()},
+            None, ||Ok(()), crate::transaction_capture::NoCapture).is_err());
+        assert_eq!(a.text().unwrap(), old);
+        assert!(a.pending().unwrap().is_empty());
+    }
+
+    #[test]
+    fn already_open_writer_is_fenced_after_install_and_scope_cannot_change_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("graph.sqlite3");
+        let mut old = Graph::create(&path).unwrap();
+        let page = old.create_page("Page").unwrap().id;
+        let block = old.create_block(page, None, "prior").unwrap().id;
+        let graph = old.id().unwrap();
+        let mut fresh = connection(&path).unwrap();
+        crate::sync_write_fence::install(&mut fresh).unwrap();
+        assert!(old.update_block(block, "uncaptured").is_err());
+        let change = SyntheticChange { id:Uuid::new_v4(), graph, page, block,
+            parent:None, before:"prior".into(), after:"new".into() };
+        crate::sync_write_fence::authorize_text(&old.conn, &change).unwrap();
+        assert!(old.conn.execute("UPDATE blocks SET content=?2,task_status='todo' WHERE id=?1",
+            params![block.to_string(), &change.after]).is_err());
+        assert!(old.conn.execute("UPDATE blocks SET content='other' WHERE id=?1",
+            [block.to_string()]).is_err());
+        assert_eq!(old.page_blocks(page).unwrap()[0].content, "prior");
+    }
+
+    #[test]
+    fn fenced_exact_capture_rolls_back_then_commits_and_remains_closed_on_reopen() {
+        let pair = SyntheticPair::create().unwrap();
+        let c = pair.a.change("accepted").unwrap();
+        let bytes = b"synthetic-only fixture ciphertext";
+        assert!(pair.a.save_sealed(&c, bytes, true).is_err());
+        assert_eq!(pair.a.text().unwrap(), c.before);
+        assert!(pair.a.pending().unwrap().is_empty());
+        pair.a.save_sealed(&c, bytes, false).unwrap();
+        assert_eq!(pair.a.pending().unwrap(), vec![(c.id,bytes.to_vec())]);
+        let mut ordinary = Graph::open_expected(&pair.a.path, pair.a.graph,true).unwrap();
+        assert!(ordinary.update_block(pair.a.block,"bypass").is_err());
+        assert_eq!(pair.a.text().unwrap(),c.after);
     }
 }
