@@ -69,7 +69,17 @@ Keep platform builds and releases independent in this monorepo. The Swift-compat
 boundary leaves room for future SwiftUI; neither iOS nor a subsequent Android
 milestone is authorized by this roadmap entry.
 
-Deferred without a date: sync, import/export and automatic backups
+**Owner priority update (2027-01-01):** SYNC-01 is the primary product
+development priority: an offline-capable multi-device experience, with a
+private always-on cloud relay from the start. Begin
+with the [shared Sync design and acceptance sequence](sync-design.md), not a
+production migration or direct database-file synchronization. The existing
+[SYNC-01](android/roadmap.md#sync-01--local-first-multi-device-sync-p0-design-in-progress)
+is authoritative for task status. Current Fedora safety acceptance remains an
+independent prerequisite for real use. Agent1 retains Desktop ownership.
+Presentation refinements are queued while Sync and reliability take priority.
+
+Deferred without a date: import/export and automatic backups
 (distinct from validating the existing manual backup procedure); Routines;
 third-party plugin execution and distribution; true Jalali recurrence.
 

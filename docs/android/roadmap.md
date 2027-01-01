@@ -909,7 +909,7 @@ or device acceptance is implied. See the task rows,
 | 38 | AND-JOURNAL-10 | P1 | Keyboard toolbar icons and action-option polish | Implemented and committed in `c088a21` (date/customization/action icons, compact 48 dp toggleable options, ellipsized labels); JVM test added but not compiled/run locally; `AND-045` Not run; prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-045` remains **Not run**. |
 | 39 | AND-JOURNAL-11 | P2 | Tall-day scroll: reach bottom of same day before transition | Implemented locally in Batch 2B on top of `21e840d` (live viewport/footer day-end geometry incl. IME, forward drag clamped at tall-day footer, continued gesture cannot leave the day, separate gesture at day end advances, mid-day overshoot settles at day end, lazy-append pre-consumed delta preserved); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-049` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-049` remains **Not run**. |
 | 40 | AND-EDIT-04 | P1 | Empty TODO Backspace safe delete/focus/keyboard | Implemented locally in Batch 2A on top of `a66947a` (core removes multi-block empty metadata-free TODO; sole empty TODO converts in place keeping ID/focus/history; undo restores status; Android eligibility/focus-transfer guards updated); local Rust tests passed (`graph-core` 148/148, `graph-ffi` 51/51) and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-046` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-046` remains **Not run**. |
-| 41 | SYNC-01 | P1 (deferred) | Design and implement future Sync | **Deferred by owner**. Canonical migration history and shared feature validation are tracked separately in `CORE-12`; reconciles `AND-NAV-05` (ID retained, not reused). |
+| 41 | SYNC-01 | P0 | Local-first multi-device Sync (private relay first) | **Design in progress; owner priority update 2027-01-01.** Shared Core audit and protocol/crypto review before implementation. [Sync pilot design](../sync-design.md). CORE-12/Schema 17 compatibility, data safety, and native acceptance remain open; reconciles AND-NAV-05. |
 | 42 | AND-EDIT-05 | P2 | Keyboard toolbar and undo/redo icon flicker on block create/delete | Implemented locally in Batch 2A on top of `a66947a` (removed toolbar remount key, active-block fallback resolution, committed-history enabled flags, added toolbar test tag/regression tests); local Rust tests 148/51 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-047` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-047` remains **Not run**. |
 | 43 | AND-GESTURE-03 | P1 | Indent/outdent and task swipes in writing mode | Implemented locally in Batch 2B on top of `21e840d` (editing/focus-handoff rows route bullet/gutter swipes only while text body keeps native caret/selection/IME; directions/thresholds/haptics/cancellation/RTL preserved; composition/focus/field ownership/drafts preserved across structure actions and in-flight save waits); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-051` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-051` remains **Not run**. |
 | 44 | AND-DESIGN-02 | P2 | Compact-control and Settings polish review / Compact UI control in Journal Settings | Implemented locally in Batch 3 on top of `cff8383` (existing Compact UI control moved from Appearance dialog into Journal Settings dropdown reusing `JournalCompactPreferences`; old duplicate removed, no new panel/redesign); `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-057` Not run); prior v24 CI `51383413273` covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-057` remains **Not run**. |
@@ -923,6 +923,7 @@ or device acceptance is implied. See the task rows,
 | 52 | AND-PAGES-09 | P1 | Manual Journal date references resolve to canonical journal days | Implemented locally in Batch 4 on top of `faef51f` (new pure-Rust Gregorian/Jalali conversion and strict localized parser for ISO/named/English/Persian date labels, `references::sync`/`resolve`/`Editor::resolve_history` date-identity resolution and once-only journal materialization without hijacking ordinary ISO-titled pages, invalid/ambiguous date-like labels never fall back, FFI `parse_journal_date_label` and Android date guard in Page picker); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-060` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-060` remains **Not run**. |
 | 53 | AND-JOURNAL-13 | P2 | Page-first toolbar order and ordinary-pages-only picker | Implemented locally in Batch 4 on top of `faef51f` (`Page` first in default order, versioned migration of only untouched legacy default preserving hidden/custom orders, preferences version 2, pure `pagePickerChoices` filtering journal days with existing search/localized calendar matching, Today/Yesterday/Tomorrow shortcuts unchanged, date-label creation guard); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-061` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-061` remains **Not run**. |
 | 54 | AND-EDIT-06 | P1 | New-page title focus retention from non-empty editing block | Implemented locally in Batch 4 on top of `faef51f` (`suppressRefocus` stops editor refocus while Page panel is open, frame-retried picker focus/keyboard, panel generation/stale async invalidation, cancel/close restores block focus via `refocusTick` keeping draft/cursor/selection, single guarded apply on success, duplicate/date/failure validation retains input, empty-block creation preserved); Rust host suite `graph-core` 166/166, `graph-ffi` 57/57 and `git diff --check` passed; Android compile/JVM/instrumentation/device validation **not run** (`AND-062` Not run); prior v24 CI covers `e123c16` only. V25 update (Full CI run `51956135731`, source `12d5a99`): JVM suite passed, instrumentation compiled (not executed) and signed Profile v25 APK built/validated; `AND-062` remains **Not run**. |
+| 55 | AND-SELECT-04 | P2 | Two-stage block long press and native text selection | Planned from owner feedback 2027-01-01; first hold from reading/resting state reveals contextual block actions; second hold on same block text enables native selection and copy. Separate from multi-block selection. No implementation/manual acceptance yet. |
 
 ### AND-TEMPLATE-01 — Daily Templates (P1)
 
@@ -3551,6 +3552,38 @@ with real IME/composition and clipboard paste, nested/non-adjacent selections,
 no-selection/empty copy, LTR/Persian RTL, large text and TalkBack; manual
 `AND-052`.
 
+### AND-SELECT-04 — Contextual block actions and two-stage long press (P2, planned)
+
+**Owner request (2027-01-01):** On Android, long-press a block to display a
+compact list of useful actions beside the block. On a second deliberate hold
+on that same block's text, allow native text selection and copy. Queue after
+Sync/reliability; no implementation yet. This is text-range selection, not
+the multi-block selection model in `AND-SELECT-03`.
+
+**Proposed interaction:** First hold in reading/resting state opens an anchored
+contextual action surface, using existing valid block commands (e.g. edit,
+copy complete block, task, link, more); destructive actions retain confirmation/
+Undo safeguards. A second separate hold on the same text dismisses or yields
+the action surface to standard Android text-selection handles and Copy (and
+normal native actions where editing is enabled). No timing-dependent double
+gesture or forced database write. A hold inside an already focused native
+editor must continue to honor Android selection and IME; do not intercept
+preedit, caret/handle drags, native Copy, scrolling, swipes or block reordering.
+Keep actions accessible on keyboard/TalkBack; anchor adjusts to available
+viewport, RTL/LTR, font scale and IME, never obscuring the selected text.
+Reset contextual state when another block is selected or navigation/back
+dismisses the surface. Exact menu contents/layout will be reviewed during
+implementation; do not duplicate existing menu commands.
+
+**Acceptance:** in Journal and ordinary Pages, English/Persian mixed text,
+both layout directions, light/dark and small screens: first deliberate hold
+shows relevant actions without changing graph or content; second hold selects
+text with native handles, copies exact selected Unicode range (including ZWNJ)
+without altering graph; editing-state long press remains native, no stale
+selection from different block, and scroll/swipe/multi-block/drag/IME gestures
+are not regressed. Automated gesture/routing + Compose tests and actual device
+selection/clipboard/IME evidence before completion.
+
 ### AND-GESTURE-02 — Actionable swipe haptic feedback (P1, implemented in `c088a21`; Android validation pending)
 
 **V25 CI update (2026-12-26):** Full CI [run `51956135731`](https://github.com/azhidev/graphdesk/actions/runs/51956135731) at source `12d5a9931cbda094ee23014cee2f7fd70b58731b` passed the JVM suite, compiled instrumentation (not executed) and built/validated the signed Profile v25 APK (`versionCode` 25) containing this change. Manual check `AND-043` remains **Not run**; the local-validation record below is preserved.
@@ -4907,48 +4940,44 @@ for owner review. See
 `AND-TEMPLATE-01` and durable journal-day lifecycle work follow only after this
 gate; `SYNC-01` stays deferred.
 
-### SYNC-01 — Shared core prerequisite for future Sync (P1, Deferred by owner)
+### SYNC-01 — Local-first multi-device Sync (P0, design in progress)
 
-**Historical scope (2026-12-24; migration scope superseded by `CORE-12`):** Reconcile the desktop and Android migration 11 histories
-and preserve both **substring search** and **time tracking** along with all
-existing graph data. Design a shared Rust core before any Sync implementation.
-This item is deferred by explicit owner request (recorded 2026-12-24): do not
-merge histories, migrate databases, implement Sync or change schema/data now.
-Reconciles and supersedes the `AND-NAV-05` "Sync screenshot follow-up"
-placeholder; `AND-NAV-05` is retained as a historical ID and not reused.
+**Owner decision update (2027-01-01):** Promote Sync to the first product
+priority, to enable actual daily use across Android and desktop with offline
+local storage on each device. A private always-on cloud relay is the final
+chosen pilot transport; Google Drive may be considered separately for backup. Use the shared Core domain and
+transport-independent protocol; do not synchronize raw open databases/sidecars.
+See [Sync design and staged acceptance](../sync-design.md). The user's broad
+Android manual feedback was positive, with refinements still open; this is not
+specific native or migration acceptance.
 
-**Priority:** P1 (data integrity), currently deferred.
+**Status:** design in progress, transport choice approved. Protocol, encryption/
+trust model, conflict rules and shared migration/FFI changes require review
+before implementation. No Sync code, schema migration, account access, user graph
+mutation, desktop merge, deployment or release performed here. Agent1 retains
+Desktop ownership; do not treat the CORE-12 desktop and Schema 17 Android
+candidates as interchangeable or mixed-version compatible. Preserve canonical
+history and both substring search and time tracking. Real-data sync must wait
+for tested backup/restore and compatible client versions. Begin with disposable
+two-client fixtures and shared Core mutation inventory.
 
-**Status / evidence:** **Deferred by owner**; not started. No merge, migration,
-Sync implementation, data access/mutation or validation was performed in this
-documentation task. Existing deferred-scope decisions remain in force until a
-new explicit decision.
+**Acceptance:** milestone sequence SYNC-01A–E in the design record; atomic
+durable outbox/apply, stable identity and idempotency, deterministic/visible
+conflict handling, offline/reconnect/delete/retry/restore, explicit graph and
+device enrollment, verified encryption and narrow authorization, preservation of
+data and local-only recovery/IME behavior. No completed or released claim until
+specific tests pass.
 
-**Dependencies:** `CORE-12` acceptance and explicit owner authorization of a
-Sync design. Its shared-core migration scope preserves existing **Android**
-graphs and both clients' feature sets, not legacy desktop databases.
-
-**Acceptance criteria (only when later authorized):**
-
-- The canonical shared-core design is reviewed and approved before Sync starts.
-- Existing graph data is preserved through any reviewed migration/upgrade; both
-  substring search and time tracking behavior are retained (no regression or
-  schema loss), with deterministic duplicate/collision handling and no data
-  loss across platforms/versions.
-- Future implementation is atomic/idempotent, preserves graph isolation and
-  existing application IDs/identities, and includes compatibility/rollback and
-  test coverage across core/FFI/Android/desktop as applicable.
-- Until a new decision, no Sync-specific schema change or feature is implemented
-  or claimed.
-
-**Required validation (later):** migration/history audit and design record
-first; then core/FFI/desktop/Android upgrade and preservation tests covering
-search/time tracking/existing data; no validation applies while deferred.
+**Historical decision (2026-12-24; superseded for priority and design
+2027-01-01):** Sync was deferred while reconciling incompatible migration 11
+histories. The migration scope was superseded by CORE-12. Original no-merge,
+no-unreviewed-migration and data-preservation boundaries remain; AND-NAV-05
+was reconciled into SYNC-01 and its historical ID is not reused.
 
 ### AND-NAV-05 — Sync screenshot follow-up (superseded/reconciled into SYNC-01; ID not reused)
 
-This historical placeholder is reconciled into **`SYNC-01`** (Deferred by owner,
-recorded 2026-12-24). Its scope — desktop/Android migration 11 history
+This historical placeholder is reconciled into **`SYNC-01`** (deferred by owner
+2026-12-24; design reactivated 2027-01-01). Its scope — desktop/Android migration 11 history
 reconciliation, preserving substring search/time tracking/existing graph data,
 and shared Rust core design before Sync implementation — is recorded once under
 `SYNC-01`; no duplicate Sync task or implementation is created here. `AND-NAV-05`
@@ -5173,17 +5202,16 @@ with desktop without merging or changing the main branch.
 
 ## Deferred and out of scope
 
-Without a new decision, defer: sync (`SYNC-01`, including desktop/Android
-migration 11 reconciliation and shared Rust core design; no merge or migration
-now), import/export and automatic backups (separate from existing manual backup
+Without a new decision, defer: import/export and automatic backups (separate from existing manual backup
 validation), Routines, third-party plugin execution/distribution, true Jalali
 recurrence, per-block time records and cross-page moves (see prototype gates
 G5/G7), and new schema migrations not required by an approved task. Time
 Tracking stays graph-local with no journal integration, reminders or reporting
 in v1.
 
-- **`SYNC-01` (deferred by owner, 2026-12-24):** no Sync implementation.
-  The owner-authorized canonical history is tracked separately in `CORE-12`.
+- **`SYNC-01` (P0 design reactivated 2027-01-01):** private always-on cloud
+  relay first; Google Drive only a potential backup option. No Sync implementation or unreviewed migration yet;
+  see [design](../sync-design.md). Canonical history remains under `CORE-12`.
   Reconciles `AND-NAV-05` (historical ID, not reused).
 - **Delayed Journal scrolling crash (unresolved, deferred):** remains attached
   to `AND-JOURNAL-02`/`AND-037` as **not reproduced / no trace supplied**; not
