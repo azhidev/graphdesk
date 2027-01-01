@@ -4951,7 +4951,9 @@ See [Sync design and staged acceptance](../sync-design.md). The user's broad
 Android manual feedback was positive, with refinements still open; this is not
 specific native or migration acceptance.
 
-**Status:** design in progress, transport choice approved. Protocol, encryption/
+**Status:** design in progress, transport choice approved. The [preliminary
+Core writer inventory](../sync-writer-inventory.md) is recorded; static audit
+only, no executable coverage proof. Protocol, encryption/
 trust model, conflict rules and shared migration/FFI changes require review
 before implementation. No Sync code, schema migration, account access, user graph
 mutation, desktop merge, deployment or release performed here. Agent1 retains
