@@ -361,4 +361,116 @@ mod tests{
         assert_eq!(s,StatusCode::CREATED);assert_eq!(j["cursor"],1);
     }
 
+    fn e2e_relay(graph:[u8;16])->(TempDir,Relay){
+        let dir=tempfile::tempdir().unwrap();
+        let relay=Relay::create(&dir.path().join("relay.sqlite3")).unwrap();
+        let c=relay.connect().unwrap();
+        c.execute("INSERT INTO relay_graphs(graph,epoch) VALUES(?1,1)",[graph.as_slice()]).unwrap();
+        for (device,token,sign) in [(DA,TA,sa()),(DB,TB,sb())]{
+            c.execute("INSERT INTO relay_devices VALUES(?1,?2,?3,?4,1)",
+                params![graph.as_slice(),device.as_slice(),token_hash(&token).as_slice(),sign.verifying_key().to_bytes().as_slice()]).unwrap();
+        }
+        drop(c);(dir,relay)
+    }
+    fn seal_change(change:&graph_core::synthetic_sync::SyntheticChange,device:[u8;16],signer:&SigningKey)->Vec<u8>{
+        let meta=Metadata{scope:scope(*change.graph.as_bytes(),device),batch:*change.id.as_bytes()};
+        seal(meta,&KEY,signer,&serde_json::to_vec(change).unwrap()).unwrap()
+    }
+    fn authenticate_change(wire:&[u8],graph:[u8;16],device:[u8;16],signer:&SigningKey)
+        ->graph_core::synthetic_sync::SyntheticChange{
+        let (meta,plain)=open(wire,scope(graph,device),&KEY,&signer.verifying_key()).unwrap();
+        let change:graph_core::synthetic_sync::SyntheticChange=serde_json::from_slice(&plain).unwrap();
+        assert_eq!(*change.graph.as_bytes(),meta.scope.graph);
+        assert_eq!(*change.id.as_bytes(),meta.batch);
+        change
+    }
+    #[tokio::test]
+    async fn sync_e2e_real_core_sealed_outbox_http_relay_and_atomic_receiver(){
+        use graph_core::synthetic_sync::{SyntheticPair,SyntheticDelivery};
+        let pair=SyntheticPair::create().unwrap();
+        let graph=*pair.a.graph_id().as_bytes();
+        let original=pair.a.text().unwrap();
+        assert_eq!(pair.b.text().unwrap(),original);
+        let change=pair.a.change("Synthetic integrated · متن نهایی").unwrap();
+        let wire=seal_change(&change,DA,&sa());
+        assert!(pair.a.save_sealed(&change,&wire,true).is_err());
+        assert_eq!(pair.a.text().unwrap(),original);
+        assert!(pair.a.pending().unwrap().is_empty());
+        pair.a.save_sealed(&change,&wire,false).unwrap();
+        assert_eq!(pair.a.pending().unwrap(),vec![(change.id,wire.clone())]);
+        let (dir,relay)=e2e_relay(graph);
+        // Ignore the first acknowledgement, reopen the actual store, then retry
+        // bytes read from Core's durable outbox, not another seal() call.
+        let pending=pair.a.pending().unwrap()[0].1.clone();
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr=listener.local_addr().unwrap();let app=relay.router();
+        let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap();});
+        let mut stream=TcpStream::connect(addr).await.unwrap();
+        let header=format!("POST {} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",uri(graph),hex(&TA),pending.len());
+        stream.write_all(header.as_bytes()).await.unwrap();stream.write_all(&pending).await.unwrap();
+        let mut ignored_ack=vec![];
+        tokio::time::timeout(Duration::from_secs(5),stream.read_to_end(&mut ignored_ack)).await.unwrap().unwrap();
+        assert!(ignored_ack.starts_with(b"HTTP/1.1 201"));
+        // Test client deliberately does not record this receipt.
+        server.abort();let _=server.await;
+        let relay=Relay::reopen(&dir.path().join("relay.sqlite3")).unwrap();
+        let (s,j)=request(relay.clone().router(),Method::POST,uri(graph),Some(TA),pair.a.pending().unwrap()[0].1.clone()).await;
+        assert_eq!(s,StatusCode::OK);
+        let receipt:Receipt=serde_json::from_value(j).unwrap();
+        assert!(receipt.duplicate);assert_eq!(receipt.cursor,1);
+        assert!(pair.a.acknowledge(change.id,b"wrong envelope",receipt.cursor).is_err());
+        pair.a.acknowledge(change.id,&wire,receipt.cursor).unwrap();
+        pair.a.acknowledge(change.id,&wire,receipt.cursor).unwrap();
+        assert!(pair.a.pending().unwrap().is_empty());
+        let(s,j)=request(relay.router(),Method::GET,uri(graph),Some(TB),vec![]).await;
+        assert_eq!(s,StatusCode::OK);
+        let page:Pull=serde_json::from_value(j).unwrap();
+        assert_eq!(page.items.len(),1);
+        let pulled=STANDARD.decode(&page.items[0].envelope).unwrap();
+        assert_eq!(pulled,wire); let decoded=authenticate_change(&pulled,graph,DA,&sa());
+        assert_eq!(decoded,change);
+        assert!(pair.b.receive_authenticated(&decoded,&pulled,true).is_err());
+        assert_eq!(pair.b.text().unwrap(),original);
+        assert_eq!(pair.b.inbox(change.id).unwrap(),Some((wire.clone(),"pending".into())));
+        assert_eq!(pair.b.receive_authenticated(&decoded,&pulled,false).unwrap(),SyntheticDelivery::Applied);
+        assert_eq!(pair.b.receive_authenticated(&decoded,&pulled,false).unwrap(),SyntheticDelivery::Duplicate);
+        assert_eq!(pair.b.inbox(change.id).unwrap(),None);
+        assert_eq!(pair.a.block_id(),pair.b.block_id());
+        assert_eq!(pair.a.head().unwrap(),pair.b.head().unwrap());
+        assert_eq!(pair.a.text().unwrap(),pair.b.text().unwrap());
+        assert_eq!(pair.b.text().unwrap(),change.after);
+    }
+    #[tokio::test]
+    async fn sync_e2e_offline_concurrent_ciphertext_retained_on_both_real_graphs(){
+        use graph_core::synthetic_sync::{SyntheticPair,SyntheticDelivery};
+        let pair=SyntheticPair::create().unwrap();
+        let graph=*pair.a.graph_id().as_bytes();
+        let a=pair.a.change("Offline A · الف").unwrap();
+        let b=pair.b.change("Offline B · ب").unwrap();
+        let wa=seal_change(&a,DA,&sa());let wb=seal_change(&b,DB,&sb());
+        pair.a.save_sealed(&a,&wa,false).unwrap();pair.b.save_sealed(&b,&wb,false).unwrap();
+        let (_dir,relay)=e2e_relay(graph);let app=relay.router();
+        let (x,y)=tokio::join!(
+            request(app.clone(),Method::POST,uri(graph),Some(TA),wa.clone()),
+            request(app.clone(),Method::POST,uri(graph),Some(TB),wb.clone())
+        );
+        assert_eq!(x.0,StatusCode::CREATED);assert_eq!(y.0,StatusCode::CREATED);
+        let(s,j)=request(app.clone(),Method::GET,uri(graph),Some(TA),vec![]).await;
+        assert_eq!(s,StatusCode::OK);let page:Pull=serde_json::from_value(j).unwrap();assert_eq!(page.items.len(),2);
+        let received:Vec<Vec<u8>>=page.items.iter().map(|p|STANDARD.decode(&p.envelope).unwrap()).collect();
+        assert!(received.contains(&wa)&&received.contains(&wb));
+        let peer=received.iter().find(|w|w.as_slice()==wb.as_slice()).unwrap();
+        let decoded=authenticate_change(peer,graph,DB,&sb());
+        assert_eq!(pair.a.receive_authenticated(&decoded,peer,false).unwrap(),SyntheticDelivery::Conflict);
+        let(s,j)=request(app,Method::GET,uri(graph),Some(TB),vec![]).await;
+        assert_eq!(s,StatusCode::OK);let page:Pull=serde_json::from_value(j).unwrap();
+        let incoming:Vec<Vec<u8>>=page.items.iter().map(|p|STANDARD.decode(&p.envelope).unwrap()).collect();
+        let peer=incoming.iter().find(|w|w.as_slice()==wa.as_slice()).unwrap();
+        let decoded=authenticate_change(peer,graph,DA,&sa());
+        assert_eq!(pair.b.receive_authenticated(&decoded,peer,false).unwrap(),SyntheticDelivery::Conflict);
+        assert_eq!(pair.a.text().unwrap(),a.after);assert_eq!(pair.b.text().unwrap(),b.after);
+        assert_eq!(pair.a.inbox(b.id).unwrap(),Some((wb,"conflict".into())));
+        assert_eq!(pair.b.inbox(a.id).unwrap(),Some((wa,"conflict".into())));
+    }
+
 }

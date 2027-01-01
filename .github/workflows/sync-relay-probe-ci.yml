@@ -7,6 +7,8 @@ on:
       - '.github/workflows/sync-relay-probe-ci.yml'
       - 'tests/sync-relay-probe/**'
       - 'tests/sync-crypto-probe/src/**'
+      - 'crates/graph-core/Cargo.toml'
+      - 'crates/graph-core/src/synthetic_sync.rs'
   workflow_dispatch:
 
 permissions: {}
@@ -30,20 +32,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify committed SQLite security lock
+      - name: Resolve scoped synthetic Core integration dependencies
         working-directory: tests/sync-relay-probe
         run: |
           set -euo pipefail
           rustc --version
           cargo --version
           test -f Cargo.lock
+          cargo update --workspace
           python3 - <<'PY'
-          import hashlib, pathlib, re, tomllib
+          import hashlib, pathlib, re, tomllib, base64
           raw=pathlib.Path('Cargo.lock').read_bytes()
           lock=tomllib.loads(raw.decode())
           packages=lock['package']
           for p in packages:
-              if p['name'] in ('graphdesk-sync-relay-probe','graphdesk-sync-crypto-probe'):
+              if p['name'] in ('graphdesk-sync-relay-probe','graphdesk-sync-crypto-probe','graph-core'):
                   assert 'source' not in p
               else:
                   assert p['source']=='registry+https://github.com/rust-lang/crates.io-index'
@@ -58,8 +61,11 @@ jobs:
           assert sql and all(tuple(map(int,v.split('.')))>=(0,39,0) for v in sql),sql
           print('libsqlite3-sys:',sql)
           print('LOCK_SHA256='+hashlib.sha256(raw).hexdigest())
+          b64=base64.b64encode(raw).decode()
+          for i in range(0,len(b64),4000):
+              print(f'LOCK_B64_{i//4000:03d}='+b64[i:i+4000])
           PY
-      - name: Test SQLite durability, opaque HTTP transport and access controls
+      - name: Test opaque HTTP transport and real synthetic Core end-to-end
         working-directory: tests/sync-relay-probe
         run: |
           set -euo pipefail
@@ -67,7 +73,8 @@ jobs:
           log="$RUNNER_TEMP/sync-relay-probe.log"
           cargo test --locked --lib 2>&1 | tee "$log"
           sha256sum -c "$RUNNER_TEMP/relay-lock.sha"
-          grep -E '^test result: ok\. 5 passed; 0 failed; 0 ignored;' "$log"
+          grep -E '^test result: ok\. 7 passed; 0 failed; 0 ignored;' "$log"
+          git -C ../.. diff --exit-code -- Cargo.lock
       - name: Review resolved license metadata and advisory database
         working-directory: tests/sync-relay-probe
         run: |

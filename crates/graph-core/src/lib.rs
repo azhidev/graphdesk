@@ -9,6 +9,9 @@ mod model;
 mod editor;
 mod references;
 mod transaction_capture;
+// Test-lab feature only: this adapter can create its own temp graphs, never enroll a user graph.
+#[cfg(feature = "synthetic-sync-probe")]
+pub mod synthetic_sync;
 #[cfg(test)]
 mod sync_capture_tests;
 pub mod journal_dates;
