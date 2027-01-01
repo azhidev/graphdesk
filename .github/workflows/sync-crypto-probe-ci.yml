@@ -22,25 +22,22 @@ jobs:
   crypto:
     if: github.ref == 'refs/heads/design/sync-private-relay-20270101'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Resolve first candidate lock or verify committed lock
+      - name: Verify committed candidate lock
         working-directory: tests/sync-crypto-probe
         run: |
           set -euo pipefail
           rustc --version
           cargo --version
-          if [[ ! -f Cargo.lock ]]; then
-            cargo generate-lockfile
-            echo 'Candidate lock generated for review; do not treat as committed.'
-          fi
+          test -f Cargo.lock
           python3 - <<'PY'
-          import hashlib, pathlib, re, tomllib, base64
+          import hashlib, pathlib, re, tomllib
           raw=pathlib.Path('Cargo.lock').read_bytes()
           lock=tomllib.loads(raw.decode())
           packages=lock['package']
@@ -57,7 +54,6 @@ jobs:
               assert (4,1,4)<=a<(4,2,0) or a>=(5,1,0), f'RUSTSEC-2026-0620: {v}'
           print('curve25519-dalek candidates:',curves)
           print('LOCK_SHA256='+hashlib.sha256(raw).hexdigest())
-          print('LOCK_B64='+base64.b64encode(raw).decode())
           PY
       - name: Run bounded authenticated envelope and known-answer tests
         working-directory: tests/sync-crypto-probe
@@ -68,3 +64,16 @@ jobs:
           cargo test --locked --lib 2>&1 | tee "$log"
           sha256sum -c "$RUNNER_TEMP/crypto-lock.sha"
           grep -E '^test result: ok\. 7 passed; 0 failed; 0 ignored;' "$log"
+      - name: Review resolved license metadata and advisory database
+        working-directory: tests/sync-crypto-probe
+        run: |
+          set -euo pipefail
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/crypto-metadata.json"
+          python3 - "$RUNNER_TEMP/crypto-metadata.json" <<'PY'
+          import json,sys
+          for p in sorted(json.load(open(sys.argv[1]))['packages'],key=lambda x:x['name']):
+              print(f"{p['name']} {p['version']}: {p['license'] or 'REVIEW REQUIRED'}")
+          PY
+          cargo install cargo-audit --version 0.23.0 --locked --no-default-features
+          cargo audit --file Cargo.lock
+          sha256sum -c "$RUNNER_TEMP/crypto-lock.sha"

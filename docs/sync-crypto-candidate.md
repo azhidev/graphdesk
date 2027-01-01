@@ -30,10 +30,13 @@ published test vectors. No secrets or personal files are involved.
   rotation remain design and verification tasks. No custom cryptographic
   primitive or ad hoc key exchange is implemented here.
 
-The first candidate CI generates a standalone lockfile if absent, prints its
-exact checksum/bytes for review and uses `cargo test --locked` against those
-bytes. A subsequent commit must pin the reviewed lockfile. No production
-Cargo.lock or dependencies change.
+The first candidate CI [53132770908](https://github.com/azhidev/graphdesk/actions/runs/53132770908)
+generated the standalone lock, verified registry checksums and selected patched
+curve25519-dalek 5.1.1, then used `cargo test --locked`. The exact lock bytes
+are now committed separately with SHA-256 `17f96155f604a286640bcdb1fcb947a87a5821edb5ce211fc5bb04bc4ef92da8`.
+The next CI requires the committed lock, re-tests and runs pinned cargo-audit
+0.23.0 plus license metadata inspection. No production Cargo.lock or dependencies
+change; advisories and final license/security review remain a separate gate.
 
 ## Candidate wire framing
 
@@ -64,7 +67,7 @@ vectors; Unicode round trip, exact retry-by-copy, randomized nonces; every
 single-byte mutation of a small valid envelope rejected; re-signed modified
 ciphertext and wrong graph key rejected by AEAD; wrong graph/device/epoch/
 signer rejected; strict malformed/truncated/oversized/version/trailing-data
-checks and bounded maximum-size roundtrip. Actual CI results pending.
+checks and bounded maximum-size roundtrip. All **7 tests passed, 0 failed, 0 ignored** on Ubuntu 24.04 with Rust/Cargo 1.99.1 in the first candidate CI; the lock hash remained unchanged. Committed-lock re-test and advisory/metadata scan pending.
 
 Before approval: pinned lock and dependency license/advisory review, independent
 security review, negative enrollment and key restore cases, durable replay
